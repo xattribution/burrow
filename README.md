@@ -78,7 +78,7 @@ Stop Burrow, run `git pull && go build -o burrow .`, and start it again with the
 
 ### Phones
 
-A server update needs nothing on the phones: paired phones keep working. A new APK, when there is one, is on the [Releases](https://github.com/xattribution/burrow/releases/latest) page and installs over the old one.
+A server update needs nothing on the phones: paired phones keep working. When there is a new APK, the app offers to install it the next time it opens. You can also check in Settings. New APKs are on the [Releases](https://github.com/xattribution/burrow/releases/latest) page too, and install over the old one.
 
 ### Updating to token settings
 
@@ -176,7 +176,7 @@ For the strictest setup, `BURROW_TLS_PQ_ONLY=true` refuses clients without post-
 
 ## Phone app
 
-The Android app reaches Burrow at home and away. Download the APK from [Releases](https://github.com/xattribution/burrow/releases/latest) on the phone and open it to install. Updates install over it.
+The Android app reaches Burrow at home and away. Download the APK from [Releases](https://github.com/xattribution/burrow/releases/latest) on the phone and open it to install. After that, the app finds new versions by itself and asks before installing them. It checks the download against the release's SHA256SUMS, and Android only installs an update signed with the same key.
 
 **Pair it:** in Burrow's web UI open **Settings → Phones → Pair a phone**, then in the app tap **Scan the code**. The code works once and expires after 10 minutes. It carries two addresses: the public address (**Settings → Public address**) and the home address (**Settings → Home address for phones**, or the address your browser used). On Wi-Fi the app tries the home address first, and the public one everywhere else.
 
