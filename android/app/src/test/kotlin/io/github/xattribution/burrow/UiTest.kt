@@ -295,6 +295,8 @@ class UiTest {
             fs.delete("Scans/receipt (2).txt")
         }
         assertEquals("paid in full", File(dir, "$sub/Old/receipt.txt").readText())
+        val top = runBlocking { fs.ls("").entries.map { it.name } }
+        assertTrue("the share's top lists $top; the server sends ${rawSmbList(host, port, share, user, pass, sub)}", "Old" in top)
         assertTrue(!File(dir, "$sub/Scans/receipt (2).txt").exists())
 
         // move a file from this phone's Burrow onto the share
@@ -319,6 +321,15 @@ class UiTest {
         runBlocking { g.places.linkToHome(office.id, homeIsAdmin = true) }
         assertTrue(server.web("GET", "/api/ls?path=Office%2FOld").contains("receipt.txt"))
     }
+
+    /** Names and attributes exactly as the SMB server lists them. */
+    private fun rawSmbList(host: String, port: Int, share: String, user: String, pass: String, dir: String): String =
+        com.hierynomus.smbj.SMBClient(com.hierynomus.smbj.SmbConfig.builder().withSecurityProvider(com.hierynomus.security.bc.BCSecurityProvider()).build()).use { c ->
+            val session = c.connect(host, port).authenticate(com.hierynomus.smbj.auth.AuthenticationContext(user, pass.toCharArray(), null))
+            (session.connectShare(share) as com.hierynomus.smbj.share.DiskShare).use { d ->
+                d.list(dir.replace('/', '\\')).joinToString { "${it.fileName}=0x${it.fileAttributes.toString(16)}" }
+            }
+        }
 
     private fun switchPlace() {
         compose.waitForIdle()
