@@ -361,4 +361,4 @@ BURROW_TEST_TETHER_BIN=$PWD/tether/target/release/burrow-tether go test ./...
 ANDROID_NDK_HOME=/path/to/ndk android/tether/build.sh                           # the app's library (cargo-ndk)
 ```
 
-Pushing a `v*` tag builds the release APK, signed with the key stored in the repository's `release` environment, and attaches it to a GitHub release.
+Pushing a `v*` tag builds the release APK, signed with the key stored in the repository's `release` environment, and attaches it to a GitHub release. CI runs on self-hosted runners for pushes and tags; [docs/CI.md](docs/CI.md) explains the setup.
