@@ -797,7 +797,11 @@ func (a *App) uploadLock(id string) func() {
 func partName(id string) string { return partPrefix + "up-" + id }
 
 func (a *App) dropUpload(id, dirRel string) {
-	if _, _, ok := a.remoteOf(dirRel); ok {
+	if sid, ok := strings.CutPrefix(dirRel, quickPrefix); ok {
+		if s, err := a.getShare(sid); err == nil && s.Quick {
+			_ = os.Remove(filepath.Join(a.uploadDir(s), partName(id)))
+		}
+	} else if _, _, ok := a.remoteOf(dirRel); ok {
 		if d, err := a.remotePartsDir(); err == nil {
 			_ = os.Remove(filepath.Join(d, partName(id)))
 		}
@@ -842,7 +846,16 @@ func (a *App) apiUploadStart(w http.ResponseWriter, r *http.Request) {
 	}
 	var dabs, dirRel, rel string
 	var err error
-	if _, _, remote := a.remoteOf(in.Dir); remote {
+	if qabs, quick, qerr := a.quickTarget(u, in.Dir); quick {
+		if qerr == nil {
+			qerr = a.validName(in.Name)
+		}
+		if qerr != nil {
+			writeErr(w, qerr)
+			return
+		}
+		dabs, dirRel, rel = qabs, in.Dir, in.Dir+"/"+in.Name
+	} else if _, _, remote := a.remoteOf(in.Dir); remote {
 		// the partial file waits in the state folder; the name is checked again at the end
 		var l *remoteLib
 		var inner string
@@ -1042,7 +1055,16 @@ func (a *App) apiUploadFinish(w http.ResponseWriter, r *http.Request) {
 		a.finishRemoteUpload(w, u, up, sum)
 		return
 	}
-	dabs, dirRel, rel, err := a.newEntry(u, up.Dir, up.Name)
+	var dabs, dirRel, rel string
+	qabs, quick, err := a.quickTarget(u, up.Dir)
+	if quick {
+		dabs, dirRel, rel = qabs, up.Dir, up.Dir+"/"+up.Name
+		if up.Conflict == "overwrite" {
+			up.Conflict = "rename" // nothing there to keep in the trash
+		}
+	} else {
+		dabs, dirRel, rel, err = a.newEntry(u, up.Dir, up.Name)
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -1128,8 +1150,10 @@ func (a *App) apiUploadFinish(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	_, _ = a.st.exec(`INSERT OR REPLACE INTO file_hashes(path,size,mtime,sha256) VALUES(?,?,?,?)`, rel, fi.Size(), mtimeMs(fi), sum)
-	a.idx.Refresh(dirRel)
+	if !quick {
+		_, _ = a.st.exec(`INSERT OR REPLACE INTO file_hashes(path,size,mtime,sha256) VALUES(?,?,?,?)`, rel, fi.Size(), mtimeMs(fi), sum)
+		a.idx.Refresh(dirRel)
+	}
 	writeJSON(w, map[string]any{"path": rel, "name": name, "size": fi.Size(), "mtime": mtimeMs(fi), "sha256": sum})
 }
 

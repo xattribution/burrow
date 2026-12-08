@@ -99,6 +99,7 @@ func openStore(path string) (*Store, error) {
 	}
 	// migrations for databases created by older versions (errors mean "already applied")
 	_, _ = db.Exec(`ALTER TABLE shares ADD COLUMN allow_upload INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE shares ADD COLUMN quick INTEGER NOT NULL DEFAULT 0`)
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS share_items (share_id TEXT NOT NULL, path TEXT NOT NULL, added INTEGER NOT NULL, PRIMARY KEY(share_id, path))`); err != nil {
 		return nil, err
 	}

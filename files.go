@@ -53,6 +53,9 @@ func (a *App) openNoFollow(abs string) (*os.File, error) {
 	if under(a.cfg.DropDir) && (!under(base) || len(a.cfg.DropDir) > len(base)) {
 		base = a.cfg.DropDir
 	}
+	if q := a.quickRoot(); under(q) {
+		base = q
+	}
 	rel, err := filepath.Rel(base, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
 		return nil, errNotAllowed

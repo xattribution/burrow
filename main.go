@@ -200,6 +200,7 @@ func main() {
 	defer stop()
 	go app.idx.run(ctx)
 	go app.maintain(ctx)
+	go app.sweepQuick(ctx)
 
 	newServer := func(h http.Handler) *http.Server {
 		return &http.Server{

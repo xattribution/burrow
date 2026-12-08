@@ -40,6 +40,7 @@ type Share struct {
 	Revoked    bool   `json:"revoked"`
 	LastAccess int64  `json:"last_access"`
 	AllowUp    bool   `json:"allow_upload"` // collection: recipients may add files
+	Quick      bool   `json:"quick"`        // made from the phone's share menu; see quick.go
 	Items      int    `json:"items,omitempty"`
 	State      string `json:"state"` // active | expired | revoked | used-up | missing | unavailable
 	URL        string `json:"url"`
@@ -49,11 +50,11 @@ type Share struct {
 }
 
 // A share is only a database row: it points at library paths and never copies files.
-const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expires,s.pw_hash,s.max_dl,s.dl,s.revoked,s.last_access,s.allow_upload,s.owner_id`
+const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expires,s.pw_hash,s.max_dl,s.dl,s.revoked,s.last_access,s.allow_upload,s.owner_id,s.quick`
 
 func scanShare(sc interface{ Scan(...any) error }, extra ...any) (Share, error) {
 	var s Share
-	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID}, extra...)...)
+	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID, &s.Quick}, extra...)...)
 	s.HasPW = s.pwHash != ""
 	return s, err
 }
@@ -196,6 +197,7 @@ type ShareInput struct {
 	Slug         string   `json:"slug"`
 	AllowUpload  bool     `json:"allow_upload"`
 	Items        []string `json:"items"` // collection: library paths to include
+	Quick        bool     `json:"quick"` // a temporary shared folder for files sent from the phone
 }
 
 var slugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
@@ -211,6 +213,13 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	in.Mode = strings.ToLower(strings.TrimSpace(in.Mode))
 	if in.Mode == "" {
 		in.Mode = "link"
+	}
+	if in.Quick {
+		in.Mode, in.AllowUpload, in.Items = "collection", false, nil
+		if strings.TrimSpace(in.Label) == "" {
+			in.Label = "Shared files"
+		}
+		in.ExpiresAt = quickExpiry(in.ExpiresAt, in.ExpiresHours)
 	}
 	// held from choosing an upload folder name until the row exists, so two new
 	// shared folders can't claim the same folder
@@ -256,11 +265,15 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 				return Share{}, err
 			}
 		}
+		isDir = true
+		if in.Quick {
+			break // its folder is named after the link, below
+		}
 		name, err := a.newUploadFolder(in.Label)
 		if err != nil {
 			return Share{}, err
 		}
-		rel, isDir = name, true
+		rel = name
 	default:
 		return Share{}, errors.New("mode must be link, drop or collection")
 	}
@@ -275,6 +288,9 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			return Share{}, errors.New("that link name is taken")
 		}
 		id = s
+	}
+	if in.Quick {
+		rel = id
 	}
 	exp := int64(0)
 	switch {
@@ -299,8 +315,8 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	if label == "" && in.Mode == "link" {
 		label = path.Base(rel)
 	}
-	_, err := a.st.exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID)
+	_, err := a.st.exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick)
 	if err != nil {
 		return Share{}, err
 	}
@@ -329,11 +345,27 @@ type SharePatch struct {
 
 // patchShare changes a link u may manage (see ownedShare).
 func (a *App) patchShare(u *User, id string, p SharePatch) error {
-	if _, err := a.ownedShare(u, id); err != nil {
+	s, err := a.ownedShare(u, id)
+	if err != nil {
 		return err
 	}
 	if p.AllowUpload != nil && *p.AllowUpload && !u.Admin {
 		return errAdminsOnly
+	}
+	if s.Quick {
+		// always ends, so its files are always cleaned up
+		if p.ExpiresAt != nil || p.ExpiresHours != nil {
+			var at int64
+			var h float64
+			if p.ExpiresAt != nil {
+				at = *p.ExpiresAt
+			} else {
+				h = *p.ExpiresHours
+			}
+			e := quickExpiry(at, h)
+			p.ExpiresAt, p.ExpiresHours = &e, nil
+		}
+		p.AllowUpload = nil
 	}
 	set := func(col string, v any) { _, _ = a.st.exec(`UPDATE shares SET `+col+`=? WHERE id=?`, v, id) }
 	if p.Label != nil {

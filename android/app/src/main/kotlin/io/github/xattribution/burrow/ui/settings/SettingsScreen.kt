@@ -210,7 +210,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                                     val placeName = g.places.get(dst)?.name ?: "Burrow"
                                     val where = when (t.direction) {
                                         "down" -> "to Downloads/Burrow"
-                                        else -> "to $placeName" + if (dir.isNotEmpty()) "/$dir" else ""
+                                        else -> if (dir.startsWith("@share/")) "for a QR link" else "to $placeName" + if (dir.isNotEmpty()) "/$dir" else ""
                                     }
                                     val (doing, did) = when (t.direction) {
                                         "up" -> "Sending" to "Sent"

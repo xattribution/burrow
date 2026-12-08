@@ -7,11 +7,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +75,7 @@ import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.Busy
 import io.github.xattribution.burrow.ui.common.EmptyState
 import io.github.xattribution.burrow.ui.common.Load
+import io.github.xattribution.burrow.ui.common.formatDate
 import io.github.xattribution.burrow.ui.common.formatWhen
 import io.github.xattribution.burrow.ui.common.friendly
 import kotlinx.coroutines.launch
@@ -155,6 +158,7 @@ fun LinkRow(s: Share, onChanged: () -> Unit, showPath: Boolean = false) {
                     val bmp = remember(s.url) { qrBitmap(s.url, 640) }
                     Box(Modifier.background(Color.White).padding(12.dp)) { Image(bmp.asImageBitmap(), "QR code for the link", Modifier.size(240.dp)) }
                     Text(s.url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    if (s.expires > 0) ExtendLink(s, onExtended = { onChanged() })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Link works", Modifier.weight(1f))
                         Switch(checked = !s.revoked, onCheckedChange = { on ->
@@ -171,7 +175,7 @@ fun LinkRow(s: Share, onChanged: () -> Unit, showPath: Boolean = false) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this link?") },
-            text = { Text("People who have it can't open it any more. The file itself isn't touched.") },
+            text = { Text(if (s.quick) "People who have it can't open it any more, and the files sent for it are deleted." else "People who have it can't open it any more. The file itself isn't touched.") },
             confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { runCatching { conn.use { it.deleteShare(s.id) } }; onChanged() } }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -228,6 +232,36 @@ fun NewLinkSheet(path: String, onDismiss: () -> Unit, onCreated: () -> Unit) {
                     OutlinedButton(onClick = { shareText(ctx, m.url) }) { Icon(Icons.Outlined.Share, null); Text("Share", Modifier.padding(start = 8.dp)) }
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Done") }
+            }
+        }
+    }
+}
+
+/** When a link stops working, and buttons to give it more time from then (or from now, once it has ended). */
+@Composable
+fun ExtendLink(s: Share, onExtended: (Share) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val ended = s.expires <= System.currentTimeMillis() / 1000
+        Text(if (ended) "Ended ${formatWhen(s.expires)}" else "Works until ${formatDate(s.expires, ctx)}", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(30 * 60L to "+30 min", 24 * 3600L to "+1 day", 7 * 24 * 3600L to "+1 week").forEach { (secs, label) ->
+                OutlinedButton(enabled = !busy, contentPadding = PaddingValues(horizontal = 12.dp), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val from = maxOf(s.expires, System.currentTimeMillis() / 1000)
+                            onExtended(ctx.graph.connection.use { it.extendShare(s.id, from + secs) })
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            Toast.makeText(ctx, friendly(e), Toast.LENGTH_SHORT).show()
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text(label) }
             }
         }
     }

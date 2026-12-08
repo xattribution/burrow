@@ -56,6 +56,8 @@ data class Share(
     val state: String = "active",
     val url: String = "",
     val owner: String = "",
+    /** Made from the share menu: its files were sent for it and are deleted when it ends. */
+    val quick: Boolean = false,
 )
 
 @Serializable
@@ -133,7 +135,14 @@ data class ShareInput(
     val password: String = "",
     @SerialName("max_downloads") val maxDownloads: Long = 0,
     val slug: String = "",
+    val quick: Boolean = false,
 )
+
+@Serializable
+data class QuickFiles(val uploads: List<Entry> = emptyList())
+
+/** Where an upload goes to land in quick link [id] instead of a folder. */
+fun quickDir(id: String) = "@share/$id"
 
 /** The API said no: [status] is its HTTP status, [message] its explanation. */
 class ApiException(val status: Int, message: String, val body: String = "") : Exception(message)
@@ -228,6 +237,13 @@ class BurrowApi(val channel: BurrowChannel) {
 
     suspend fun createShare(input: ShareInput): Share =
         decode(channel.call("POST", "/api/shares", body = RequestBody.json(json.encodeToString(ShareInput.serializer(), input))), Share.serializer())
+
+    /** Makes a link work until [until] (unix seconds); quick links end within a week. */
+    suspend fun extendShare(id: String, until: Long): Share =
+        send("PATCH", "/api/shares/$id", buildJsonObject { put("expires_at", until) }, Share.serializer())
+
+    /** A quick link's files that have arrived. */
+    suspend fun quickFiles(id: String): List<Entry> = get("/api/shares/$id/items", QuickFiles.serializer()).uploads
 
     suspend fun setShareActive(id: String, active: Boolean): Share =
         send("PATCH", "/api/shares/$id", buildJsonObject { put("revoked", !active) }, Share.serializer())
