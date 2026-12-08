@@ -1,8 +1,8 @@
 #!/bin/bash
 # Sets up GitHub Actions runners for xattribution/burrow in a WSL Ubuntu on Windows.
-# Run once, as root:   wsl -u root bash /path/to/runner-setup.sh
-# Safe to run again: it skips what is already there and re-registers the runners.
-# The registration token comes from the GitHub CLI signed in on Windows.
+# Run once, from PowerShell (docs/CI.md has the commands). Safe to run again: it skips
+# what is already there and re-registers the runners. The registration token comes from
+# the GitHub CLI signed in on Windows, handed to WSL in RUNNER_TOKEN.
 set -euo pipefail
 U=ghrunner
 H=/home/$U
@@ -57,7 +57,8 @@ if [ ! -f "$PKG" ]; then
   sudo -u "$U" mkdir -p "$H/runner-pkg"
   sudo -u "$U" curl -sfL -o "$PKG" "https://github.com/actions/runner/releases/download/v$V/actions-runner-linux-x64-$V.tar.gz"
 fi
-TOKEN=$("$GH" api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token < /dev/null | tr -d '\r')
+# from RUNNER_TOKEN (gh on Windows, passed in through WSLENV), or gh.exe directly when that can see the Windows sign-in
+TOKEN=${RUNNER_TOKEN:-$("$GH" api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token < /dev/null | tr -d '\r' || true)}
 [ -n "$TOKEN" ] || { echo "Could not get a runner registration token from GitHub (is gh signed in on Windows?)"; exit 1; }
 for i in $(seq 1 $N); do
   R=$H/runner-$i

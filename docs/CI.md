@@ -14,7 +14,13 @@ When the desktop is off, push and tag runs wait in the queue until it is back.
 ## Setting up the runners
 
 1. In Windows, sign in the GitHub CLI: `gh auth login`.
-2. In PowerShell, run `wsl -u root bash /path/to/burrow/ci/runner-setup.sh`.
+2. In PowerShell, from the repository folder, run:
+   ```powershell
+   $env:RUNNER_TOKEN = gh api -X POST repos/xattribution/burrow/actions/runners/registration-token --jq .token
+   $env:WSLENV = "RUNNER_TOKEN"
+   wsl -u root bash ci/runner-setup.sh
+   Remove-Item Env:RUNNER_TOKEN
+   ```
 
 The script installs Docker, Samba and the build tools, creates a `ghrunner` user, installs the Android SDK, NDK and emulator, and installs Rust. It then registers the three runners and starts them as systemd services. Running it again updates the runners to the newest version and registers them again.
 
