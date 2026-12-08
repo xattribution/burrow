@@ -1168,7 +1168,7 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	if r.URL.Query().Get("purge") == "1" {
+	if r.URL.Query().Get("purge") == "1" || s.Quick {
 		if err := a.purgeUploads(s); err != nil {
 			httpErr(w, 500, "could not delete the uploaded files")
 			return

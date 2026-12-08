@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.xattribution.burrow.BuildConfig
+import io.github.xattribution.burrow.ui.UpdatePrompt
 import io.github.xattribution.burrow.core.TrashItem
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.RoutePreference
@@ -82,6 +83,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
     var trashTick by remember { mutableStateOf(0) }
     var unpairing by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var addingPlace by remember { mutableStateOf(false) }
     val places by g.places.list.collectAsState()
@@ -210,7 +212,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                                     val placeName = g.places.get(dst)?.name ?: "Burrow"
                                     val where = when (t.direction) {
                                         "down" -> "to Downloads/Burrow"
-                                        else -> "to $placeName" + if (dir.isNotEmpty()) "/$dir" else ""
+                                        else -> if (dir.startsWith("@share/")) "for a QR link" else "to $placeName" + if (dir.isNotEmpty()) "/$dir" else ""
                                     }
                                     val (doing, did) = when (t.direction) {
                                         "up" -> "Sending" to "Sent"
@@ -271,14 +273,16 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         modifier = Modifier.padding(bottom = 8.dp),
                         trailingContent = { TextButton(onClick = { unpairing = true }) { Text("Remove") } },
                     )
-                    Text(
-                        "Burrow ${BuildConfig.VERSION_NAME}. Open source; nothing is sent anywhere but your own server.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp),
+                    ListItem(
+                        headlineContent = { Text("Burrow ${BuildConfig.VERSION_NAME}") },
+                        supportingContent = { Text("Your files only go to your own server. New versions come from the project's GitHub releases.") },
+                        trailingContent = { TextButton(onClick = { checkingUpdate = true }) { Text("Check for updates") } },
                     )
                 }
             }
         }
     }
+    if (checkingUpdate) UpdatePrompt(force = true, onDone = { checkingUpdate = false })
     if (pairLink != null) {
         AlertDialog(
             onDismissRequest = onLinkUsed,

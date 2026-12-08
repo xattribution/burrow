@@ -31,6 +31,9 @@ type collSource struct {
 }
 
 func (a *App) uploadDir(s Share) string {
+	if s.Quick {
+		return filepath.Join(a.quickRoot(), s.ID)
+	}
 	return filepath.Join(a.cfg.DropDir, filepath.FromSlash(cleanRel(s.Path)))
 }
 
@@ -353,6 +356,9 @@ type CollItem struct {
 
 func (a *App) collectionView(s Share) CollectionView {
 	v := CollectionView{Items: []CollItem{}, Uploads: []Entry{}, Folder: "drop/" + s.Path}
+	if s.Quick {
+		v.Folder = ""
+	}
 	owner := a.shareOwner(s)
 	for _, p := range a.itemPaths(s.ID) {
 		abs, rel, err := a.resolve(p)
@@ -618,6 +624,13 @@ func (a *App) cleanPartials() {
 func (a *App) purgeUploads(s Share) error {
 	if s.Mode != "drop" && s.Mode != "collection" {
 		return nil
+	}
+	if s.Quick {
+		root, dir := a.quickRoot(), a.uploadDir(s)
+		if filepath.Dir(dir) != root || s.ID == "" {
+			return errNotAllowed
+		}
+		return os.RemoveAll(dir)
 	}
 	var others int
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE path=? AND mode IN ('drop','collection') AND id<>?`, s.Path, s.ID).Scan(&others)

@@ -37,6 +37,7 @@ enum class Dest(val label: String, val icon: ImageVector) {
 fun BurrowUi(pairLink: String?, onLinkUsed: () -> Unit) {
     val g = LocalContext.current.graph
     val paired by g.device.state.collectAsState()
+    UpdatePrompt()
     if (paired == null) {
         PairScreen(initialLink = pairLink, onLinkUsed = onLinkUsed)
         return

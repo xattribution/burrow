@@ -78,7 +78,7 @@ Stop Burrow, run `git pull && go build -o burrow .`, and start it again with the
 
 ### Phones
 
-A server update needs nothing on the phones: paired phones keep working. A new APK, when there is one, is on the [Releases](https://github.com/xattribution/burrow/releases/latest) page and installs over the old one.
+A server update needs nothing on the phones: paired phones keep working. When there is a new APK, the app offers to install it the next time it opens. You can also check in Settings. New APKs are on the [Releases](https://github.com/xattribution/burrow/releases/latest) page too, and install over the old one.
 
 ### Updating to token settings
 
@@ -176,7 +176,7 @@ For the strictest setup, `BURROW_TLS_PQ_ONLY=true` refuses clients without post-
 
 ## Phone app
 
-The Android app reaches Burrow at home and away. Download the APK from [Releases](https://github.com/xattribution/burrow/releases/latest) on the phone and open it to install. Updates install over it.
+The Android app reaches Burrow at home and away. Download the APK from [Releases](https://github.com/xattribution/burrow/releases/latest) on the phone and open it to install. After that, the app finds new versions by itself and asks before installing them. It checks the download against the release's SHA256SUMS, and Android only installs an update signed with the same key.
 
 **Pair it:** in Burrow's web UI open **Settings → Phones → Pair a phone**, then in the app tap **Scan the code**. The code works once and expires after 10 minutes. It carries two addresses: the public address (**Settings → Public address**) and the home address (**Settings → Home address for phones**, or the address your browser used). On Wi-Fi the app tries the home address first, and the public one everywhere else.
 
@@ -195,7 +195,8 @@ What it does:
   The phone side can be any folder: Downloads, the top of the storage, a memory card or a USB drive (with All files access on; without it, Android's own folder picker is used, and it refuses Downloads and the top of the storage). The Burrow side has to be a folder you can add to, so a library mounted read-only (see [Writable folders](#writable-folders)) works for **Keep a copy on this phone** only.
 
   **Photos and videos** backs up the whole camera roll, with photo locations kept, a minute or two after each new photo. Every pair also runs hourly, only on Wi-Fi or only while charging if you like. When a file changed on both sides, both versions are kept. Files deleted from Burrow wait 30 days in its trash. Large uploads resume where they stopped, and each one is checked end to end with SHA-256.
-- **Save to Burrow** from any app's share menu, and drag files in from another app on a foldable, in split screen or in DeX. Drop them on the folder you're in or on any folder row.
+- **Share from any app.** Pick Burrow in the share menu to show a QR code that anyone can scan to download what you shared. The link works for 30 minutes and you can extend it up to a week. Web links show as their own QR code. Choose Add to folder to save to Burrow instead.
+- Drag files in from another app on a foldable, in split screen or in DeX. Drop them on the folder you're in or on any folder row.
 - **Drag files out** of Burrow into another app beside it. The other app reads the file straight from the NAS, with no download first. Hold any file or folder and drag it onto a folder or the path bar to move it.
 - **The phone's own files:** **This phone**, plus any memory card or USB drive, sits in the place menu at the top of Files next to Burrow. The first time, Android asks you to turn on **All files access** for Burrow in its settings. Then you can browse every folder, search by name, open, send to another app, rename, move, copy and delete. Android still keeps apps' private folders (`Android/data`) to the apps themselves.
 - **Pick several:** hold a file or folder to start picking, and tap to add more. The bar at the top sends, copies, moves or deletes them all. Dragging a picked item takes the others along.

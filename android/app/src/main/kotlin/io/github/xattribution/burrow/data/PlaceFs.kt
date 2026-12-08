@@ -157,7 +157,10 @@ class SmbFs(override val id: String, private val s: SmbSettings) : PlaceFs {
     private fun full(p: String): String = listOf(s.folder.trim('/', '\\'), p.trim('/')).filter { it.isNotEmpty() }.joinToString("/").replace('/', '\\')
 
     override suspend fun ls(path: String): Listing = withShare { d ->
-        val out = d.list(full(path)).filter { f ->
+        // Samba 4.23 hands a session the same listing again when a folder is reopened with
+        // smbj's default list access, so new files never show; plain read access lists afresh
+        val listed = d.openDirectory(full(path), EnumSet.of(AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null).use { it.list() }
+        val out = listed.filter { f ->
             val n = f.fileName
             val hidden = f.fileAttributes and (FileAttributes.FILE_ATTRIBUTE_HIDDEN.value or FileAttributes.FILE_ATTRIBUTE_SYSTEM.value) != 0L
             n != "." && n != ".." && !hidden && !n.startsWith(".burrow-") && !n.startsWith("~$")

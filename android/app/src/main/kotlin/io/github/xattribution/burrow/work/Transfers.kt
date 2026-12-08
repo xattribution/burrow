@@ -124,7 +124,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     val uri = Uri.parse(t.local_uri)
                     var size = t.size
                     if (size < 0) size = applicationContext.contentResolver.openInputStream(uri)?.use { it.skip(Long.MAX_VALUE) } ?: throw FileNotFoundException(t.name)
-                    runCatching { setForeground(info("Sending ${t.name}", t.remote_dir, 0, size)) }
+                    runCatching { setForeground(info("Sending ${t.name}", shownDir(t.remote_dir), 0, size)) }
                     var uploadId = t.upload_id
                     val done = g.connection.use {
                         Uploader(api).upload(
@@ -135,7 +135,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                             progress = { sent ->
                                 q.progress(sent, uploadId, now(), t.id)
                                 g.transfers.changed.value++
-                                setForegroundAsync(info("Sending ${t.name}", t.remote_dir, sent, size))
+                                setForegroundAsync(info("Sending ${t.name}", shownDir(t.remote_dir), sent, size))
                             },
                         )
                     }
@@ -248,6 +248,9 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 }
 
 /** A folder in a place, as one queue column: this phone's Burrow stays a plain path. */
+/** Where an upload is going, for people: a quick link's folder has no name of its own. */
+internal fun shownDir(dir: String) = if (dir.startsWith("@share/")) "QR link" else dir
+
 internal fun placed(place: String, path: String) = if (place == Place.HOME) path else "$place\u0000$path"
 
 internal fun unplace(s: String): Pair<String, String> {

@@ -372,6 +372,9 @@ func (a *App) remotePartsDir() (string, error) {
 // partDir is where an upload into dir keeps its partial file: next to where it
 // will land on this NAS, or in the state folder for a connected one.
 func (a *App) partDir(u *User, dir string) (string, error) {
+	if abs, ok, err := a.quickTarget(u, dir); ok {
+		return abs, err
+	}
 	if _, inner, ok := a.remoteOf(dir); ok {
 		rel := cleanRel(dir)
 		if !a.remotePathOK(inner) || !u.canReach(rel, permRead) {
