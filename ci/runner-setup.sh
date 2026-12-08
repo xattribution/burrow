@@ -42,7 +42,10 @@ import re, sys
 s = sys.stdin.read()
 st = [p for p, b in re.findall(r"<remotePackage path=\"(ndk;[0-9.]+)\"(.*?)</remotePackage>", s, re.S) if "channel-0" in b]
 print(max(st, key=lambda p: [int(x) for x in p.split(";")[1].split(".")]))')
-"$M" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" "emulator" "$NDK" > /dev/null
+# installed here rather than by the jobs: Gradle and the emulator action would each
+# download them, and two runners doing that at once into this one SDK corrupt it
+"$M" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" "build-tools;36.0.0" "emulator" \
+  "system-images;android-34;google_apis;x86_64" "$NDK" > /dev/null
 ln -sfn "$S/ndk/${NDK#ndk;}" "$S/ndk-latest"
 echo "SDK ready, $NDK"
 SDK
