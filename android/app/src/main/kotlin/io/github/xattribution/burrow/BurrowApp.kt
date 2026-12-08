@@ -8,6 +8,12 @@ import coil3.SingletonImageLoader
 import io.github.xattribution.burrow.data.KeyWrapper
 import io.github.xattribution.burrow.data.KeystoreWrapper
 import io.github.xattribution.burrow.data.PhoneAccess
+import io.github.xattribution.burrow.work.Problems
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 open class BurrowApp : Application(), SingletonImageLoader.Factory {
     lateinit var graph: AppGraph
@@ -15,10 +21,25 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        graph = AppGraph(this, ::keyWrapper, ::phoneAccess)
+        val problems = Problems(this).also { it.catchCrashes() }
+        graph = AppGraph(this, ::keyWrapper, ::phoneAccess, safeStart = problems.safeStart)
         graph.notifications.createChannels()
         graph.scheduler.reschedule()
-        Thread { tidyCache() }.start()
+        Thread {
+            tidyCache()
+            // uploads cut off by a crash or a reboot carry on from where they stopped
+            runCatching { if (graph.db.transferQueries.next().executeAsOneOrNull() != null) graph.transfers.kick() }
+        }.start()
+        reportProblems(problems)
+    }
+
+    /** Reads how the last runs ended and sends any reports to Burrow, off the main thread. */
+    open fun reportProblems(problems: Problems) {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { problems.collectExits() }
+            delay(5_000) // after the app's own first calls
+            if (graph.device.current != null) runCatching { problems.send(graph.connection) }
+        }
     }
 
     /** Files opened in other apps are kept a day; copies waiting to upload, a week. */

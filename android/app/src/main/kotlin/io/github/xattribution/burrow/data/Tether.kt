@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.tethersys_ffi.EventListener
 import uniffi.tethersys_ffi.FfiConfig
 import uniffi.tethersys_ffi.FfiEvent
@@ -35,8 +36,13 @@ class Tether(private val dir: File, private val name: () -> String, private val 
     /** How each bridge is reached right now (direct or relayed), by bridge id. */
     val links: StateFlow<Map<String, FfiLink>> = _links
 
-    /** False once the native library failed to load. */
+    /** False once the native library failed to load, or in a safe start. */
     val usable: Boolean get() = !broken
+
+    /** Leaves tethersys off for this run (a safe start after crashes at startup). */
+    fun disable() {
+        broken = true
+    }
 
     private val listener = object : EventListener {
         override fun onEvent(event: FfiEvent) {
@@ -54,7 +60,10 @@ class Tether(private val dir: File, private val name: () -> String, private val 
         return lock.withLock {
             node ?: try {
                 dir.mkdirs()
-                TethersysNode.start(FfiConfig(name(), dir.path, profile, null, null, false, null), listener).also { node = it }
+                // a start that hangs must not hold every later call behind this lock
+                withTimeoutOrNull(START_LIMIT) { TethersysNode.start(FfiConfig(name(), dir.path, profile, null, null, false, null), listener) }
+                    ?.also { node = it }
+                    ?: null.also { Log.w(TAG, "tethersys took too long to start; trying again next time") }
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 // UnsatisfiedLinkError and friends: no library for this phone
@@ -69,7 +78,7 @@ class Tether(private val dir: File, private val name: () -> String, private val 
     suspend fun knows(id: String): Boolean = node()?.peers()?.any { it.id == id } == true
 
     /** Pairs with a bridge using a one-use [invite] from its Burrow; returns the bridge id. */
-    suspend fun join(invite: String): String? = node()?.join(invite)?.id
+    suspend fun join(invite: String): String? = node()?.let { n -> withTimeoutOrNull(JOIN_LIMIT) { n.join(invite) }?.id }
 
     /** The local address that leads to bridge [id], or null when this phone isn't paired with it. */
     suspend fun base(id: String): String? {
@@ -77,7 +86,8 @@ class Tether(private val dir: File, private val name: () -> String, private val 
         val n = node() ?: return null
         if (n.peers().none { it.id == id }) return null
         val port = try {
-            n.forwardTcp(id).toInt()
+            // the bridge may be offline; the other addresses are tried meanwhile
+            withTimeoutOrNull(FORWARD_LIMIT) { n.forwardTcp(id).toInt() } ?: return null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             return null
@@ -105,5 +115,8 @@ class Tether(private val dir: File, private val name: () -> String, private val 
 
     companion object {
         const val TAG = "BurrowTether"
+        private const val START_LIMIT = 20_000L
+        private const val JOIN_LIMIT = 30_000L
+        private const val FORWARD_LIMIT = 10_000L
     }
 }

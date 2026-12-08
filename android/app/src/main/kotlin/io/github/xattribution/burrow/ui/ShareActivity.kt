@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -127,6 +129,14 @@ class ShareActivity : ComponentActivity() {
                     }
                 } else {
                     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    // the window is see-through: once the sheet has been up and is gone, close it,
+                    // whatever took it away, so nothing invisible is left over the screen
+                    LaunchedEffect(sheet) {
+                        var shown = false
+                        snapshotFlow { sheet.currentValue }.collect { v ->
+                            if (v != SheetValue.Hidden) shown = true else if (shown) finish()
+                        }
+                    }
                     ModalBottomSheet(onDismissRequest = { finish() }, sheetState = sheet) {
                         Column(
                             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding(),
@@ -335,8 +345,14 @@ class ShareActivity : ComponentActivity() {
             onPick = { dir ->
                 staging = true
                 scope.launch {
-                    queue(shared, dir)
-                    Toast.makeText(this@ShareActivity, "Sending to ${dir.ifEmpty { "Burrow" }}", Toast.LENGTH_SHORT).show()
+                    val msg = try {
+                        queue(shared, dir)
+                        "Sending to ${dir.ifEmpty { "Burrow" }}"
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        "Couldn't save it: ${friendly(e)}"
+                    }
+                    Toast.makeText(this@ShareActivity, msg, Toast.LENGTH_LONG).show()
                     onDone()
                 }
             },

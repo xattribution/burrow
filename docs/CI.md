@@ -7,6 +7,7 @@
 - **Pushes and tags** run on three self-hosted runners on Jared's desktop, in WSL Ubuntu (`kdesktop-1` to `kdesktop-3`, label `burrow`). The Android SDK, Rust, Go and Gradle caches stay on that machine, so a run skips most downloads. Three runners let the Go tests, the app tests and the emulator tests run at the same time.
 - **Pull requests** run on GitHub's own runners. The repository is public, so code from a fork never runs on the desktop.
 - Only `kdesktop-1` has the `emulator` label. Emulator runs use fixed ports, so they run one at a time.
+- On the desktop, jobs hand the native build (the bridge and the app's library) to each other in `~ghrunner/ci-artifacts/<run id>` instead of uploading it to GitHub and downloading it again, which took minutes. Folders older than two days are deleted. The Android test reports are uploaded only when a job fails.
 - Each runner has its own Samba folder and port for the SMB tests (`BURROW_SMB_DIR`, `BURROW_SMB_PORT` in the runner's `.env`).
 
 When the desktop is off, push and tag runs wait in the queue until it is back.

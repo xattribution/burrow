@@ -242,6 +242,11 @@ class BurrowApi(val channel: BurrowChannel) {
     suspend fun extendShare(id: String, until: Long): Share =
         send("PATCH", "/api/shares/$id", buildJsonObject { put("expires_at", until) }, Share.serializer())
 
+    /** Sends a problem report (a crash, a freeze) for this phone; Burrow keeps it for its admin. */
+    suspend fun sendReport(name: String, text: String, version: String) {
+        send("POST", "/api/device/report", buildJsonObject { put("name", name); put("text", text); put("version", version) }, ErrorBody.serializer())
+    }
+
     /** A quick link's files that have arrived. */
     suspend fun quickFiles(id: String): List<Entry> = get("/api/shares/$id/items", QuickFiles.serializer()).uploads
 

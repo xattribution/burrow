@@ -520,6 +520,15 @@ The QR code carries the home address (`lan_url`, or the address the browser used
 - **Builds.** `tether/Cargo.toml` pins the tethersys revision. `android/tether/build.sh` builds the app's library at that same revision (cargo-ndk: arm64-v8a and x86_64, size-optimized), plus a host copy for the JVM tests, and copies the Kotlin bindings, which are committed. CI checks that they match. Release APKs carry the arm64 library only, compressed (about 7 MB of the APK); phones with other ABIs install as before and simply don't use tethersys. The Docker image cross-compiles both programs on the build machine (Go with `GOARCH`, Rust with cargo-zigbuild to static musl), so the multi-arch build doesn't compile under emulation.
 - **Tests.** `tether_test.go` checks the bridged listener on its own (public routes only, no loopback trust, the device list) and, with `BURROW_TEST_TETHER_BIN`, the real bridge: turned on, an invite through the channel, `burrow-tether connect` joining it, the channel over the forward with the certificate pin, the phone removed and cut off, and turned off again. The app's `TetherTest` runs the real server and bridge with the app's own `Connection` and the native library through JNA. It joins in the background, reaches Burrow over the forward once the public address stops answering, and forgets the bridge when the phone is removed.
 
+## 16e. Crashes, freezes and getting going again (`android/.../work/Problems.kt`, `reports.go`)
+
+- A crash in Kotlin code is written to `files/problems` before the process dies. On Android 11 and later, the next start also reads Android's record of how recent runs ended (`ApplicationExitInfo`): freezes (ANRs, with every thread's stack), native crashes, kills for memory.
+- Reports go to Burrow (`POST /api/device/report`) once the phone reaches it, and are deleted on the phone. Burrow keeps the newest 100 per device in `<state>/reports/<device>/` and logs the first lines of each.
+- Two runs in a row that end badly within a minute of starting make the next run a safe start: tethersys stays off, so the rest of the app works while the report says what failed.
+- Every tethersys call has a time limit (start 20 s, join 30 s, forward 10 s). A bridge that never answers used to hold up every request until the app was killed.
+- An upload that still fails after its last retry is marked failed, so the uploads queued behind it go on. The queue starts again when the app starts, so uploads cut off by a crash or a reboot carry on.
+- The share popup's window is see-through. When its sheet is gone, for whatever reason, the window closes, so nothing invisible is left over the screen.
+
 ## 17. Roadmap
 
 1. The iPhone app on the shared core (iOS targets with CryptoKit and URLSession).

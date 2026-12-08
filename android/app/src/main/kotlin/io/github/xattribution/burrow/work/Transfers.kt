@@ -92,6 +92,10 @@ class Transfers(private val context: Context, private val db: () -> BurrowDb) {
 class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val g = context.graph
 
+    companion object {
+        const val MAX_TRIES = 8
+    }
+
     override suspend fun getForegroundInfo() = info("Sending to Burrow", "", 0, 0)
 
     private fun info(title: String, text: String, done: Long, total: Long) =
@@ -165,7 +169,11 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             } catch (e: Exception) {
                 // network trouble: leave it queued and try again later
                 g.transfers.changed.value++
-                return if (runAttemptCount < 8) Result.retry() else Result.failure()
+                if (runAttemptCount < MAX_TRIES) return Result.retry()
+                // still failing after every retry: give up on this one, so the ones
+                // queued behind it go on the next time the queue starts
+                q.finish("failed", "Couldn't send it after $MAX_TRIES tries: ${e.message ?: e.javaClass.simpleName}", t.done_bytes, now(), t.id)
+                return Result.failure()
             }
             g.transfers.changed.value++
         }

@@ -38,7 +38,15 @@ jobs:
           android/tether/build.sh
       - name: The committed bindings match the pinned revision
         run: git diff --exit-code android/app/src/main/kotlin/uniffi
+      # on the desktop every job runs on the same machine: hand the outputs over on disk
+      - name: Keep the outputs for the other jobs
+        if: runner.environment == 'self-hosted'
+        run: |
+          find "$HOME/ci-artifacts" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} + 2> /dev/null || true
+          D="$HOME/ci-artifacts/$GITHUB_RUN_ID" && mkdir -p "$D"
+          cp -a --parents tether/target/release/burrow-tether android/app/src/main/jniLibs android/tether/build/host "$D/"
       - uses: actions/upload-artifact@v4
+        if: runner.environment == 'github-hosted'
         with:
           name: native
           path: |
@@ -55,7 +63,11 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: "${{ runner.environment == 'github-hosted' }}" }
       - uses: actions/download-artifact@v4
+        if: runner.environment == 'github-hosted'
         with: { name: native }
+      - name: The native outputs, from the desktop's disk
+        if: runner.environment == 'self-hosted'
+        run: cp -a "$HOME/ci-artifacts/$GITHUB_RUN_ID/." .
       - run: chmod +x tether/target/release/burrow-tether
       - name: Test SMB server, for the connected-NAS tests
         run: |
@@ -82,6 +94,7 @@ jobs:
             type=semver,pattern={{version}}
             type=sha,format=short
       - uses: docker/build-push-action@v6
+        env: { DOCKER_BUILD_RECORD_UPLOAD: false }
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -97,7 +110,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: runner.environment == 'github-hosted'
         with: { name: native }
+      - name: The native outputs, from the desktop's disk
+        if: runner.environment == 'self-hosted'
+        run: cp -a "$HOME/ci-artifacts/$GITHUB_RUN_ID/." .
       - run: chmod +x tether/target/release/burrow-tether
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: "${{ runner.environment == 'github-hosted' }}" }
@@ -115,12 +132,13 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :shared:jvmTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - uses: actions/upload-artifact@v4
+        if: runner.environment == 'github-hosted'
         with:
           name: burrow-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure() || (always() && runner.environment == 'github-hosted')
         with:
           name: android-reports
           path: |
@@ -138,7 +156,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: runner.environment == 'github-hosted'
         with: { name: native }
+      - name: The native outputs, from the desktop's disk
+        if: runner.environment == 'self-hosted'
+        run: cp -a "$HOME/ci-artifacts/$GITHUB_RUN_ID/." .
       - run: chmod +x tether/target/release/burrow-tether
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: "${{ runner.environment == 'github-hosted' }}" }
@@ -181,7 +203,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: runner.environment == 'github-hosted'
         with: { name: native }
+      - name: The native outputs, from the desktop's disk
+        if: runner.environment == 'self-hosted'
+        run: cp -a "$HOME/ci-artifacts/$GITHUB_RUN_ID/." .
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4

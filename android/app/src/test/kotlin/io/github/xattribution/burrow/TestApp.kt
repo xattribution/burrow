@@ -17,6 +17,9 @@ class TestApp : BurrowApp() {
 
     override fun phoneAccess() = allFiles
 
+    /** Tests check problem reports themselves (ProblemsTest), not in the background of others. */
+    override fun reportProblems(problems: io.github.xattribution.burrow.work.Problems) {}
+
     override fun keyWrapper(alias: String) = object : KeyWrapper {
         override fun wrap(plain: ByteArray) = plain.reversedArray()
         override fun unwrap(sealed: ByteArray) = sealed.reversedArray()
