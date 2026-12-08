@@ -10,6 +10,7 @@ N=3 # runners, so the Go tests, the app tests and the emulator tests run side by
 GH="/mnt/c/Program Files/GitHub CLI/gh.exe"
 REPO=xattribution/burrow
 log() { printf '\n== %s\n' "$*"; }
+trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 
 log "Packages (Docker, Samba for the SMB tests, build tools)"
 export DEBIAN_FRONTEND=noninteractive
@@ -35,7 +36,12 @@ if [ ! -x "$S/cmdline-tools/latest/bin/sdkmanager" ]; then
 fi
 M="$S/cmdline-tools/latest/bin/sdkmanager"
 yes | "$M" --licenses > /dev/null || true
-NDK=$("$M" --list 2>/dev/null | grep -oE '^ *ndk;[0-9]+\.[0-9]+\.[0-9]+ ' | tr -d ' ' | sort -t';' -k2 -V | tail -1)
+# the newest stable NDK, from Google's package list (sdkmanager --list changed its format)
+NDK=$(curl -s https://dl.google.com/android/repository/repository2-3.xml | python3 -c '
+import re, sys
+s = sys.stdin.read()
+st = [p for p, b in re.findall(r"<remotePackage path=\"(ndk;[0-9.]+)\"(.*?)</remotePackage>", s, re.S) if "channel-0" in b]
+print(max(st, key=lambda p: [int(x) for x in p.split(";")[1].split(".")]))')
 "$M" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" "emulator" "$NDK" > /dev/null
 ln -sfn "$S/ndk/${NDK#ndk;}" "$S/ndk-latest"
 echo "SDK ready, $NDK"
