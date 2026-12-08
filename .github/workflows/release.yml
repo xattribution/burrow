@@ -7,12 +7,15 @@ on:
 permissions:
   contents: read
   packages: write
+# Pushes and tags run on the self-hosted runners on Jared's desktop (WSL; set up by
+# runner-setup.sh, see docs/CI.md), where the SDKs and build caches stay warm.
+# Pull requests run on GitHub's runners: a fork's code never runs on that machine.
 jobs:
   # tethersys, for Reach from anywhere: the bridge that runs next to Burrow, and
   # the app's library (Android ABIs, a host copy for the JVM tests, the Kotlin
   # bindings), all at the revision pinned in tether/Cargo.toml.
   native:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -20,6 +23,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-ndk }
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: |
             tether
@@ -45,24 +49,24 @@ jobs:
 
   test:
     needs: native
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
+        with: { go-version-file: go.mod, cache: "${{ runner.environment == 'github-hosted' }}" }
       - uses: actions/download-artifact@v4
         with: { name: native }
       - run: chmod +x tether/target/release/burrow-tether
       - name: Test SMB server, for the connected-NAS tests
         run: |
-          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q samba > /dev/null
-          sudo ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
+          command -v smbd > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q samba > /dev/null; }
+          sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - run: go vet ./... && go test ./...
         env: { BURROW_TEST_TETHER_BIN: '${{ github.workspace }}/tether/target/release/burrow-tether' }
   image:
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -89,23 +93,24 @@ jobs:
   # foldable and tablet sizes, lint, and a debug APK to try out.
   android:
     needs: native
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: native }
       - run: chmod +x tether/target/release/burrow-tether
       - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
+        with: { go-version-file: go.mod, cache: "${{ runner.environment == 'github-hosted' }}" }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
+        with: { cache-disabled: "${{ runner.environment == 'self-hosted' }}" }
       - name: Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
       - name: Test SMB server, for the app's SMB connections
         run: |
-          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q samba > /dev/null
-          sudo ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
+          command -v smbd > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q samba > /dev/null; }
+          sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: Test, lint and build
         working-directory: android
         run: ./gradlew --no-daemon :shared:jvmTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
@@ -129,21 +134,22 @@ jobs:
   # and the R8-shrunk release build paired and browsed through its own screens.
   android-device:
     needs: native
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow","emulator"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: native }
       - run: chmod +x tether/target/release/burrow-tether
       - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
+        with: { go-version-file: go.mod, cache: "${{ runner.environment == 'github-hosted' }}" }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { cache-read-only: true }
+        with: { cache-read-only: true, cache-disabled: "${{ runner.environment == 'self-hosted' }}" }
       - name: Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
       - name: Enable KVM
+        if: runner.environment == 'github-hosted' # the desktop's runner is in the kvm group
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -168,7 +174,7 @@ jobs:
   apk:
     needs: [test, android, android-device]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     environment: release
     permissions:
       contents: write
@@ -179,7 +185,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { cache-read-only: true }
+        with: { cache-read-only: true, cache-disabled: "${{ runner.environment == 'self-hosted' }}" }
       - name: Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
       - name: Signing key
