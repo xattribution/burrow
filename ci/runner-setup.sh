@@ -15,7 +15,7 @@ trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 log "Packages (Docker, Samba for the SMB tests, build tools)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q docker.io docker-buildx qemu-user-static binfmt-support samba git curl unzip zip jq \
+apt-get install -y -q docker.io docker-buildx qemu-user-static binfmt-support samba git gh curl unzip zip jq \
   build-essential pkg-config libssl-dev ca-certificates > /dev/null
 systemctl enable --now docker > /dev/null
 

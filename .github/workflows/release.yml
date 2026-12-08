@@ -242,6 +242,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CERT: ${{ steps.sig.outputs.cert }}
         run: |
+          command -v gh > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q gh > /dev/null; }
           V="$GITHUB_REF_NAME"
           cp android/app/build/outputs/apk/release/app-release.apk "burrow-$V.apk"
           sha256sum "burrow-$V.apk" > SHA256SUMS
