@@ -32,7 +32,7 @@ type Config struct {
 	TLSCert        string // certificate and key files; a self-signed pair is made if unset
 	TLSKey         string
 	PQOnly         bool          // refuse clients without hybrid post-quantum key exchange
-	DataDir        string        // read-only library root (e.g. the NAS mounted at /data)
+	DataDir        string        // library root (e.g. the NAS mounted at /data)
 	DropDir        string        // writable folder for file-drop uploads
 	StateDir       string        // database, thumbnails, secrets
 	ScanInterval   time.Duration // full rescan interval

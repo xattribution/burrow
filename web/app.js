@@ -894,7 +894,7 @@ function grantsEditor(grants) {
   const options = h('datalist', { id: 'folder-options' });
   let t = null;
   const suggest = q => folderSuggest(options, q);
-  const addRow = (g = { path: '', read: true, share: false }) => {
+  const addRow = (g = { path: '', read: true, write: true, share: false }) => {
     const path = h('input', { value: g.path, list: 'folder-options', class: 'mono', placeholder: 'Folder, e.g. DOCUMENTS/Taxes', 'aria-label': 'Folder', autocomplete: 'off', spellcheck: 'false',
       oninput: e => { clearTimeout(t); t = setTimeout(() => suggest(e.target.value.trim()), 150); }, onfocus: e => suggest(e.target.value.trim()) });
     const access = h('select', { 'aria-label': 'Access' }, ACCESS.map(([v, l]) => h('option', { value: v }, l)));

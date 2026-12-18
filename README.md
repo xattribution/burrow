@@ -228,17 +228,19 @@ The bridge keeps its identity in `state/tether`. The app shows how it's connecte
 
 Each release lists the APK's SHA-256 and the SHA-256 of the certificate it is signed with; every release uses the same certificate. To check by hand: `apksigner verify --print-certs burrow-v1.0.0.apk`.
 
-### Writable folders
+### Who can change files
 
-Burrow, the web UI and the phone app write only where both are true: the user has **View and edit** on the folder (**Users → Folder access**), and the folder is mounted writable into the container. Keep the library read-only and mount the folders you want writable on top of it:
+Burrow reads and writes your files as the account the container runs as (`user:` in the YAML, or `PUID` and `PGID` in `.env`, which the installer sets to the owner of the install). It can change whatever that account can change on the NAS itself. Admins can edit everywhere. Other users can edit the folders you give them **View and edit** on (**Users → Folder access**), which is what a new folder starts with.
+
+Deleted files move to a hidden `.burrow-trash` folder on the same mount and are removed after 30 days.
+
+To stop Burrow changing anything, mount the library read-only: add `LIBRARY_MODE=ro` to `.env`, or `:ro` to the `/data` line on TrueNAS. A folder mounted on top of it without `:ro` stays writable:
 
 ```yaml
 volumes:
   - /mnt/pool/files:/data:ro                  # the library, read-only
   - /mnt/pool/files/Photos:/data/Photos       # writable: phone backups land here
 ```
-
-The container's user needs write permission on that folder. Deleted files move to a hidden `.burrow-trash` folder on the same mount and are removed after 30 days.
 
 ## Connecting an LLM
 
@@ -298,7 +300,7 @@ Everything you'd normally change is set in the app. Environment variables cover 
 | `BURROW_PUBLIC_ADDR` | `:47824` | Public port: share links only (`off` to disable) |
 | `BURROW_TLS_CERT`, `BURROW_TLS_KEY` | unset | Certificate and key files; without them Burrow makes a self-signed pair in `state/tls` |
 | `BURROW_TLS_PQ_ONLY` | `false` | Refuse clients without hybrid post-quantum key exchange |
-| `BURROW_DATA` | `/data` | Library root; mount it read-only |
+| `BURROW_DATA` | `/data` | Library root |
 | `BURROW_DROP` | `/drop` | Writable folder for file-drop uploads |
 | `BURROW_STATE` | `/state` | Database and thumbnail cache |
 | `BURROW_SCAN_HOURS` | `6` | Full rescan interval; live updates cover the time between |
@@ -313,7 +315,7 @@ Folders named `.zfs`, `@eaDir`, `#recycle`, `.Trash-*`, `$RECYCLE.BIN` and a few
 
 - **Transport:** HTTPS only, TLS 1.3 only, hybrid post-quantum key exchange preferred, HSTS. Plain HTTP is answered with a redirect or an error and nothing else.
 - **Exposure:** the public port serves share links and nothing else unless you add the web UI or MCP to it.
-- **Files:** the library is mounted read-only, except folders you mount writable on purpose. Writing also needs an edit grant, and a user can't move or delete a folder holding something they may not change.
+- **Files:** Burrow changes files as the account its container runs as, so it can do what that account can do on the NAS. Writing also needs an edit grant, and a user can't move or delete a folder holding something they may not change. Mount the library with `:ro` and the kernel stops every write.
 - **Phones:** end-to-end encrypted inside HTTPS with post-quantum hybrid keys (ML-KEM-768 + X25519 + the QR code's secret), AES-256-GCM, one-time message numbers; no reusable credential is ever sent. See [How the phone connects](#how-the-phone-connects).
 - **Paths:** every path is checked against the enabled libraries and hidden names, must be spelled exactly as on disk (so case tricks don't work on case-insensitive datasets), and is opened without following symlinks, even one swapped in after the check.
 - **Permissions:** every request runs as a user and is checked against that user's folder grants. Share links run with their owner's share permission, so a recipient never sees more than the owner could share.

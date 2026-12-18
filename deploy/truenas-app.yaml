@@ -21,7 +21,6 @@ services:
       TZ: UTC
       BURROW_SCAN_HOURS: "6"
     volumes:
-      - /mnt/pool/files:/data:ro                # everything Burrow may index; read-only
-      # - /mnt/pool/files/Photos:/data/Photos   # optional: a folder phones and the web UI may write to
+      - /mnt/pool/files:/data                   # your files; add :ro to make them read-only
       - /mnt/pool/files/Drop:/drop              # where uploads land; inside the library makes them searchable
       - /mnt/pool/apps/burrow/state:/state      # database and thumbnails

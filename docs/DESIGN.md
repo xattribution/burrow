@@ -15,7 +15,7 @@ Burrow is a self-hosted file index and share-link server for a NAS. It is built 
 - MCP access, so LLM clients can search and share
 - speed and low overhead
 
-It takes ideas from copyparty and FileBrowser Quantum, and keeps the footprint small: one binary, one SQLite file, the library mounted read-only.
+It takes ideas from copyparty and FileBrowser Quantum, and keeps the footprint small: one binary, one SQLite file.
 
 ### Project conventions
 - **Docker:** quick start at the top of the README; required config is done in a first-launch screen inside the app; a high, uncommon port (**47823**); install under `~/<project>`, not `/opt`; single-line install, update and uninstall commands; backup and restore.
@@ -67,7 +67,7 @@ compose.yaml, install.sh, Dockerfile, .github/workflows/release.yml
 | **Go, not Rust** | The workload is disk-bound: walking ZFS metadata, SQLite queries, streaming files. Rust's speed edge wouldn't be visible. Go builds faster and has an excellent standard HTTP server and simple concurrency, which makes iterating faster. Rust would only save about 25 MB of RAM, which doesn't matter on a NAS. |
 | **SQLite through `modernc.org/sqlite` (pure Go, no cgo)** | It makes a static binary and a tiny container (34 MB image). WAL mode. One Go mutex serializes writers (`Store.wmu`) instead of retrying on SQLITE_BUSY. |
 | **FTS5 with the `trigram` tokenizer** on the full path | It gives substring search ("tax" matches "2024-taxes.pdf" and folder names) in milliseconds. Terms under 3 characters fall back to `LIKE`. |
-| **Library mounted read-only into the container** | The kernel guarantees Burrow can't modify or delete library files, whatever bugs it has. Only `/drop` (uploads), `/state` (database, thumbnails) and folders deliberately mounted writable on top of the library can change. |
+| **Library mounted read-write, as the files' owner** | The container runs as the account that owns the files, so Burrow can change exactly what that account can change on the NAS, and copying to it from a phone works with no extra setup. Read-only is one setting away (`LIBRARY_MODE=ro`, or `:ro` on the mount): then the kernel guarantees Burrow can't modify or delete library files, whatever bugs it has, and only `/drop`, `/state` and folders mounted writable on top can change. Read-only was the default through 1.3.2; it stopped people copying files in, with nothing on screen saying why. |
 | **Browsing reads the disk directly; search reads the index** | Folder listings are never stale. Search is instant. Browsing a folder also queues a quick rescan of it, so the index heals itself. |
 | **Vanilla JS UI, no framework or build step** | Small, fast and dependency-free. All app state is kept in the URL query (`?view=&path=&q=&sel=&share=&tab=…`), so the back button and links work. |
 | **Share links over HTTPS, not FTP** | FTP sends passwords in clear text, needs extra ports that reverse proxies can't pass, and needs client apps. An HTTPS link works in any browser. |
@@ -81,7 +81,7 @@ Environment variables cover plumbing only. Everything a user changes lives in th
 | `BURROW_PUBLIC_ADDR` | `:47824` | public port: share links only (`off` disables it) |
 | `BURROW_TLS_CERT`, `BURROW_TLS_KEY` | unset | certificate files, reloaded when they change; unset means a self-signed pair in `state/tls` |
 | `BURROW_TLS_PQ_ONLY` | `false` | refuse clients without hybrid post-quantum key exchange |
-| `BURROW_DATA` | `/data` | library root (read-only mount) |
+| `BURROW_DATA` | `/data` | library root |
 | `BURROW_DROP` | `/drop` | writable upload folder |
 | `BURROW_STATE` | `/state` | database and thumbnail cache |
 | `BURROW_SCAN_HOURS` | `6` | full rescan interval |

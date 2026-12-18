@@ -1,11 +1,6 @@
 # Generic Docker host. install.sh writes a .env next to this file and replaces this
 # file on `update`. Put your own changes in compose.override.yaml next to it instead:
-# Docker Compose merges it in, and updates never touch it. For example, a folder that
-# phones and the web UI may write to:
-#   services:
-#     burrow:
-#       volumes:
-#         - /path/to/your/files/Photos:/data/Photos
+# Docker Compose merges it in, and updates never touch it.
 services:
   burrow:
     image: ghcr.io/xattribution/burrow:${BURROW_TAG:-latest}   # install.sh update <version> pins one
@@ -18,6 +13,6 @@ services:
     environment:
       TZ: ${TZ:-UTC}
     volumes:
-      - ${LIBRARY:?set LIBRARY in .env}:/data:ro   # everything Burrow may index; read-only
+      - ${LIBRARY:?set LIBRARY in .env}:/data:${LIBRARY_MODE:-rw}   # your files; LIBRARY_MODE=ro in .env makes them read-only
       - ${DROP:-./drop}:/drop                      # where file-drop uploads land
       - ./state:/state                             # database, thumbnails

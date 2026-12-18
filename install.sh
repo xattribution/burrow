@@ -35,7 +35,7 @@ case "$cmd" in
   install)
     need_root
     LIB="${2:-}"
-    [ -n "$LIB" ] && [ -d "$LIB" ] || { echo "Usage: install /path/to/library   (the folder Burrow may index, mounted read-only)"; exit 1; }
+    [ -n "$LIB" ] && [ -d "$LIB" ] || { echo "Usage: install /path/to/library   (the folder with your files)"; exit 1; }
     command -v docker >/dev/null || { echo "Docker is not installed."; exit 1; }
     mkdir -p "$DIR/state" "$DIR/drop" "$DIR/backups"
     curl -fsSL "$REPO_RAW/compose.yaml" -o "$DIR/compose.yaml"
