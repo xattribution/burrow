@@ -44,6 +44,9 @@ class DragDrop(
         private set
     var hint by mutableStateOf<String?>(null)
         private set
+    /** The hint says why a drop here won't work, instead of what it will do. */
+    var denied by mutableStateOf(false)
+        private set
     /** The item being dragged, dimmed in the list. */
     var lifted by mutableStateOf<String?>(null)
         private set
@@ -63,13 +66,23 @@ class DragDrop(
         return DragAndDropTransferData(clip, localState = Dragged(place, group), flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ)
     }
 
-    /** A drop target for [dir]; with [enabled] false it only notices the drag end. */
-    fun target(dir: String, enabled: Boolean = true): DragAndDropTarget = object : DragAndDropTarget {
+    /** A drop target for [dir]. With [enabled] false nothing can land here, and [why] says so while a drag is over it. */
+    fun target(dir: String, enabled: Boolean = true, why: String? = null): DragAndDropTarget = object : DragAndDropTarget {
         override fun onEntered(event: DragAndDropEvent) {
-            if (!enabled) return
+            if (!enabled) {
+                // a drag that started in this very folder isn't trying to land here
+                val m = moving(event)
+                if (why != null && !(m != null && m.place == place && m.entries.all { it.path.substringBeforeLast('/', "") == dir })) {
+                    over = null
+                    hint = why
+                    denied = true
+                }
+                return
+            }
             val m = moving(event)
             if (m != null && m.place == place && m.entries.none { canMove(it.path, dir, rootWritable) }) return
             over = dir
+            denied = false
             val verb = when {
                 m == null -> "Upload to "
                 m.place == place -> "Move to "
@@ -79,7 +92,7 @@ class DragDrop(
         }
 
         override fun onExited(event: DragAndDropEvent) {
-            if (over == dir) clear()
+            if (over == dir || (!enabled && denied)) clear()
         }
 
         override fun onEnded(event: DragAndDropEvent) {
@@ -96,6 +109,7 @@ class DragDrop(
     private fun clear() {
         over = null
         hint = null
+        denied = false
     }
 
     private fun moving(event: DragAndDropEvent) = event.toAndroidDragEvent().localState as? Dragged
@@ -114,7 +128,11 @@ class DragDrop(
             val movable = m.entries.filter { canMove(it.path, dir, rootWritable) }
             if (movable.isEmpty()) return false
             vm.picked.value = emptySet()
-            vm.act(done = "Moved $what to $where") { fs -> movable.forEach { fs.move(it.path, if (dir.isEmpty()) it.name else "$dir/${it.name}") } }
+            vm.act(done = "Moved $what to $where") { fs ->
+                movable.forEach { fs.move(it.path, if (dir.isEmpty()) it.name else "$dir/${it.name}") }
+                // the same place may be open in the other pane, at either end of the move
+                movable.map { it.path.substringBeforeLast('/', "") }.plus(dir).distinct().forEach { ctx.graph.transfers.landed.tryEmit(place to it) }
+            }
             return true
         }
         val de = event.toAndroidDragEvent()

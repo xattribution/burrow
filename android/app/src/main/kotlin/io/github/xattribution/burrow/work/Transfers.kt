@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.work.BackoffPolicy
+import java.util.concurrent.TimeUnit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -26,6 +28,7 @@ import io.github.xattribution.burrow.graph
 import kotlinx.coroutines.runBlocking
 import okio.ForwardingSource
 import okio.Source
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import okio.buffer
 import okio.sink
@@ -37,6 +40,12 @@ import java.io.FileNotFoundException
 class Transfers(private val context: Context, private val db: () -> BurrowDb) {
     /** Bumped whenever the queue changes, so screens can refresh. */
     val changed = MutableStateFlow(0L)
+
+    /** Something arrived in (place, folder), or left it: the pane showing that folder reloads. */
+    val landed = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 32)
+
+    /** A transfer that didn't make it, in words for the person: shown as soon as it happens. */
+    val failed = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     fun upload(uri: Uri, dir: String, name: String? = null, place: String = Place.HOME) {
         val remoteDir = placed(place, dir)
@@ -84,7 +93,11 @@ class Transfers(private val context: Context, private val db: () -> BurrowDb) {
         changed.value++
         WorkManager.getInstance(context).enqueueUniqueWork(
             "transfers", ExistingWorkPolicy.APPEND_OR_REPLACE,
-            OneTimeWorkRequestBuilder<TransferWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build(),
+            OneTimeWorkRequestBuilder<TransferWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                // a dropped connection is tried again soon, not after minutes of doubling waits
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
+                .build(),
         )
     }
 }
@@ -94,6 +107,26 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         const val MAX_TRIES = 8
+
+        /** A connection that dropped or can't be made right now, as opposed to an answer of "no". */
+        fun retryable(e: Throwable): Boolean {
+            var c: Throwable? = e
+            repeat(6) {
+                when (c) {
+                    null -> return false
+                    is io.github.xattribution.burrow.core.UnreachableException, is java.net.SocketException, is java.net.SocketTimeoutException, is java.net.UnknownHostException,
+                    is javax.net.ssl.SSLException, is java.io.InterruptedIOException, is java.io.EOFException, is com.hierynomus.protocol.transport.TransportException -> return true
+                    is com.hierynomus.mssmb2.SMBApiException -> return false
+                }
+                c = c?.cause
+            }
+            return false
+        }
+
+        fun whyOf(e: Throwable): String = when (e) {
+            is com.hierynomus.mssmb2.SMBApiException -> io.github.xattribution.burrow.data.SmbFs.smbMessage(e)
+            else -> e.message ?: e.javaClass.simpleName
+        }
     }
 
     override suspend fun getForegroundInfo() = info("Sending to Burrow", "", 0, 0)
@@ -107,11 +140,21 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         while (true) {
             val t = q.next().executeAsOneOrNull() ?: break
             val now = { System.currentTimeMillis() / 1000 }
+            val (place, dir) = unplace(t.remote_dir)
+            // marks it failed, tells the person now, and lets the queue go on to the next one
+            val fail = { why: String ->
+                q.finish("failed", why, t.done_bytes, now(), t.id)
+                val verb = when (t.direction) { "copy" -> "copy"; "move" -> "move"; "up" -> "send"; else -> "save" }
+                val text = "Couldn't $verb ${t.name}: ${why.trimEnd('.')}"
+                // on screen it's said there; with the app put away, a notification says it
+                if (g.transfers.failed.subscriptionCount.value > 0) g.transfers.failed.tryEmit(text)
+                else g.notifications.alert(Notifications.ID_TRANSFER_FAILED, "A file didn't make it", text)
+            }
             try {
-                val (place, dir) = unplace(t.remote_dir)
                 if (t.direction == "copy" || t.direction == "move") {
                     copyAcross(t.id, t.name, t.local_uri, t.remote_dir, t.direction == "move")
                     q.finish("done", "${g.places.get(place)?.name ?: "Burrow"}/" + listOf(dir, t.name).filter { it.isNotEmpty() }.joinToString("/"), t.done_bytes, now(), t.id)
+                    if (t.direction == "move") unplace(t.local_uri).let { (sp, spath) -> g.transfers.landed.tryEmit(sp to spath.substringBeforeLast('/', "")) }
                 } else if (t.direction == "up" && place != Place.HOME) {
                     val uri = Uri.parse(t.local_uri)
                     var size = t.size
@@ -156,26 +199,26 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     q.finish("done", saved, t.size, now(), t.id)
                 }
             } catch (e: NotPairedException) {
-                q.finish("failed", "This phone was removed from Burrow.", t.done_bytes, now(), t.id)
+                fail("This phone was removed from Burrow.")
                 return Result.failure()
             } catch (e: ApiException) {
-                q.finish("failed", e.message.orEmpty(), t.done_bytes, now(), t.id)
+                fail(if (e.status == 403 && e.message.orEmpty().contains("read-only")) "that folder on the NAS is read-only" else e.message.orEmpty())
             } catch (e: FileNotFoundException) {
-                q.finish("failed", "The file on the phone is gone.", t.done_bytes, now(), t.id)
+                fail("The file on the phone is gone.")
             } catch (e: SecurityException) {
-                q.finish("failed", "Burrow can't read that file any more.", t.done_bytes, now(), t.id)
+                fail("Burrow can't read that file any more.")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // network trouble: leave it queued and try again later
                 g.transfers.changed.value++
-                if (runAttemptCount < MAX_TRIES) return Result.retry()
-                // still failing after every retry: give up on this one, so the ones
-                // queued behind it go on the next time the queue starts
-                q.finish("failed", "Couldn't send it after $MAX_TRIES tries: ${e.message ?: e.javaClass.simpleName}", t.done_bytes, now(), t.id)
-                return Result.failure()
+                // only a lost connection is worth waiting for; anything else (no permission,
+                // a full disk, a name the place won't take) fails the same way every time,
+                // and waiting on it would hold up everything queued behind it
+                if (retryable(e) && runAttemptCount < MAX_TRIES) return Result.retry()
+                fail(if (retryable(e)) "no connection after $MAX_TRIES tries" else whyOf(e))
             }
             g.transfers.changed.value++
+            g.transfers.landed.tryEmit(place to dir)
         }
         return Result.success()
     }

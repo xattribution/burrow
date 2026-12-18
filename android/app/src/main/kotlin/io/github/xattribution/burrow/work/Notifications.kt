@@ -59,5 +59,6 @@ class Notifications(private val context: Context) {
         const val ID_TRANSFER = 2
         const val ID_REMOVED = 3
         const val ID_SYNC_PROBLEM = 4
+        const val ID_TRANSFER_FAILED = 5
     }
 }

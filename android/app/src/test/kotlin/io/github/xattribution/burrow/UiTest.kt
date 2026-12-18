@@ -230,8 +230,7 @@ class UiTest {
         File(top, "Download/.pending").writeText("hidden")
         app.allFiles = false
         try {
-            compose.onNodeWithContentDescription("More").performClick()
-            compose.onNodeWithText("Show another place beside").performClick()
+            compose.onNodeWithContentDescription("Show another place beside").performClick()
             waitFor("Burrow needs access to all files")
             shot("unfolded-phone-access")
 
@@ -267,6 +266,64 @@ class UiTest {
         } finally {
             File(server.lib, "DOCS/report.pdf").delete()
             File(server.lib, "DOCS/trip.txt").delete()
+            File(top, "Download").deleteRecursively()
+            app.allFiles = false
+        }
+    }
+
+    /**
+     * Unfolded: with nothing open the list has the whole width. The second place is
+     * one tap and is remembered; a file opens over both panes and Back returns to them.
+     */
+    @Test
+    fun unfoldedSplitIsRememberedAndFilesOpenOverIt() {
+        val sc = pairAt(UNFOLDED)
+        assertTrue("no empty second pane", compose.onAllNodesWithText("Nothing selected").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithContentDescription("Show another place beside").performClick()
+        waitFor("This phone")
+        compose.onNodeWithText("DOCS").performClick()
+        waitFor("recipes.md")
+        shot("unfolded-split")
+        compose.onNodeWithText("recipes.md").performClick()
+        waitFor("Pancakes")
+        assertTrue("the file covers both panes", compose.onAllNodesWithText("notes.txt").fetchSemanticsNodes().isEmpty())
+        shot("unfolded-split-file")
+        compose.onNodeWithContentDescription("Close").performClick()
+        waitFor("notes.txt")
+        assertTrue("the second place is as it was", compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
+
+        // closing and reopening the app keeps the split
+        sc.recreate()
+        waitFor("This phone")
+        compose.onNodeWithContentDescription("Close the second place").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /**
+     * A folder Burrow can't write to shows a lock, and a copy sent there fails at
+     * once with the reason on screen, instead of retrying out of sight.
+     */
+    @Test
+    fun aCopyThatCantLandSaysWhy() {
+        val locked = File(server.lib, "DOCS/Locked").apply { mkdirs(); setWritable(false) }
+        val app = ApplicationProvider.getApplicationContext<TestApp>()
+        val top = android.os.Environment.getExternalStorageDirectory()
+        File(top, "Download/trip.txt").apply { parentFile!!.mkdirs(); writeText("tickets") }
+        app.allFiles = true
+        try {
+            pairAt(PHONE)
+            compose.onNodeWithText("DOCS").performClick()
+            waitFor("Locked")
+            compose.onNodeWithText("Locked").performClick()
+            compose.waitUntil(30_000) { compose.onAllNodesWithContentDescription("Read-only").fetchSemanticsNodes().isNotEmpty() }
+            shot("phone-read-only")
+            app.graph.transfers.copy(io.github.xattribution.burrow.data.Place.PHONE, io.github.xattribution.burrow.core.Entry(path = "Download/trip.txt", name = "trip.txt", size = 7), io.github.xattribution.burrow.data.Place.HOME, "DOCS/Locked", move = false)
+            runBlocking { androidx.work.testing.TestListenableWorkerBuilder<io.github.xattribution.burrow.work.TransferWorker>(app).build().doWork() }
+            waitFor("Couldn't copy trip.txt: that folder on the NAS is read-only")
+            assertTrue(locked.list().isNullOrEmpty())
+        } finally {
+            locked.setWritable(true)
+            locked.deleteRecursively()
             File(top, "Download").deleteRecursively()
             app.allFiles = false
         }

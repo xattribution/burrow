@@ -98,6 +98,7 @@ import io.github.xattribution.burrow.data.BurrowFs
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.RemoteFileProvider
 import io.github.xattribution.burrow.core.Entry
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import io.github.xattribution.burrow.media.FileImageFetcher
@@ -123,6 +124,8 @@ fun DetailPane(
     path: String,
     place: String = Place.HOME,
     showBack: Boolean,
+    /** Beside the list, closing is an X; over it, a back arrow. */
+    closeIcon: Boolean = false,
     onBack: () -> Unit,
     onChanged: () -> Unit,
     onOpenFolder: (String) -> Unit,
@@ -158,7 +161,7 @@ fun DetailPane(
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { if (showBack) IconButton(onClick = onBack) { if (closeIcon) Icon(Icons.Outlined.Close, "Close") else Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     if (i != null) {
