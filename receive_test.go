@@ -180,6 +180,14 @@ func TestReceiveOnOwnServer(t *testing.T) {
 		t.Fatal("the same transfer is listed twice")
 	}
 
+	// what was thrown away comes again when it is sent again
+	if err := os.RemoveAll(filepath.Join(dir, "Trip (2)")); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = sendAll(t, code, src); err != nil || s.Progress().Before != 0 {
+		t.Fatalf("%v %+v", err, s.Progress())
+	}
+
 	// turned off
 	e.do("PATCH", "/api/shares/"+sh.ID, map[string]any{"revoked": true}, 200)
 	var fa *send.Fatal
@@ -560,4 +568,83 @@ func (c *acct) isTunneled() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.tu
 
 func pinnedAny() *http.Transport {
 	return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+}
+
+func TestAppSendsAndReceives(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a, b := newDevice(t, srv, "Desk", "mac", true), newDevice(t, srv, "Laptop", "windows", true)
+	a.signIn(srv, "ann@example.test")
+	a.ready()
+	a.do("POST", "/api/app/folders", map[string]string{"path": filepath.Dir(a.write("In/x", "x"))}, 200, nil)
+	for end := time.Now().Add(20 * time.Second); !a.n.a.acct.isTunneled(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no tunnel")
+		}
+	}
+	var sh Share
+	a.do("POST", "/api/peer/this/api/shares", map[string]any{"mode": "receive", "path": "In"}, 200, &sh)
+	src := things(t, 30, 3<<20)
+
+	// b isn't on any account; anyone with the app can send
+	b.do("POST", "/api/app/sends", map[string]any{"code": "BS-1", "paths": []string{src}}, 400, nil)
+	b.do("POST", "/api/app/sends", map[string]any{"code": sh.Code, "paths": []string{}}, 400, nil)
+	b.do("POST", "/api/app/sends", map[string]any{"code": sh.Code, "paths": []string{"x"}}, 400, nil)
+	b.do("POST", "/api/app/sends", map[string]any{"code": sh.Code, "paths": []string{src + "x"}}, 400, nil)
+	var v sendView
+	b.do("POST", "/api/app/sends", map[string]any{"code": sh.URL, "paths": []string{src}}, 200, &v)
+	if v.Names[0] != "Trip" || v.Who != "Laptop" {
+		t.Fatalf("%+v", v)
+	}
+	ended := func() sendView {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var l struct{ Sends []sendView }
+			if b.do("GET", "/api/app/sends", nil, 200, &l); len(l.Sends) == 1 && l.Sends[0].Ended > 0 {
+				return l.Sends[0]
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%+v", l)
+			}
+		}
+	}
+	if x := ended(); x.Phase != send.Done || x.FilesDone != 31 || x.Error != "" {
+		t.Fatalf("%+v", x)
+	}
+	sameTree(t, src, filepath.Join(a.dir, "In", "Trip"))
+	var l struct {
+		Receives []struct {
+			Device string
+			receiveView
+		}
+		Missing []string
+	}
+	a.do("GET", "/api/app/receives", nil, 200, &l)
+	if len(l.Receives) != 1 || l.Receives[0].Device != a.id() || l.Receives[0].Transfers[0].State != "done" || l.Receives[0].Transfers[0].Who != "Laptop" {
+		t.Fatalf("%+v", l)
+	}
+	a.do("POST", "/api/app/show", map[string]string{"receive": "nope"}, 404, nil)
+
+	// what wasn't finished goes on after a restart
+	if err := os.WriteFile(filepath.Join(src, "new"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.s.sends.mu.Lock()
+	b.s.sends.all[0].Ended = 0
+	b.s.saveSendsLocked()
+	b.s.sends.mu.Unlock()
+	b.s.sends.all, b.s.sends.seen = nil, false
+	b.s.goOn()
+	if x := ended(); x.Phase != send.Done || x.FilesDone != 32 {
+		t.Fatalf("%+v", x)
+	}
+	b.do("POST", "/api/app/sends/"+v.ID, map[string]string{"action": "pause"}, 409, nil)
+	b.do("POST", "/api/app/sends/"+v.ID, map[string]string{"action": "forget"}, 200, nil)
+	b.do("POST", "/api/app/sends/"+v.ID, map[string]string{"action": "forget"}, 404, nil)
+
+	var br struct{ Files []struct{ Name, Path string } }
+	b.do("GET", "/api/app/browse?files=1&path="+url.QueryEscape(src), nil, 200, &br)
+	if len(br.Files) != 2 || br.Files[0].Name != "new" {
+		t.Fatalf("%+v", br)
+	}
+	b.s.stopSends()
 }

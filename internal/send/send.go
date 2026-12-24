@@ -80,6 +80,7 @@ type Sender struct {
 	why     string
 	here    bool // paused by the person who sends
 	there   bool // or the one who receives
+	over    bool // Stop was called
 	halt    context.CancelFunc
 	open    context.Context // of the requests under way; ends when paused
 	marks   []mark
@@ -185,6 +186,9 @@ func (s *Sender) Run(ctx context.Context) error {
 	defer awake.Keep("Files are being sent")()
 	ctx, stop := context.WithCancelCause(ctx)
 	s.mu.Lock()
+	if s.over {
+		stop(ErrStopped)
+	}
 	s.stop = stop
 	s.open, s.halt = context.WithCancel(ctx)
 	s.mu.Unlock()
@@ -208,7 +212,7 @@ func (s *Sender) Run(ctx context.Context) error {
 func (s *Sender) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stop != nil {
+	if s.over = true; s.stop != nil {
 		s.stop(ErrStopped)
 	}
 }
@@ -305,6 +309,9 @@ func (s *Sender) run(ctx context.Context) error {
 		return err
 	}
 	s.set(func(p *Progress) { p.Phase, p.To, p.Note = Looking, s.c.info.Name, s.c.info.Note })
+	if err := s.keep(ctx, s.beat); err != nil { // first of all, so the other side knows this is a new start
+		return err
+	}
 	var side sync.WaitGroup
 	sctx, end := context.WithCancel(ctx)
 	defer side.Wait()

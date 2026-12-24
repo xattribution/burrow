@@ -237,6 +237,7 @@ func appMain(args []string) error {
 			n.a.acct.changed()
 		}()
 	}
+	s.goOn()
 	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 	log.Printf("%s %s: app on http://%s", product.Name, version, run.Addr)
 	if shell {
@@ -270,6 +271,7 @@ func appMain(args []string) error {
 	case <-ctx.Done():
 	case err = <-errc:
 	}
+	s.stopSends()
 	if s.drive != nil {
 		s.drive.Stop()
 	}

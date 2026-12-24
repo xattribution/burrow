@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/account"
@@ -67,6 +68,8 @@ type appServer struct {
 	open   func(url string) // the system browser
 	shell  *shellLink       // the desktop shell, when it started this Burrow
 	saves  saves
+	sends  sends
+	quit   atomic.Bool // the app is ending
 }
 
 func (s *appServer) routes() http.Handler {
@@ -125,6 +128,10 @@ func (s *appServer) routes() http.Handler {
 		"POST /api/app/save":               s.save,
 		"POST /api/app/show":               s.show,
 		"GET /api/app/search":              s.search,
+		"GET /api/app/receives":            s.receives,
+		"GET /api/app/sends":               s.listSends,
+		"POST /api/app/sends":              s.startSend,
+		"POST /api/app/sends/{id}":         s.changeSend,
 		"POST /api/app/signout":            func(w http.ResponseWriter, r *http.Request) { s.signout(w, r) },
 		"/api/peer/{device}/api/{rest...}": s.peerProxy,
 		"GET /api/tokens":                  a.apiTokens,
@@ -709,8 +716,19 @@ func (s *appServer) browse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dirs := []place{}
+	type file struct {
+		place
+		Size int64 `json:"size"`
+	}
+	files := []file{} // only when choosing what to send
 	for _, d := range des {
-		if strings.HasPrefix(d.Name(), ".") || s.a.idx.excluded(d.Name()) || !d.IsDir() || hiddenDir(d) {
+		if strings.HasPrefix(d.Name(), ".") || s.a.idx.excluded(d.Name()) || hiddenDir(d) {
+			continue
+		}
+		if !d.IsDir() {
+			if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() && r.URL.Query().Get("files") == "1" {
+				files = append(files, file{place{d.Name(), filepath.Join(p, d.Name())}, fi.Size()})
+			}
 			continue
 		}
 		dirs = append(dirs, place{d.Name(), filepath.Join(p, d.Name())})
@@ -720,7 +738,12 @@ func (s *appServer) browse(w http.ResponseWriter, r *http.Request) {
 	if parent == p {
 		parent = ""
 	}
-	writeJSON(w, map[string]any{"path": p, "parent": parent, "places": places(home), "dirs": dirs})
+	out := map[string]any{"path": p, "parent": parent, "places": places(home), "dirs": dirs}
+	if r.URL.Query().Get("files") == "1" {
+		sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name) })
+		out["files"] = files
+	}
+	writeJSON(w, out)
 }
 
 // places are the folders people usually mean, then the drives.

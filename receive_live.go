@@ -6,11 +6,15 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -187,6 +191,7 @@ func (x *rxLink) beat(r *http.Request) (any, error) {
 	l := &x.a.rx.live
 	l.mu.Lock()
 	t := x.a.transfer(x.s.ID, x.t)
+	anew := in.State == receive.Looking && (t == nil || t.State == receive.Done)
 	if t == nil {
 		var n int
 		_ = x.a.st.db.QueryRow(`SELECT count(*) FROM receive_transfers WHERE share_id=?`, x.s.ID).Scan(&n)
@@ -221,10 +226,49 @@ func (x *rxLink) beat(r *http.Request) (any, error) {
 	if is != was {
 		x.a.acct.said()
 	}
+	if anew {
+		x.lookAgain()
+	}
 	if hold == stopped {
 		return nil, errRxStopped
 	}
 	return receive.BeatOut{Paused: hold == paused}, nil
+}
+
+// lookAgain forgets files that arrived and aren't there any more, so that they can be sent
+// again. Not while a transfer is unfinished: then the person who receives is putting
+// away what is there already, and it shouldn't come a second time.
+func (x *rxLink) lookAgain() {
+	var open int
+	if x.a.st.db.QueryRow(`SELECT count(*) FROM receive_transfers WHERE share_id=? AND id<>? AND state<>?`, x.s.ID, x.t, receive.Done).Scan(&open) != nil || open > 0 {
+		return
+	}
+	abs, _, err := x.a.writableDir(x.u, x.s.Path)
+	if err != nil {
+		return
+	}
+	rows, err := x.a.st.db.Query(`SELECT id,target FROM receive_files WHERE share_id=? AND done=1`, x.s.ID)
+	if err != nil {
+		return
+	}
+	var gone []int64
+	for rows.Next() {
+		var id int64
+		var target string
+		_ = rows.Scan(&id, &target)
+		if _, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(target))); errors.Is(err, fs.ErrNotExist) {
+			gone = append(gone, id)
+		}
+	}
+	rows.Close()
+	_ = x.a.st.tx(func(tx *sql.Tx) error {
+		for _, id := range gone {
+			if _, err := tx.Exec(`DELETE FROM receive_files WHERE id=?`, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // watchReceives keeps this computer awake while something comes in.
@@ -372,10 +416,18 @@ type receiveView struct {
 
 // apiReceives lists the codes made on this device, newest first, with what came in.
 func (a *App) apiReceives(w http.ResponseWriter, r *http.Request) {
-	all, err := a.listShares(r, userOf(r), "", false)
+	out, err := a.receiveList(r)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
+	}
+	writeJSON(w, map[string]any{"receives": out})
+}
+
+func (a *App) receiveList(r *http.Request) ([]receiveView, error) {
+	all, err := a.listShares(r, userOf(r), "", false)
+	if err != nil {
+		return nil, err
 	}
 	out := []receiveView{}
 	for _, s := range all {
@@ -385,8 +437,7 @@ func (a *App) apiReceives(w http.ResponseWriter, r *http.Request) {
 		v := receiveView{Share: s, Transfers: []transfer{}}
 		rows, err := a.st.db.Query(`SELECT `+transferCols+` FROM receive_transfers WHERE share_id=? ORDER BY started DESC, id`, s.ID)
 		if err != nil {
-			httpErr(w, 500, err.Error())
-			return
+			return nil, err
 		}
 		var ts []*transfer
 		for rows.Next() {
@@ -405,7 +456,7 @@ func (a *App) apiReceives(w http.ResponseWriter, r *http.Request) {
 		a.rx.live.mu.Unlock()
 		out = append(out, v)
 	}
-	writeJSON(w, map[string]any{"receives": out})
+	return out, nil
 }
 
 // apiTransfer: pause, resume, stop or forget one.
