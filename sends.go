@@ -504,6 +504,7 @@ func (a *App) heldSpace(dir, except string) int64 {
 		}
 	}
 	a.rx.live.mu.Unlock()
+	a.copying.Range(func(r, _ any) bool { need[r.(*copyRun).room] += r.(*copyRun).left(); return true })
 	_, total, _ := freeSpace(dir)
 	var held int64
 	for root, n := range need {

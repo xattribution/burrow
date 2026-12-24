@@ -35,7 +35,7 @@ const (
 
 var (
 	copyStall    = time.Minute // a device that went to sleep in the middle doesn't say so
-	copyPatience = 24 * time.Hour
+	copyPatience = uploadKeep  // as long as the part over there is kept
 
 	errCopyChanged = errors.New("it was changed while it was being copied")
 	errCopyPlace   = errors.New("choose a folder to copy into")
@@ -584,9 +584,10 @@ type copyRun struct {
 	j        *job
 	ctx      context.Context
 	src, dst copySide
-	row      int // failures since the last file that arrived
+	row      int    // failures since the last file that arrived
+	room     string // the folder here in which there is room for all of it, see heldSpace
 
-	// of a copy that goes on after a restart
+	// of a copy that goes on, after a restart or with a folder that is there already
 	resumed bool
 	last    string // the file it was at
 	mark    upMark
@@ -659,8 +660,9 @@ func (c *acct) copySide(p copyPlace, away func(string)) (copySide, error) {
 }
 
 // startCopy checks what can be checked at once and leaves the rest to a job. to is the new
-// file or folder itself.
-func (c *acct) startCopy(ctx context.Context, from, to copyPlace) (string, error) {
+// file or folder itself. With more, a folder that is there already gets what it lacks;
+// nothing in it is replaced.
+func (c *acct) startCopy(ctx context.Context, from, to copyPlace, more bool) (string, error) {
 	for _, p := range []*copyPlace{&from, &to} {
 		if p.Path = cleanRel(p.Path); p.Device == "this" || p.Device == c.myID() {
 			p.Device = ""
@@ -689,7 +691,15 @@ func (c *acct) startCopy(ctx context.Context, from, to copyPlace) (string, error
 			return
 		}
 		dir, name := path.Split(to.Path)
-		return fi, r.dst.room(ctx, strings.TrimSuffix(dir, "/"), name)
+		err = r.dst.room(ctx, strings.TrimSuffix(dir, "/"), name)
+		if errors.Is(err, errExists) && fi.IsDir() {
+			if is, serr := r.dst.stat(ctx, to.Path); serr == nil && is.IsDir() {
+				if err = error(folderThere{errExists}); more {
+					r.resumed, err = true, nil
+				}
+			}
+		}
+		return fi, err
 	}()
 	if err == nil && !c.copies.addUpTo(j, copiesOpen) {
 		err = errors.New("too many copies are under way; let some finish first")
@@ -703,6 +713,11 @@ func (c *acct) startCopy(ctx context.Context, from, to copyPlace) (string, error
 	r.start(fi)
 	return j.ID, nil
 }
+
+// folderThere is errExists when both are folders, so that one can go on with the other.
+type folderThere struct{ error }
+
+func (f folderThere) Unwrap() error { return f.error }
 
 func (r *copyRun) set(fn func(*job)) { r.c.copies.update(r.j, fn) }
 
@@ -742,7 +757,10 @@ func (r *copyRun) run(top fs.FileInfo) {
 		if r.resumed {
 			have, _ = r.dst.stat(r.ctx, r.j.To)
 		}
-		err = r.tree(r.j.From, r.j.To, top, have)
+		if err = r.hold(total, have); err == nil {
+			err = r.tree(r.j.From, r.j.To, top, have)
+		}
+		r.c.a.copying.Delete(r)
 	}
 	if !putOff(r.ctx) {
 		r.forget()
@@ -762,6 +780,33 @@ func (r *copyRun) run(top fs.FileInfo) {
 			j.State, j.Error = "failed", j.Problems[0].Error
 		}
 	})
+}
+
+// hold sees to it that there is room here for all of it, and keeps that room.
+func (r *copyRun) hold(total int64, have fs.FileInfo) error {
+	if r.j.ToDevice != "" {
+		return nil // the device looks at each file
+	}
+	if _, _, far := r.c.a.remoteOf(r.j.To); far {
+		return nil
+	}
+	dir, _, err := r.c.a.resolve(path.Dir(r.j.To))
+	if err != nil {
+		return nil // making the folder will say why
+	}
+	if have == nil { // else some of it is there, and nobody knows yet how much
+		if err := r.c.a.checkSpaceAt(dir, total+r.c.a.heldSpace(dir, "")); err != nil {
+			return err
+		}
+	}
+	r.room = dir
+	r.c.a.copying.Store(r, true)
+	return nil
+}
+
+func (r *copyRun) left() (n int64) {
+	r.set(func(j *job) { n = max(j.Total-j.Done, 0) })
+	return n
 }
 
 // count walks the source first, so that progress means something. A folder that can't be
@@ -801,7 +846,11 @@ func (r *copyRun) tree(from, to string, fi, have fs.FileInfo) error {
 		return nil
 	}
 	if !fi.IsDir() {
-		if err := r.file(from, to, fi); err != nil {
+		err := error(errExists)
+		if have == nil {
+			err = r.file(from, to, fi)
+		}
+		if err != nil {
 			r.set(func(j *job) { j.Total -= fi.Size() })
 			return r.problem(from, err)
 		}
@@ -810,7 +859,10 @@ func (r *copyRun) tree(from, to string, fi, have fs.FileInfo) error {
 		return nil
 	}
 	there := map[string]fs.FileInfo{}
-	if have != nil && have.IsDir() {
+	if have != nil && !have.IsDir() {
+		return r.problem(from, errExists)
+	}
+	if have != nil {
 		ks, err := r.dst.list(r.ctx, to)
 		if err != nil {
 			return r.problem(from, err)
@@ -842,6 +894,9 @@ func (r *copyRun) problem(rel string, err error) error {
 			j.Problems = append(j.Problems, copyProblem{strings.TrimPrefix(strings.TrimPrefix(rel, j.From), "/"), sentence(err) + "."})
 		}
 	})
+	if errors.Is(err, errExists) {
+		return nil // says nothing about the next one
+	}
 	if r.row++; r.row >= copyRowMax {
 		return fmt.Errorf("one file after another couldn't be copied: %w", err)
 	}
@@ -960,14 +1015,24 @@ func (a *ahead) Read(b []byte) (int, error) {
 // ---------- its calls ----------
 
 func (s *appServer) copy(w http.ResponseWriter, r *http.Request) {
-	var in struct{ From, To copyPlace }
+	var in struct {
+		From, To copyPlace
+		More     bool
+	}
 	if readJSON(r, &in) != nil {
 		httpErr(w, 400, "bad request")
 		return
 	}
-	id, err := s.c.startCopy(r.Context(), in.From, in.To)
+	id, err := s.c.startCopy(r.Context(), in.From, in.To, in.More)
 	if err == nil {
 		writeJSON(w, map[string]string{"id": id})
+		return
+	}
+	var there folderThere
+	if errors.As(err, &there) { // the page asks whether to go on with it
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = jsonEncode(w, map[string]any{"error": sentence(err) + ".", "folder": true})
 		return
 	}
 	var es *errStatus

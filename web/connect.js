@@ -208,9 +208,11 @@ const onDevice = dev => [h('dt', {}, 'On'), h('dd', {}, nameOf(dev))];
 // The server does it, so the page can be closed. Every open page shows the same copies.
 const copyControl = e => h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => pickPlace(e) }, icon('folder'), 'Copy to…'));
 
-async function copyInto(from, to) {
-  try { await api('/api/app/copy', { method: 'POST', body: { from, to } }); } catch (x) {
-    uploadTray().append(h('li', { class: 'copy' }, h('b', { class: 'label' }, from.path.split('/').pop()), h('p', { class: 'err' }, x.message)));
+async function copyInto(from, to, more) {
+  try { await api('/api/app/copy', { method: 'POST', body: { from, to, more } }); } catch (x) {
+    const li = h('li', { class: 'copy' }, h('b', { class: 'label' }, from.path.split('/').pop()), h('p', { class: 'err' }, x.message),
+      x.folder && h('button', { class: 'btn', type: 'button', onclick: () => { li.remove(); copyInto(from, to, true); } }, 'Copy what\u2019s missing'));
+    uploadTray().append(li);
     return;
   }
   readCopies();
@@ -315,12 +317,14 @@ function pickPlace(e) {
     const name = h('input', { name: 'as', autocomplete: 'off', spellcheck: 'false' }), as = h('label', { class: 'field', hidden: true }, h('span', {}, 'Something with that name is already there. Copy it as'), name);
     const go = h('button', { class: 'btn primary', type: 'submit', disabled: true }, 'Copy here');
     const make = h('button', { class: 'btn', type: 'button', onclick: newFolder }, icon('plus'), 'New folder');
+    // a folder of that name is there already, maybe from a copy that didn't end
+    const fill = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => send(e.name, true) }, 'Copy what\u2019s missing');
     const line = (ic, text, extra, onclick) => h('button', { type: 'button', onclick, disabled: !onclick }, icon(ic, ic === 'folder' ? 'k-folder' : ''), h('span', { class: 'label' }, text), extra);
     const top = () => {
       at0 = null; seq++;
       put(where, h('b', {}, 'Choose a device'));
       put(note); put(err);
-      go.disabled = as.hidden = make.hidden = true;
+      go.disabled = as.hidden = make.hidden = fill.hidden = true;
       const all = [devices().find(d => d.this) || { name: nasName(), kind: 'nas', this: true }, ...others().filter(withFiles)];
       put(list, all.map(d => line(kindOf(d.kind), d.name, isOn(d) ? null : h('span', { class: 'muted' }, 'Off'), isOn(d) ? () => open(d.this ? '' : d.id, '') : null)));
     };
@@ -331,7 +335,7 @@ function pickPlace(e) {
     async function open(dev, path) {
       const mine = ++seq;
       at0 = { dev, path };
-      go.disabled = as.hidden = make.hidden = true;
+      go.disabled = as.hidden = make.hidden = fill.hidden = true;
       put(err); put(note, 'Opening…');
       const up = h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Back', onclick: () => (path ? open(dev, parentOf(path)) : top()) }, icon('chevron', 'back'));
       put(where, up, h('b', {}, [nameOf(dev), ...path.split('/').filter(Boolean)].join(' / ')));
@@ -348,6 +352,7 @@ function pickPlace(e) {
       go.disabled = !path || !d.can_write || inside;
       make.hidden = !path || !d.can_write;
       as.hidden = go.disabled || !taken.has(e.name.toLowerCase());
+      fill.hidden = as.hidden || !e.dir || !dirs.some(x => x.name === e.name);
       name.value = as.hidden ? e.name : free(e.name, taken);
       put(note, inside ? 'This is inside the folder you’re copying.' : path && !d.can_write ? 'You can’t change this folder.' : dirs.length ? null : path ? 'No folders in here.' : 'No folders are shared here.');
     }
@@ -363,17 +368,17 @@ function pickPlace(e) {
       make.hidden = true;
       n.focus();
     }
-    const f = h('form', { class: 'dstack' }, where, list, note, as, err, h('div', { class: 'row' }, go, make, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
-    f.addEventListener('submit', async ev => {
-      ev.preventDefault();
-      if (go.disabled || !at0) return;
-      go.disabled = true; put(err);
+    const f = h('form', { class: 'dstack' }, where, list, note, as, err, h('div', { class: 'row' }, go, fill, make, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
+    f.addEventListener('submit', ev => { ev.preventDefault(); if (!go.disabled) send(name.value.trim()); });
+    async function send(n, more) {
+      if (!at0) return;
+      go.disabled = fill.disabled = true; put(err);
       try {
-        await api('/api/app/copy', { method: 'POST', body: { from, to: { device: at0.dev, path: at0.path + '/' + name.value.trim() } } });
+        await api('/api/app/copy', { method: 'POST', body: { from, to: { device: at0.dev, path: at0.path + '/' + n }, more } });
         close();
         readCopies();
-      } catch (x) { put(err, x.message); go.disabled = false; if (x.status === 409) as.hidden = false; }
-    });
+      } catch (x) { put(err, x.message); go.disabled = fill.disabled = false; if (x.status === 409) as.hidden = false; }
+    }
     top();
     return f;
   });

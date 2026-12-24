@@ -48,6 +48,7 @@ type App struct {
 	dropConns sync.Map     // upload id -> *idleReader of the request sending it
 	lines     sync.Map     // address of a sending browser -> when it began, see moreLines
 	storing   atomic.Int64 // requests that store file data right now
+	copying   sync.Map     // *copyRun that brings files here
 	rx        rxState      // files coming in through receive links
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries

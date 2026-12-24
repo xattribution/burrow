@@ -265,7 +265,9 @@ A browser is a stranger again after the password or the two-factor sign-in chang
 
 **Copying between devices** (`peerside.go`). The web UI can copy a file or folder between the NAS and another device, or between two others. The NAS does the work as a job of that person's account, so the page can be closed, nobody else sees it, and it ends when the person is turned off or deleted. On the NAS side the person's folder access counts and is read again as it runs; the other device decides for itself what the NAS may do there. It never moves, and a taken name is refused.
 
-- A device that goes away is waited for, up to a day. Reading goes on at the byte where it stopped. Sending goes on after the last byte that arrived; the part waits as an unfinished upload.
+- A device that goes away is waited for, up to a week. Reading goes on at the byte where it stopped. Sending goes on after the last byte that arrived; the part waits as an unfinished upload.
+- Copied into a folder that is there already, with `more`, only what is missing goes, and nothing is replaced. So a copy that ended early can be started again.
+- The room for all of it is checked before the first file and held.
 - A file that changed meanwhile is copied again from the start, so no file is half old and half new.
 - A file that can't be copied, say because Windows doesn't allow its name, is left out and named; the rest goes on. A full disk ends the copy.
 - A restart of the NAS doesn't end a copy. The table `copies` holds what is under way and how far the file being copied got, with the state of its SHA-256; files that are there already are skipped. Jobs that ended are only kept in memory.

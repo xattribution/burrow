@@ -54,7 +54,7 @@ This works between the NAS and a computer, and between two computers.
 
 Or drag the row onto a folder of the other device, also in the side bar. Between two devices that always copies, and the original stays.
 
-**Transfers** shows how far it is. You can close the page: the NAS does the copying. If a device goes off or to sleep meanwhile, the copy waits up to a day and goes on where it stopped. **Cancel** ends it, and files that are already there stay.
+**Transfers** shows how far it is. You can close the page: the NAS does the copying. If a device goes off or to sleep meanwhile, the copy waits up to a week and goes on where it stopped. To go on with a copy that ended early, copy the same folder to the same place again and choose **Copy what's missing**. **Cancel** ends it, and files that are already there stay.
 
 Nothing is ever replaced. If the name is taken, you choose another. A file that can't be copied is left out and named, and the rest goes on.
 

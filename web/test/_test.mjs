@@ -613,13 +613,20 @@ await test('copy: a taken name gets another one', { scene: 'on', url: '/?path=DO
   await btn('Copy here').click();
   await p.locator('.files .label', { hasText: 'Notes (2).txt' }).waitFor(); // and the folder on screen shows it
 });
+await test('copy: a folder that is there is filled up', { scene: 'on', url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Taxes') }, async ({ p, w, btn }) => {
+  w.trees.pc.files.set('Documents/Taxes', { dir: true, size: 0, mtime: 1 });
+  await btn('Copy to…').click();
+  await p.locator('.pick button', { hasText: 'Office PC' }).click(); await p.locator('.pick button', { hasText: 'Documents' }).click();
+  await btn('Copy what\u2019s missing').click();
+  await until(() => [...w.trees.pc.files.keys()].some(k => k.startsWith('Documents/Taxes/')), 'copied');
+});
 await test('copy: not into itself, not into a folder that takes nothing', { scene: 'on', url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Taxes') }, async ({ p, btn }) => {
   await btn('Copy to…').click();
   for (const n of ['NAS', 'DOCUMENTS', 'Taxes']) await p.locator('.pick button', { hasText: n }).first().click();
   await p.getByText('This is inside the folder you’re copying.').waitFor();
   assert.equal(await btn('Copy here').isDisabled(), true);
 });
-await test('copy: dropped on another device’s folder', { scene: 'on', url: '/?path=PHOTOS' }, async ({ p, w }) => {
+await test('copy: dropped on another device’s folder', { scene: 'on', url: '/?path=PHOTOS' }, async ({ p, w, btn }) => {
   await p.locator('#nav [data-unfold=pc] .fold').waitFor();
   await hover(p, 'tr[data-path="PHOTOS/2026 Norway"]', 'pc', 'Pictures');
   assert.deepEqual(await drag(p, 'tr[data-path="PHOTOS/2026 Norway"]', '#nav [data-dev=pc][data-drop=Pictures]'), { hint: 'Copy to Pictures on Office PC', on: true });
@@ -629,6 +636,10 @@ await test('copy: dropped on another device’s folder', { scene: 'on', url: '/?
   await hover(p, 'tr[data-path="PHOTOS/2026 Norway"]', 'pc', 'Pictures');
   assert.deepEqual(await drag(p, 'tr[data-path="PHOTOS/2026 Norway"]', '#nav [data-dev=pc][data-drop=Pictures]'), { hint: 'Copy to Pictures on Office PC', on: true });
   await p.locator('#tray .err', { hasText: 'already there' }).waitFor();
+  w.trees.pc.files.delete('Pictures/2026 Norway/fjord.jpg');
+  await btn('Copy what\u2019s missing').click(); // the same folder once more goes on with it
+  await until(() => w.trees.pc.files.has('Pictures/2026 Norway/fjord.jpg'), 'filled up');
+  assert.equal([...w.trees.pc.files.keys()].filter(k => /Norway \(2\)/.test(k)).length, 0);
 });
 await test('copy: from a PC to the NAS and to a Mac, and a move stays a move', { scene: 'on', url: '/?dev=pc&path=Documents' }, async ({ p, w }) => {
   await p.locator('#nav [data-unfold=mac] .fold').waitFor();

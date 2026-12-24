@@ -84,7 +84,7 @@ async function api(path, opts = {}) {
   if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword()) return api(path, { ...opts, asks: true });
   // behind Cloudflare a request can't take minutes, so the server says when to ask again
   if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
-  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
+  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code, folder: data?.folder });
   return data;
 }
 
