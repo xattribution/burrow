@@ -203,7 +203,7 @@ func (a *App) tokenUser(r *http.Request) (*User, *tokenAuth) {
 	}
 	var id, uid, last int64
 	var lastIP, scope string
-	if err := a.st.db.QueryRow(`SELECT id,user_id,coalesce(last_used,0),last_ip,scope FROM tokens WHERE hash=?`, sha(strings.TrimSpace(tok))).Scan(&id, &uid, &last, &lastIP, &scope); err != nil {
+	if err := a.st.db.QueryRow(`SELECT id,user_id,coalesce(last_used,0),last_ip,scope FROM tokens WHERE hash=? AND (expires=0 OR expires>?)`, sha(strings.TrimSpace(tok)), now()).Scan(&id, &uid, &last, &lastIP, &scope); err != nil {
 		return nil, nil
 	}
 	u := a.activeUser(uid)

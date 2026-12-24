@@ -65,6 +65,7 @@ func (s *appServer) routes() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /open", s.handleOpen)
 	m.HandleFunc("GET /{$}", s.page)
+	m.HandleFunc("/mcp", a.handleMCP) // for AI apps on this computer; it takes a key, not the session
 	m.HandleFunc("GET /app/{file...}", s.asset)
 	m.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		r.SetPathValue("file", "favicon.svg")
@@ -105,6 +106,7 @@ func (s *appServer) routes() http.Handler {
 		"POST /api/tokens":                 a.apiNewToken,
 		"DELETE /api/tokens/{id}":          a.apiDelToken,
 		"PATCH /api/tokens/{id}":           a.apiPatchToken,
+		"GET /api/tokens/{id}/activity":    a.apiTokenActivity,
 		"GET /api/tokens/tools":            a.apiTokenTools,
 	} {
 		m.HandleFunc(pat, adm(h))
@@ -352,7 +354,9 @@ func (s *appServer) events(w http.ResponseWriter, r *http.Request) {
 // ---- account ----
 
 func (s *appServer) signin(w http.ResponseWriter, r *http.Request) {
-	u, err := s.c.startSignin()
+	var in struct{ Provider string }
+	_ = readJSON(r, &in)
+	u, err := s.c.startSignin(in.Provider)
 	if err != nil {
 		s.reply(w, err)
 		return
@@ -705,6 +709,7 @@ func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL, r2.RequestURI = u, uri
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		s.a.devMux.ServeHTTP(w, r2)
 		return
 	}
@@ -741,6 +746,7 @@ func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
 	if ct, _, _ := mime.ParseMediaType(h.Get("Content-Type")); ct != "application/pdf" {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
 	}
+	h.Set("X-Frame-Options", "SAMEORIGIN") // a PDF is shown inside the app
 	w.WriteHeader(resp.Status)
 	if r.Method == http.MethodHead {
 		return

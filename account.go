@@ -594,7 +594,7 @@ type redeemed struct {
 
 // startSignin begins signing in through the system browser and returns the address
 // to open there. The browser comes back to a one-time page on this machine.
-func (c *acct) startSignin() (string, error) {
+func (c *acct) startSignin(provider string) (string, error) {
 	srv := c.server()
 	if srv == "" {
 		return "", errors.New("this copy of Burrow has no Connect server set (BURROW_CONNECT_URL)")
@@ -611,7 +611,11 @@ func (c *acct) startSignin() (string, error) {
 	f := &signinFlow{verifier: randToken(32), state: randToken(16), redirect: "http://" + ln.Addr().String() + "/signed-in", cancel: cancel}
 	ch := sha256.Sum256([]byte(f.verifier))
 	q := url.Values{"device": {c.me.ID()}, "challenge": {base64.RawURLEncoding.EncodeToString(ch[:])}, "redirect": {f.redirect}, "state": {f.state}, "kind": {c.kind}}
-	f.URL = srv + "/signin?" + q.Encode()
+	f.URL = srv + "/signin"
+	if provider == "google" || provider == "apple" {
+		f.URL += "/" + provider // already chosen in the app
+	}
+	f.URL += "?" + q.Encode()
 	c.mu.Lock()
 	c.signin, c.phase = f, phaseSignin
 	c.mu.Unlock()

@@ -42,6 +42,11 @@ type TokenScope struct {
 	// Access gives the REST API read, share or edit without offering any MCP tool:
 	// for tokens one Burrow uses to reach another. Only Burrow itself sets it.
 	Access []string `json:"access,omitempty"`
+	// Devices are other devices of the account an AI may read through this one, with
+	// the folders on each (aidevices.go).
+	Devices map[string][]string `json:"devices,omitempty"`
+	// NoneHere: no folder on this device (an empty Folders means all of them).
+	NoneHere bool `json:"none_here,omitempty"`
 }
 
 // fullScope offers every tool, asking before each call, in every folder, on the API
@@ -158,6 +163,10 @@ func (l *tokenLimit) foldersCond(col string) (string, []any) {
 func (a *App) narrow(u *User, sc TokenScope) *User {
 	g := sc.groups()
 	n := *u
+	if sc.NoneHere { // it reaches only other devices: here it is nobody
+		n.Admin, n.Grants, n.lim = false, nil, &tokenLimit{}
+		return &n
+	}
 	if u.Admin && !g[groupAdmin] {
 		// no admin powers: act as someone who may view, edit and share every library
 		n.Admin = false
@@ -224,7 +233,12 @@ func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 			out.Folders = append(out.Folders, rel)
 		}
 	}
-	return out, nil
+	var err error
+	out.Devices, err = a.cleanDevices(in.Devices)
+	if out.NoneHere = in.NoneHere; out.NoneHere && (len(out.Folders) > 0 || len(out.Devices) == 0) {
+		return out, errors.New("choose at least one folder")
+	}
+	return out, err
 }
 
 // ---- token API (browser sessions only: a token can't change tokens) ----
@@ -236,10 +250,11 @@ type tokenView struct {
 	LastUsed int64      `json:"last_used"`
 	LastIP   string     `json:"last_ip"`
 	Scope    TokenScope `json:"scope"`
+	Expires  int64      `json:"expires"` // 0: never
 }
 
 func (a *App) apiTokens(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.st.db.Query(`SELECT id,name,created,last_used,last_ip,scope FROM tokens WHERE user_id=? ORDER BY id DESC`, userOf(r).ID)
+	rows, err := a.st.db.Query(`SELECT id,name,created,last_used,last_ip,scope,expires FROM tokens WHERE user_id=? ORDER BY id DESC`, userOf(r).ID)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -249,7 +264,7 @@ func (a *App) apiTokens(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var t tokenView
 		var sc string
-		_ = rows.Scan(&t.ID, &t.Name, &t.Created, &t.LastUsed, &t.LastIP, &sc)
+		_ = rows.Scan(&t.ID, &t.Name, &t.Created, &t.LastUsed, &t.LastIP, &sc, &t.Expires)
 		t.Scope = parseScope(sc)
 		out = append(out, t)
 	}
@@ -276,10 +291,15 @@ func (a *App) apiTokenTools(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
 	var in struct {
-		Name  string
-		Scope *TokenScope
+		Name    string
+		Scope   *TokenScope
+		Expires float64 `json:"expires_hours"` // 0: never
 	}
 	_ = readJSON(r, &in)
+	exp := int64(0)
+	if in.Expires > 0 {
+		exp = now() + int64(min(in.Expires, 24*366*10)*3600)
+	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		name = "token"
@@ -294,11 +314,11 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := json.Marshal(sc)
 	tok := "brw_" + randToken(24)
-	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope) VALUES(?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, string(b)); err != nil {
+	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,expires) VALUES(?,?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, string(b), exp); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"token": tok, "name": name, "mcp_url": a.baseURL(r) + "/mcp", "scope": sc})
+	writeJSON(w, map[string]any{"token": tok, "name": name, "mcp_url": a.baseURL(r) + "/mcp", "scope": sc, "expires": exp})
 }
 
 func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
@@ -338,5 +358,6 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) apiDelToken(w http.ResponseWriter, r *http.Request) {
 	_, _ = a.st.exec(`DELETE FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), userOf(r).ID)
+	_, _ = a.st.exec(`DELETE FROM token_events WHERE token_id NOT IN (SELECT id FROM tokens)`)
 	writeJSON(w, map[string]bool{"ok": true})
 }

@@ -107,7 +107,7 @@ func openStore(path string) (*Store, error) {
 	if err := migrateUsers(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(deviceSchema + writeSchema); err != nil {
+	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema); err != nil {
 		return nil, err
 	}
 	// the database holds password hashes, 2FA secrets and the key that signs share

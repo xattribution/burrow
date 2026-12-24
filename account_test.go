@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -673,4 +674,144 @@ func TestAccountJoinOnStart(t *testing.T) {
 	if _, _, ok := a.acct.ready(); !ok {
 		t.Fatal("no longer on the account")
 	}
+}
+
+// One key, several devices: read-only on the others, only in the chosen folders.
+func TestAccountAIKeyAcrossDevices(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	pc := newDevice(t, srv, "PC", "windows", true)
+	pc.write("Notes/todo.txt", "buy milk")
+	pc.signIn(srv, "hal@example.test")
+	pc.ready()
+	pc.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(pc.dir, "Notes")}, 200, nil)
+	nas := newDevice(t, srv, "Attic", "linux", true)
+	nas.write("Docs/house/deed.txt", "the deed")
+	nas.write("Docs/empty.txt", "")
+	nas.write("Secret/todo-secret.txt", "hidden")
+	nas.approveOn(srv, pc, "hal@example.test")
+	for _, f := range []string{"Docs", "Secret"} {
+		nas.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(nas.dir, f)}, 200, nil)
+	}
+	nasID := nas.id()
+	pc.until("the NAS", func(s appState) bool { return len(s.Devices) == 2 && linkTo(pc, nasID) != "offline" })
+
+	var tools []struct{ Name, Group string }
+	pc.do("GET", "/api/tokens/tools", nil, 200, &tools)
+	on := map[string]string{}
+	for _, x := range tools {
+		if x.Group == "read" || x.Group == "edit" {
+			on[x.Name] = "on"
+		}
+	}
+	scope := func(folders ...string) map[string]any {
+		return map[string]any{"tools": on, "folders": []string{"Notes"}, "devices": map[string][]string{nasID: folders}}
+	}
+	pc.do("POST", "/api/tokens", map[string]any{"name": "x", "scope": scope()}, 400, nil) // no "everything" on another device
+	pc.do("POST", "/api/tokens", map[string]any{"name": "x", "scope": scope("")}, 400, nil)
+	var key struct {
+		Token   string
+		Expires int64
+	}
+	pc.do("POST", "/api/tokens", map[string]any{"name": "Claude", "scope": scope("Docs"), "expires_hours": 24}, 200, &key)
+	if key.Expires <= now() {
+		t.Fatal("the key doesn't end")
+	}
+	call := func(tool string, args map[string]any) (string, bool) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+		r, _ := http.NewRequest("POST", pc.base+"/mcp", bytes.NewReader(b))
+		r.Header.Set("Authorization", "Bearer "+key.Token)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return resp.Status, false
+		}
+		var out struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out.Result.Content[0].Text, !out.Result.IsError
+	}
+	wants := func(tool string, args map[string]any, has string) {
+		t.Helper()
+		if s, ok := call(tool, args); !ok || !strings.Contains(s, has) {
+			t.Fatalf("%s %v: %v %s", tool, args, ok, s)
+		}
+	}
+	refused := func(tool string, args map[string]any) {
+		t.Helper()
+		if s, ok := call(tool, args); ok {
+			t.Fatalf("%s %v was allowed: %s", tool, args, s)
+		}
+	}
+	wants("list_devices", nil, "Attic")
+	wants("read_text_file", map[string]any{"path": "Notes/todo.txt"}, "buy milk")
+	wants("read_text_file", map[string]any{"device": "attic", "path": "Docs/house/deed.txt"}, "the deed")
+	wants("read_text_file", map[string]any{"device": "Attic", "path": "Docs/empty.txt"}, `"size": 0`)
+	wants("list_directory", map[string]any{"device": "Attic"}, "Docs")
+	wants("file_info", map[string]any{"device": "Attic", "path": "Docs/house"}, "house")
+	if s, _ := call("list_directory", map[string]any{"device": "Attic"}); strings.Contains(s, "Secret") {
+		t.Fatal("the key sees a folder it wasn't given")
+	}
+	for _, p := range []string{"Secret/todo-secret.txt", "Docs/../Secret/todo-secret.txt", "/Secret/todo-secret.txt", "docs/house/deed.txt", "Docsx", ""} {
+		refused("read_text_file", map[string]any{"device": "Attic", "path": p})
+	}
+	refused("search_files", map[string]any{"device": "Attic", "query": "todo", "folder": "Secret"})
+	refused("read_text_file", map[string]any{"device": "Nobody", "path": "Docs/house/deed.txt"})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s, _ := call("search_files", map[string]any{"device": "all", "query": "txt"})
+		if strings.Contains(s, "secret") {
+			t.Fatal("search shows a folder the key wasn't given: ", s)
+		}
+		if strings.Contains(s, "deed.txt") && strings.Contains(s, "todo.txt") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("search: ", s)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// changing files stays on the device the key was made on
+	refused("write_text_file", map[string]any{"device": "Attic", "path": "Docs/new.txt", "text": "x"})
+	if _, err := os.Stat(filepath.Join(nas.dir, "Docs", "new.txt")); err == nil {
+		t.Fatal("an AI wrote on another device")
+	}
+	var log []struct {
+		Tool, Device, Path string
+		OK                 bool
+	}
+	var keys []struct{ ID int64 }
+	pc.do("GET", "/api/tokens", nil, 200, &keys)
+	pc.do("GET", fmt.Sprintf("/api/tokens/%d/activity?limit=500", keys[0].ID), nil, 200, &log)
+	seen := false
+	for _, e := range log {
+		seen = seen || (e.Tool == "read_text_file" && e.Device == "attic" && e.Path == "Docs/house/deed.txt" && e.OK)
+	}
+	if !seen {
+		t.Fatalf("activity: %+v", log)
+	}
+	// a key for the other device alone sees nothing here
+	first := key.Token
+	only := scope("Docs")
+	only["folders"], only["none_here"] = []string{}, true
+	pc.do("POST", "/api/tokens", map[string]any{"name": "Only the NAS", "scope": only}, 200, &key)
+	wants("read_text_file", map[string]any{"device": "Attic", "path": "Docs/house/deed.txt"}, "the deed")
+	refused("read_text_file", map[string]any{"path": "Notes/todo.txt"})
+	refused("list_directory", map[string]any{"path": "Notes"})
+	for _, tool := range []string{"search_files", "list_directory", "recent_changes"} {
+		if s, _ := call(tool, map[string]any{"query": "todo", "path": ""}); strings.Contains(s, "Notes") {
+			t.Fatalf("%s shows this device's files: %s", tool, s)
+		}
+	}
+	key.Token = first
+	// it ends by itself, and at once when turned off
+	_, _ = pc.n.a.st.exec(`UPDATE tokens SET expires=?`, now()-1)
+	refused("list_devices", nil)
 }

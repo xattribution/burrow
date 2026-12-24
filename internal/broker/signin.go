@@ -287,6 +287,11 @@ func (s *Server) signinStart(w http.ResponseWriter, r *http.Request) error {
 	p := s.providers[id]
 	dev := id == "dev" && s.cfg.Dev
 	if p == nil && !dev {
+		if id == "google" || id == "apple" { // chosen in the app, but not set up on this server
+			w.Header().Set("Location", "/signin?"+r.URL.RawQuery)
+			w.WriteHeader(http.StatusSeeOther)
+			return nil
+		}
 		return errNotFound
 	}
 	a, err := s.parseAsk(r.URL.Query())

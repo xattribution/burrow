@@ -63,6 +63,7 @@ func migrateUsers(db *sql.DB) error {
 		`ALTER TABLE tokens ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE tokens ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE tokens ADD COLUMN scope TEXT NOT NULL DEFAULT ''`, // '' = made before scopes: every tool, the API too
+		`ALTER TABLE tokens ADD COLUMN expires INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE shares ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 1`,
 	} {
 		_, _ = db.Exec(q) // "duplicate column" means already applied

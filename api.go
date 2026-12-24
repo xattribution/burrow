@@ -181,6 +181,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/tokens/{id}", ses(a.apiDelToken))
 	mux.HandleFunc("PATCH /api/tokens/{id}", ses(a.apiPatchToken))
 	mux.HandleFunc("GET /api/tokens/tools", ses(a.apiTokenTools))
+	mux.HandleFunc("GET /api/tokens/{id}/activity", ses(a.apiTokenActivity))
 	mux.HandleFunc("GET /api/remotes", admSes(a.apiRemotes))
 	mux.HandleFunc("POST /api/remotes", admSes(a.apiAddRemote))
 	mux.HandleFunc("POST /api/remotes/shares", admSes(a.apiRemoteShares))
