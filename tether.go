@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,8 +98,12 @@ func tetherBinary() string {
 		return p
 	}
 	if exe, err := os.Executable(); err == nil {
+		ext := ""
+		if runtime.GOOS == "windows" {
+			ext = ".exe"
+		}
 		for _, name := range []string{product.ID + "-tether", "burrow-tether"} { // the desktop installers use the first
-			p := filepath.Join(filepath.Dir(exe), name+filepath.Ext(exe))
+			p := filepath.Join(filepath.Dir(exe), name+ext)
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 				return p
 			}
