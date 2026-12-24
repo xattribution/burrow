@@ -1,8 +1,8 @@
 // AI access: one key per AI, for chosen folders on any of the devices. The device a key
 // is made on answers the AI and asks the others. Other devices are only ever read;
 // changing files is for this device alone, and only when the person turns it on.
-import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, info, cap, row, section, how } from './util.js';
-import { S, here, devices, device, reachable, linkWords, nameOf, go, href } from './state.js';
+import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, info, cap, row, section } from './util.js';
+import { S, here, devices, device, reachable, linkWords, nameOf, go, href, how } from './state.js';
 import { load } from './cache.js';
 import { split } from './split.js';
 import { addFolder } from './folders.js';

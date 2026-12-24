@@ -1,6 +1,6 @@
 # The wiki: a guide for writers
 
-Every feature, explained, with pictures and a search. The website, a Connect server, the desktop app and the self-hosted server all serve it at `/help`, from inside the program. There is no build step for the pages: the program reads them when it is first asked for one.
+Every feature, explained, with pictures and a search. The website, any Connect server and the self-hosted server serve it at `/help`, from inside the program. The apps have no copy: they link to the wiki on the server they use. There is no build step for the pages: the program reads them when it is first asked for one.
 
 ```bash
 go run ./internal/help/preview     # http://127.0.0.1:47950/help, reads the pages anew on each reload

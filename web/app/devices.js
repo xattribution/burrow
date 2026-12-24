@@ -1,6 +1,6 @@
 // Devices: who is on the account and how each one is connected right now.
-import { APP, CONNECT, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut, how } from './util.js';
-import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
+import { APP, CONNECT, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut } from './util.js';
+import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState, how } from './state.js';
 import { split } from './split.js';
 import { recoveryCode } from './settings.js';
 import { treeLink } from './links-drawn.js';

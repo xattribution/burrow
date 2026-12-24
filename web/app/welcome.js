@@ -1,7 +1,7 @@
 // The first run: sign in, get approved, choose folders, add another device, keep the
 // recovery code. Also what a device shows after it was taken off the account.
 import { APP, CONNECT, h, put, svg, icon, kindOf, btn, busy, post, api, errorLine, fail, store, copy, say, dialog, confirm, loading, toast, when, digitsOut } from './util.js';
-import { S, refresh, devices, here } from './state.js';
+import { S, refresh, devices, here, how } from './state.js';
 import { addFolder, addPath, folderRow, mine } from './folders.js';
 import { joinCode, reviewJoin } from './devices.js';
 import { recoveryCode, signOut } from './settings.js';
@@ -88,7 +88,7 @@ function start(s) {
   const err = errorLine();
   screen('start:' + !!s.leaving + waysKey(s), 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, `${CONNECT} hasn\u2019t heard yet that this device left your account. Keep ${APP} open here until it\u2019s online again. Then you can sign in on any device.`), ways(s, err),
     h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), s.server?.address && btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), serverBtn(s)),
-    h('p', { class: 'fine' }, `Files stay on your devices. ${APP} doesn\u2019t store them, and it isn\u2019t a backup.`));
+    h('p', { class: 'fine' }, `Files stay on your devices. ${APP} doesn\u2019t store them, and it isn\u2019t a backup.`, ' ', how('', 'Help')));
 }
 function removed(s) {
   const err = errorLine();

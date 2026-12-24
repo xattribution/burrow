@@ -1,6 +1,6 @@
 // Package help is the wiki: every feature explained, with pictures and a search. The
-// Connect server, the desktop app and the self-hosted server all serve it at /help, from
-// inside the program, so it matches the version that runs and works without a network.
+// Connect server and the self-hosted server serve it at /help, from inside the program, so
+// it matches the version that runs. The apps only link to their server's (wiki.go).
 //
 // README.md says how to add a page or a picture.
 package help

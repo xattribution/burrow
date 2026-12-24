@@ -1,6 +1,6 @@
 // Settings for this device and the account.
 import { APP, CONNECT, h, put, btn, busy, api, post, confirm, dialog, segmented, toggle, store, size, date, toast, copy, row, section, icon, errorLine, fail, loading } from './util.js';
-import { S, here, accountURL, refresh, devices } from './state.js';
+import { S, here, accountURL, helpURL, refresh, devices } from './state.js';
 import { addFolder, folderRow, mine } from './folders.js';
 import { renameThis } from './devices.js';
 import { outbox, outboxWords } from './outbox.js';
@@ -52,7 +52,7 @@ export function settingsScreen(main) {
         row('Name of this device', h('span', { class: 'value' }, here().name, btn('Rename', renameThis, { 'data-k': 'name' }))),
         h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Appearance')), segmented('Appearance', [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']], document.documentElement.dataset.theme || 'system', setTheme)),
         auto !== null && row('Start with the computer', toggle(auto, async v => { try { const x = await post('/api/app/autostart', { on: v }); auto = !!x.on; autoErr = ''; } catch (x) { autoErr = x?.message || 'That couldn\u2019t be changed.'; shown = ''; draw(); } }, { 'aria-label': 'Start with the computer', 'data-k': 'auto' }), { note: autoErr || `This device\u2019s files can only be reached while ${APP} runs` }),
-        row('Help', h('a', { class: 'btn', href: '/help', target: '_blank', rel: 'noopener' }, h('span', {}, 'Open help'), icon('open')), { note: 'How things work, with pictures. It needs no internet.' }),
+        helpURL() && row('Help', ext('Open help', helpURL()), { note: `Every feature, with pictures. Opens in the browser, from ${new URL(helpURL()).host}` }),
         s.version && row('Version', h('span', { class: 'value num' }, s.version))),
       section('Leave',
         row('Sign out', btn('Sign out', signOut, { 'data-k': 'out' }), { note: 'Takes this device off the account. Its files stay here.' }),

@@ -30,7 +30,7 @@ jobs:
       - name: App
         run: |
           mkdir -p dist/linux
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/linux/$APP_SLUG-node" .
+          CGO_ENABLED=0 go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/linux/$APP_SLUG-node" .
           (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w" -o "../dist/linux/$APP_SLUG-desktop" .)
           desktop/package/linux.sh "$VERSION" dist/linux
       - uses: actions/upload-artifact@v4
@@ -58,7 +58,7 @@ jobs:
         if: success() || failure()
         run: |
           mkdir -p dist/windows
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/windows/$APP_SLUG-node.exe" .
+          CGO_ENABLED=0 go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/windows/$APP_SLUG-node.exe" .
           (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o "../dist/windows/$APP_NAME.exe" .)
           choco install nsis -y --no-progress > /dev/null
           cd desktop/package && MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/NSIS/makensis.exe" "-DVERSION=$VERSION" '-DDIST=..\..\dist\windows' windows.nsi
@@ -107,7 +107,7 @@ jobs:
         run: |
           mkdir -p dist/mac
           for a in arm64 amd64; do
-            CGO_ENABLED=0 GOARCH=$a go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/mac/node-$a .
+            CGO_ENABLED=0 GOARCH=$a go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/mac/node-$a .
             (cd desktop && CGO_ENABLED=1 GOARCH=$a CGO_CFLAGS=-mmacosx-version-min=12.0 CGO_LDFLAGS=-mmacosx-version-min=12.0 go build -tags production -trimpath -ldflags "-s -w" -o ../dist/mac/shell-$a .)
           done
           lipo -create -output "dist/mac/$APP_SLUG-node" dist/mac/node-arm64 dist/mac/node-amd64

@@ -282,10 +282,12 @@ never: a filled-in value or an everyday word | Domain
 never: a filled-in value or an everyday word | Done
 later:phone-share | Download limit (optional)
 later:phone-pair | End-to-end encrypted: keys from ML-KEM-768 and X25519 (post-quantum hybrid) plus a secret from pairing, AES-256-GCM for every request. A reverse proxy sees only scrambled data.
+later:phone-settings | Every feature, with pictures. Opens in the browser, from …
 later:phone-pair | Everything between this phone and Burrow is end-to-end encrypted with post-quantum keys. A reverse proxy in between only sees scrambled data.
 later:phone-settings | Files on this phone
 later:start-android | For a Connect server that you or someone you know runs. Your devices sign in there.
 never: a filled-in value or an everyday word | From …
+later:phone-settings | Help
 later:phone-sync | How should … sync?
 later:start-android | I don't have any of my devices
 later:start-android | I don't have the code

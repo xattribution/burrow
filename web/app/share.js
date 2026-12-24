@@ -1,6 +1,6 @@
 // Making a link to a file or folder, and changing one that exists.
-import { h, put, icon, btn, busy, api, post, peerURL, dialog, segmented, errorLine, fail, copy, when, plural, toast, toggle, info, say, parent, $, how } from './util.js';
-import { nameOf } from './state.js';
+import { h, put, icon, btn, busy, api, post, peerURL, dialog, segmented, errorLine, fail, copy, when, plural, toast, toggle, info, say, parent, $ } from './util.js';
+import { nameOf, how } from './state.js';
 import { changed } from './cache.js';
 
 

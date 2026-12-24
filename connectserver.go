@@ -247,7 +247,10 @@ type asked struct {
 func (c *acct) serverStateLocked() map[string]any {
 	srv := c.serverLocked()
 	own := srv != "" && srv != buildServer()
-	out := map[string]any{"address": strings.TrimPrefix(srv, "https://"), "own": own, "default": buildServer() != "", "providers": nil, "error": ""}
+	out := map[string]any{"address": strings.TrimPrefix(srv, "https://"), "own": own, "default": buildServer() != "", "providers": nil, "error": "", "help": ""}
+	if srv != "" {
+		out["help"] = srv + "/help" // the wiki is on the server, not in the app
+	}
 	if !own || c.onLocked() {
 		return out
 	}

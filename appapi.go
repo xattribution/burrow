@@ -33,7 +33,6 @@ import (
 
 	"burrow/internal/account"
 	"burrow/internal/drive"
-	"burrow/internal/help"
 	"burrow/internal/product"
 )
 
@@ -79,9 +78,6 @@ func (s *appServer) routes() http.Handler {
 	m.HandleFunc("GET /{$}", s.page)
 	m.HandleFunc("/mcp", a.handleMCP) // for AI apps on this computer; it takes a key, not the session
 	m.HandleFunc("GET /app/{file...}", s.asset)
-	wiki := help.Handler(help.Options{})
-	m.Handle("GET /help", wiki) // the same for everyone, so it needs no session
-	m.Handle("GET /help/", wiki)
 	m.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		r.SetPathValue("file", "favicon.svg")
 		a.handleAsset(w, r)

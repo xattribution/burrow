@@ -61,8 +61,10 @@ import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.ui.UpdatePrompt
 import io.github.xattribution.burrow.core.TrashItem
 import io.github.xattribution.burrow.data.Link
+import io.github.xattribution.burrow.data.Paired
 import io.github.xattribution.burrow.data.RoutePreference
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.ui.account.openPage
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.work.SAVED_IN
 import io.github.xattribution.burrow.work.unplace
@@ -74,9 +76,16 @@ import io.github.xattribution.burrow.ui.common.friendly
 import kotlinx.coroutines.launch
 import uniffi.tethersys_ffi.FfiLink
 
+/** The wiki is on the server this phone uses, never in the app: the account's, else the Burrow it is paired with. */
+internal fun helpAddress(server: String, paired: Paired?, status: Link): String? {
+    val at = server.ifEmpty { if ((status as? Link.Online)?.atHome == true) paired?.home ?: paired?.away else paired?.away ?: paired?.home }
+    return at?.takeIf { it.startsWith("https://") }?.let { it.trimEnd('/') + "/help" }
+}
+
 @Composable
 fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
-    val g = LocalContext.current.graph
+    val ctx = LocalContext.current
+    val g = ctx.graph
     val scope = rememberCoroutineScope()
     val paired by g.device.state.collectAsState()
     val status by g.connection.status.collectAsState()
@@ -292,6 +301,12 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         supportingContent = { Text("Deletes this phone's key and stops all syncing. Files stay where they are.") },
                         modifier = Modifier.padding(bottom = 8.dp),
                         trailingContent = { TextButton(onClick = { unpairing = true }) { Text("Remove") } },
+                    )
+                    val help = helpAddress(account.server, p, status)
+                    if (help != null) ListItem(
+                        headlineContent = { Text("Help") },
+                        supportingContent = { Text("Every feature, with pictures. Opens in the browser, from ${help.substringAfter("://").removeSuffix("/help")}.") },
+                        trailingContent = { TextButton(onClick = { runCatching { openPage(ctx, help) }.onFailure { message = it.message } }) { Text("Open") } },
                     )
                     ListItem(
                         headlineContent = { Text("${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}") },

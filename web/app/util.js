@@ -344,9 +344,6 @@ export async function copy(text, b, done = 'Copied') {
 // loading shows nothing for a moment, so quick answers never flash a spinner.
 export const loading = (text = 'Loading') => h('div', { class: 'loading', role: 'status' }, h('span', { class: 'spinner' }), h('span', {}, text));
 
-// how links to the page of the wiki that explains what is on the screen (internal/help)
-export const how = (page, text = 'How this works') => h('a', { href: '/help/' + page, target: '_blank', rel: 'noopener' }, text);
-
 export function empty(title, text, ...actions) {
   return h('div', { class: 'empty' }, h('h2', {}, title), text && h('p', {}, text), actions.some(Boolean) && h('div', { class: 'actions' }, actions));
 }

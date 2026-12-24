@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -104,7 +103,7 @@ func (s *appServer) autostart(w http.ResponseWriter, r *http.Request) {
 
 // openLink shows a web page in the person's own browser. Only https, so nothing on
 // this computer can be started through it, and plain http to a Connect server on
-// this machine, or to the help pages.
+// this machine.
 func (s *appServer) openLink(w http.ResponseWriter, r *http.Request) {
 	var in struct{ URL string }
 	if readJSON(r, &in) != nil {
@@ -112,7 +111,7 @@ func (s *appServer) openLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := url.Parse(in.URL)
-	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Host == hostOf(s.c.server()) || s.isHelp(u)))) {
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Host == hostOf(s.c.server())))) {
 		httpErr(w, 400, "That isn't a web address")
 		return
 	}
@@ -121,14 +120,6 @@ func (s *appServer) openLink(w http.ResponseWriter, r *http.Request) {
 	}
 	ok(w)
 }
-
-// isHelp reports whether u is this program's own help, which reads better next to the app
-// than in place of it. Only that: other addresses here could do something.
-func (s *appServer) isHelp(u *url.URL) bool {
-	return s.host != "" && u.Host == s.host && u.RawQuery == "" && helpPage.MatchString(u.Path)
-}
-
-var helpPage = regexp.MustCompile(`^/help(/[a-z0-9-]+)?$`)
 
 // ---- saving to Downloads ----
 
