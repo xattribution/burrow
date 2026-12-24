@@ -472,7 +472,11 @@ var startTime = time.Now()
 
 func (a *App) handleAsset(w http.ResponseWriter, r *http.Request) {
 	name := path.Base(r.PathValue("file"))
-	b, err := fs.ReadFile(webFS, "web/"+name)
+	file := "web/" + name
+	if a.cfg.App && name == "favicon.svg" {
+		file = "web/app/icon.svg" // the consumer edition's own, on share pages too
+	}
+	b, err := fs.ReadFile(webFS, file)
 	if err != nil || name == "index.html" || name == "share.html" {
 		http.NotFound(w, r)
 		return

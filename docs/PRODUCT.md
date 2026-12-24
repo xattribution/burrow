@@ -67,6 +67,7 @@ One name in each codebase:
 | `web/app/index.html` | `<title>` |
 | `desktop/main.go` | `appName`, `appID`, `scheme`. The packages, installers and the `connect` workflow read these |
 | `android/app/build.gradle.kts` | the `netspline` line of `editions` (application ID, name, link scheme) and the default server above it; the flavor's own name also appears in `release.yml`, `android/ci/device-tests.sh` and the tests |
+| `desktop/build/icons.mjs` | the icon: shape and colors. Running it redraws every file, for all apps and the site |
 
 `go test ./internal/product` fails when the first three don't agree. A server can be given another name without a build, with `BURROW_CONNECT_NAME`.
 

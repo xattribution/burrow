@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -849,4 +850,19 @@ func TestAccountAIKeyAcrossDevices(t *testing.T) {
 	// it ends by itself, and at once when turned off
 	_, _ = pc.n.a.st.exec(`UPDATE tokens SET expires=?`, now()-1)
 	refused("list_devices", nil)
+}
+
+// Each edition shows its own icon, also to people who open a link.
+func TestAppAndServerIcons(t *testing.T) {
+	icon := func(app bool) string {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/favicon.svg", nil)
+		r.SetPathValue("file", "favicon.svg")
+		(&App{cfg: Config{App: app}}).handleAsset(w, r)
+		return w.Body.String()
+	}
+	want, _ := webFS.ReadFile("web/app/icon.svg")
+	if icon(true) != string(want) || icon(false) == string(want) || !strings.Contains(icon(false), "<svg") {
+		t.Fatal("wrong icon")
+	}
 }
