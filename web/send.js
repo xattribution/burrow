@@ -242,9 +242,9 @@ export class Send {
   }
   hurry() { this.hurries.forEach(f => f()); }
   async wait(ms) {
-    const t0 = Date.now();
+    if (!this.hurries.size) this.since = Date.now(); // several wait at the same time, which counts once
     await new Promise(ok => { const go = () => { clearTimeout(t); this.hurries.delete(go); ok(); }, t = setTimeout(go, ms); this.hurries.add(go); });
-    this.waited += (Date.now() - t0) / 1000;
+    if (!this.hurries.size) this.waited += (Date.now() - this.since) / 1000;
   }
 
   // resolves to { status, d }; status 0 is a lost connection, d is null for an answer that isn't JSON

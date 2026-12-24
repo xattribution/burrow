@@ -295,8 +295,10 @@ await test('a link that is turned off, a password that changes, a full disk: it 
   await p.fill('#pw2', 'another33'); await btn('Go on').click();
   await cx.route(/send-piece/, r => r.fulfill({ status: 507, contentType: 'application/json', body: '{"error":"the server is almost out of space; try again later"}' }));
   await p.getByText('The receiver\u2019s disk is full. Sending goes on when there is room.').waitFor();
+  await p.waitForTimeout(3000);
   await cx.unrouteAll(); await p.evaluate(() => dispatchEvent(new Event('online')));
   await sentAll(p);
+  assert.doesNotMatch(await p.locator('#up-more').innerText(), /minutes? spent waiting/, 'five that wait together wait once');
   assert.deepEqual(tree(t.in), tree(src));
   x.close();
 });
