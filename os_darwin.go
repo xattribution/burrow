@@ -2,7 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"time"
+
+	"burrow/internal/product"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,6 +21,12 @@ func mountOf(abs string) string {
 		return ""
 	}
 	return unix.ByteSliceToString(st.Mntonname[:])
+}
+
+// fromStranger marks a file someone sent with a code the way browsers do, so the Mac
+// checks a program before it runs and asks.
+func fromStranger(p string) {
+	_ = unix.Setxattr(p, "com.apple.quarantine", fmt.Appendf(nil, "0081;%08x;%s;", time.Now().Unix(), product.Name), 0)
 }
 
 // renameNoReplace renames without ever overwriting what is at to.

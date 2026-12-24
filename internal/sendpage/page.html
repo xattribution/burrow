@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Send files</title>
+<link rel="icon" href="/send/page/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/send/page/tokens.css">
+<link rel="stylesheet" href="/send/page/send.css">
+<script src="/send/page/page.js" defer></script>
+</head>
+<body>
+<main id="main" data-name="{{.Name}}" data-base="{{.Base}}"{{if .Here}} data-here{{end}}>
+<noscript><h1>Send files</h1><p class="lead">This page needs JavaScript. Turn it on for this site and reload the page.</p></noscript>
+{{range .Programs}}<data hidden value="{{.File}}" data-system="{{.System}}" data-size="{{.Size}}"></data>
+{{end}}</main>
+<div id="live" class="sr" role="status" aria-live="polite"></div>
+</body>
+</html>

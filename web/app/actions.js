@@ -3,6 +3,7 @@ import { h, post, api, peerURL, dialog, btn, busy, errorLine, fail, toast, plura
 import { S, device, nameOf, reachable, go, fileHref } from './state.js';
 import { cache, changed } from './cache.js';
 import { shareSheet } from './share.js';
+import { receiveSheet } from './transfers.js';
 import { pickFolder } from './picker.js';
 
 export async function newFolder(dev, path) {
@@ -127,6 +128,7 @@ export function fileMenu(dev, e, at, { canWrite, canShare, onopen, top, reveal }
     on && onopen && ['Open', 'open', onopen],
     reveal && ['Show in folder', 'folder', () => go(fileHref(dev, parent(e.path)))],
     on && canShare && ['Share link', 'link', () => shareSheet(dev, e)],
+    on && canShare && canWrite && e.dir && ['Receive files here', 'download', () => receiveSheet({ dev, path: e.path })],
     on && [e.dir ? 'Download as zip' : 'Download', 'download', () => download(dev, [e])],
     ['Details', 'info', () => details(dev, e)],
     on && canWrite && !top && ['Rename', 'edit', () => rename(dev, e), { sep: true }],

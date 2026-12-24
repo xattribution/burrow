@@ -107,7 +107,7 @@ func openStore(path string) (*Store, error) {
 	if err := migrateUsers(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + dropSchema + sendSchema + copiesSchema); err != nil {
+	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + receiveSchema + dropSchema + sendSchema + copiesSchema); err != nil {
 		return nil, err
 	}
 	for _, q := range []string{ // devices of an account (enroll.go); empty for paired phones
@@ -139,6 +139,21 @@ func (s *Store) exec(q string, args ...any) (sql.Result, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	return s.db.Exec(q, args...)
+}
+
+// tx runs f in one transaction, with the write lock held.
+func (s *Store) tx(f func(tx *sql.Tx) error) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) get(k string) string {

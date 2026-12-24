@@ -120,7 +120,9 @@ proxy_send_timeout 600s;
 
 The proxy can be a small rented server that reaches your home through a VPN such as Tailscale. Then nothing at home is open to the internet.
 
-**One name for this server and a self-hosted Burrow.** The two never use the same paths, so one name can serve both. On the same proxy host, add three custom locations, `/s/`, `/api/d` and `/assets/`, that go to Burrow's public port (`https`, 47824). Share links, upload links and paired phones then work under this name as well as under Burrow's own, whose proxy host stays as it is. New links keep the address set in Burrow's settings. Leave Burrow's web UI off on its public port: this server's pages take its place under the shared name.
+**Codes for sending files** work with either kind of address, also behind an HTTP proxy. To let the files go straight from one computer to the other, publish UDP port **3478** as well, and forward it to this server: over it the server only tells each side its public address. If the server's name leads to a proxy service such as Cloudflare, set `BURROW_CONNECT_STUN` to a name that leads to this machine. Without the port everything still arrives, through this server.
+
+**One name for this server and a self-hosted Burrow.** The two use the same path only for `/send/`, which belongs to this server here, so one name can serve both. On the same proxy host, add three custom locations, `/s/`, `/api/d` and `/assets/`, that go to Burrow's public port (`https`, 47824). Share links, upload links and paired phones then work under this name as well as under Burrow's own, whose proxy host stays as it is. New links keep the address set in Burrow's settings. Leave Burrow's web UI off on its public port: this server's pages take its place under the shared name.
 
 **Before opening share links to many people**, know Let's Encrypt's limit: 50 new certificates per registered domain a week, so 50 new devices a week. Ask them for a higher limit early. Also ask for a private entry for your links domain in the [Public Suffix List](https://publicsuffix.org/submit/), so browsers keep different people's links apart.
 

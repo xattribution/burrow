@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,6 +26,7 @@ import (
 	"time"
 
 	"burrow/internal/account"
+	"burrow/internal/channel"
 )
 
 const (
@@ -57,6 +57,8 @@ type peerSession struct {
 	msg      uint64
 	expires  time.Time
 }
+
+func (s *peerSession) channel() *channel.Session { return &channel.Session{ID: s.sid, Key: s.key} }
 
 func (s *peerSession) next() uint64 {
 	s.mu.Lock()
@@ -470,32 +472,13 @@ func (p *peer) maybeUpgrade(rt *peerRoute) {
 
 func hello(devID, dk []byte, post func(string, []byte) (int, []byte, error)) (*peerSession, peerInfo, int, error) {
 	var info peerInfo
-	kp, err := newKemPair()
-	if err != nil {
-		return nil, info, 0, err
-	}
-	body := concat([]byte{chVersion}, devID, account.Random(chNonce), kp.offer())
-	req := concat(body, chMac(chKey(dk, "burrow-v1 hello auth"), body))
-	code, reply, err := post("/api/d/hello", req)
-	if err != nil || code != 200 {
+	s, code, err := channel.Hello(devID, dk, func(b []byte) (int, []byte, error) { return post("/api/d/hello", b) })
+	if s == nil {
 		return nil, info, code, err
 	}
-	const rh = 1 + chIDLen + chNonce + chCT + chX + 8
-	if len(reply) < rh+chTag {
-		return nil, info, code, errChFrame
-	}
-	ss, err := kp.finish(reply[1+chIDLen+chNonce:1+chIDLen+chNonce+chCT], reply[rh-8-chX:rh-8])
-	if err != nil {
-		return nil, info, code, err
-	}
-	prk, th := chPRK(dk, ss, req, reply[:rh])
-	payload, err := chOpen(chExpand(prk, "burrow-v1 hello payload"), reply[rh:], th)
-	if err != nil {
-		return nil, info, code, err
-	}
-	_ = json.Unmarshal(payload, &info)
-	// its own clock, a little early: the server says when, but clocks differ
-	return &peerSession{sid: reply[1 : 1+chIDLen], key: chExpand(prk, "burrow-v1 session"), expires: time.Now().Add(devSessionTTL - 5*time.Minute)}, info, code, nil
+	_ = json.Unmarshal(s.Payload, &info)
+	// our own clock, a little early: the server says when, but clocks differ
+	return &peerSession{sid: s.ID, key: s.Key, expires: time.Now().Add(devSessionTTL - 5*time.Minute)}, info, code, nil
 }
 
 // peerResp is a reply from a device.
@@ -529,27 +512,15 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 		if err != nil {
 			return nil, err
 		}
-		head := make([]byte, 1+chIDLen+8)
-		head[0] = chVersion
-		copy(head[1:], s.sid)
-		binary.BigEndian.PutUint64(head[1+chIDLen:], s.next())
-		no := string(head[1+chIDLen:])
-		h, _ := json.Marshal(innerReq{Method: method, URL: uri, Header: hdr, Length: &length})
+		no := s.next()
 		sent := &countReader{r: body}
+		var write func(io.Writer) error
+		if body != nil {
+			write = func(w io.Writer) error { _, err := io.Copy(w, sent); return err }
+		}
 		pr, pw := io.Pipe()
 		go func() {
-			_, err := pw.Write(head)
-			sw := newSegWriter(pw, chExpand(s.key, "burrow-v1 c2s "+no), head, nil)
-			if err == nil {
-				err = writeFrame(sw, h)
-			}
-			if err == nil && body != nil {
-				_, err = io.Copy(sw, sent)
-			}
-			if err == nil {
-				err = sw.Close()
-			}
-			_ = pw.CloseWithError(err)
+			_ = pw.CloseWithError(s.channel().Request(pw, no, innerReq{Method: method, URL: uri, Header: hdr, Length: &length}, write))
 		}()
 		resp, err := p.post(ctx, rt, "/api/d", pr)
 		again := try < 2 && (body == nil || sent.count() == 0) && ctx.Err() == nil
@@ -584,25 +555,12 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 			}
 			return nil, e
 		}
-		var ver [1]byte
-		if _, err := io.ReadFull(resp.Body, ver[:]); err != nil || ver[0] != chVersion {
-			resp.Body.Close()
-			return nil, errPeerOffline
-		}
-		sr := newSegReader(resp.Body, chExpand(s.key, "burrow-v1 s2c "+no), head, nil)
-		hb, err := readFrame(sr)
-		var ih struct {
-			S int               `json:"s"`
-			H map[string]string `json:"h"`
-		}
-		if err == nil {
-			err = json.Unmarshal(hb, &ih)
-		}
+		status, header, inner, err := s.channel().Reply(resp.Body, no)
 		if err != nil {
 			resp.Body.Close()
 			return nil, p.failed(err, 0)
 		}
-		return &peerResp{Status: ih.S, Header: ih.H, Body: readCloser{sr, resp.Body}}, nil
+		return &peerResp{Status: status, Header: header, Body: readCloser{inner, resp.Body}}, nil
 	}
 }
 

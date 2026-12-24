@@ -124,6 +124,9 @@ func fromInternet(p string) {
 	_ = os.WriteFile(p+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600)
 }
 
+// fromStranger marks a file someone sent with a code. Its new name keeps the mark.
+func fromStranger(p string) { fromInternet(p) }
+
 // lockState keeps two Burrows from using one state folder: the file can't be opened a
 // second time, and the system closes it when the program ends, however it ends.
 func lockState(dir string) (func(), error) {

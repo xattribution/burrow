@@ -207,7 +207,7 @@ func (a *App) apiSend(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	a.handleSend(w, r, d, r.PathValue("action"))
+	a.handleFolderSend(w, r, d, r.PathValue("action"))
 }
 
 // apiOwnerSend lets an admin add files to a shared folder.
@@ -217,11 +217,11 @@ func (a *App) apiOwnerSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s, ok := a.collectionOr404(w, r); ok {
-		a.handleSend(w, r, a.shareDest(s, false), r.PathValue("action"))
+		a.handleFolderSend(w, r, a.shareDest(s, false), r.PathValue("action"))
 	}
 }
 
-func (a *App) handleSend(w http.ResponseWriter, r *http.Request, d *sendDest, action string) {
+func (a *App) handleFolderSend(w http.ResponseWriter, r *http.Request, d *sendDest, action string) {
 	h, ok := map[string]struct {
 		method string
 		do     func(http.ResponseWriter, *http.Request, *sendDest) error

@@ -283,6 +283,7 @@ func (a *App) maintain(ctx context.Context) {
 	for {
 		a.cleanPartials()
 		a.purgeTrash()
+		a.cleanReceives()
 		a.purgeDropUps()
 		a.purgeSends()
 		a.pruneThumbs(90 * 24 * time.Hour)

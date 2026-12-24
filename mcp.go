@@ -604,6 +604,9 @@ func shareSummary(s Share) map[string]any {
 	if s.Label != "" {
 		m["label"] = s.Label
 	}
+	if s.Mode == "receive" { // its picture is only the owner's to show
+		delete(m, "qr_png")
+	}
 	if s.Mode == "collection" {
 		m["items"] = s.Items
 		m["recipients_can_upload"] = s.AllowUp

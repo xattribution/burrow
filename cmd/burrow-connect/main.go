@@ -239,6 +239,16 @@ func serve() error {
 		}
 		defer plain.Close()
 	}
+	var stun net.PacketConn
+	if set.stunAddr != "off" {
+		if stun, err = net.ListenPacket("udp", set.stunAddr); err != nil { // everything works without it, through this server
+			log.Printf("direct connections for people who send files are off: %v", err)
+		} else if len(set.STUN) == 0 {
+			u, _ := url.Parse(set.URL)
+			_, port, _ := net.SplitHostPort(stun.LocalAddr().String())
+			set.STUN = []string{net.JoinHostPort(u.Hostname(), port)}
+		}
+	}
 	s, err := broker.New(set.Config)
 	if err != nil {
 		return err
@@ -254,6 +264,10 @@ func serve() error {
 	log.Print(set.ways())
 	for _, m := range set.notes() {
 		log.Print(m)
+	}
+	if stun != nil {
+		log.Printf("listening on %s (UDP: tells devices their address, so they can connect directly)", stun.LocalAddr())
+		go func() { _ = s.ServeSTUN(ctx, stun) }()
 	}
 	done := make(chan error, 2)
 	n := 0
