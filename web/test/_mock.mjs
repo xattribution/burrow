@@ -121,6 +121,7 @@ export function serve(w, port = 0) {
       if (!w.on) return no(404, 'not found');
       const again = () => { if (!w.stale) return false; if (!body.password) no(403, 'Type your password again', { code: 'password' }); else if (body.password !== w.password) no(403, 'That password is wrong', { code: 'password' }); else { w.stale = false; return false; } return true; };
       let x;
+      if (p === '/api/app/state') { const user = w.user, devices = w.devices; if (w.slowState) await new Promise(r => setTimeout(r, w.slowState)); if (user !== w.user) return send(200, { devices, joins: [], alerts: [] }); }
       if (p === '/api/app/state') return w.broken ? no(503, w.broken) : send(200, { version: '1.5.0', platform: 'nas', online: true, phase: 'ready', alert: w.alert || '', alert_about: w.alert ? 'list' : '', alerts: w.alert ? [{ about: 'list', text: w.alert }] : [], leaving: false, server: {}, device: { name: w.devices[0].name, kind: 'nas', id: 'nas' }, approve: { code: '', opened: false, error: '', ask: false, waiting: false },
         account: { email: w.user, provider: 'password', plan: '', relay: {}, recovery_saved: false, recovery_exists: false, manager: true, last_manager: false, new_code: '', url: '' }, devices: w.devices, joins: w.joins, shell: false, saves: [], drive: { available: false, on: false, path: '', error: '', pending: 0, failed: 0 } });
       if (p === '/api/app/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' }); res.write('event: state\ndata: {}\n\n'); w.streams.add(res); req.on('close', () => w.streams.delete(res)); res.on('close', () => w.streams.delete(res)); return; }
@@ -130,7 +131,7 @@ export function serve(w, port = 0) {
         if (!j) return no(404, 'That device stopped asking');
         if (again()) return;
         if (body.code !== j.digits) return no(400, 'Those aren’t the digits the new device shows');
-        w.joins = w.joins.filter(y => y !== j); w.devices.push({ id: j.id, name: j.name, kind: j.kind, manager: true, this: false, online: true, link: 'ready', last_seen: now(), folders: 3 }); w.trees[j.id] = MAC(); ok(); poke(); return;
+        w.joins = w.joins.filter(y => y !== j); w.devices.push({ id: j.id, name: j.name, kind: j.kind, manager: true, this: false, online: true, link: 'ready', last_seen: now(), folders: 3 }); w.trees[j.id] = MAC(); poke(); if (w.lateAnswer) await new Promise(r => setTimeout(r, w.lateAnswer)); return ok(); // the news can come before the answer
       }
       if ((x = is('DELETE', /^\/api\/app\/joins\/([^/]+)$/))) { w.joins = w.joins.filter(y => y.id !== x[1]); ok(); poke(); return; }
       if (is('POST', /^\/api\/app\/invites$/)) { if (again()) return; return send(200, { code: 'BJ-7KQ4-M2XW-9TRC-HV5P-3NDE@a81f20c4#netspline.example.com', expires: now() + 3600 * (body.hours || 1), qr: QR }); }

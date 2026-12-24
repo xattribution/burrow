@@ -31,7 +31,7 @@ async function test(name, { scene = 'off', size = [1280, 850], url = '/', scheme
   const cx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
   const p = await cx.newPage(), errors = [];
   p.setDefaultTimeout(4000);
-  p.on('pageerror', e => errors.push(String(e.stack)));
+  p.on('pageerror', e => { if (e.message !== 'Signed out') errors.push(String(e.stack)); }); // that one ends whatever was being read
   p.on('console', c => { if (c.type() === 'error' && /Content Security|Refused/.test(c.text())) errors.push(c.text()); });
   p.on('request', r => { if (!r.url().startsWith(m.url) && !/^(blob|data):/.test(r.url())) errors.push('outside request: ' + r.url()); });
   const t = { p, w, m, poke: m.poke, btn: n => p.getByRole('button', { name: n, exact: true }), go: u => p.goto(m.url + u), text: s => p.getByText(s, { exact: true }).first(),
@@ -320,6 +320,123 @@ await test('devices view: a user who isn’t an admin can’t rename the NAS', {
 await test('devices: when their state can’t be read, the NAS still works', { scene: 'on', before: w => { w.broken = 'Connect is starting'; } }, async ({ p, go, row }) => {
   await row('PHOTOS').waitFor();
   await go('/?view=devices'); await p.getByText('Your devices can’t be shown right now.').waitFor();
+});
+
+// ---------- when things go wrong, or slowly ----------
+await test('join: news of the approval before its answer doesn’t close the last step', { scene: 'on', before: w => { asks(w); w.lateAnswer = 500; } }, async ({ p, btn }) => {
+  await btn('Review').click();
+  await p.getByLabel('The six digits on the new device').fill('482913'); await btn('Approve').click();
+  await p.locator('dialog').getByText('Tap Yes on the new device').waitFor();
+});
+await test('join: a kind the page doesn’t know', { scene: 'on', before: w => asks(w, { kind: 'constructor' }) }, async ({ p }) => { await p.getByText('A device wants to join').waitFor(); });
+await test('slow: the NAS’s files don’t wait for the devices, and nothing counts as added', { scene: 'on', url: '/?view=devices&tab=add', before: w => { w.slowState = 2500; } }, async ({ p, go, text, row }) => {
+  await text('1. Get Netspline on it').waitFor({ timeout: 2300 });
+  await p.locator('.devs').getByText('Office PC').waitFor();
+  assert.equal(await p.getByText('was added.').count(), 0);
+  await go('/'); await row('PHOTOS').waitFor({ timeout: 2300 }); await row('Desktop').waitFor();
+});
+await test('slow: the next person never gets the last one’s devices', { scene: 'on', url: '/?view=settings' }, async ({ p, w, btn, row, side }) => {
+  await btn('Sign out').waitFor(); await side('Office PC').waitFor();
+  w.slowState = 1200; await p.evaluate(() => { readConnect(); });
+  await p.waitForTimeout(100);
+  await btn('Sign out').click(); w.slowState = 0;
+  w.devices = [w.devices[0], { ...w.devices[1], name: 'Anna’s laptop' }];
+  await p.locator('.gate [name=user]').fill('anna');
+  await p.evaluate(() => api('/api/ls?path=').catch(() => {})); await p.waitForTimeout(200);
+  assert.equal(await p.locator('.gate [name=user]').inputValue(), 'anna', 'a late answer doesn’t empty the form');
+  await p.locator('.gate [name=password]').fill(w.password); await btn('Sign in').click();
+  await side('Anna’s laptop').waitFor();
+  await p.waitForTimeout(1500);
+  assert.equal(await p.getByText('Office PC').count(), 0);
+});
+await test('slow: what is being opened is said, and the old file’s buttons go', { scene: 'on', url: '/?dev=pc&path=Documents&sel=' + enc('Documents/Budget.xlsx') }, async ({ p, w, btn, row, side }) => {
+  await btn('Delete').waitFor();
+  w.slow.pc = 1200;
+  w.trees.pc.files.set('Documents/Plan.txt', { dir: false, size: 7, mtime: 1 });
+  await p.locator('.files a', { hasText: 'Invoices' }).click();
+  await p.getByText('Waiting for Office PC').waitFor(); assert.equal(await btn('Delete').count(), 0);
+  await row('Invoice 119.pdf').locator('td').last().click();
+  await p.locator('.panel').getByText('Opening…').waitFor();
+  assert.equal(await row('Invoice 119.pdf').count(), 1, 'the list stays while a row is chosen');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(2600);
+  assert.equal(await p.locator('.panel').isVisible(), false, 'a closed panel stays closed');
+});
+await test('a device goes off while its file is open, and comes back', { scene: 'on', url: '/?view=search&q=itinerary' }, async ({ p, w, poke, row, btn, m }) => {
+  const pc = w.devices.find(d => d.id === 'pc');
+  await row('Norway itinerary.docx').locator('td').last().click();
+  await btn('Delete').waitFor();
+  pc.online = false; // not known here yet
+  await p.locator('.panel a', { hasText: 'Download' }).click();
+  await p.locator('.panel .err', { hasText: 'off or out of reach' }).waitFor();
+  assert.ok(p.url().startsWith(m.url + '/?'), 'the page is still there');
+  pc.link = 'offline'; poke();
+  await p.locator('.panel').getByText('off or out of reach').waitFor(); await until(async () => await btn('Delete').count() === 0, 'no buttons');
+  await p.getByText('Office PC is off, so it wasn’t searched.').waitFor();
+  Object.assign(pc, { online: true, link: 'home' }); poke();
+  await btn('Delete').waitFor(); await row('Norway itinerary.docx').waitFor();
+  const dl = p.waitForRequest(/peer\/pc\/api\/raw.*dl=1/); await p.locator('.panel a', { hasText: 'Download' }).click(); await dl;
+});
+await test('search: a file deleted on a device leaves the results', { scene: 'on', url: '/?view=search&q=itinerary' }, async ({ p, btn, row }) => {
+  await row('Norway itinerary.docx').locator('td').last().click();
+  await btn('Delete').click(); await btn('Move to trash').click();
+  await until(async () => await row('Norway itinerary.docx').count() === 0, 'gone');
+});
+await test('upload: goes on when the device was away for a moment', { scene: 'on', url: '/?dev=pc&path=Documents' }, async ({ p, w, row }) => {
+  await row('Budget.xlsx').waitFor();
+  const pc = w.devices.find(d => d.id === 'pc');
+  await p.route('**/api/uploads/*?offset=4194304', async r => { pc.online = false; setTimeout(() => { pc.online = true; }, 2500); await r.continue(); }, { times: 1 });
+  await p.locator('input[type=file]').setInputFiles({ name: 'big.bin', mimeType: 'text/plain', buffer: Buffer.alloc(9 << 20) });
+  await p.locator('.tray').getByText('Reconnecting').waitFor();
+  await p.locator('.tray').getByText('Done').waitFor({ timeout: 9000 });
+  assert.equal(w.trees.pc.files.get('Documents/big.bin').size, 9 << 20);
+});
+await test('signed out in another tab: the form shows, with nothing over it', { scene: 'on', before: w => asks(w) }, async ({ p, w, btn, poke }) => {
+  await btn('Review').click(); await p.locator('dialog').waitFor();
+  w.signed = false; poke();
+  await btn('Sign in').click({ timeout: 3000 });
+});
+await test('devices: when their state can’t be read, nothing is said to be gone', { scene: 'on', url: '/?dev=pc', before: w => { w.broken = 'Connect is starting'; w.devices[1].online = false; } }, async ({ p, w, btn, row }) => {
+  await p.getByText('Your devices can’t be shown right now.').waitFor();
+  assert.equal(await p.getByText('on your account').count(), 0);
+  w.broken = ''; w.devices[1].online = true; await btn('Try again').click(); await row('Desktop').waitFor();
+});
+await test('keys: Enter presses the button in focus, and folding keeps the focus', { scene: 'on', before: w => asks(w) }, async ({ p, btn }) => {
+  await btn('Folders on Office PC').focus(); await p.keyboard.press('Enter');
+  await p.locator('.fold[aria-expanded=true]').waitFor();
+  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Folders on Office PC');
+  await btn('Review').focus(); await p.keyboard.press('Enter');
+  await p.locator('dialog').waitFor();
+});
+await test('settings: home address once set, and a wrong password', { scene: 'on', url: '/?view=devices', before: w => { w.connect.home = ''; } }, async ({ p, btn, side }) => {
+  await btn('Set home address').click();
+  const f = p.locator('form', { has: p.locator('[name=lan]') });
+  await f.locator('[name=lan]').fill('https://192.168.5.9:47823'); await f.getByRole('button', { name: 'Save' }).click(); await f.getByText('Saved').waitFor();
+  const g = p.locator('form', { has: p.locator('[name=cur]') });
+  await g.locator('[name=cur]').fill('nope'); await g.locator('[name=nw]').fill('another long one'); await g.getByRole('button', { name: 'Save' }).click();
+  await g.getByText('current password is wrong').waitFor();
+  await side('All devices').click(); await p.locator('.devs').waitFor();
+  assert.equal(await btn('Set home address').count(), 0);
+});
+for (const scene of ['off', 'failed', 'on']) await test(`tokens: one without folders on the NAS never widens by being saved (${scene})`, { scene, url: '/?view=settings', before: w => { w.broken = 'Connect is starting'; Object.assign(w.tokens[0].scope, { folders: [], none_here: true, devices: { pc: ['Documents'] } }); } }, async ({ p, w, btn }) => {
+  await btn('Edit').click(); await p.locator('.panel [name=name]').fill('Renamed'); await p.locator('.panel').getByRole('button', { name: 'Save changes' }).click();
+  await p.locator('.panel .saved', { hasText: 'Saved' }).waitFor();
+  const { folders, none_here, devices } = w.tokens[0].scope;
+  assert.deepEqual({ folders, none_here, devices }, { folders: [], none_here: true, devices: { pc: ['Documents'] } });
+});
+for (const size of [[412, 900], [1280, 850]]) await test(`names: long ones and markup, ${size[0]}`, { scene: 'on', size, before: w => {
+  const long = 'A very long computer name that somebody typed without thinking about it', x = '<img src=x onerror=alert(1)>';
+  w.devices[0].name = long + ' NAS'; w.devices.find(d => d.id === 'pc').name = long; w.devices.find(d => d.id === 'mac').name = x; w.devices.find(d => d.id === 'den').name = 'unbroken'.repeat(8);
+  for (let i = 0; i < 400; i++) w.trees.pc.files.set(`Documents/${'long '.repeat(i % 30)}photo ${i} ${x}.jpg`, { dir: false, size: 9e6, mtime: 1 });
+  w.trees.pc.files.set('Desktop/' + x, { dir: true, size: 0, mtime: 1 });
+} }, async ({ p, go }) => {
+  p.on('dialog', d => { d.dismiss(); assert.fail('ran a name as code'); });
+  for (const u of ['/', '/?dev=pc&path=Documents', '/?dev=pc&path=Desktop&sel=' + enc('Desktop/<img src=x onerror=alert(1)>'), '/?view=devices&dev=mac', '/?view=search&q=photo', '/?view=trash&dev=mac', '/?view=settings']) {
+    await go(u); await p.waitForTimeout(400);
+    const r = await p.evaluate(() => { const c = document.querySelector('#content'); return { wide: c.scrollWidth > c.clientWidth, made: document.querySelectorAll('img[src=x]').length, tall: Math.max(0, ...[...document.querySelectorAll('.devrow, .dev-head')].map(e => e.offsetHeight)) }; });
+    assert.ok(!r.wide && !r.made && r.tall < 50, u + ' ' + JSON.stringify(r));
+  }
+  if (size[0] > 500) assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.devrow > :last-child, .devrow .onoff')].filter(e => e.getBoundingClientRect().right > document.querySelector('.side').getBoundingClientRect().right).length), 0, 'the dots stay in the side bar');
+  if (size[0] < 500) { await go('/?dev=pc&path=Documents'); const b = await p.locator('.crumbs b').boundingBox(); assert.ok(b.x + b.width < size[0], 'the folder’s own name shows beside a long device name'); }
 });
 
 // ---------- signing in for a device ----------

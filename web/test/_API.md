@@ -70,6 +70,7 @@ field and sends the same call again with `password`. A wrong password is 403 wit
 and an error that says so. **Never 401:** the page takes that as signed out. Too many tries: 429.
 Check the password before the digits. A right password should make the session count as fresh, so
 that the next approval doesn't ask again.
+The `state` event may come before the answer to approve; the page waits for the answer.
 
 ## Devices
 
@@ -85,11 +86,14 @@ The other device's own answers (`peerProxy`, as is), for: `ls`, `search`, `info`
 A device that is off or doesn't answer: 503. One that isn't on the account: 404. A 401 from the
 other device must not be passed on as 401 (same reason as above).
 
-Uploads go in pieces of 4 MB, as the app sends them. `raw` is also asked for with `Range`.
+Uploads go in pieces of 4 MB, as the app sends them. After a 503 the page waits, asks `GET uploads/{id}` for the
+offset and goes on, five times at most; any other error ends the upload.
+Before a download the page asks `info`, so that a device that is off gives a sentence and not a page of JSON. `raw` is also asked for with `Range`.
 
 ## Tokens — as is
 
 `POST` and `PATCH /api/tokens` carry `scope.devices` (`{"<device id>": ["Folder"]}`) and `scope.none_here`.
+With hosting off or not started they are sent back as they were, if the token had them.
 
 ## Files
 
