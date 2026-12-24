@@ -88,7 +88,7 @@ class FirstScreenTest {
             waitFor("Continue with Google")
             waitFor("Continue with Apple")
             shots("welcome")
-            compose.onNodeWithText("Pair with my own Burrow server").performScrollTo().performClick()
+            compose.onNodeWithText("Pair with a self-hosted Burrow").performScrollTo().performClick()
             waitFor("Paste a pairing link")
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Continue with Google").performClick()

@@ -315,7 +315,7 @@ private fun Start(
                 }
                 if (!own) TextButton(onClick = { choosing = true }, enabled = !working) { Text("Use my own server") }
                 if (!recovering) {
-                    if (onServer != null) TextButton(onClick = onServer, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text("Pair with my own Burrow server") }
+                    if (onServer != null) TextButton(onClick = onServer, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text("Pair with a self-hosted Burrow") }
                 }
                 Terms(s.server)
             }

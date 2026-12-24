@@ -142,7 +142,7 @@ To remove a folder, delete its line under `volumes` and run `sudo docker compose
 
 ## Self-host the Connect server
 
-The Connect server signs people in, keeps the signed list of devices, helps devices find each other, and passes sealed data along when there's no direct way. It never holds files. Running your own is free. A computer or server uses it when `BURROW_CONNECT_URL=https://your-server` is set before {{.Name}} starts there. A join code made on that server carries the address, so devices added with one need nothing else.
+The Connect server signs people in, keeps the signed list of devices, helps devices find each other, and passes sealed data along when there's no direct way. It never holds files. Running your own is free. On a computer or phone, choose "Use my own server" on the first screen and type its address. A container uses it when `BURROW_CONNECT_URL=https://your-server` is set. A join code made on that server carries the address, so devices added with one need nothing else.
 
 {{if .SourceURL}}Follow `deploy/connect/README.md` in the source: {{.SourceURL}}
 {{else}}Follow `deploy/connect/README.md` in the `burrow` source code.
