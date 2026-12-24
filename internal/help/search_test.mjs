@@ -13,8 +13,7 @@ first('drive', 'drive');
 first('network drive', 'drive');
 first('explorer', 'drive');
 first('fuse', 'drive');
-first('QR', 'make-link');
-first('qr code', 'make-link');
+for (const q of ['QR', 'qr code']) assert.deepEqual(search(ix, q).slice(0, 2).map(r => r.url).sort(), ['join-code', 'make-link'], q); // a device or a file: both are in sight
 first('password on a link', 'make-link');
 first('send a file to a friend', 'make-link');
 first('stop sharing', 'share-folder#stop-sharing-a-folder');
@@ -27,15 +26,28 @@ first('chatgpt', 'ai-access');
 first('MCP', 'ai-access');
 first('revoke key', 'ai-access');
 first('how do I install it', 'start-computer');
-first('recovery code', 'start-computer#what-the-recovery-code-is-for');
+first('recovery code', 'recovery-code');
 first('forgot password', 'start-computer#if-you-forgot-your-password');
 first('sign in with google', 'start-computer');
 first('netwrok drive', 'drive');
-first('recvery code', 'start-computer');
+first('recvery code', 'recovery-code');
 first('expirey', 'make-link');
 first('aprove', 'approve-device');
 first('explo', 'drive');
+for (const [q, want] of Object.entries({
+  NAS: 'add-nas', synology: 'add-nas', 'docker compose': 'add-nas', 'home screen': 'app-map', 'restore a file': 'recently-deleted', undelete: 'recently-deleted', trash: 'recently-deleted',
+  'lost my phone': 'lost-devices', stolen: 'lost-devices', 'log out': 'sign-out', 'delete account': 'account-page', price: 'plan', 'data limit': 'plan', 'dark mode': 'settings', autostart: 'settings',
+  'photo backup': 'phone-sync', 'camera upload': 'phone-sync', 'sd card': 'phone-files', 'share sheet': 'phone-share', 'update app': 'phone-settings', 'pair phone': 'phone-pair', 'android': 'start-android',
+  'own server': 'own-connect', nginx: 'own-connect', stripe: 'own-connect-settings', BURROW_CONNECT_RELAY_GB: 'own-connect-settings', 'is it safe': 'how-it-works', 'end to end': 'security', 'post quantum': 'security',
+  offline: 'trouble-reach', slow: 'trouble-reach', 'link not working': 'trouble-links', 'rename': 'remove-device', 'move file': 'change-files', 'create folder': 'change-files', upload: 'upload', 'drag and drop': 'upload',
+  'find file': 'search', 'preview': 'open-files', 'play video': 'open-files', 'who downloaded': 'manage-links', hotkeys: 'shortcuts', 'read_text_file': 'ai-tools', 'llms.txt': 'ai-agents', glossary: 'glossary', 'rest api': 'api',
+  'pending changes': 'drive-changes', 'join code': 'join-code', 'remove device': 'remove-device', 'received a link': 'open-link', 'same network': 'devices', 'cancel subscription': 'plan',
+})) first(q, want);
 // a message, as it is on the screen
+for (const [q, want] of Object.entries({
+  'The connection to Attic NAS was lost.': 'upload', 'the drive needs a disk formatted as NTFS': 'trouble-drive', 'that code isn\u2019t complete or has a typo': 'join-code', 'This isn\u2019t the kind of device that was approved': 'trouble-signin',
+  'the server is almost out of space': 'trouble-files', 'something else answers at': 'trouble-server', 'what answered isn\u2019t that device': 'trouble-reach', 'None of your devices is on': 'phone-share', 'You\u2019d have no way back into this account': 'sign-out',
+})) first(q, want);
 first('That folder is already shared as part of Holidays', 'share-folder#if-something-goes-wrong');
 first('those digits don\'t match either, so the request was turned down', 'approve-device#if-something-goes-wrong');
 first('sudo apt install fuse3', 'drive');

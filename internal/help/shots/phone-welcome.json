@@ -1,0 +1,21 @@
+{
+  "from": "android",
+  "screen": "account-welcome-cover",
+  "area": [
+    -56,
+    130,
+    524,
+    830
+  ],
+  "marks": [
+    {
+      "target": "button=Continue with Google",
+      "n": 2
+    },
+    {
+      "target": "button=Scan a code",
+      "label": "Or this",
+      "side": "bottom"
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+---
+title: What an AI can do with a key
+about: Every action an AI app can take through {app}, which switch allows it, and what it answers when something isn't allowed.
+for: computer, server
+words: mcp tools, tool list, permissions, scopes, api token, what can claude do, function calling, search_files, read_text_file, automation
+related: ai-access, ai-agents, api
+---
+
+AI apps call these actions tools. The names are the ones an AI app shows when it asks you. [Let an AI read your files](ai-access) explains how to make a key.
+
+## With every key
+
+| Tool | What it does |
+|---|---|
+| `search_files` | Search for names. It can narrow down by kind, folder, date and size |
+| `list_directory` | List a folder |
+| `file_info` | Show the size, the date and the links of a file |
+| `read_text_file` | Read the start of a text file, 64 KB unless it asks for more, 512 KB at most |
+| `recent_changes` | List what was added, changed or deleted lately |
+| `list_share_links` | List links and how often they were used |
+| `index_status` | Say how many files are known, and whether a folder is still being read |
+| `list_devices` | List the devices it may read, if you picked folders on others |
+
+## With Change files
+
+| Tool | What it does |
+|---|---|
+| `create_folder` | Make a folder |
+| `write_text_file` | Write a text file. It replaces one only if it says so, and the old version waits 30 days in [Recently deleted](recently-deleted) |
+| `move_item` | Move or rename. It never replaces anything |
+| `delete_item` | Put something in **Recently deleted** |
+
+## With Make links
+
+| Tool | What it does |
+|---|---|
+| `create_share_link` | Make a link to a file or folder |
+| `revoke_share_link` | Turn a link off |
+| `create_shared_folder` | Make one link for things from several folders |
+| `add_to_shared_folder` | Add something to such a link |
+| `remove_from_shared_folder` | Take something out of it. Nothing on the disk is deleted |
+
+Changes and links are marked so that AI apps which support it ask you each time.
+
+On a self-hosted server, an admin can also allow `create_file_drop`, a link through which someone can send files without seeing any.
+
+## See what it did
+
+Choose a key under **AI access**. **Activity** lists each action with the time, the device and the file. What it tried and wasn't allowed says **refused**.
+
+![The activity of a key, with one action that wasn't allowed](ai-act)
+
+## On other devices
+
+On other devices an AI can only search, list and read. It names the device in its request, or "all" to search everywhere. This computer passes the request on, and the other device answers only for the folders you picked.
+
+## What it answers when something isn't allowed
+
+You may see these in your AI app.
+
+| What it says | What it means |
+|---|---|
+| API token required (create one in Settings) | The key is missing, wrong, or has ended. Make a new one under **AI access** |
+| this token doesn't offer `delete_item` (Settings > MCP and API tokens) | The key doesn't allow this action. Make a key that does |
+| on other devices this key can only search, list and read | Changing files works only on the device where the key was made |
+| this key can't read a device called "Attic"; list_devices shows the ones it can | The name is wrong, or you didn't pick a folder there |
+| binary file; not readable as text | It's a picture, a PDF or something else that isn't plain text |
+| that is a folder | It tried to read a folder as a file |
+| modified_after must be YYYY-MM-DD | The AI wrote the date in another way. It usually corrects that by itself |
+| no share with that id | The link doesn't exist, or this key may not see it |
+| no shared folder with that id | The same for a shared folder |
+| not found | There's no such file, or the key may not see it. It doesn't say which |
+
+## When you make a key
+
+| What you see | What to do |
+|---|---|
+| choose at least one folder | A key without a folder would be useless. Pick one |
+| choose the folders on each device | Pick at least one folder on each device you chose. The folder may have been unshared meanwhile |
+| choose the folders on each device, 100 at most | Pick fewer folders |
+| 100 folders at most | The same |
+| "Films" isn't a folder you can see | It isn't shared any more |
+| one of those devices isn't on the account any more | Start again without it |
+| this device isn't on an account | Sign in first, to use folders on other devices |
+
+A program that makes keys itself can also get these: "give the token a name", "each tool is off, ask or on", "there is no tool called" with a name, "no such token", and "this token is for MCP only (Settings > MCP and API tokens)" when it calls [other addresses](api) with a key made for AI apps.
+
+## What happens behind it
+
+{app} speaks the Model Context Protocol over HTTP at the address you copied. For each call it checks the key, the tool and the folder, then answers and writes a line in the activity. It tells the AI that text inside files is data, not instructions. An AI can still be tricked by a file, so give it no more than it needs.

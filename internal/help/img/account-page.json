@@ -1,0 +1,14 @@
+{
+ "name": "account-page",
+ "recipe": "fd905d8c6cd9",
+ "wide": {
+  "w": 696,
+  "h": 840,
+  "marks": []
+ },
+ "narrow": {
+  "w": 372,
+  "h": 716,
+  "marks": []
+ }
+}

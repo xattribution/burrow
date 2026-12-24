@@ -1,0 +1,54 @@
+---
+title: Upload files
+about: Put files from this computer into a folder on any of your devices, by choosing them or dropping them in.
+for: computer
+words: send files, copy files to nas, drag and drop, add files, transfer, move to another device, resume upload, pause upload, upload folder
+related: open-files, change-files, drive, phone-share
+---
+
+If the files are on the computer you're using and the folder is on another device, this is the quickest way. With [the drive](drive) you can also copy them in Explorer or Finder. From a phone, see [send files from other apps](phone-share) and [the phone's files](phone-files).
+
+## Upload
+
+1. Open **Files** and go to the folder the files should be in.
+2. Choose **Upload** and pick the files.
+
+   ![A folder with the buttons New folder and Upload](upload-start)
+
+You can also drag files or whole folders from your desktop into the window. Drop them on a folder in the list to put them in there. {app} says where they will go.
+
+A panel in the corner shows how far they are. Choose **Pause** to stop one for now and **Resume** to go on, or the cross to cancel it.
+
+![The panel with three uploads, and the button Pause](upload-tray)
+
+## If the connection breaks
+
+{app} waits, tries again, and goes on from where it stopped. If it gives up, choose **Try again**.
+
+It even works after you closed the window: go to the same folder and choose the same file again within six days, and only the rest is sent.
+
+## If the name is taken
+
+Nothing is replaced. The new file gets a number, such as "Budget (2).xlsx", and the panel says **Saved as** with the new name.
+
+## What happens behind it
+
+Files are sent in pieces of 4 MB, two files at a time. The other device puts the pieces together out of sight and the file appears in the folder when it's complete. So nobody ever opens half a file.
+
+## Limits
+
+- Keep the window open until the panel says that the files are uploaded. If you close it too early, {app} warns you.
+- You can't upload into a read-only folder. The button isn't there then.
+- Folders can only be dropped, not picked with the button.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| The connection to Attic NAS was lost. | Check that the device is on, then choose **Try again** |
+| The device dropped this upload. Try again to start over. | It was unfinished for more than a week. Choose **Try again** |
+| It was refused (error 500). | The device didn't say why. Choose **Try again**, and look whether its disk is full |
+| The dropped files couldn't be read. | Drop them again. Files inside another program, such as a mail, have to be saved first |
+| the server is almost out of space; try again later | Make room on the device that gets the files |
+| too many unfinished uploads; finish or cancel some first | Finish or cancel some in the panel |
+| the file arrived damaged (checksum mismatch); send it again | Choose **Try again** |

@@ -41,7 +41,7 @@ The new device says **Joining your account** for a moment, then shows the folder
 
 1. Open {app} on the phone. It asks whether to let the new device in. If it's the one in front of you, tap **It's mine**.
 2. Type the six digits that the new device shows.
-3. Tap **Let it in**.
+3. Tap **Let it in**. If it isn't your device, tap **Not mine** in the first step.
 
    ![The phone, with a field for the six digits and the button Let it in](approve-phone)
 

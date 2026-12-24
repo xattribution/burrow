@@ -1,0 +1,40 @@
+{
+  "open": "#/ai/1",
+  "size": [
+    1080,
+    900
+  ],
+  "do": [
+    {
+      "wait": "text=\"Listed a folder\""
+    }
+  ],
+  "crop": [
+    "h2:text-is(\"Activity\")",
+    "text=\"Turn off\""
+  ],
+  "pad": [
+    24,
+    24,
+    24,
+    24
+  ],
+  "marks": [
+    {
+      "target": ".row .bad",
+      "label": "Not allowed"
+    }
+  ],
+  "narrow": {
+    "pad": [
+      24,
+      8,
+      24,
+      8
+    ],
+    "size": [
+      372,
+      1000
+    ]
+  }
+}

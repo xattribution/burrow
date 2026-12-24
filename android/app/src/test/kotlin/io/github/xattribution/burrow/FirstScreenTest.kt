@@ -76,6 +76,7 @@ class FirstScreenTest {
             RuntimeEnvironment.setQualifiers(if (dark) q.replace("-x", "-night-x") else q)
             compose.waitForIdle()
             captureScreenRoboImage("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.png")
+            if (!dark) compose.places("$SHOTS/account-$name-$size.json")
         }
         RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
     }
@@ -90,6 +91,7 @@ class FirstScreenTest {
             shots("welcome")
             compose.onNodeWithText("Pair with a self-hosted Burrow").performScrollTo().performClick()
             waitFor("Paste a pairing link")
+            shots("pair")
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Continue with Google").performClick()
             compose.waitUntil(10_000) { shadowOf(app).peekNextStartedActivity() != null }

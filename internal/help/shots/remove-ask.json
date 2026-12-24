@@ -1,0 +1,37 @@
+{
+  "open": "#/devices/d-lap",
+  "size": [
+    760,
+    560
+  ],
+  "do": [
+    {
+      "click": "button:has-text(\"Remove from account\")"
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    64,
+    24,
+    64
+  ],
+  "marks": [
+    {
+      "target": "dialog input",
+      "n": 3
+    },
+    {
+      "target": "role=button[name=\"Remove device\"]",
+      "n": 4
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      40,
+      12
+    ]
+  }
+}

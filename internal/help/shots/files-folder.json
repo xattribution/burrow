@@ -1,0 +1,42 @@
+{
+  "open": "#/files/d-desk/Photos/Norway 2026",
+  "size": [
+    980,
+    560
+  ],
+  "do": [
+    {
+      "wait": "text=\"DSC_4106.jpg\""
+    }
+  ],
+  "crop": [
+    ".top",
+    ".toolbar",
+    ".files >> .file >> nth=5"
+  ],
+  "pad": [
+    0,
+    24,
+    0,
+    24
+  ],
+  "marks": [
+    {
+      "target": ".toolbar .seg",
+      "label": "List or grid"
+    }
+  ],
+  "css": ".nav { visibility: hidden }",
+  "narrow": {
+    "size": [
+      372,
+      620
+    ],
+    "marks": [
+      {
+        "target": ".toolbar .seg",
+        "label": "List or grid"
+      }
+    ]
+  }
+}

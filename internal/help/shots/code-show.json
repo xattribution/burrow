@@ -1,0 +1,40 @@
+{
+  "open": "#/settings",
+  "size": [
+    760,
+    560
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Make recovery code\"]"
+    },
+    {
+      "wait": "role=button[name=\"I saved it\"]"
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    64,
+    24,
+    64
+  ],
+  "marks": [
+    {
+      "target": "dialog >> role=button[name=\"Print\"]",
+      "n": 2
+    },
+    {
+      "target": "role=button[name=\"I saved it\"]",
+      "n": 3
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      28,
+      12
+    ]
+  }
+}

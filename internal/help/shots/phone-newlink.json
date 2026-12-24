@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-new-link-cover",
+  "area": [
+    -56,
+    590,
+    524,
+    370
+  ],
+  "marks": [
+    {
+      "target": "button=Create link",
+      "n": 4
+    }
+  ]
+}

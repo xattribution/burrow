@@ -1,0 +1,41 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "size": [
+    620,
+    560
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Actions for Budget.xlsx\"]"
+    },
+    {
+      "click": "role=menuitem[name=\"Delete\"]"
+    },
+    {
+      "wait": ".toast"
+    }
+  ],
+  "crop": ".toast",
+  "pad": [
+    56,
+    40,
+    16,
+    40
+  ],
+  "marks": [
+    {
+      "target": ".toast >> role=button[name=\"Undo\"]",
+      "label": "Take it back",
+      "side": "top"
+    }
+  ],
+  "css": "#app { visibility: hidden }",
+  "narrow": {
+    "pad": [
+      56,
+      12,
+      16,
+      12
+    ]
+  }
+}

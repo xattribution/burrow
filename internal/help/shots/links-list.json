@@ -1,0 +1,65 @@
+{
+  "open": "#/links/d-desk/k3vQm8ZtR2pA",
+  "size": [
+    1080,
+    1150
+  ],
+  "do": [
+    {
+      "wait": "text=\"Wrong password\""
+    }
+  ],
+  "crop": [
+    ".top",
+    ".link-row >> nth=2",
+    ".d-title",
+    "h2:text-is(\"Visits\")"
+  ],
+  "pad": [
+    0,
+    24,
+    200,
+    24
+  ],
+  "marks": [
+    {
+      "target": ".link-row >> nth=0",
+      "n": 2
+    },
+    {
+      "target": "role=button[name=\"Turn off\"]",
+      "label": "Stop it now",
+      "side": "right"
+    }
+  ],
+  "css": ".nav { visibility: hidden }",
+  "narrow": {
+    "open": "#/links",
+    "do": [
+      {
+        "wait": "text=\"Off\""
+      }
+    ],
+    "size": [
+      372,
+      480
+    ],
+    "crop": [
+      ".top",
+      ".link-row >> nth=2"
+    ],
+    "pad": [
+      0,
+      8,
+      24,
+      8
+    ],
+    "marks": [
+      {
+        "target": ".link-row >> nth=0",
+        "n": 2,
+        "side": "bottom"
+      }
+    ]
+  }
+}

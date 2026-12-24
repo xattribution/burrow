@@ -71,7 +71,10 @@ export function search(ix, query, limit = 10) {
   const told = qs.filter(x => !COMMON.has(x.w));
   if (told.length) qs = told;
   const found = qs.map((q, i) => hits(ix, q, i === qs.length - 1));
-  const phrase = ' ' + words(query).map(x => x.w).join(' ');
+  const all = words(query).map(x => x.w), phrase = ' ' + all.join(' ');
+  // a message typed or pasted from the screen: how many of its words stand there in a row,
+  // since names and numbers in it are the reader's own
+  const row = raw => { for (let n = all.length; n > 3; n--) for (let i = 0; i + n <= all.length; i++) if (raw.includes(' ' + all.slice(i, i + n).join(' ') + ' ')) return n; return 0; };
   const best = (hit, f) => { let v = 0; for (const [w, n] of f.set) if (hit.has(w)) v = Math.max(v, hit.get(w) * (1 + Math.log(n) / 4)); return v; };
   const out = [];
   for (const p of ix.pages) {
@@ -87,9 +90,10 @@ export function search(ix, query, limit = 10) {
         score += own + onPage[k] * (i ? .5 : 1);
       });
       if (!score || (i && !here)) continue;
-      if (qs.length > 1) score += i ? exact / 2 : exact;
-      if (qs.length > 1 && x.head.raw.includes(phrase)) score += 8;
-      if (qs.length > 1 && x.text.raw.includes(phrase)) score += 6;
+      if (all.length > 1) score += i ? exact / 2 : exact;
+      if (all.length > 1 && x.head.raw.includes(phrase)) score += 8;
+      if (all.length > 1 && x.text.raw.includes(phrase)) score += 6;
+      score += 8 * row(x.text.raw);
       out.push({ page: p, part: x, part0: !i, cover: have / qs.length, score: score * (have / qs.length) ** 2 });
     }
   }

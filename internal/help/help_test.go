@@ -39,6 +39,15 @@ func TestPages(t *testing.T) {
 		}
 		b, _ := files.ReadFile("pages/" + slug + ".md")
 		src := string(b)
+		src = regexp.MustCompile("(?m)^\\| (?:[^|`]|`[^`]*`|\\\\\\|)+").ReplaceAllString(src, "") // messages are quoted as they are
+		src = regexp.MustCompile("`[^`\n]*`").ReplaceAllString(src, "code")
+		for f := range readList(t) { // and so are the app's other words
+			for _, part := range strings.Split(strings.TrimRight(f.text, "."), dots) {
+				if len(part) > 12 {
+					src = strings.ReplaceAll(src, part, "words")
+				}
+			}
+		}
 		for re, why := range map[string]string{
 			`[\x{2013}\x{2014}]`:    "no dashes between words; two sentences are clearer",
 			`!(?:[^\[]|$)`:          "no exclamation marks",

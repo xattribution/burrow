@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-sync-what-cover",
+  "area": [
+    -56,
+    0,
+    524,
+    480
+  ],
+  "marks": [
+    {
+      "target": "text=A folder",
+      "label": "Or a folder"
+    }
+  ]
+}

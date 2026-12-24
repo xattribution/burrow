@@ -64,7 +64,7 @@ const mix = (to, from) => { for (const [k, v] of Object.entries(from || {})) { i
 function home(w) {
   const by = Object.fromEntries(w.ds.map(d => [d.id, d])), gone = (d, re) => { for (const k of d?.tree.keys() || []) if (re.test(k)) d.tree.delete(k); };
   if (by['d-mac']) by['d-mac'].name = 'Mara\u2019s MacBook';
-  if (by['d-phone']) by['d-phone'].name = 'Pixel 10';
+  if (by['d-phone']) Object.assign(by['d-phone'], { name: 'Pixel 10', folders: 0, tree: new Map() }); // a phone has no files for others
   gone(by['d-desk'], /^Documents\/(Letter to|Empty|Broken|export)|adobe_rgb/);
   const d = by['d-desk'];
   if (d?.tree.has('Documents')) for (const [n, size, days] of [['Insurance.pdf', 731000, 34], ['Letter to the bank.docx', 41200, 5], ['Packing list.txt', 1804, 9]]) d.tree.set('Documents/' + n, { dir: false, size, mtime: NOW / 1000 - days * 86400 });
@@ -73,6 +73,7 @@ function home(w) {
 
 // site runs the real Connect server, with the developer sign-in and made-up keys for the
 // others, so its pages are the ones people see.
+const LINKS = 'links.example', EMAIL = 'mara.lindqvist@example.com';
 let siteURL;
 async function site() {
   if (siteURL) return siteURL;
@@ -80,13 +81,73 @@ async function site() {
   fs.writeFileSync(key, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
   const bin = path.join(TMP, 'connect');
   execFileSync('go', ['build', '-o', bin, './cmd/burrow-connect'], { cwd: ROOT, stdio: 'inherit' });
-  const c = spawn(bin, { env: { PATH: process.env.PATH, HOME: TMP, BURROW_CONNECT_DEV: '1', BURROW_CONNECT_DATA: TMP, BURROW_CONNECT_HTTP_ADDR: `127.0.0.1:${port}`, BURROW_CONNECT_URL: `http://127.0.0.1:${port}`, BURROW_CONNECT_GOOGLE_CLIENT_ID: 'x', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'x', BURROW_CONNECT_APPLE_SERVICES_ID: 'x', BURROW_CONNECT_APPLE_TEAM_ID: 'x', BURROW_CONNECT_APPLE_KEY_ID: 'x', BURROW_CONNECT_APPLE_KEY_FILE: key }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn(bin, { env: { PATH: process.env.PATH, HOME: TMP, BURROW_CONNECT_DEV: '1', BURROW_CONNECT_DATA: TMP, BURROW_CONNECT_HTTP_ADDR: `127.0.0.1:${port}`, BURROW_CONNECT_URL: `http://127.0.0.1:${port}`, BURROW_CONNECT_GOOGLE_CLIENT_ID: 'x', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'x', BURROW_CONNECT_APPLE_SERVICES_ID: 'x', BURROW_CONNECT_APPLE_TEAM_ID: 'x', BURROW_CONNECT_APPLE_KEY_ID: 'x', BURROW_CONNECT_APPLE_KEY_FILE: key, BURROW_CONNECT_STRIPE_KEY: 'x', BURROW_CONNECT_STRIPE_WEBHOOK_SECRET: 'x', BURROW_CONNECT_STRIPE_PRICE_MONTHLY: 'x', BURROW_CONNECT_STRIPE_PRICE_YEARLY: 'x', BURROW_CONNECT_LINKS_DOMAIN: LINKS }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   c.stdout.on('data', b => { said += b; }); c.stderr.on('data', b => { said += b; });
   process.on('exit', () => c.kill());
   siteURL = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) { try { if ((await fetch(siteURL + '/healthz')).ok) return siteURL; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 100)); }
   die('the Connect server didn\u2019t start:\n' + said);
+}
+
+// program builds and starts the program that has the files, with the wiki's own environment.
+let built;
+function program(args, env) {
+  built ||= (execFileSync('go', ['build', '-tags', 'nowiki', '-o', path.join(TMP, 'burrow'), '.'], { cwd: ROOT, stdio: 'inherit' }), path.join(TMP, 'burrow'));
+  const c = spawn(built, args, { env: { PATH: process.env.PATH, HOME: TMP, TZ: process.env.TZ, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  c.said = '';
+  c.stdout.on('data', b => { c.said += b; }); c.stderr.on('data', b => { c.said += b; });
+  process.on('exit', () => c.kill());
+  return c;
+}
+async function until(what, fn) {
+  for (let i = 0; i < 150; i++) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 100)); }
+  die(`waited too long for ${what}`);
+}
+
+// guest runs a real server with a few files and makes a link there: what the person who
+// got the link sees. "share" in the description is the link; without one of its options
+// it is a plain one.
+let guestAt;
+async function guest(share) {
+  if (!guestAt) guestAt = (async () => {
+    const dir = path.join(TMP, 'guest'), at = 'http://127.0.0.1:47932', lib = path.join(dir, 'lib', 'Photos', 'Norway 2026'), t = NOW / 1000;
+    fs.mkdirSync(lib, { recursive: true });
+    fs.mkdirSync(path.join(lib, 'Day hikes'));
+    ['Bergen harbor.jpg', 'Ferry crossing.jpg', 'Fjord at noon.jpg', 'Red cabin.jpg', 'Stave church.jpg'].forEach((n, i) => { const f = path.join(lib, n); fs.copyFileSync(path.join(TMP, 'media', `p${i}.jpg`), f); fs.utimesSync(f, t - 86400 * (90 - i), t - 86400 * (90 - i)); });
+    fs.writeFileSync(path.join(lib, 'Route notes.txt'), 'Day 1  Bergen to Flåm, 170 km\nDay 2  Flåm, rest day\n');
+    for (const n of ['Route notes.txt', 'Day hikes']) fs.utimesSync(path.join(lib, n), t - 86400 * 84, t - 86400 * 84);
+    const c = program([], { BURROW_DATA: path.join(dir, 'lib'), BURROW_STATE: path.join(dir, 'state'), BURROW_DROP: path.join(dir, 'drop'), BURROW_ADDR: '127.0.0.1:47932', BURROW_PUBLIC_ADDR: '127.0.0.1:47933', BURROW_TETHER_BIN: 'none' });
+    const probe = await browser.newContext({ ignoreHTTPSErrors: true });
+    const s = at.replace('http:', 'https:');
+    await until('the server: ' + c.said, async () => (await probe.request.get(s + '/healthz')).ok());
+    const call = async (m, p, data) => { const r = await probe.request.fetch(s + p, { method: m, data, headers: { 'X-Burrow': '1' } }); if (!r.ok()) die(`${m} ${p}: ${await r.text()}`); return r.json(); };
+    await call('POST', '/api/setup', { user: 'mara', password: 'only-for-pictures', roots: ['Photos'] });
+    return { s, call };
+  })();
+  const { s, call } = await guestAt, v = await call('POST', '/api/shares', { path: 'Photos/Norway 2026', mode: 'link', expires_hours: -1, ...share });
+  return s + '/s/' + v.id;
+}
+
+// account signs a real device in to the real Connect server, so its account page has one.
+let member;
+async function account(p) {
+  const at = await site(), as = u => u.replace(/\/signin\?/, '/signin/dev?') + '&as=' + encodeURIComponent(EMAIL);
+  member ||= (async () => {
+    const c = program(['app', '--shell'], { BURROW_STATE: path.join(TMP, 'member'), BURROW_CONNECT_URL: at, BURROW_TETHER_BIN: 'none', BURROW_NAME: 'Studio PC' });
+    const { url } = await until('the app: ' + c.said, () => JSON.parse(c.said.split('\n').find(l => l.startsWith('{'))));
+    const cx = await browser.newContext(), here = new URL(url).origin, w = await cx.newPage();
+    await w.goto(url);
+    const call = async (m, q, data) => { const r = await cx.request.fetch(here + '/api/app/' + q, { method: m, data, headers: { 'X-Burrow': '1' } }); if (!r.ok()) die(`${m} ${q}: ${await r.text()}`); return r.json(); };
+    await call('POST', 'signin', { provider: 'dev' });
+    const st = await until('the sign-in', async () => (await call('GET', 'state')).signin?.url);
+    await w.goto(as(st));
+    await w.getByRole('button', { name: 'Sign in this device' }).click();
+    await until('the account', async () => (await call('GET', 'state')).phase === 'ready');
+    await cx.close();
+  })();
+  await member;
+  await p.goto(at + '/signin/dev?as=' + encodeURIComponent(EMAIL));
 }
 
 async function step(p, s, m) {
@@ -99,6 +160,11 @@ async function step(p, s, m) {
     case 'wait': return p.locator(v).first().waitFor();
     case 'scroll': return p.locator(v).first().scrollIntoViewIfNeeded();
     case 'world': mix(m.w, v); return m.poke();
+    case 'files': { // a click on v[0], and the made-up files the system's window then hands over: [name, bytes]
+      const [w] = await Promise.all([p.waitForEvent('filechooser'), p.locator(v[0]).first().click()]);
+      return w.setFiles(v.slice(1).map(([name, size]) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(size) })));
+    }
+    case 'run': return p.evaluate(v);
   }
   die(`don\u2019t know the step ${verb}`);
 }
@@ -212,13 +278,16 @@ async function take(name, cfg, size, tone) {
   const label = `${name} (${size}, ${tone})`, slim = size === 'narrow';
   seed = 7;
   const [w, h] = cfg.size || (size === 'wide' ? [1120, 900] : [372, 820]);
-  const cx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: tone, reducedMotion: 'reduce', timezoneId: process.env.TZ, locale: 'en-US' });
+  const cx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: tone, reducedMotion: 'reduce', timezoneId: process.env.TZ, locale: 'en-US', ignoreHTTPSErrors: cfg.from === 'guest', bypassCSP: !!cfg.css });
   const p = await cx.newPage();
   p.setDefaultTimeout(6000);
   await p.clock.setFixedTime(NOW);
+  for (const [at, v] of Object.entries(cfg.answer || {})) await p.route('**' + at + '*', r => r.fulfill({ json: v })); // what a server would say about a device there isn't
   let m;
   try {
     if (cfg.from === 'site') await p.goto(await site() + cfg.open);
+    else if (cfg.from === 'guest') await p.goto(await guest(cfg.share) + (cfg.open || ''));
+    else if (cfg.from === 'account') { await account(p); await p.goto(await site() + (cfg.open || '/account')); }
     else {
       const wo = mix(home(world(cfg.scene || 'ready')), cfg.world);
       if (cfg.devices) wo.ds = wo.ds.filter(d => cfg.devices.includes(d.id));
@@ -260,7 +329,7 @@ function phone(name, cfg, tone) {
   const nodes = s.nodes.map(n => ({ ...n, x: n.x / k, y: n.y / k, w: n.w / k, h: n.h / k }));
   const [x, y, w, h] = cfg.area || [0, 0, png.readUInt32BE(16) / k, png.readUInt32BE(20) / k];
   const near = nodes.filter(n => n.w > 0 && n.w * n.h < w * h * .6); // not what fills the whole window
-  const find = t => { const [how, v] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]; return nodes.find(n => (how === 'text' ? n.text === v : how === 'desc' ? n.desc === v : how === 'button' ? n.click && (n.text === v || n.desc === v) : die(`${name}: a phone\u2019s target is text=, desc= or button=, not ${t}`))) || die(`${name}: nothing matches ${t}`); };
+  const find = t => { const [how, v] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]; const is = same => nodes.find(n => (how === 'text' ? (same ? n.text === v : n.text.startsWith(v)) : how === 'desc' ? n.desc === v : how === 'button' ? n.click && (n.text === v || n.desc === v) : die(`${name}: a phone\u2019s target is text=, desc= or button=, not ${t}`))); return is(true) || is(false) || die(`${name}: nothing matches ${t}`); };
   return { png, cut: [x * k, y * k, w * k, h * k], w, h, marks: place(name, { crop: { x, y, w, h }, keep: near.filter(n => n.text || n.desc || n.click).flatMap(n => (n.lines?.length ? n.lines.map(l => { const [x, y, w, h] = l.map(v => v / k); return { x, y, w, h }; }) : [n])), soft: [], marks: (cfg.marks || []).map(m => ({ ...find(m.target), r: 12, seen: true, tw: m.label ? m.label.length * 8.2 + (m.n ? 14 : 0) : 0 })) }, cfg.marks || []) };
 }
 

@@ -1,0 +1,56 @@
+{
+  "open": "#/devices/d-desk",
+  "size": [
+    1000,
+    640
+  ],
+  "do": [
+    {
+      "wait": "text=\"Recently deleted\""
+    }
+  ],
+  "crop": [
+    ".nav a >> nth=0",
+    ".nav a >> nth=4",
+    ".top",
+    "a:has-text(\"Recently deleted\")"
+  ],
+  "pad": [
+    12,
+    40,
+    60,
+    12
+  ],
+  "marks": [
+    {
+      "target": ".nav a[data-view=devices]",
+      "n": 1
+    },
+    {
+      "target": "a:has-text(\"Recently deleted\")",
+      "n": 2
+    }
+  ],
+  "narrow": {
+    "size": [
+      372,
+      700
+    ],
+    "crop": [
+      "a:has-text(\"Show its files\")",
+      "a:has-text(\"Recently deleted\")"
+    ],
+    "pad": [
+      40,
+      12,
+      60,
+      12
+    ],
+    "marks": [
+      {
+        "target": "a:has-text(\"Recently deleted\")",
+        "n": 2
+      }
+    ]
+  }
+}

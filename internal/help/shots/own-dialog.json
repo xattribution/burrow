@@ -1,0 +1,44 @@
+{
+  "scene": "welcome",
+  "size": [
+    760,
+    460
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Use my own server\"]"
+    },
+    {
+      "fill": [
+        "dialog input",
+        "connect.example.com"
+      ]
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    56,
+    24,
+    56
+  ],
+  "marks": [
+    {
+      "target": "dialog input",
+      "n": 2,
+      "side": "top"
+    },
+    {
+      "target": "role=button[name=\"Use this server\"]",
+      "n": 3
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      40,
+      12
+    ]
+  }
+}

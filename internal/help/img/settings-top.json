@@ -1,0 +1,14 @@
+{
+ "name": "settings-top",
+ "recipe": "6efaa49d3242",
+ "wide": {
+  "w": 800,
+  "h": 516,
+  "marks": []
+ },
+ "narrow": {
+  "w": 364,
+  "h": 656,
+  "marks": []
+ }
+}

@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-recovery-cover",
+  "area": [
+    -90,
+    520,
+    592,
+    440
+  ],
+  "marks": [
+    {
+      "target": "button=I saved it",
+      "label": "Then"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-sync-done-cover",
+  "area": [
+    -56,
+    0,
+    524,
+    480
+  ],
+  "marks": [
+    {
+      "target": "button=Start syncing",
+      "n": 5
+    }
+  ]
+}

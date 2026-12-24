@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-add-cover",
+  "area": [
+    -56,
+    300,
+    524,
+    660
+  ],
+  "marks": [
+    {
+      "target": "button=Copy",
+      "n": 2
+    }
+  ]
+}

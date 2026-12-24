@@ -1,0 +1,33 @@
+{
+  "open": "#/devices",
+  "size": [
+    800,
+    560
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Add device\"]"
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    64,
+    24,
+    64
+  ],
+  "marks": [
+    {
+      "target": "dialog >> role=button[name=\"Show QR code\"]",
+      "n": 2
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      28,
+      12
+    ]
+  }
+}

@@ -79,7 +79,7 @@ import uniffi.tethersys_ffi.FfiLink
 /** The wiki is on the server this phone uses, never in the app: the account's, else the Burrow it is paired with. */
 internal fun helpAddress(server: String, paired: Paired?, status: Link): String? {
     val at = server.ifEmpty { if ((status as? Link.Online)?.atHome == true) paired?.home ?: paired?.away else paired?.away ?: paired?.home }
-    return at?.takeIf { it.startsWith("https://") }?.let { it.trimEnd('/') + "/help" }
+    return at?.takeIf { it.isNotEmpty() }?.let { it.trimEnd('/') + "/help" }
 }
 
 @Composable

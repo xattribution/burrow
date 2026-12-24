@@ -1,0 +1,22 @@
+{
+  "from": "android",
+  "screen": "account-file-cover",
+  "area": [
+    -76,
+    0,
+    564,
+    400
+  ],
+  "marks": [
+    {
+      "target": "button=Share link",
+      "label": "Link",
+      "side": "left"
+    },
+    {
+      "target": "desc=More",
+      "label": "More",
+      "side": "right"
+    }
+  ]
+}

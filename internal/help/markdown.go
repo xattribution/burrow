@@ -189,7 +189,11 @@ func (d *doc) list(lines []string) error {
 
 func (d *doc) table(rows []string) error {
 	cells := func(r string) []string {
+		r = strings.ReplaceAll(r, `\|`, "\x00") // a sign that isn't the end of a cell
 		c := strings.Split(strings.Trim(strings.TrimSpace(r), "|"), "|")
+		for j := range c {
+			c[j] = strings.ReplaceAll(c[j], "\x00", "|")
+		}
 		for i := range c {
 			c[i] = strings.TrimSpace(c[i])
 		}

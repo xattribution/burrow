@@ -1,0 +1,28 @@
+{
+  "from": "site",
+  "answer": {
+    "/l/status": {
+      "online": false,
+      "kind": "windows",
+      "last_seen": 1791949600
+    }
+  },
+  "open": "/l#quiet-otter-41.links.example/k3vQm8ZtR2pA",
+  "do": [
+    {
+      "wait": "#again:not([hidden])"
+    }
+  ],
+  "size": [
+    620,
+    420
+  ],
+  "crop": "main",
+  "pad": [
+    12,
+    24,
+    24,
+    24
+  ],
+  "marks": []
+}

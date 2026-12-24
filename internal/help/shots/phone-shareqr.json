@@ -1,0 +1,11 @@
+{
+  "from": "android",
+  "screen": "account-share-qr-cover",
+  "area": [
+    0,
+    300,
+    412,
+    660
+  ],
+  "marks": []
+}

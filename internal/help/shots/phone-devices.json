@@ -1,0 +1,11 @@
+{
+  "from": "android",
+  "screen": "account-devices-cover",
+  "area": [
+    0,
+    140,
+    412,
+    350
+  ],
+  "marks": []
+}

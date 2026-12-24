@@ -1,0 +1,41 @@
+{
+  "open": "#/settings",
+  "world": {
+    "shell": true,
+    "drive": {
+      "path": "C:\\Users\\Mara\\Netspline"
+    }
+  },
+  "size": [
+    860,
+    1500
+  ],
+  "do": [
+    {
+      "wait": "text=\"Start with the computer\""
+    }
+  ],
+  "crop": [
+    ".group:has(> h2:text-is(\"This app\"))",
+    ".group:has(> h2:text-is(\"Leave\"))"
+  ],
+  "pad": [
+    12,
+    40,
+    24,
+    40
+  ],
+  "marks": [],
+  "narrow": {
+    "size": [
+      372,
+      1900
+    ],
+    "pad": [
+      12,
+      8,
+      24,
+      8
+    ]
+  }
+}

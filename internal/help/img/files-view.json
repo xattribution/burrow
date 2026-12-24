@@ -1,0 +1,14 @@
+{
+ "name": "files-view",
+ "recipe": "79ee2aaf5cb2",
+ "wide": {
+  "w": 1240,
+  "h": 620,
+  "marks": []
+ },
+ "narrow": {
+  "w": 372,
+  "h": 680,
+  "marks": []
+ }
+}

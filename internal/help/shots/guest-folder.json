@@ -1,0 +1,32 @@
+{
+  "from": "guest",
+  "size": [
+    820,
+    640
+  ],
+  "crop": "main",
+  "pad": [
+    12,
+    96,
+    12,
+    24
+  ],
+  "marks": [
+    {
+      "target": "text=\"Download all (.zip)\"",
+      "n": 2
+    },
+    {
+      "target": "role=link[name=\"Download Red cabin.jpg\"]",
+      "n": 3
+    }
+  ],
+  "narrow": {
+    "pad": [
+      12,
+      8,
+      40,
+      8
+    ]
+  }
+}

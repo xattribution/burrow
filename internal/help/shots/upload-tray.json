@@ -1,0 +1,69 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "size": [
+    620,
+    560
+  ],
+  "world": {
+    "putDelay": 4000
+  },
+  "do": [
+    {
+      "files": [
+        "role=button[name=\"Upload\"]",
+        [
+          "Interview, uncut.wav",
+          9400000
+        ],
+        [
+          "Floor plan.pdf",
+          2300000
+        ],
+        [
+          "Paint colors.txt",
+          900
+        ]
+      ]
+    },
+    {
+      "wait": ".tray >> text=MB of"
+    }
+  ],
+  "crop": ".tray",
+  "pad": [
+    24,
+    70,
+    24,
+    70
+  ],
+  "marks": [
+    {
+      "target": ".tray >> role=button[name=\"Pause\"] >> nth=0",
+      "label": "Stop for now"
+    },
+    {
+      "target": ".tray >> role=button[name=\"Hide transfers\"]",
+      "label": "Make it small"
+    }
+  ],
+  "css": "#app { visibility: hidden }",
+  "narrow": {
+    "pad": [
+      60,
+      8,
+      12,
+      8
+    ],
+    "size": [
+      372,
+      640
+    ],
+    "marks": [
+      {
+        "target": ".tray >> role=button[name=\"Pause\"] >> nth=0",
+        "label": "Stop for now",
+        "side": "top"
+      }
+    ]
+  }
+}

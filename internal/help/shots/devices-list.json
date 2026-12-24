@@ -1,0 +1,60 @@
+{
+  "open": "#/devices/d-nas",
+  "size": [
+    1040,
+    640
+  ],
+  "do": [
+    {
+      "wait": "text=\"Attic NAS\" >> nth=0"
+    }
+  ],
+  "crop": [
+    ".top",
+    ".tree",
+    ".d-title",
+    "text=\"Remove from account\""
+  ],
+  "pad": [
+    0,
+    24,
+    24,
+    24
+  ],
+  "marks": [
+    {
+      "target": ".section .row:has(> .row-text:has-text(\"Connection\"))",
+      "label": "How it’s connected",
+      "side": "left"
+    },
+    {
+      "target": "button:has-text(\"Remove from account\")",
+      "label": "Take it off"
+    }
+  ],
+  "css": ".nav { visibility: hidden }",
+  "narrow": {
+    "size": [
+      372,
+      560
+    ],
+    "open": "#/devices",
+    "do": [],
+    "crop": [
+      ".top",
+      ".tree"
+    ],
+    "pad": [
+      0,
+      8,
+      40,
+      8
+    ],
+    "marks": [
+      {
+        "target": ".tree .twig >> nth=1 >> .note",
+        "label": "Connection"
+      }
+    ]
+  }
+}
