@@ -1,17 +1,19 @@
 // The frame: navigation, notices, and which screen is showing.
-import { APP, CONNECT, $, h, api, put, icon, btn, loading, date, store, toast, post } from './util.js';
+import { APP, CONNECT, $, h, api, put, icon, btn, loading, date, store, toast, post, plural } from './util.js';
 import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
 import { filesScreen, searchScreen, trashScreen } from './files.js';
 import { linksScreen } from './links.js';
+import { transfersScreen, show } from './transfers.js';
+import { news, sawIt, onMoves, placeOf } from './moves.js';
 import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { welcome, codeForm } from './welcome.js';
 import { guardDrops } from './uploads.js';
 
-const NAV = [['files', 'Files', 'folder'], ['links', 'Links', 'link'], ['devices', 'Devices', 'devices'], ['ai', 'AI access', 'key'], ['settings', 'Settings', 'gear']];
-const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
-const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
+const NAV = [['files', 'Files', 'folder'], ['links', 'Links', 'link'], ['transfers', 'Transfers', 'transfer'], ['devices', 'Devices', 'devices'], ['ai', 'AI access', 'key'], ['settings', 'Settings', 'gear']];
+const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
+const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', transfers: 'Transfers', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
 
 let mode = '', screen = null, screenKey = '';
 const scrolls = new Map(); // where each place was scrolled to, for going back
@@ -51,6 +53,11 @@ function notices() {
     }
     if (a?.new_code && !(s.alerts || []).some(x => x.about === 'recovery')) out.push(notice('key', 'Make a new recovery code.', NEW_CODE[a.new_code], btn('Make a new code', recovery, { cls: 'primary' })));
     if (!s.online && others) out.push(notice('warn', `${CONNECT} can\u2019t be reached.`, 'Devices on the same network still work.'));
+    if (route().view !== 'transfers') for (const { id, r, t, s: x } of news().slice(0, 3)) {
+      const done = btn('Done', () => { sawIt(id); notices(); });
+      if (r) out.push(notice('download', `${t.who || 'Someone'} sent ${plural(t.files_done, 'file')}.`, `${t.files_done === 1 ? 'It\u2019s' : 'They\u2019re'} in ${placeOf(r)}.`, show(r, t.saved?.[0]), done));
+      else out.push(notice(x.error ? 'warn' : 'check', x.phase === 'done' ? (x.failed_count ? `Sent, except ${plural(x.failed_count, 'file')}.` : `${x.names[0]}${x.count > 1 ? ` and ${x.count - 1} more` : ''} ${x.count > 1 ? 'are' : 'is'} sent.`) : 'Sending stopped.', x.error || (x.to ? `To ${x.to}.` : ''), h('a', { class: 'btn', href: href('transfers', ['send', x.id]) }, 'Show'), done));
+    }
     if (route().view !== 'devices') for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', '', btn('Review', () => reviewJoin(j), { cls: 'primary' })));
   }
   const key = out.map(n => n.textContent).join('|');
@@ -121,6 +128,7 @@ addEventListener('hashchange', () => {
   if (mode === 'app' || route().view === 'join') draw();
 });
 onState(() => draw(true));
+onMoves(() => { if (mode === 'app') notices(); });
 
 document.addEventListener('keydown', e => {
   if (mode !== 'app' || e.defaultPrevented || $('dialog[open]')) return;

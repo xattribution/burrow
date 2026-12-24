@@ -8,6 +8,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -286,3 +287,89 @@ function qr() {
   return png(132, 132, 3);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) { const s = await serve(world(process.argv[3]), +process.argv[2] || 47999); console.log(s.url); }
+
+// ---- the page behind a code's link, and the window of the sending program ----
+
+const ROOT = path.join(APP, '../..'), PAGE = path.join(ROOT, 'internal/sendpage'), WINDOW = path.join(ROOT, 'desktop/send');
+export const CODE = 'BS-000G-40R4-0M30-E209-185G-R3EZ'; // the bytes 0 to 13; the last one checks them
+export const HANDLE = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('burrow-v1 receive handle'), Buffer.from([...Array(14).keys()])])).digest('hex').slice(0, 32);
+const PAGEKEY = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('burrow-v1 receive page'), Buffer.from([...Array(14).keys()])])).digest('base64url');
+const asset = f => { const n = path.basename(f), at = path.join(PAGE, n); return fs.existsSync(at) && TYPE[extOf(n)] ? [TYPE[extOf(n)], fs.readFileSync(at)] : null; };
+const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${srv.address().port}`, close: () => { srv.closeAllConnections(); srv.close(); } })));
+
+// sendPage: with here it is the device itself, which takes files as receive.go does;
+// otherwise a Connect server in front of one. s: { here, programs, online, page, state,
+// info, got: Map of path to bytes, beats, drop: how many requests to break off }
+export function sendPage(s) {
+  Object.assign(s, { got: new Map(), open: new Map(), beats: [], log: [] });
+  const sha = b => crypto.createHash('sha256').update(b).digest(), UNIT = 2 << 20;
+  return listen(http.createServer(async (q, r) => {
+    const u = new URL(q.url, 'http://x'), parts = u.pathname.split('/').slice(1), chunks = [];
+    const send = (code, v, h = {}) => { r.writeHead(code, { 'Content-Type': 'application/json', ...h }); r.end(JSON.stringify(v)); };
+    try { for await (const c of q) chunks.push(c); } catch { return; }
+    const b = Buffer.concat(chunks);
+    s.log.push(q.method + ' ' + u.pathname);
+    if (u.pathname === '/send') {
+      const list = (s.programs || []).map(([system, file, size]) => `<data hidden value="${file}" data-system="${system}" data-size="${size}"></data>`).join('');
+      const html = fs.readFileSync(path.join(PAGE, 'page.html'), 'utf8').replace('{{.Name}}', 'Netspline').replace('{{.Base}}', 'netspline-send').replace('{{if .Here}} data-here{{end}}', s.here ? ' data-here' : '').replace(/\{\{range[^]*\{\{end\}\}/, list);
+      r.writeHead(200, { 'Content-Type': TYPE.html, 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'" }); return r.end(html);
+    }
+    if (parts[1] === 'page') { const a = asset(parts[2]); if (!a) return send(404, {}); r.writeHead(200, { 'Content-Type': a[0] }); return r.end(a[1]); }
+    if (parts[1] === 'get') { r.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return r.end('program'); }
+    if (parts[0] !== 'send' || parts[1] !== HANDLE || s.online === false) return send(404, { error: 'nobody', code: 'nobody' });
+    if (s.state) return send(410, { error: 'gone' }, { 'X-Burrow-Code-State': s.state });
+    if (!parts[2]) return send(200, { online: true, page: s.here ? '' : s.page || '', ...(s.here && { name: 'Movies', note: '', left: -1, ends: 0, ...s.info }) });
+    if (q.headers['x-burrow-code'] !== PAGEKEY) return send(401, { error: 'wrong code' });
+    if (parts[2] === 'beat') { const v = JSON.parse(b); s.beats.push(v); return s.stop ? send(410, { error: 'stopped' }) : send(200, { paused: !!s.paused }); }
+    if (s.paused) return send(423, { error: 'paused' });
+    if (s.drop > 0 && ['put', 'pack'].includes(parts[2])) { s.drop--; return q.socket.destroy(); }
+    const has = f => s.got.get(f.p)?.length === f.s;
+    if (parts[2] === 'check') return send(200, { files: JSON.parse(b).files.map(f => (/~/.test(f.p) ? { err: 'can\u2019t have that name' } : { done: has(f) })) });
+    if (parts[2] === 'open') return send(200, { files: JSON.parse(b).files.map(f => { const id = s.open.size + 1; s.open.set(id, { f, units: new Map() }); return { id, have: [] }; }) });
+    if (parts[2] === 'put') {
+      const x = s.open.get(+u.searchParams.get('f')); let n = +u.searchParams.get('n');
+      for (let at = 0; at < b.length; n++) { const len = Math.min(UNIT, x.f.s - n * UNIT), d = b.subarray(at + 32, at + 32 + len); if (!sha(d).equals(b.subarray(at, at + 32))) return send(422, { error: 'damaged' }); x.units.set(n, d); at += 32 + len; }
+      const done = x.units.size === Math.ceil(x.f.s / UNIT);
+      if (done) s.got.set(x.f.p, Buffer.concat([...x.units].sort((p, o) => p[0] - o[0]).map(y => y[1])));
+      return send(200, { done });
+    }
+    if (parts[2] === 'pack') {
+      const out = [];
+      for (let at = 0; at < b.length;) { const n = b.readUInt32BE(at), h = JSON.parse(b.subarray(at + 4, at + 4 + n)); at += 4 + n; const d = b.subarray(at, at + h.s); at += h.s; if (sha(d).toString('hex') !== h.h) return send(422, { error: 'damaged' }); s.got.set(h.p, d); out.push({}); }
+      return send(200, { files: out });
+    }
+    return send(404, {});
+  }));
+}
+
+// sendWindow: desktop/send without the window around it. s.view is what ui.go says.
+export function sendWindow(s) {
+  s.did = [];
+  s.view = { product: 'Netspline', code: '', who: 'Bob Example', picks: [], last: '', ask: false, run: null, ...s.view };
+  return listen(http.createServer((q, r) => {
+    const u = new URL(q.url, 'http://x'), send = (type, b) => { r.writeHead(200, { 'Content-Type': type }); r.end(b); }, v = s.view, val = u.searchParams.get('v') || '';
+    if (u.pathname === '/') return send(TYPE.html, fs.readFileSync(path.join(WINDOW, 'window.html')));
+    if (u.pathname === '/window.js') return send(TYPE.js, fs.readFileSync(path.join(WINDOW, 'window.js')));
+    if (u.pathname === '/wails/runtime.js') return send(TYPE.js, '');
+    if (u.pathname.startsWith('/send/page/')) return send(...asset(u.pathname));
+    let problem = '';
+    if (u.pathname.startsWith('/do/')) {
+      const what = u.pathname.slice(4); s.did.push(val ? `${what} ${val}` : what);
+      if (what === 'code') { if (/BS(-?\w{4}){6}/.test(val)) v.code = CODE + '@connect.example.com'; else if (val) problem = 'That isn\u2019t the whole code. Copy it again, from BS- to the end, or copy the link.'; }
+      if (what === 'who') v.who = val;
+      if (what === 'files') v.picks.push({ name: 'Final cut.mov', path: 'D:\\Video\\Final cut.mov', dir: false });
+      if (what === 'folder') v.picks.push({ name: 'Wedding raw', path: 'D:\\Video\\Wedding raw', dir: true });
+      if (what === 'drop') v.picks.splice(+val, 1);
+      if (what === 'forget') v.last = '';
+      if (what === 'last') { v.last = ''; v.code = CODE; v.picks = [{ name: 'Wedding raw', path: 'D:\\Wedding raw', dir: true }]; }
+      if (what === 'start') v.run = { ...RUN };
+      if (what === 'pause') Object.assign(v.run, { paused: 'here', title: 'Paused' });
+      if (what === 'resume') Object.assign(v.run, { paused: '', title: RUN.title });
+      if (what === 'stop') Object.assign(v.run, { phase: 'stopped', ended: true, title: 'Stopped', detail: 'Send the same files again to go on where it stopped.' });
+      if (what === 'more') v.run = null;
+      if (what === 'stay') v.ask = false;
+    }
+    return send('application/json', JSON.stringify({ problem, view: v }));
+  }));
+}
+export const RUN = { phase: 'sending', to: 'Movies', note: '', files: 1204, bytes: 212e9, files_done: 316, bytes_done: 58.3e9, link: 'direct', paused: '', waiting: '', failed: [], failed_count: 0, title: 'Sending to Movies', detail: '54.30 GB of 197.44 GB, 39.8 MB/s, about 61 minutes left', count: '316 of 1204 files', way: 'directly', ended: false };
