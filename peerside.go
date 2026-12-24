@@ -29,6 +29,7 @@ const (
 	copiesAtOnce = 3 // per account, not counting those that wait for a device
 	copiesOpen   = 50
 	copyPiece    = 4 << 20 // what a cut connection costs at most
+	copySmall    = 12      // files up to that size under way at once: most of their time is spent waiting for answers
 	copyRowMax   = 50      // failures in a row that end a copy: something is wrong with more than one file
 	copyProblems = 20      // how many are kept to be shown
 )
@@ -584,6 +585,8 @@ type copyRun struct {
 	j        *job
 	ctx      context.Context
 	src, dst copySide
+	small    chan struct{} // for each small file under way
+	mu       sync.Mutex
 	row      int    // failures since the last file that arrived
 	room     string // the folder here in which there is room for all of it, see heldSpace
 
@@ -628,6 +631,7 @@ func (c *acct) goOnCopies() {
 func (r *copyRun) begin() {
 	ctx, stop := context.WithCancelCause(r.c.life)
 	r.ctx, r.j.cancel = ctx, func() { stop(errCopyEnded) }
+	r.small = make(chan struct{}, copySmall)
 }
 
 func (r *copyRun) start(top fs.FileInfo) {
@@ -854,7 +858,9 @@ func (r *copyRun) tree(from, to string, fi, have fs.FileInfo) error {
 			r.set(func(j *job) { j.Total -= fi.Size() })
 			return r.problem(from, err)
 		}
+		r.mu.Lock()
 		r.row = 0
+		r.mu.Unlock()
 		r.set(func(j *job) { j.FilesDone++ })
 		return nil
 	}
@@ -877,12 +883,33 @@ func (r *copyRun) tree(from, to string, fi, have fs.FileInfo) error {
 	if err != nil {
 		return r.problem(from, err)
 	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	ends := make(chan error, len(kids))
 	for _, k := range kids {
-		if err := r.tree(from+"/"+k.Name(), to+"/"+k.Name(), k, there[k.Name()]); err != nil {
+		one := func() error { return r.tree(from+"/"+k.Name(), to+"/"+k.Name(), k, there[k.Name()]) }
+		if k.IsDir() || k.Size() > copyPiece {
+			err = one()
+		} else {
+			r.small <- struct{}{}
+			wg.Add(1)
+			go func() {
+				defer func() { <-r.small; wg.Done() }()
+				ends <- one()
+			}()
+		}
+		for err == nil && len(ends) > 0 {
+			err = <-ends
+		}
+		if err != nil {
 			return err
 		}
 	}
-	return nil
+	wg.Wait()
+	for err == nil && len(ends) > 0 {
+		err = <-ends
+	}
+	return err
 }
 
 func (r *copyRun) problem(rel string, err error) error {
@@ -897,6 +924,8 @@ func (r *copyRun) problem(rel string, err error) error {
 	if errors.Is(err, errExists) {
 		return nil // says nothing about the next one
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.row++; r.row >= copyRowMax {
 		return fmt.Errorf("one file after another couldn't be copied: %w", err)
 	}
@@ -950,11 +979,11 @@ func (r *copyRun) fileOnce(from, to string, fi fs.FileInfo, add func(int)) error
 	}}
 	defer rd.Close()
 	src := &upSource{mark: upMark{Size: fi.Size(), Mtime: fi.ModTime().UnixMilli()}, open: rd.from}
-	if m := r.mark; r.last == from && m.ID != "" && m.Size == src.mark.Size && m.Mtime == src.mark.Mtime {
-		src.mark = m
-	}
-	r.last, r.mark = "", upMark{}
 	if fi.Size() > copyPiece { // the others are soon sent again
+		if m := r.mark; r.last == from && m.ID != "" && m.Size == src.mark.Size && m.Mtime == src.mark.Mtime {
+			src.mark = m
+		}
+		r.last, r.mark = "", upMark{}
 		src.keep = func(m upMark) {
 			b, _ := json.Marshal(m)
 			_, _ = r.c.a.st.exec(`UPDATE copies SET file=?, mark=? WHERE id=?`, from, string(b), r.j.ID)

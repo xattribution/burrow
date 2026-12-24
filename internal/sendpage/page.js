@@ -302,6 +302,7 @@
     await up.run();
   }
 
+  const each = async (list, fn) => { let i = 0; await Promise.all(Array.from({ length: 16 }, async () => { while (i < list.length) await fn(list[i++]); })); };
   class Fatal extends Error {}
   const about = f => ({ p: f.p, s: f.s, m: f.m, k: f.k, x: f.x });
   const NEVER = ['.ds_store', 'thumbs.db', 'desktop.ini']; // the system makes these by itself
@@ -403,7 +404,7 @@
       if (this.state !== 'looking') return open;
       // Files that aren't known from this browser may have come from another one, or before
       // its storage was cleared. Shown what is in the file, the other side says so.
-      for (const f of open) try { f.x = hex(await sum(join(bytes(`burrow-v1 receive same\n${code.handle}\n`), await this.read(f, 0, Math.min(f.s, END)), await this.read(f, Math.max(Math.min(f.s, END), f.s - END), f.s)))); } catch { /* sending it says why */ }
+      await each(open, async f => { try { f.x = hex(await sum(join(bytes(`burrow-v1 receive same\n${code.handle}\n`), await this.read(f, 0, Math.min(f.s, END)), await this.read(f, Math.max(Math.min(f.s, END), f.s - END), f.s)))); } catch { /* sending it says why */ } });
       const left = [];
       for (let n = 0; open.length; n++) {
         const part = open.splice(0, 1000), got = (await this.keep(() => this.send('POST', 'check', JSON.stringify({ files: part.map(about) })))).files;
@@ -424,14 +425,15 @@
     }
     async pack(fs) {
       for (; fs.length;) {
-        const parts = [], key = {}, bad = new Set(); let n = 0;
-        for (const f of fs) {
+        const parts = [], key = {}, bad = new Set(), at = new Map(); let n = 0;
+        await each(fs, async f => {
           let b;
-          try { b = await this.read(f, 0, f.s); } catch (e) { this.lose(f, e.message); bad.add(f); continue; }
+          try { b = await this.read(f, 0, f.s); } catch (e) { this.lose(f, e.message); bad.add(f); return; }
           const head = bytes(JSON.stringify({ ...about(f), h: hex(await sum(b)) })), len = new Uint8Array(4);
           new DataView(len.buffer).setUint32(0, head.length);
-          parts.push(len, head, b); n += f.s;
-        }
+          at.set(f, [len, head, b]); n += f.s;
+        });
+        for (const f of fs) if (at.has(f)) parts.push(...at.get(f));
         fs = fs.filter(f => !bad.has(f));
         if (!fs.length) return;
         const body = new Blob(parts); let got;

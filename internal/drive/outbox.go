@@ -24,6 +24,8 @@ import (
 const (
 	settle     = time.Second // programs save in several steps; send the result
 	sendAtOnce = 3
+	tinyAtOnce = 16 // of these most of the time is spent waiting for answers
+	tinySize   = 1 << 20
 	maxBackoff = 5 * time.Minute
 	fullRetry  = 10 * time.Minute
 	seedLimit  = 64 << 20
@@ -377,8 +379,11 @@ func (d *Drive) sendLoop() {
 		}
 		sort.Slice(ready, func(i, j int) bool { return ready[i].Since < ready[j].Since })
 		for _, it := range ready {
-			if busy >= sendAtOnce {
+			if busy >= tinyAtOnce {
 				break
+			}
+			if busy >= sendAtOnce && it.Size > tinySize {
+				continue
 			}
 			busy++
 			ctx, cancel := context.WithCancel(d.ctx)
