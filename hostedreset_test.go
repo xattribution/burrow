@@ -469,3 +469,42 @@ func TestHostedStrangersDontLockHome(t *testing.T) {
 		t.Fatal("locked out on the LAN port:", g.code, g.body)
 	}
 }
+
+// A device on the list gives the NAS an entry from the year 2200. Every later one would
+// have to be dated after it, and the server takes none like that: nobody could be removed.
+func TestHostedListFromTheFuture(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	ben := h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	thief := h.pc("Thief", false)
+	id := b.addByCode(netURL, thief)
+	tc := thief.n.a.acct
+	nas := b.devices(netURL).Devices[0].ID
+	if err := soon(func() error { _, err := lists(tc, nas); return err }); err != nil {
+		t.Fatal(err)
+	}
+	r, me, _ := tc.ready()
+	_, e, _, err := r.NewInvite(me, true, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]json.RawMessage
+	_ = json.Unmarshal(e.Body, &body)
+	raw := []byte(strings.Replace(string(e.Body), `"ts":`+string(body["ts"]), `"ts":7258118400`, 1))
+	e = account.Entry{Body: raw, Sig: me.SignMsg("roster", raw)}
+	if _, err := r.Extend([]account.Entry{e}); err != nil {
+		t.Fatal("this test needs an entry the list itself allows:", err)
+	}
+	p, err := tc.peer(nas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq, _ := r.Head()
+	if err := p.jsonAs(context.Background(), false, "POST", "/api/device/roster", map[string]any{"after": seq, "entries": []account.Entry{e}}, nil); err == nil {
+		t.Error("the NAS took it")
+	}
+	b.want(200, "DELETE", netURL+"/api/app/devices/"+id, nil)
+	if r, _, ok := h.acct(ben).ready(); !ok || r.Has(id) {
+		t.Fatal("it is still on the list")
+	}
+}
