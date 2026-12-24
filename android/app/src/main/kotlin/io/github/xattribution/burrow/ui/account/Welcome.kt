@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,7 +54,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +75,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.LineBreak
@@ -82,14 +83,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.R
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.core.Codes
 import io.github.xattribution.burrow.core.JoinCode
+import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.pair.AppMark
@@ -175,14 +182,22 @@ fun WelcomeScreen(
             run { g.account.recover(r) }
         }
     }
-    // which ways in this server offers; until it answers, both are shown
-    val providers by produceState<List<String>?>(null) {
-        while (value == null) {
-            try {
-                value = g.account.config().providers
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                delay(4000) // no connection yet
+    // which ways in this server offers; until the usual one answers both are shown, and for a chosen one what it said last
+    var usual by remember { mutableStateOf<List<String>?>(null) }
+    val own = s.server != g.account.defaultServer
+    val providers = if (own) s.providers else usual
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(s.server, owner) {
+        val server = s.server
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (own || usual == null) {
+                try {
+                    g.account.ways().let { if (!own && g.account.state.value.server == server) usual = it }
+                    if (own) delay(30_000) // whoever runs it may be adding a way in right now
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    delay(4000) // no connection yet
+                }
             }
         }
     }
@@ -230,7 +245,7 @@ fun WelcomeScreen(
                 }
                 else -> Start(
                     s, providers, error, working, recovering = recovery != null, onSignIn = signIn, onScan = scan, onCode = { error = null; step = Step.CODE },
-                    onServer = if (onClose == null) ({ step = Step.SERVER }) else null, onClose = onClose,
+                    onServer = if (onClose == null) ({ step = Step.SERVER }) else null, onDefaultServer = { run { g.account.useDefaultServer() } }, onChosen = { error = null }, onClose = onClose,
                 )
             }
         }
@@ -240,9 +255,12 @@ fun WelcomeScreen(
 @Composable
 private fun Start(
     s: AccountState, providers: List<String>?, error: String?, working: Boolean, recovering: Boolean,
-    onSignIn: (String?) -> Unit, onScan: () -> Unit, onCode: () -> Unit, onServer: (() -> Unit)?, onClose: (() -> Unit)?,
+    onSignIn: (String?) -> Unit, onScan: () -> Unit, onCode: () -> Unit, onServer: (() -> Unit)?, onDefaultServer: () -> Unit, onChosen: () -> Unit, onClose: (() -> Unit)?,
 ) {
     val g = LocalContext.current.graph
+    val own = s.server != g.account.defaultServer
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) ServerDialog(onChosen) { choosing = false }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // unfolded or on a tablet the two groups stay together instead of at the far ends
         val tall = if (maxWidth > 600.dp) minOf(maxHeight, 720.dp) else maxHeight
@@ -273,21 +291,83 @@ private fun Start(
             }
             Column(Modifier.widthIn(max = 400.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Problem(error ?: s.error)
+                if (own) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        buildAnnotatedString {
+                            append("Signing in to ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(serverName(s.server)) }
+                        },
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = onDefaultServer, enabled = !working) { Text("Use ${BuildConfig.APP_NAME}") }
+                }
                 if (providers == null || "google" in providers) BrandButton("Continue with Google", google = true, enabled = !working) { onSignIn("google") }
                 if (providers == null || "apple" in providers) BrandButton("Continue with Apple", google = false, enabled = !working) { onSignIn("apple") }
-                if (providers != null && "google" !in providers && "apple" !in providers) Wide("Sign in", enabled = !working) { onSignIn(null) }
+                // the developer sign-in, or one this app doesn't know yet: the server's own page has it
+                if (providers != null && providers.any { it != "google" && it != "apple" }) Wide("Sign in", enabled = !working) { onSignIn(null) }
+                if (providers != null && providers.isEmpty()) Quiet("This server has no way to sign in yet. Set one up on the server first.")
                 if (!recovering) {
                     OutlinedButton(onClick = onScan, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                         Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(20.dp))
                         Text("Scan a code", Modifier.padding(start = 10.dp))
                     }
                     TextButton(onClick = onCode, enabled = !working) { Text("Use a join code or recovery code") }
+                }
+                if (!own) TextButton(onClick = { choosing = true }, enabled = !working) { Text("Use my own server") }
+                if (!recovering) {
                     if (onServer != null) TextButton(onClick = onServer, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text("Pair with my own Burrow server") }
                 }
-                Terms(g.connectUrl)
+                Terms(s.server)
             }
         }
     }
+}
+
+/** The address of someone's own Connect server. It is always typed here, never taken from a link. */
+@Composable
+private fun ServerDialog(onChosen: () -> Unit, onClose: () -> Unit) {
+    val g = LocalContext.current.graph
+    val scope = rememberCoroutineScope() // closing the dialog calls off the asking
+    var address by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun use() {
+        if (busy || address.isBlank()) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                g.account.useServer(address)
+                onChosen()
+                onClose()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                error = friendly(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        // sizes itself: with the platform's width a field in a dialog never comes to rest under Robolectric
+        properties = DialogProperties(usePlatformDefaultWidth = false), modifier = Modifier.padding(horizontal = 24.dp),
+        title = { Text("Use my own server") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("For a Connect server that you or someone you know runs. Your devices sign in there.")
+                OutlinedTextField(
+                    address, { address = it; error = null }, label = { Text("Server address") }, placeholder = { Text("connect.example.com") }, singleLine = true, readOnly = busy, isError = error != null,
+                    supportingText = error?.let { { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { use() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = ::use, enabled = address.isNotBlank() && !busy) { Text(if (busy) "Checking…" else "Use this server") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }
 
 @Composable

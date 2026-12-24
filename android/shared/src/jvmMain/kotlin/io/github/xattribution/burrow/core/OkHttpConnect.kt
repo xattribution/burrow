@@ -19,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.ProtocolException
 import java.net.Socket
 import java.net.URI
 import java.security.SecureRandom
@@ -26,6 +27,8 @@ import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
@@ -41,13 +44,24 @@ class OkHttpConnect(base: OkHttpClient = OkHttpClient()) : ConnectHttp {
         return Request.Builder().url(url).method(method, rb).apply { headers.forEach { (k, v) -> if (k != "Content-Type") header(k, v) } }.build()
     }
 
-    override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply = try {
-        client.newCall(request(method, url, headers, body)).await().use { r ->
-            withContext(Dispatchers.IO) { ConnectReply(r.code, r.body.source().readAtMost(32L shl 20)) }
-        }
-    } catch (e: IOException) {
-        throw ConnectDownException(e)
+    override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply =
+        reply(client, request(method, url, headers, body), 32L shl 20)
+
+    override suspend fun peek(url: String): ConnectReply = try {
+        reply(client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build(), request("GET", url, emptyMap(), null), 64L shl 10)
+    } catch (e: ConnectDownException) {
+        // a long page, a server without https on that port, or one that isn't for the web, like a mail server: something is there, and it isn't what was asked for
+        if (e !is ConnectUntrustedException && (e.cause is TooLongException || e.cause is SSLException || e.cause is ProtocolException)) ConnectReply(0, ByteArray(0)) else throw e
     }
+
+    private suspend fun reply(c: OkHttpClient, r: Request, most: Long): ConnectReply = try {
+        c.newCall(r).await().use { withContext(Dispatchers.IO) { ConnectReply(it.code, it.body.source().readAtMost(most)) } }
+    } catch (e: IOException) {
+        throw down(e)
+    }
+
+    private fun down(e: IOException) =
+        if (e is SSLPeerUnverifiedException || generateSequence<Throwable>(e) { it.cause }.take(10).any { it is CertificateException }) ConnectUntrustedException(e) else ConnectDownException(e)
 
     override suspend fun lines(url: String, headers: Map<String, String>, quietMs: Long, onOpen: suspend () -> Unit, onLine: suspend (String) -> Unit): ConnectReply {
         val c = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(quietMs, TimeUnit.MILLISECONDS).build()
@@ -79,7 +93,7 @@ class OkHttpConnect(base: OkHttpClient = OkHttpClient()) : ConnectHttp {
             }
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            throw ConnectDownException(e)
+            throw down(e)
         }
     }
 }
@@ -87,8 +101,10 @@ class OkHttpConnect(base: OkHttpClient = OkHttpClient()) : ConnectHttp {
 private fun okio.BufferedSource.readAtMost(n: Long): ByteArray {
     val b = Buffer()
     while (b.size <= n) if (read(b, 64 * 1024) < 0) return b.readByteArray()
-    throw IOException("the reply is too long")
+    throw TooLongException()
 }
+
+private class TooLongException : IOException("the reply is too long")
 
 private suspend fun Call.await(): okhttp3.Response = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation { cancel() }

@@ -43,6 +43,9 @@ interface AccountStore {
     companion object {
         const val STATE = "account"
         const val SECRETS = "account-keys"
+
+        /** The Connect server the person chose. Not part of the account: signing out keeps it. */
+        const val SERVER = "server"
     }
 }
 
@@ -124,7 +127,10 @@ data class AccountState(
     val busy: Boolean = false,
     /** Connected to the Connect server, so what is said about devices is current. */
     val online: Boolean = false,
+    /** The account's Connect server; without an account, the one signing in goes to. */
     val server: String = "",
+    /** The ways to sign in a server the person chose had when it was chosen; null for the usual one. */
+    val providers: List<String>? = null,
     val email: String = "",
     val provider: String = "",
     val plan: Plan = Plan(),
@@ -212,7 +218,13 @@ private class SavedSecrets(
     @SerialName("broke_off") val brokeOff: Boolean = false,
 )
 
+/** A Connect server the person chose instead of the one the build has. */
+@Serializable
+private class ChosenServer(val url: String, val providers: List<String> = emptyList())
+
 private data class Inner(
+    /** Where signing in goes ([ChosenServer], else the build's). [server] is the one in use, which a join code can set. */
+    val home: String = "", val providers: List<String>? = null,
     val loading: Boolean = false,
     val me: Identity? = null,
     val signin: SavedSignin? = null,
@@ -243,15 +255,15 @@ private data class Inner(
         }
 
     /** Off any account, or before one. A key that may have made it onto a list isn't dropped, or nobody could take it off. */
-    fun blank(server: String) = Inner(
-        name = name, server = server,
+    fun blank(server: String = home) = Inner(
+        home = home, providers = providers, name = name, server = server,
         left = if (pending != null && (signed.isNotEmpty() || ask != null)) left + SavedLeft(me!!.seed(), this.server, pending.account, if (ask != null) nowSeconds() + ASK_LIFE else 0) else left,
     )
 
     fun view(): AccountState {
         val myId = me?.id.orEmpty()
         return AccountState(
-            loading = loading, phase = phase, busy = busy, online = online, server = server, email = email, provider = provider, plan = plan, relay = relay, name = name, id = myId,
+            loading = loading, phase = phase, busy = busy, online = online, email = email, provider = provider, plan = plan, relay = relay, name = name, id = myId,
             manager = roster?.devices?.get(myId)?.manager == true, error = error, digits = digits,
             alert = alert ?: if (forks.isEmpty()) null else "One of your devices was given a different device list than this phone. It no longer connects to them. Remove devices you don't recognize, or sign out and in again.",
             confirm = confirm, retry = retry, brokeOff = brokeOff, nobody = nobody, notice = notice, approved = approved, offerCode = offerCode && !check,
@@ -263,6 +275,7 @@ private data class Inner(
                 recovery -> Recovery.SAVED
                 else -> Recovery.UNSAVED
             },
+            server = if (phase == AccountPhase.WELCOME || phase == AccountPhase.REMOVED) home else server, providers = providers,
             recoveryBy = roster?.takeIf { it.hasCode }?.recoveryBy.orEmpty().let { by -> if (by.isEmpty() || by == myId) "" else devices[by]?.presence?.name?.ifBlank { null } ?: "another device" },
             devices = if (removed) emptyList() else roster?.devices?.values.orEmpty().map { m ->
                 val d = devices[m.id] ?: SavedDevice()
@@ -284,8 +297,7 @@ private const val ASK_LIFE = 10 * 60L
 class AccountClient(
     private val store: AccountStore,
     private val http: ConnectHttp,
-    /** The Connect server this build signs in to; a join code can name another. */
-    private val defaultServer: String,
+    defaultServer: String,
     private val kind: String,
     defaultName: String,
     private val model: String,
@@ -294,8 +306,13 @@ class AccountClient(
     /** The app's own link scheme ("netspline"), for the way back from the browser and for join links. */
     private val scheme: String,
 ) {
+    /** The Connect server this build signs in to. The person can choose another, and a join code can name one. */
+    val defaultServer: String = serverUrl(defaultServer) ?: defaultServer
+
+    private val fresh = chosen().let { Inner(home = it?.url ?: this.defaultServer, providers = it?.providers, name = defaultName, server = it?.url ?: this.defaultServer) }
+
     // reading and checking the list takes a moment, so it doesn't happen where the app starts
-    private val s = MutableStateFlow(Inner(loading = store.read(AccountStore.SECRETS) != null, name = defaultName, server = defaultServer))
+    private val s = MutableStateFlow(fresh.copy(loading = store.read(AccountStore.SECRETS) != null))
     private val loaded = CompletableDeferred<Unit>()
     private val _state = MutableStateFlow(s.value.view())
     val state: StateFlow<AccountState> = _state
@@ -341,8 +358,12 @@ class AccountClient(
     /** Waits until the saved account has been read. */
     suspend fun loaded() = loaded.await()
 
+    private fun chosen(): ChosenServer? = store.read(AccountStore.SERVER)
+        ?.let { runCatching { json.decodeFromString(ChosenServer.serializer(), it.decodeToString()) }.getOrNull() }
+        ?.takeIf { serverUrl(it.url) == it.url && it.url != defaultServer }
+
     private fun load(defaultName: String): Inner {
-        val blank = Inner(name = defaultName, server = defaultServer)
+        val blank = fresh
         val sec = store.read(AccountStore.SECRETS)?.let { runCatching { json.decodeFromString(SavedSecrets.serializer(), it.decodeToString()) }.getOrNull() } ?: return blank
         val st = store.read(AccountStore.STATE)?.let { runCatching { json.decodeFromString(SavedState.serializer(), it.decodeToString()) }.getOrNull() } ?: SavedState()
         val list = if (st.entries.isEmpty()) null else runCatching { Roster.verify(st.account, st.entries) }.getOrNull()
@@ -354,7 +375,7 @@ class AccountClient(
         return blank.copy(
             me = me, signin = sec.signin?.takeIf { waiting && it.until > nowSeconds() }, pending = st.pending, ask = sec.ask.takeIf { waiting }, signed = if (waiting) sec.signed else emptySet(),
             left = sec.left - listOfNotNull(late).toSet(), brokeOff = sec.brokeOff && waiting, roster = roster, check = st.check, usedCode = st.usedCode, offerCode = st.offerCode,
-            server = st.server.ifEmpty { defaultServer }, email = st.email, provider = st.provider, name = st.name.ifBlank { defaultName },
+            server = st.server.ifEmpty { fresh.home }, email = st.email, provider = st.provider, name = st.name.ifBlank { defaultName },
             recovery = st.recovery, removed = st.removed, devices = st.devices,
             keys = sec.keys.mapNotNull { (id, k) -> runCatching { id to DeviceKeys(k.id, k.key) }.getOrNull() }.toMap(),
         )
@@ -394,6 +415,17 @@ class AccountClient(
 
     private fun api(server: String = s.value.server) = ConnectApi(server.ifEmpty { throw AccountException("This app has no Connect server set.") }, http)
 
+    /**
+     * The account's server while this phone is still on the account as [me]. An answer can
+     * take longer than signing out and in elsewhere: what was asked for one account neither
+     * goes to nor counts for the next, which may be on another server.
+     */
+    private fun api(me: Identity) = api(s.value.also { still(me, it) }.server)
+
+    private fun still(me: Identity, n: Inner = s.value) {
+        if (n.me !== me) throw AccountException("This device isn't on that account any more.")
+    }
+
     /** The list and this device's identity while it is on an account, looked at by the person or not: for keeping the list itself. */
     private fun own(): Pair<Roster, Identity>? = s.value.takeIf { it.phase == AccountPhase.READY || it.phase == AccountPhase.CHECK }?.let { it.roster!! to it.me!! }
 
@@ -414,7 +446,55 @@ class AccountClient(
         nudged.trySend(Unit)
     }
 
-    suspend fun config(): ConnectConfig = api().config()
+    /** What the server signing in goes to says about itself. */
+    suspend fun config(): ConnectConfig = api(s.value.home).config()
+
+    /** Asks the server signing in goes to which ways it has now. What a chosen one says is kept: its owner may have just added one. */
+    suspend fun ways(): List<String> {
+        val was = s.value
+        if (was.providers == null) return config().providers
+        val now = askServer(http, was.home)
+        if (now != was.providers) alone {
+            if (s.value.home == was.home && s.value.providers != null) keep(ChosenServer(was.home, now))
+        }
+        return now
+    }
+
+    /**
+     * Signs in to the server at [address] from now on, which the person typed, once a
+     * Connect server answers there. A server gets no trust by being chosen: like any
+     * other it can't put a device on an account's list.
+     */
+    suspend fun useServer(address: String) {
+        val url = serverUrl(address) ?: throw AccountException(
+            if (address.trim().startsWith("http://", ignoreCase = true)) "The server needs an address that starts with https." else "That isn't a server address. Type one like connect.example.com.",
+        )
+        if (url == defaultServer) return useDefaultServer()
+        val ways = try {
+            askServer(http, url)
+        } catch (e: IllegalArgumentException) {
+            throw AccountException("That isn't a server address. Type one like connect.example.com.")
+        }
+        currentCoroutineContext().ensureActive() // called off while asking
+        choose(ChosenServer(url, ways))
+    }
+
+    /** Back to the server this build has. */
+    suspend fun useDefaultServer() = choose(null)
+
+    private suspend fun choose(c: ChosenServer?) = alone {
+        loaded()
+        val phase = s.value.phase
+        if (own() != null) throw AccountException("This phone is already on an account. Sign out before you choose another server.")
+        if (phase != AccountPhase.WELCOME && phase != AccountPhase.REMOVED) throw AccountException("Cancel signing in before you choose another server.")
+        keep(c)
+        change { it.copy(error = null) }
+    }
+
+    private suspend fun keep(c: ChosenServer?) {
+        withContext(ioDispatcher) { store.write(AccountStore.SERVER, c?.let { json.encodeToString(ChosenServer.serializer(), it).encodeToByteArray() }) }
+        change { it.copy(home = c?.url ?: defaultServer, providers = c?.providers) }
+    }
 
     // ---- signing in ----
 
@@ -435,12 +515,12 @@ class AccountClient(
         loaded()
         if (own() != null) throw AccountException("This phone is already on an account.")
         stopAsking()
-        change { it.blank(defaultServer).copy(error = it.error, brokeOff = it.brokeOff) }
+        change { it.blank().copy(error = it.error, brokeOff = it.brokeOff) }
         save()
-        s.value.left.filter { it.server == defaultServer }.forEach { settle(it) } // one left on another server doesn't matter to this one
+        s.value.left.filter { it.server == s.value.home }.forEach { settle(it) } // one left on another server doesn't matter to this one
         val me = withContext(ioDispatcher) { Identity.random() }
         val f = SavedSignin(randomWord(32), randomWord(24), nowSeconds() + SIGNIN_LIMIT)
-        change { it.blank(defaultServer).copy(me = me, signin = f, brokeOff = it.brokeOff) }
+        change { it.blank().copy(me = me, signin = f, brokeOff = it.brokeOff) }
         save() // the app may be closed while the browser is open
         api().signinUrl(me.id, f.verifier, f.state, kind, provider, "$scheme://signin")
     }
@@ -487,9 +567,11 @@ class AccountClient(
     suspend fun cancelSignin() = alone {
         stopAsking()
         if (own() == null) {
-            change { it.blank(defaultServer).copy(brokeOff = it.brokeOff || it.ask != null) }
+            change { it.blank().copy(brokeOff = it.brokeOff || it.ask != null) }
             save()
-            runCatching { withTimeoutOrNull(8000) { s.value.left.forEach { settle(it) } } } // else before the next sign-in
+            val (here, elsewhere) = s.value.left.partition { it.server == s.value.home }
+            settleLater(elsewhere) // that server may be long gone: nobody waits for it
+            runCatching { withTimeoutOrNull(8000) { here.forEach { settle(it) } } } // else before the next sign-in
         }
     }
 
@@ -523,8 +605,7 @@ class AccountClient(
     }
 
     /** The same on the side, while there is a connection anyway. */
-    private fun settleLater() {
-        val all = s.value.left
+    private fun settleLater(all: List<SavedLeft> = s.value.left) {
         if (all.isNotEmpty()) scope.launch { all.forEach { runCatching { settle(it) } } }
     }
 
@@ -601,7 +682,7 @@ class AccountClient(
      * have been taken off again.
      */
     private suspend fun breakOff(why: String, listed: Boolean = true) = withContext(NonCancellable) {
-        change { it.blank(defaultServer).copy(error = why, brokeOff = listed) }
+        change { it.blank().copy(error = why, brokeOff = listed) }
         save()
         settleLater()
     }
@@ -709,7 +790,7 @@ class AccountClient(
     private suspend fun enter(r: Roster, p: SignedIn?, recovered: Boolean = false) = withContext(NonCancellable) {
         change {
             Inner(
-                name = it.name, server = it.server, left = it.left, me = it.me, roster = r, email = p?.email.orEmpty(), provider = p?.provider.orEmpty(),
+                home = it.home, providers = it.providers, name = it.name, server = it.server, left = it.left, me = it.me, roster = r, email = p?.email.orEmpty(), provider = p?.provider.orEmpty(),
                 check = recovered && r.devices.size > 1, usedCode = if (recovered) r.recovery?.id.orEmpty() else "", offerCode = recovered,
             )
         }
@@ -740,7 +821,7 @@ class AccountClient(
         val j = JoinCode.parse(code)
         if (own() != null) throw AccountException("This phone is already on an account.")
         val inv = withContext(ioDispatcher) { Identity(j.seed) }
-        val server = j.server ?: defaultServer
+        val server = j.server ?: defaultServer // not the chosen one: a code leaves out only the server every copy of the app has
         val t = joining?.takeIf { it.code == inv.id } ?: Joining(inv.id, withContext(ioDispatcher) { Identity.random() }, server, j.account).also { joining = it }
         val me = t.me
         val a = api(server)
@@ -873,7 +954,7 @@ class AccountClient(
         live = null
         joining = null
         approvals.value = emptyMap()
-        change { i -> i.blank(defaultServer).let { it.copy(left = it.left + listOfNotNull(left)) } }
+        change { i -> i.blank().let { it.copy(left = it.left + listOfNotNull(left)) } }
         save()
     }
 
@@ -885,8 +966,9 @@ class AccountClient(
     private suspend fun refreshLocked() {
         val (r, me) = need()
         val more = try {
-            api().roster(me, r.seq).second
+            api(me).roster(me, r.seq).second.also { still(me) }
         } catch (e: ConnectException) {
+            still(me)
             // only a signed entry can remove this device, so say so and keep working at home
             if (e.status == 401) alert("The Connect server no longer recognizes this phone. If you deleted the account or started it over, sign out here and sign in again.")
             throw e
@@ -898,15 +980,16 @@ class AccountClient(
             alert("The Connect server sent a device list that doesn't check out. This phone keeps using the last good one.")
             throw e
         }
-        adopt(n)
+        adopt(n, me)
     }
 
     private fun alert(text: String?) = change { it.copy(alert = text) }
 
     /** Makes [n] the list in use and lets go of whoever is no longer on it. */
-    private suspend fun adopt(n: Roster, mine: Boolean = false) {
+    private suspend fun adopt(n: Roster, me: Identity, mine: Boolean = false) {
         change { i ->
-            val gone = i.me!!.id !in n
+            if (i.me !== me) return@change i
+            val gone = me.id !in n
             val before = i.roster?.recovery?.id
             val now = n.recovery?.id
             // a code someone wrote down may have just stopped working
@@ -937,12 +1020,12 @@ class AccountClient(
             val (r, me) = need()
             val c = withContext(ioDispatcher) { make(r, me) }
             try {
-                append(api(), me, r.account, c)
+                append(api(me), me, r.account, c)
             } catch (e: ConnectException) {
                 if (e.code != "behind" || ++tries > 5) throw e
                 continue
             }
-            if (!leaving) adopt(c.roster, mine = true)
+            if (!leaving) adopt(c.roster, me, mine = true)
             return c
         }
         @Suppress("UNREACHABLE_CODE") error("")
@@ -967,7 +1050,7 @@ class AccountClient(
         val c = edit { r, me -> r.invite(me, manager = true, ttlSeconds = hours * 3600L) }
         val inv = c.made!!
         val server = s.value.server
-        val code = Codes.encode(Codes.JOIN, inv.seed()) + "@" + c.roster.account + if (server != defaultServer) "#" + server.removePrefix("https://") else ""
+        val code = Codes.encode(Codes.JOIN, inv.seed()) + "@" + c.roster.account + if (server != defaultServer) "#" + serverName(server) else ""
         val expires = c.roster.invites.getValue(inv.id).expires
         lastInvite = Triple(inv.id, code, expires)
         return code to expires
@@ -1009,7 +1092,7 @@ class AccountClient(
         refresh() // the digits vouch for the newest list, so both sides have to look at the same one
         val (r, me) = ready()
         if (r.devices[me.id]?.manager != true) throw NotManagerException()
-        val a = api()
+        val a = api(me)
         val j = a.join(me, id)
         val commit = j.commit
         if (!j.device.valid || commit?.size != 32 || j.challenge?.isNotEmpty() == true || j.reveal?.isNotEmpty() == true) throw AccountException("That request can't be used. Start again on the new device.")
@@ -1062,7 +1145,7 @@ class AccountClient(
         change { i -> i.copy(joins = i.joins.filter { it.id != id }) }
         val (_, me) = need()
         try {
-            api().dropJoin(me, id)
+            api(me).dropJoin(me, id)
         } catch (e: ConnectException) {
             if (e.status != 404) throw e
         }
@@ -1081,7 +1164,7 @@ class AccountClient(
             val began = nowSeconds()
             try {
                 val me = need().second
-                api().events(me, onOpen = {
+                api(me).events(me, onOpen = {
                     change { it.copy(online = true) }
                     catchUp("", connected = true)
                 }, onEvent = { catchUp(it) })
@@ -1104,10 +1187,11 @@ class AccountClient(
     private suspend fun whyRefused() {
         refresh()
         val (r, me) = own() ?: return
-        val all = api().roster(me).second
+        val all = api(me).roster(me).second
         try {
             withContext(ioDispatcher) { r.update(all) }
         } catch (e: RollbackException) {
+            still(me)
             alert("This account was started over on another device, so this phone no longer belongs to it. Sign out here, then sign in again.")
         }
     }
@@ -1132,9 +1216,9 @@ class AccountClient(
                 publish()
                 tidy()
             }
-            if (what == "" || what == "plan") api().me(me).let { m -> change { it.copy(plan = m.plan, relay = m.relay, email = m.email.ifEmpty { it.email }, provider = m.provider.ifEmpty { it.provider }) } }
+            if (what == "" || what == "plan") api(me).me(me).let { m -> change { if (it.me !== me) it else it.copy(plan = m.plan, relay = m.relay, email = m.email.ifEmpty { it.email }, provider = m.provider.ifEmpty { it.provider }) } }
             if (what == "" || what == "presence" || what == "roster") loadDevices()
-            if (open && (what == "" || what == "joins") && r.devices[me.id]?.manager == true) api().joins(me).let { js -> change { it.copy(joins = js) } }
+            if (open && (what == "" || what == "joins") && r.devices[me.id]?.manager == true) api(me).joins(me).let { js -> change { if (it.me !== me) it else it.copy(joins = js) } }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive() // one failed fetch: the next event or reconnect makes up for it
         }
@@ -1155,7 +1239,7 @@ class AccountClient(
 
     private suspend fun loadDevices() {
         val (r, me) = need()
-        val rows = api().devices(me).filter { it.id in r }
+        val rows = api(me).devices(me).filter { it.id in r }
         val key = withContext(ioDispatcher) { r.key(me) }
         val got = withContext(ioDispatcher) {
             rows.associate { d ->
@@ -1167,6 +1251,7 @@ class AccountClient(
             }
         }
         change { i ->
+            if (i.me !== me) return@change i
             // a device that hasn't written under the new key yet keeps what it last said
             i.copy(devices = got.mapValues { (id, v) -> SavedDevice(v.first.online, v.first.lastSeen, v.second ?: i.devices[id]?.presence ?: Presence()) })
         }
@@ -1180,7 +1265,8 @@ class AccountClient(
         val key = "${r.epoch} $note"
         if (key == published) return
         val sealed = withContext(ioDispatcher) { sealWith(r.key(me), note.encodeToByteArray(), "presence ${me.id}") }
-        api().publish(me, r.epoch, sealed)
+        api(me).publish(me, r.epoch, sealed)
+        still(me)
         published = key
     }
 
@@ -1196,7 +1282,8 @@ class AccountClient(
     /** Where the Connect server passes sealed bytes on to [device], and the header that needs. */
     fun relayBase(device: String): String = api().relay(device)
 
-    fun relayHeaders(url: String): Map<String, String> = s.value.me?.let { api().relayHeaders(it, url) }.orEmpty()
+    fun relayHeaders(url: String): Map<String, String> =
+        s.value.let { n -> n.me?.takeIf { url.startsWith(n.server + "/") }?.let { api(n.server).relayHeaders(it, url) } }.orEmpty()
 
     /** Whether [device] has the same list as this one, so nothing needs comparing. No information counts as the same. */
     internal fun sameList(device: String, theirs: RosterHead?): Boolean {
@@ -1217,7 +1304,9 @@ class AccountClient(
      * a device that can't be reached.
      */
     internal suspend fun reconcile(device: String, theirs: RosterHead, api: BurrowApi) {
+        val me = need().second
         fun fork(): Nothing {
+            still(me)
             change { it.copy(forks = it.forks + device) }
             throw ForkException()
         }
@@ -1228,14 +1317,14 @@ class AccountClient(
                 // the server didn't have the rest, or didn't show it: the device does
                 val more = answered { api.deviceList(mine.seq) }
                 rosterLock.withLock {
-                    val now = need().first
+                    val now = need().first.also { still(me) }
                     val n = try {
                         withContext(ioDispatcher) { now.extend(more.drop(now.seq - mine.seq)) }
                     } catch (e: AccountException) {
                         fork()
                     }
                     if (!n.contains(theirs.seq, theirs.head)) fork()
-                    adopt(n)
+                    adopt(n, me)
                 }
             }
             !mine.contains(theirs.seq, theirs.head) -> fork()

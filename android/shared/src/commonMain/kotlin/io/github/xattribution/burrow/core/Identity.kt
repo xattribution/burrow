@@ -236,15 +236,39 @@ class JoinCode(val seed: ByteArray, val account: String, val server: String?) {
     }
 }
 
-/** A Connect server's address without a path, or null. Plain http only on this machine (for tests and development). */
+/**
+ * A Connect server's address without a path, or null, from what a person typed or a join
+ * code says; the same rule as serverURL on a computer. Plain http only on this machine (for tests and development).
+ */
 fun serverUrl(s: String): String? {
-    val full = (if ("://" in s) s else "https://$s").trimEnd('/')
-    val m = Regex("(https?)://([A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+])(:[0-9]{1,5})?").matchEntire(full) ?: return null
-    val (scheme, host, port) = m.destructured
+    val t = s.trim()
+    val full = (if ("://" in t) t else "https://$t").trimEnd('/').lowercase()
+    val m = Regex("(https?)://([a-z0-9-]+(?:\\.[a-z0-9-]+)*|\\[[0-9a-f:]+])(?::([0-9]{1,5}))?").matchEntire(full) ?: return null
+    val (scheme, typed, port) = m.destructured
+    val host = if (typed.startsWith('[')) "[" + (ipv6(typed.trim('[', ']')) ?: return null) + "]" else typed
     if (scheme == "http" && host != "127.0.0.1" && host != "localhost" && host != "[::1]") return null
+    val usual = if (scheme == "https") 443 else 80
+    val p = if (port.isEmpty()) usual else port.toInt()
+    if (p !in 1..65535) return null
     // the default port isn't part of the Host a signature covers
-    return "$scheme://${host.lowercase()}${if ((scheme == "https" && port == ":443") || (scheme == "http" && port == ":80")) "" else port}"
+    return "$scheme://$host" + if (p == usual) "" else ":$p"
 }
+
+/** An IPv6 address in its one short spelling, which is what goes out as the Host a signature covers; null if it isn't one. */
+private fun ipv6(s: String): String? {
+    val halves = s.split("::")
+    val parts = halves.map { h -> if (h.isEmpty()) emptyList() else h.split(':').map { if (it.length in 1..4) it.toInt(16) else return null } }
+    val zeros = 8 - parts.sumOf { it.size }
+    if (halves.size > 2 || (if (halves.size == 1) zeros != 0 else zeros < 1)) return null
+    val g = parts[0] + List(zeros) { 0 } + parts.getOrElse(1) { emptyList() }
+    fun run(at: Int) = g.drop(at).takeWhile { it == 0 }.size
+    val at = g.indices.maxBy(::run) // the first of the longest
+    fun hex(l: List<Int>) = l.joinToString(":") { it.toString(16) }
+    return if (run(at) < 2) hex(g) else hex(g.take(at)) + "::" + hex(g.drop(at + run(at)))
+}
+
+/** A server's address the way people write it: without the https that goes without saying. */
+fun serverName(url: String): String = url.removePrefix("https://")
 
 // ---- approving a new device by six digits (join.go explains the exchange) ----
 
