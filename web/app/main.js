@@ -1,5 +1,5 @@
 // The frame: navigation, notices, and which screen is showing.
-import { $, h, api, put, icon, btn, loading, date, store, toast, post } from './util.js';
+import { APP, CONNECT, $, h, api, put, icon, btn, loading, date, store, toast, post } from './util.js';
 import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
 import { filesScreen, searchScreen, trashScreen } from './files.js';
 import { linksScreen } from './links.js';
@@ -31,7 +31,7 @@ function notice(ic, title, text, ...actions) {
 }
 function notices() {
   const out = [], s = S.state, a = s?.account;
-  if (S.down) out.push(notice('warn', 'Burrow stopped.', 'It isn\u2019t running on this device. This page carries on when it is.', btn('Try again', refresh)));
+  if (S.down) out.push(notice('warn', `${APP} stopped.`, 'It isn\u2019t running on this device. This page carries on when it is.', btn('Try again', refresh)));
   else if (s) {
     const others = devices().some(d => !d.this);
     const url = accountURL();
@@ -50,7 +50,7 @@ function notices() {
         links && h('a', { class: 'btn', href: href('links') }, 'Show links'), links && btn('Done', () => api('/api/app/notice', { method: 'DELETE' }).then(refresh, x => toast(x.message)))));
     }
     if (a?.new_code && !(s.alerts || []).some(x => x.about === 'recovery')) out.push(notice('key', 'Make a new recovery code.', NEW_CODE[a.new_code], btn('Make a new code', recovery, { cls: 'primary' })));
-    if (!s.online && others) out.push(notice('warn', 'Burrow Connect can\u2019t be reached.', 'Devices on the same network still work.'));
+    if (!s.online && others) out.push(notice('warn', `${CONNECT} can\u2019t be reached.`, 'Devices on the same network still work.'));
     if (route().view !== 'devices') for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', '', btn('Review', () => reviewJoin(j), { cls: 'primary' })));
   }
   const key = out.map(n => n.textContent).join('|');
@@ -71,9 +71,9 @@ function navState(view) {
 
 function draw(fromState) {
   const s = S.state;
-  if (S.locked) { mode = 'locked'; screen = null; put($('#app'), gate('Open Burrow from its icon', 'This window isn\u2019t signed in to Burrow on this device. Opening it from its icon signs it in.', btn('Try again', refresh, { cls: 'primary' }))); return; }
+  if (S.locked) { mode = 'locked'; screen = null; put($('#app'), gate(`Open ${APP} from its icon`, `This window isn\u2019t signed in to ${APP} on this device. Opening it from its icon signs it in.`, btn('Try again', refresh, { cls: 'primary' }))); return; }
   if (!s) {
-    if (S.down || S.error) { mode = 'down'; put($('#app'), gate('Burrow isn\u2019t running', S.error || 'Start it on this device. This page opens as soon as it answers.', btn('Try again', refresh, { cls: 'primary' }))); }
+    if (S.down || S.error) { mode = 'down'; put($('#app'), gate(`${APP} isn\u2019t running`, S.error || 'Start it on this device. This page opens as soon as it answers.', btn('Try again', refresh, { cls: 'primary' }))); }
     return;
   }
   if (welcome.wants(s)) {
@@ -82,7 +82,7 @@ function draw(fromState) {
     const r = route();
     // a join link only fills in the code: joining still takes the person's own click
     if (r.view === 'join') { history.replaceState(history.state, '', '#/files'); if (['welcome', 'removed'].includes(s.phase)) codeForm('join', r.q.get('code') || ''); }
-    document.title = 'Burrow';
+    document.title = APP;
     return;
   }
   if (mode !== 'app') { mode = 'app'; shell(); screen = null; screenKey = ''; }
@@ -102,10 +102,10 @@ function draw(fromState) {
     screen.show(r, { restore: restoreTo() });
   } else if (fromState) screen.update?.();
   else screen.show(r, { restore: restoreTo() });
-  if (!fromState) document.title = `${screen.title?.() || TITLES[r.view]} \u2013 Burrow`;
+  if (!fromState) document.title = `${screen.title?.() || TITLES[r.view]} \u2013 ${APP}`;
 }
 const restoreTo = () => (returning ? scrolls.get(entry) || 0 : 0);
-const gate = (title, text, ...actions) => h('main', { class: 'gate', id: 'main' }, h('div', { class: 'gate-in' }, h('h1', {}, title), h('p', {}, text), h('div', { class: 'actions' }, actions)));
+const gate = (title, text, ...actions) => h('main', { class: 'gate', id: 'main' }, h('div', { class: 'gate-in' }, h('h1', {}, title), h('p', {}, text), h('div', { class: 'actions mid' }, actions)));
 
 // Back and forward return to where the page was; a followed link starts at the top.
 // Every visited entry gets a number, so an entry that has one is being returned to.
@@ -132,7 +132,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// a desktop window can't open web pages; Burrow hands them to the person's browser
+// a desktop window can't open web pages; the program hands them to the person's browser
 document.addEventListener('click', e => {
   const a = e.target.closest?.('a[target=_blank]');
   if (a && S.state?.shell) { e.preventDefault(); post('/api/app/open', { url: a.href }).catch(x => toast(x.message)); }
@@ -140,5 +140,5 @@ document.addEventListener('click', e => {
 guardDrops();
 setTimeout(() => { if (!S.state && !S.down && !S.locked) put($('#app'), h('div', { class: 'gate' }, loading('Opening'))); }, 400);
 refresh().then(listen);
-// while Burrow is stopped, look for it more often
+// while the program is stopped, look for it more often
 setInterval(() => { if (S.down || S.locked) refresh(); }, 3000);

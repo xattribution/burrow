@@ -23,12 +23,13 @@ import (
 
 	"burrow/internal/drive"
 	"burrow/internal/drive/localfs"
+	"burrow/internal/product"
 )
 
 func main() {
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 	from := flag.String("from", "", "folder to serve; its folders act as devices (required)")
-	at := flag.String("at", "", "where the drive appears (default: Burrow in the home folder)")
+	at := flag.String("at", "", "where the drive appears (default: "+product.Name+" in the home folder)")
 	cache := flag.String("cache", "", "folder for the cache and the outbox (default: burrow-drive-test in the user's config folder)")
 	limit := flag.Int64("cache-mb", 512, "size of the cache in MB")
 	keep := flag.Bool("keep", false, "on quit, leave the drive's folder for the next start (Windows)")

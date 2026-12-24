@@ -13,6 +13,8 @@ import (
 	"strings"
 	text "text/template"
 	"time"
+
+	"burrow/internal/product"
 )
 
 //go:embed *.html *.css *.js *.svg *.tmpl
@@ -65,7 +67,7 @@ type Consent struct {
 	Email      string
 	CSRF       string
 	Action     string
-	Cancel     template.URL // may be burrow://…, so it must come from the server, not the visitor
+	Cancel     template.URL // may open the app, so it must come from the server, not the visitor
 }
 
 type Device struct {
@@ -118,7 +120,7 @@ type Account struct {
 // Default is the hosted service's proposed setup. See README.md for what is decided.
 func Default() Site {
 	return Site{
-		Name:  "Burrow",
+		Name:  product.Name,
 		Image: "ghcr.io/xattribution/burrow:latest",
 		Price: Price{Monthly: "$4.99", Yearly: "$39", TrialDays: 30},
 		Downloads: []Download{
@@ -212,7 +214,7 @@ func csp(page string) string {
 	form := "'self'"
 	switch page {
 	case "consent.html":
-		form += " http://127.0.0.1:* burrow:" // back to the app that asked
+		form += " http://127.0.0.1:* burrow: " + product.ID + ":" // back to the app that asked
 	case "account.html":
 		form += " https://checkout.stripe.com https://billing.stripe.com"
 	}

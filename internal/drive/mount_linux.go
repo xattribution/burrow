@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"burrow/internal/product"
+
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 	"golang.org/x/sys/unix"
@@ -71,7 +73,7 @@ func (a *fuseAdapter) attach(ctx context.Context, d *Drive, path string, lost fu
 	var none time.Duration
 	server, err := fs.Mount(path, &fuseNode{d: d}, &fs.Options{
 		MountOptions: fuse.MountOptions{
-			FsName: "Burrow", Name: "burrow", DisableXAttrs: true, MaxWrite: 1 << 20, MaxReadAhead: 1 << 20, MaxBackground: 64,
+			FsName: product.Name, Name: product.ID, DisableXAttrs: true, MaxWrite: 1 << 20, MaxReadAhead: 1 << 20, MaxBackground: 64,
 			Options: []string{"nosuid", "nodev"},
 		},
 		// Names and sizes are answered from memory, so the kernel needn't hold on to
@@ -120,7 +122,7 @@ func mountedAt(path string) bool {
 	// spaces and the like are written as octal in this file
 	want := strings.NewReplacer(`\`, `\134`, " ", `\040`, "\t", `\011`, "\n", `\012`).Replace(path)
 	for _, line := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(line); len(f) > 4 && f[4] == want && strings.Contains(line, " fuse.burrow ") {
+		if f := strings.Fields(line); len(f) > 4 && f[4] == want && strings.Contains(line, " fuse."+product.ID+" ") {
 			return true
 		}
 	}

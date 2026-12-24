@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"burrow/internal/drive/cloudfiles"
+	"burrow/internal/product"
 
 	"golang.org/x/sys/windows"
 )
@@ -141,7 +142,7 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 		return fmt.Errorf("the drive can't be set up: %w", err)
 	}
 	h := sha256.Sum256([]byte(strings.ToLower(path)))
-	if a.id, err = cloudfiles.RootID("Burrow", sid, hex.EncodeToString(h[:6])); err != nil {
+	if a.id, err = cloudfiles.RootID(product.Name, sid, hex.EncodeToString(h[:6])); err != nil {
 		return err
 	}
 	// A folder with files in it is only ours if we said so ourselves the last time.
@@ -162,7 +163,7 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 	if icon != "" && !strings.Contains(filepath.Base(icon), ",") {
 		icon += ",0"
 	}
-	r := cloudfiles.SyncRoot{ID: a.id, Path: path, DisplayName: "Burrow", Icon: icon, Version: "1", AutoDehydrate: true}
+	r := cloudfiles.SyncRoot{ID: a.id, Path: path, DisplayName: product.Name, Icon: icon, Version: "1", AutoDehydrate: true}
 	if err := cloudfiles.Register(r); err != nil {
 		d.log("drive: Explorer didn't take the drive, so it is only a folder: %v", err)
 		if lerr := cloudfiles.RegisterLowLevel(r); lerr != nil {

@@ -154,7 +154,7 @@ await test('a notice with two buttons stays readable on a folded phone', { size:
   const b = await p.locator('.notice p').boundingBox();
   assert.ok(b.width > 250 && b.height < 120, `the text is ${Math.round(b.width)} by ${Math.round(b.height)}`);
 });
-await test('drive: changes that could not be saved elsewhere', { hash: '#/settings', before: w => { w.outbox = [{ id: 'a1', path: 'Attic NAS/Music/Trio/notes.txt', size: 2100, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The folder this file belongs in is gone' }, { id: 'b2', path: 'Attic NAS/Films/cover.jpg', size: 2e6, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The disk of that device is full. Burrow tries again every few minutes' }, { id: 'c3', path: 'Kitchen laptop/Recipes/Plum cake.pdf', size: 3e5, mtime: w.t * 1000, sent: 0, state: 'waiting' }]; } }, async ({ p, w, btn }) => {
+await test('drive: changes that could not be saved elsewhere', { hash: '#/settings', before: w => { w.outbox = [{ id: 'a1', path: 'Attic NAS/Music/Trio/notes.txt', size: 2100, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The folder this file belongs in is gone' }, { id: 'b2', path: 'Attic NAS/Films/cover.jpg', size: 2e6, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The disk of that device is full. Netspline tries again every few minutes' }, { id: 'c3', path: 'Kitchen laptop/Recipes/Plum cake.pdf', size: 3e5, mtime: w.t * 1000, sent: 0, state: 'waiting' }]; } }, async ({ p, w, btn }) => {
   await p.getByText('1 change still to send').waitFor();
   await btn('Show changes that couldn\u2019t be saved').click();
   await p.getByText('The folder this file belongs in is gone.').waitFor(); await p.getByText('Waiting for Kitchen laptop').waitFor();
@@ -176,7 +176,7 @@ await test('an approval that broke off sends the person to the other device firs
 });
 await test('no device left that can approve: the recovery code, then a look at the list', { scene: 'approve', before: w => { w.approve = { code: '', error: '', ask: '', waiting: 'connect' }; } }, async ({ p, w, btn, poke }) => {
   await p.getByText('Looking up your devices').waitFor();
-  w.approve.error = 'Can\u2019t reach Burrow Connect'; poke(); await p.getByText('Trying again').waitFor();
+  w.approve.error = 'Can\u2019t reach Netspline Connect'; poke(); await p.getByText('Trying again').waitFor();
   w.approve = { waiting: 'code' }; poke();
   await p.getByRole('heading', { name: 'None of your devices can approve this one' }).waitFor();
   w.ds = world('check').ds; w.newCode = 'used';
@@ -228,7 +228,7 @@ await test('removed from the account', { scene: 'removed' }, async ({ p, btn }) 
 });
 
 await test('files: every device, then into a folder and back', {}, async ({ p, text }) => {
-  await text('Same network').waitFor(); await text('Through Burrow Connect').waitFor(); await p.getByText('Offline since').waitFor();
+  await text('Same network').waitFor(); await text('Through Netspline Connect').waitFor(); await p.getByText('Offline since').waitFor();
   await p.getByText('Photos', { exact: true }).click();
   await p.getByRole('heading', { name: 'Photos' }).waitFor();
   await p.getByRole('link', { name: 'Norway 2026' }).click();
@@ -353,7 +353,7 @@ await test('downloads: a file as itself, a folder as a zip', { hash: '#/files/d-
   assert.equal(await get('Cover.jpg', 'Download'), 'Cover.jpg');
   assert.match(await get('Garden', 'Download as zip'), /\.zip$/);
 });
-await test('downloads in the desktop window go through Burrow', { hash: '#/files/d-desk/Photos', before: w => { w.shell = true; } }, async ({ p, w, act, btn, poke }) => {
+await test('downloads in the desktop window go through Netspline', { hash: '#/files/d-desk/Photos', before: w => { w.shell = true; } }, async ({ p, w, act, btn, poke }) => {
   await act('Garden', 'Download as zip');
   await p.getByText('977 KB of 3.8 MB').waitFor();
   Object.assign(w.saves[0], { state: 'done', done: 4e6 }); poke();
@@ -496,7 +496,7 @@ await test('AI: a key across devices, and what it did where', { hash: '#/ai' }, 
   assert.deepEqual([s.folders, s.none_here, s.devices, s.tools.delete_item], [['Documents'], undefined, { 'd-nas': ['Music'] }, 'ask']);
 });
 await test('signed out before the server could be told: said until it was', { scene: 'welcome', before: w => { w.leaving = true; } }, async ({ p, w, poke }) => {
-  const said = p.getByText('Keep Burrow open here until it\u2019s online again', { exact: false });
+  const said = p.getByText('Keep Netspline open here until it\u2019s online again', { exact: false });
   await said.waitFor();
   await p.getByRole('button', { name: 'Continue with Google' }).waitFor();
   w.leaving = false; poke();
@@ -504,7 +504,7 @@ await test('signed out before the server could be told: said until it was', { sc
   await p.getByRole('button', { name: 'Continue with Google' }).waitFor();
 });
 await test('settings: drive, folders, appearance, recovery code, sign out', { hash: '#/settings', before: w => { w.shell = true; } }, async ({ p, w, btn }) => {
-  await p.getByRole('switch', { name: 'Burrow drive' }).click();
+  await p.getByRole('switch', { name: 'Netspline drive' }).click();
   await until(() => !w.drive.on, 'the drive is off');
   await p.getByRole('switch', { name: 'Start with the computer' }).click();
   await until(() => w.auto === true, 'starting with the computer is on');
@@ -521,13 +521,13 @@ await test('settings: drive, folders, appearance, recovery code, sign out', { ha
   await btn('Sign out').click(); await p.locator('dialog').getByRole('button', { name: 'Sign out' }).click();
   await btn('Continue with Google').waitFor();
 });
-await test('plan ended, and Burrow stopping and coming back', { scene: 'ended' }, async ({ p, m }) => {
+await test('plan ended, and Netspline stopping and coming back', { scene: 'ended' }, async ({ p, m }) => {
   await p.getByText('Your plan ended').waitFor();
   await p.route('**/api/app/state', r => r.abort());
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await p.getByText('Burrow stopped.').waitFor();
+  await p.getByText('Netspline stopped.').waitFor();
   await p.unroute('**/api/app/state');
-  await until(async () => !await p.getByText('Burrow stopped.').count(), 'it notices the return');
+  await until(async () => !await p.getByText('Netspline stopped.').count(), 'it notices the return');
   assert.ok(m);
 });
 await test('names from other devices are text, never markup', { hash: '#/files/d-mac/Shared', before: w => { w.ds[2].tree.set('Shared/<img src=x onerror=alert(1)>.txt', { dir: false, size: 3, mtime: w.t }); w.ds[2].name = '<b>Mac</b>'; } }, async ({ p }) => {

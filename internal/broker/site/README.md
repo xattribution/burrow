@@ -19,7 +19,7 @@ returns the error. Don't parse the templates yourself: they use functions from `
 ## Pages
 
 Every type embeds `site.Site`, so `{{.Name}}` works everywhere. The product's name appears nowhere
-in the templates as text. Change it in one place: `Site.Name`.
+in the templates as text. It comes from `Site.Name`.
 
 | Route | Template | Data |
 |---|---|---|
@@ -49,10 +49,10 @@ Things that are easy to get wrong:
   (`openid email`). Set cookies only for signing in. Deleting an account cancels its Stripe
   subscription and frees its share hostnames. A new account's trial starts without a card. Direct connections between
   devices must not use relays or discovery servers of anyone else: the privacy page names no such party.
-- **`Consent.Cancel`, `Link.URL` are `template.URL`**, because they can be `burrow://signin?…`, which
+- **`Consent.Cancel`, `Link.URL` are `template.URL`**, because they can be `netspline://signin?…`, which
   html/template would otherwise blank out. Pass only URLs the server built or checked.
 - **Forms that redirect elsewhere.** Browsers apply `form-action` to the redirect after a POST too.
-  `Render` therefore allows `http://127.0.0.1:*` and `burrow:` on the consent page, and
+  `Render` therefore allows `http://127.0.0.1:*`, `netspline:` and `burrow:` (the Burrow edition of the phone app) on the consent page, and
   Stripe on the account page. If billing goes elsewhere, change `csp` in `site.go`.
 - **`Email` may be empty**, because Apple can leave it out. The pages say something else instead, and the
   delete form has no confirmation field then.
@@ -68,7 +68,7 @@ Things that are easy to get wrong:
 
 | Field | Default | Status |
 |---|---|---|
-| `Name` | `Burrow` | may change (trademark), see `docs/PRODUCT.md` |
+| `Name` | `Netspline`, from `internal/product` | may change, see `docs/PRODUCT.md`. `BURROW_CONNECT_NAME` sets another one for a server |
 | `Price` | $4.99 a month, $39 a year, 30-day trial | **proposed**, not decided. The amounts shown must match Stripe |
 | `Price.RelayGB`, `RelaySlowMbit` | 0, 0: nothing is said about a limit | fill these from the limits the server really enforces |
 | `Downloads` | every platform, none available | set `Version` and `URL` when a build is published. An entry without a URL reads "Not available yet" |

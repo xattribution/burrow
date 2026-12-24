@@ -139,7 +139,7 @@ func (d *Drive) loadOutbox() error {
 		case it.Source != "":
 		case it.State == stDraft:
 			it.State, it.Size = stFailed, fi.Size()
-			it.Error = "Burrow stopped while this file was being written, so it may be incomplete"
+			it.Error = "The app stopped while this file was being written, so it may be incomplete"
 		case fi.Size() != it.Size:
 			it.State, it.Size = stFailed, fi.Size()
 			it.Error = "This computer stopped before the file was stored, so it may be incomplete"
@@ -160,7 +160,7 @@ func (d *Drive) loadOutbox() error {
 			continue
 		}
 		all = append(all, &item{ID: id, Path: "Recovered/Recovered/" + id, Size: fi.Size(), Mtime: fi.ModTime().UnixMilli(), State: stFailed,
-			Error: "Burrow lost track of where this file belongs", Since: fi.ModTime().UnixMilli(), data: filepath.Join(dir, e.Name())})
+			Error: "The app lost track of where this file belongs", Since: fi.ModTime().UnixMilli(), data: filepath.Join(dir, e.Name())})
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Since < all[j].Since })
 	for _, it := range all {
@@ -430,7 +430,7 @@ func (d *Drive) send(ctx context.Context, it *item) {
 		it.due = time.Now().Add(min(time.Minute, settle<<min(it.tries, 6)))
 	case errors.Is(err, ErrNoSpace):
 		it.State, it.due = stFailed, time.Now().Add(fullRetry)
-		it.Error = "The disk of that device is full. Burrow tries again every few minutes"
+		it.Error = "The disk of that device is full. The app tries again every few minutes"
 	case isAny(err, ErrReadOnly, ErrFixed, ErrName, ErrNotDir):
 		it.State, it.again = stFailed, false
 	case errors.Is(err, ErrNotExist):

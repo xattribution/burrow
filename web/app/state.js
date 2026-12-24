@@ -1,5 +1,5 @@
 // What the app knows: the node's state, kept current by its event stream, and the route.
-import { api, when, cap } from './util.js';
+import { CONNECT, api, when, cap } from './util.js';
 
 export const S = { state: null, down: false, locked: false };
 const subs = new Set();
@@ -51,7 +51,7 @@ export const reachable = d => !!d && (d.this || (d.online && d.link !== 'offline
 // linkWords says how a device is connected, in the words used everywhere.
 export function linkWords(d) {
   if (d.this || d.link === 'this') return 'This device';
-  if (reachable(d)) return { home: 'Same network', direct: 'Direct', relay: 'Through Burrow Connect' }[d.link] || 'On'; // "ready": reachable, nothing opened yet
+  if (reachable(d)) return { home: 'Same network', direct: 'Direct', relay: `Through ${CONNECT}` }[d.link] || 'On'; // "ready": reachable, nothing opened yet
   if (d.online) return 'On, but out of reach from here';
   return d.last_seen ? 'Offline since ' + when(d.last_seen) : 'Offline';
 }

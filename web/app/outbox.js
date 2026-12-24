@@ -1,4 +1,4 @@
-// Edits made in the Burrow drive that the other device doesn't have yet, and what can
+// Edits made in the drive that the other device doesn't have yet, and what can
 // be done with the ones it won't take.
 import { h, put, btn, busy, api, post, dialog, confirm, errorLine, fail, icon, size, when, base, toast, plural, loading, $ } from './util.js';
 import { onState } from './state.js';

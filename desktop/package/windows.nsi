@@ -1,40 +1,44 @@
 ; The Windows installer. For one person, without administrator rights:
 ;   makensis -DVERSION=1.0.0 -DDIST=..\..\dist\windows windows.nsi
-; DIST holds Burrow.exe (the window) and burrow-node.exe (Burrow itself).
+; DIST holds <Name>.exe (the window) and <name>-node.exe (the program itself). The name
+; comes from ../main.go.
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !ifndef VERSION
   !define VERSION "0.0.0"
 !endif
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Burrow"
+!searchparse /file "..\main.go" `appName = "` APP `"`
+!searchparse /file "..\main.go" `appID   = "` APPID `"`
+!searchparse /file "..\main.go" `scheme  = "` SLUG `://"`
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 
-Name "Burrow"
-OutFile "${DIST}\Burrow-Setup.exe"
+Name "${APP}"
+OutFile "${DIST}\${APP}-Setup.exe"
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\Burrow"
+InstallDir "$LOCALAPPDATA\Programs\${APP}"
 SetCompressor /SOLID lzma
 BrandingText " "
-!define MUI_ICON "..\build\burrow.ico"
-!define MUI_UNICON "..\build\burrow.ico"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Burrow.exe"
+!define MUI_ICON "..\build\app.ico"
+!define MUI_UNICON "..\build\app.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP}.exe"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-; Ends a running Burrow. The window closes its other half, which takes the drive down.
-!macro StopBurrow
-  nsExec::Exec 'taskkill /IM Burrow.exe'
+; Ends a running one. The window closes its other half, which takes the drive down.
+!macro StopApp
+  nsExec::Exec 'taskkill /IM ${APP}.exe'
   Pop $0
   Sleep 1500
-  nsExec::Exec 'taskkill /F /IM Burrow.exe'
+  nsExec::Exec 'taskkill /F /IM ${APP}.exe'
   Pop $0
-  ; without its window Burrow ends by itself, once waiting changes are sent
+  ; without its window the program ends by itself, once waiting changes are sent
   StrCpy $1 0
   ${Do}
-    nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq burrow-node.exe" | find "burrow-node"'
+    nsExec::ExecToStack 'cmd /c tasklist /FI "IMAGENAME eq ${SLUG}-node.exe" | find "${SLUG}-node"'
     Pop $0
     Pop $2
     ${If} $0 != 0
@@ -43,26 +47,26 @@ BrandingText " "
     Sleep 500
     IntOp $1 $1 + 1
   ${LoopUntil} $1 > 30
-  nsExec::Exec 'taskkill /F /IM burrow-node.exe'
+  nsExec::Exec 'taskkill /F /IM ${SLUG}-node.exe'
   Pop $0
 !macroend
 
 Section
-  !insertmacro StopBurrow
+  !insertmacro StopApp
   SetOutPath "$INSTDIR"
-  File "${DIST}\Burrow.exe"
-  File "${DIST}\burrow-node.exe"
-  File /nonfatal "${DIST}\burrow-tether.exe"
-  File "..\build\burrow.ico"
+  File "${DIST}\${APP}.exe"
+  File "${DIST}\${SLUG}-node.exe"
+  File /nonfatal "${DIST}\${SLUG}-tether.exe"
+  File "..\build\app.ico"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Burrow.lnk" "$INSTDIR\Burrow.exe" "" "$INSTDIR\burrow.ico"
-  WriteRegStr HKCU "Software\Classes\burrow" "" "URL:Burrow"
-  WriteRegStr HKCU "Software\Classes\burrow" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\burrow\DefaultIcon" "" "$INSTDIR\burrow.ico"
-  WriteRegStr HKCU "Software\Classes\burrow\shell\open\command" "" '"$INSTDIR\Burrow.exe" "%1"'
-  WriteRegStr HKCU "${KEY}" "DisplayName" "Burrow"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${APP}.exe" "" "$INSTDIR\app.ico"
+  WriteRegStr HKCU "Software\Classes\${SLUG}" "" "URL:${APP}"
+  WriteRegStr HKCU "Software\Classes\${SLUG}" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\${SLUG}\DefaultIcon" "" "$INSTDIR\app.ico"
+  WriteRegStr HKCU "Software\Classes\${SLUG}\shell\open\command" "" '"$INSTDIR\${APP}.exe" "%1"'
+  WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\burrow.ico"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\app.ico"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
@@ -70,19 +74,19 @@ Section
 SectionEnd
 
 ; Removes the program and the drive. The person's files, shared folders and the
-; account's keys (in %LocalAppData%\Burrow) stay.
+; account's keys (in %LocalAppData%\<Name>) stay.
 Section "Uninstall"
-  !insertmacro StopBurrow
-  nsExec::Exec '"$INSTDIR\burrow-node.exe" app --remove-drive'
+  !insertmacro StopApp
+  nsExec::Exec '"$INSTDIR\${SLUG}-node.exe" app --remove-drive'
   Pop $0
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "app.burrow.desktop"
-  DeleteRegKey HKCU "Software\Classes\burrow"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPID}"
+  DeleteRegKey HKCU "Software\Classes\${SLUG}"
   DeleteRegKey HKCU "${KEY}"
-  Delete "$SMPROGRAMS\Burrow.lnk"
-  Delete "$INSTDIR\Burrow.exe"
-  Delete "$INSTDIR\burrow-node.exe"
-  Delete "$INSTDIR\burrow-tether.exe"
-  Delete "$INSTDIR\burrow.ico"
+  Delete "$SMPROGRAMS\${APP}.lnk"
+  Delete "$INSTDIR\${APP}.exe"
+  Delete "$INSTDIR\${SLUG}-node.exe"
+  Delete "$INSTDIR\${SLUG}-tether.exe"
+  Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

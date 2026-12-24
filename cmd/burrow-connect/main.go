@@ -1,4 +1,4 @@
-// burrow-connect is the Burrow Connect server. deploy/connect/README.md explains
+// burrow-connect is the Connect server. deploy/connect/README.md explains
 // how to run it.
 package main
 
@@ -28,7 +28,7 @@ import (
 
 var version = "dev"
 
-const usage = `burrow-connect: the Burrow Connect server
+const usage = `burrow-connect: the Connect server
 
   burrow-connect                    run the server; settings come from the environment
   burrow-connect check              check the settings and stop

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"burrow/internal/drive"
+	"burrow/internal/product"
 )
 
 type driveMount struct {
@@ -138,7 +139,7 @@ func removeDrive(state string) error {
 		return nil // there never was one
 	}
 	if _, ok := runningApp(state); ok {
-		return errors.New("quit Burrow first")
+		return errors.New("quit " + product.Name + " first")
 	}
 	m := drive.NewMounter()
 	if m.Available() != nil {

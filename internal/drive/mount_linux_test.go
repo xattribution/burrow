@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"burrow/internal/drive"
+	"burrow/internal/product"
 )
 
 func mountHome(t *testing.T) string {
@@ -31,7 +32,7 @@ const places = `<?xml version="1.0" encoding="UTF-8"?>
 `
 
 func leftBehind(path string) string {
-	if b, _ := os.ReadFile("/proc/self/mountinfo"); strings.Contains(string(b), " fuse.burrow ") {
+	if b, _ := os.ReadFile("/proc/self/mountinfo"); strings.Contains(string(b), " fuse."+product.ID+" ") {
 		return "a mount"
 	}
 	home := filepath.Dir(path)
@@ -53,11 +54,11 @@ func TestBookmarks(t *testing.T) {
 	x := mount(t)
 	home := filepath.Dir(x.path)
 	gtk, _ := os.ReadFile(filepath.Join(home, "config", "gtk-3.0", "bookmarks"))
-	if want := "file:///srv/music Music\nfile://" + strings.ReplaceAll(x.path, " ", "%20") + " Burrow\n"; string(gtk) != want {
+	if want := "file:///srv/music Music\nfile://" + strings.ReplaceAll(x.path, " ", "%20") + " " + product.Name + "\n"; string(gtk) != want {
 		t.Errorf("GTK: %q, want %q", gtk, want)
 	}
 	kde, _ := os.ReadFile(filepath.Join(home, "data", "user-places.xbel"))
-	if strings.Count(string(kde), "<title>Burrow</title>") != 1 || !strings.HasSuffix(string(kde), "</xbel>\n") {
+	if strings.Count(string(kde), "<title>"+product.Name+"</title>") != 1 || !strings.HasSuffix(string(kde), "</xbel>\n") {
 		t.Errorf("KDE: %s", kde)
 	}
 }

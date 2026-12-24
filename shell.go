@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"burrow/internal/product"
 )
 
 type shellAnswer struct {
@@ -62,7 +64,7 @@ func (l *shellLink) ask(what string, extra map[string]any) (any, error) {
 		}
 		return a.Value, nil
 	case <-time.After(5 * time.Second):
-		return nil, errors.New("the Burrow window didn't answer")
+		return nil, errors.New("the " + product.Name + " window didn't answer")
 	}
 }
 
@@ -189,7 +191,7 @@ func (s *appServer) save(w http.ResponseWriter, r *http.Request) {
 	}
 	dir, err := downloadsDir()
 	if err != nil {
-		httpErr(w, 500, "Burrow can't open your Downloads folder")
+		httpErr(w, 500, product.Name+" can't open your Downloads folder")
 		return
 	}
 	name := path.Base(cleanRel(in.Path))
@@ -303,7 +305,7 @@ func (s *appServer) fetchTo(u *User, device, p string, zip bool, dir string, x *
 
 	tmp, err := os.CreateTemp(dir, ".burrow-save-*")
 	if err != nil {
-		return errors.New("Burrow can't write to your Downloads folder")
+		return errors.New(product.Name + " can't write to your Downloads folder")
 	}
 	defer os.Remove(tmp.Name())
 	buf := make([]byte, 256<<10)

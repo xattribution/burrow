@@ -1,6 +1,6 @@
-# Run your own Burrow Connect server
+# Run your own Connect server
 
-Burrow Connect lets a person's devices find each other. It signs people in with Google or Apple, stores each account's signed list of devices, carries encrypted traffic between devices that can't reach each other directly, and passes visitors of a share link through to the device that has the file.
+The Connect server, called Netspline Connect in the app, lets a person's devices find each other. It signs people in with Google or Apple, stores each account's signed list of devices, carries encrypted traffic between devices that can't reach each other directly, and passes visitors of a share link through to the device that has the file.
 
 It can't read any of that traffic, and it can't add a device to an account. [docs/CONNECT.md](../../docs/CONNECT.md) explains why.
 
@@ -33,7 +33,7 @@ cp .env.example .env && chmod 600 .env && mkdir -p secrets
    docker compose logs
    ```
 5. Open your address in a browser. The first visit takes a few seconds while the server gets its certificate.
-6. On each device, set `BURROW_CONNECT_URL` to your address before starting Burrow.
+6. On each device, set `BURROW_CONNECT_URL` to your address before starting the app or the container.
 
 ## DNS
 
@@ -41,6 +41,8 @@ cp .env.example .env && chmod 600 .env && mkdir -p secrets
 |---|---|---|
 | `connect.example.com` | A (and AAAA if you have IPv6) | your server's address |
 | `*.example-links.net` | A (and AAAA) | the same address |
+
+For the public Netspline service the owner chose `connect.netspline.com` for the server and `eezg.net` for links, so the second record is `*.eezg.net`. Neither is set up yet. The website, `netspline.com`, needs a record of its own. Once the server answers, build the apps with `-ldflags "-X main.connectURL=https://connect.netspline.com"`. Build the container image with the same setting, because a join code leaves the address out when it is the app's default. Until then no build has a default server.
 
 Use plain DNS records. A proxy in front, like Cloudflare's orange cloud, ends TLS itself, which breaks share links.
 
@@ -199,6 +201,6 @@ Follow the steps in order. Don't go on until a step's check passes. Ask the pers
 8. Build and check: `docker compose build && docker compose run --rm connect check`. Check: it prints `The settings are complete.` Otherwise it lists every problem by setting name. Fix them and repeat.
 9. Start: `docker compose up -d`. Check: within a minute, `docker compose ps` says `healthy`.
 10. Check from outside: `curl -fsS https://CONNECT/v1/config` prints JSON whose `providers` and `links_domain` match the settings. If it fails on the certificate, port 443 isn't reachable from the internet, or the DNS record is wrong or proxied. Fix that before trying again, because Let's Encrypt limits failed attempts.
-11. **ASK** the person to open `https://CONNECT/signin` and choose their provider. Right after setup, "There is no Burrow account for this sign-in yet" is the correct result: it proves that signing in works.
+11. **ASK** the person to open `https://CONNECT/signin` and choose their provider. Right after setup, "You don't have a Netspline account yet" is the correct result: it proves that signing in works.
 12. Set up a daily backup with the backup command above, copied to another machine. Check that the copy exists and isn't empty.
 13. Tell the person: the address to set as `BURROW_CONNECT_URL` on their devices, where backups go, and how to update.

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"burrow/internal/product"
 )
 
 // Mounter shows an FS as a folder of the operating system. Its methods can be
@@ -104,7 +106,7 @@ func (m *mounter) Mount(ctx context.Context, f FS, opt Options) (string, error) 
 		if err != nil {
 			return "", fmt.Errorf("the home folder can't be found: %w", err)
 		}
-		path = filepath.Join(home, "Burrow")
+		path = filepath.Join(home, product.Name)
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {

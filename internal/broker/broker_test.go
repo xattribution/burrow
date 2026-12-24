@@ -139,13 +139,15 @@ func TestSigninLinks(t *testing.T) {
 	if c := open(func(url.Values) {}); c != 303 {
 		t.Fatal(c)
 	}
-	if c := open(func(q url.Values) { q.Set("redirect", "burrow://signin") }); c != 303 {
-		t.Fatal(c)
+	for _, app := range []string{"netspline://signin", "burrow://signin"} { // the phone app, in both editions
+		if c := open(func(q url.Values) { q.Set("redirect", app) }); c != 303 {
+			t.Fatal(app, c)
+		}
 	}
 	for _, bad := range []string{
 		"https://evil.test/", "http://127.0.0.1.evil.test:80/", "http://127.0.0.1@evil.test:80/", "http://127.0.0.1:80@evil.test/",
 		"http://127.0.0.1/", "http://127.0.0.1:0/", "http://127.0.0.1:99999/", "http://localhost:5000/", "http://127.0.0.1:5000", "http://127.0.0.1:5000/?x=1",
-		"http://127.0.0.1:5000/#x", "http://127.0.0.1:5000\\@evil.test/", "burrow://signin/x", "burrow://other", "javascript:alert(1)", "//evil.test/", "",
+		"http://127.0.0.1:5000/#x", "http://127.0.0.1:5000\\@evil.test/", "burrow://signin/x", "burrow://other", "netspline://signin/x", "netspline://other", "javascript:alert(1)", "//evil.test/", "",
 		"http://127.1:5000/", "http://127.0.0.1:05000/",
 	} {
 		if c := open(func(q url.Values) { q.Set("redirect", bad) }); c != 400 {

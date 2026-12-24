@@ -31,7 +31,7 @@ imgs.forEach((d, i) => {
   head[o] = head[o + 1] = sizes[i] % 256; head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
   head.writeUInt32LE(d.length, o + 8); head.writeUInt32LE(at, o + 12); at += d.length;
 });
-save('burrow.ico', Buffer.concat([head, ...imgs]));
+save('app.ico', Buffer.concat([head, ...imgs]));
 // .icns: the same idea, sizes named by type
 const icns = [['ic07', 128], ['ic08', 256], ['ic09', 512], ['ic10', 1024], ['ic11', 32], ['ic12', 64], ['ic13', 256], ['ic14', 512]];
 const parts = [];
@@ -40,5 +40,5 @@ for (const [t, s] of icns) {
   const h = Buffer.alloc(8); h.write(t, 0, 'ascii'); h.writeUInt32BE(d.length + 8, 4); parts.push(h, d);
 }
 const body = Buffer.concat(parts), h = Buffer.alloc(8); h.write('icns', 0, 'ascii'); h.writeUInt32BE(body.length + 8, 4);
-save('burrow.icns', Buffer.concat([h, body]));
+save('app.icns', Buffer.concat([h, body]));
 await b.close();

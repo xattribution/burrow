@@ -1,6 +1,6 @@
 // The first run: sign in, get approved, choose folders, add another device, keep the
 // recovery code. Also what a device shows after it was taken off the account.
-import { h, put, svg, icon, kindOf, btn, busy, post, api, errorLine, fail, store, copy, say, dialog, confirm, loading, toast, when, digitsOut } from './util.js';
+import { APP, CONNECT, h, put, svg, icon, kindOf, btn, busy, post, api, errorLine, fail, store, copy, say, dialog, confirm, loading, toast, when, digitsOut } from './util.js';
 import { S, refresh, devices, here } from './state.js';
 import { addFolder, addPath, folderRow, mine } from './folders.js';
 import { joinCode, reviewJoin } from './devices.js';
@@ -53,9 +53,9 @@ function providers(err) {
 }
 function start(s) {
   const err = errorLine();
-  screen('start:' + !!s.leaving, 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, 'Burrow Connect hasn\u2019t heard yet that this device left your account. Keep Burrow open here until it\u2019s online again. Then you can sign in on any device.'), providers(err), err,
+  screen('start:' + !!s.leaving, 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, `${CONNECT} hasn\u2019t heard yet that this device left your account. Keep ${APP} open here until it\u2019s online again. Then you can sign in on any device.`), providers(err), err,
     h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' })),
-    h('p', { class: 'fine' }, 'Files stay on your devices. Burrow doesn\u2019t store them, and it isn\u2019t a backup.'));
+    h('p', { class: 'fine' }, `Files stay on your devices. ${APP} doesn\u2019t store them, and it isn\u2019t a backup.`));
 }
 function removed() {
   const err = errorLine();
@@ -75,7 +75,7 @@ export function codeForm(kind, code = '') {
       if (!code.toUpperCase().startsWith(join ? 'BJ-' : 'BR-')) { fail(err, join ? 'A join code starts with BJ-. Copy all of it, including the part after @.' : 'A recovery code starts with BR-.'); f.focus(); return; }
       busy(b, async () => { try { await post(`/api/app/${join ? 'join' : 'recover'}`, { code }); close(); await refresh(); } catch (x) { fail(err, x); f.focus(); } });
     } },
-    h('p', {}, join ? 'On a device you already use, open Devices, choose Add device and copy the code.' : 'It\u2019s the code you saved when you set up Burrow. Sign in first if you haven\u2019t.'),
+    h('p', {}, join ? 'On a device you already use, open Devices, choose Add device and copy the code.' : `It\u2019s the code you saved when you set up ${APP}. Sign in first if you haven\u2019t.`),
     h('label', { class: 'field' }, h('span', {}, join ? 'Join code' : 'Recovery code'), f), err, h('div', { class: 'actions' }, btn('Cancel', () => close()), b));
   }, { cls: 'narrow' });
 }
@@ -135,7 +135,7 @@ function approve(s) {
     screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', digitsOut(a.code), bad, loading('Waiting for your other device'), others);
     return;
   }
-  screen(`ask:${a.error}`, 'Approve this device on one you already use', h('ol', { class: 'steps' }, h('li', {}, 'Open Burrow on that device.'), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your other device'), others);
+  screen(`ask:${a.error}`, 'Approve this device on one you already use', h('ol', { class: 'steps' }, h('li', {}, `Open ${APP} on that device.`), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your other device'), others);
 }
 // Only devices like a NAS are left, and those can't let anyone in.
 function nobody() {
@@ -146,7 +146,7 @@ function nobody() {
 function lost() {
   return dialog('No other device?', close => {
     const err = errorLine(), b = btn('Start over', () => busy(b, async () => { try { await post('/api/app/startover'); close(); await refresh(); } catch (x) { fail(err, x); } }), { cls: 'bad' });
-    return h('div', {}, h('p', {}, 'If you saved a recovery code, use that: it brings this account back as it was.'), h('p', {}, 'Without it you can start over with a new device list. Your other devices are taken off the account and their links stop working. No files are deleted, because Burrow never had them.'), err,
+    return h('div', {}, h('p', {}, 'If you saved a recovery code, use that: it brings this account back as it was.'), h('p', {}, `Without it you can start over with a new device list. Your other devices are taken off the account and their links stop working. No files are deleted, because ${APP} never had them.`), err,
       h('div', { class: 'actions' }, btn('Use recovery code', () => { close(); codeForm('recover'); }), b));
   }, { cls: 'narrow' });
 }

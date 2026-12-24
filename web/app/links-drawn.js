@@ -1,6 +1,6 @@
 // How a device is connected, drawn. The line stands for the real link: short and solid
 // on the same network, longer and solid when direct, thin while a device is on but nothing has been opened yet, passing through a lock when it goes
-// through Burrow Connect, broken when the device can't be reached.
+// through the Connect server, broken when the device can't be reached.
 import { svg } from './util.js';
 import { reachable } from './state.js';
 

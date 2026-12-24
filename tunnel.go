@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"burrow/internal/product"
+
 	"github.com/hashicorp/yamux"
 	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
@@ -152,7 +154,7 @@ func (c *acct) tunnel(ctx context.Context) error {
 		go func() { _ = vs.Serve(tls.NewListener(tlsIn, tc)) }()
 		defer vs.Close()
 	}
-	log.Print("account: reachable from outside through Burrow Connect")
+	log.Print("account: reachable from outside through " + product.Connect)
 	for {
 		st, err := mux.Accept()
 		if err != nil {

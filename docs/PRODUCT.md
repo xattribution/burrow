@@ -41,13 +41,48 @@ One plan, **$4.99 a month or $39 a year** per household, 30 days free without a 
 
 ## Name and trademark
 
-**Don't launch the paid product as Burrow until a trademark lawyer clears it.**
+The owner's choice, for now: the consumer edition is **Netspline**. The self-hosted open-source project stays **Burrow**. The owner likes Burrow and may still change this, so it is built to be easy to change until the first store upload.
+
+| Address | For | State |
+|---|---|---|
+| `netspline.com` | the website | owned by the owner, not set up |
+| `connect.netspline.com` | the Connect server | not set up. Builds have no default server until it runs |
+| `<random>.eezg.net` | share links, on a domain of their own | owned by the owner, not set up |
+
+Why not Burrow for the paid product:
 
 - US registration 6082004, BURROW, class 42, software as a service [S]. Its maintenance grace period may have ended around 2026-12-16 [U], so check USPTO TSDR. Unregistered rights could survive a cancellation.
 - "Burrow for Mac" is a file manager on sale now [S]: the closest risk of confusion.
 - burrow.com belongs to the furniture company [S]. The status of burrow.dev is unknown.
 
-Burrow can stay the open-source name. The site takes its product name from one setting. Choose before the first store upload: the Android package ID, Apple bundle ID and `burrow://` address are painful or impossible to change later.
+**Netspline hasn't been searched as a trademark.** Have a lawyer do that before the first store upload. Against it: it is longer, harder to say, and tells a newcomer less than Burrow does [J].
+
+### Changing the name
+
+One name in each codebase:
+
+| Where | What |
+|---|---|
+| `internal/product/product.go` | `Name` and `ID` (the link address and the names of files) |
+| `web/app/index.html` | `<title>` |
+| `desktop/main.go` | `appName`, `appID`, `scheme`. The packages, installers and the `connect` workflow read these |
+| `android/` | the consumer flavor's app name, application ID and link address |
+
+`go test ./internal/product` fails when the first three don't agree. A server can be given another name without a build, with `BURROW_CONNECT_NAME`.
+
+Also by hand: the tests that expect `Netspline` on screen (`web/app/test/_test.mjs`) or `netspline://` (`internal/broker`), the comment at the top of `internal/drive/drive.go`, this file, `docs/CONNECT.md`, the README and `deploy/connect/`.
+
+IDs that can't change after the first release without people losing something:
+
+| ID | Value |
+|---|---|
+| Links that open the app | `netspline://`. The server also accepts `burrow://signin`, for the Burrow build of the phone app |
+| Mac bundle, Windows and Linux app | `com.netspline.desktop` |
+| Android | `com.netspline.app` |
+| Settings and keys on a computer | the `Netspline` folder in `%LocalAppData%`, `~/Library/Application Support` or `~/.config` |
+| The drive | the `Netspline` folder in the home folder |
+
+What stays `burrow` whatever the product is called: the Go module and command, `BURROW_…` variables, header names, labels inside keys, signatures and the tunnel (`burrow-account-v1`, `burrow-tunnel/1`), `.burrow-` files, `burrow-connect`, `burrow-tether`, the container image and the self-hosted web pages. Changing those would stop old and new devices from understanding each other, or rename the open-source project. A NAS that joined an account runs the Burrow image.
 
 ## Store rules that shape the build
 
@@ -72,11 +107,11 @@ Backup or versioned copies in our cloud, team features, editing together, an iPh
 
 | Decision | Recommendation | Needed before |
 |---|---|---|
-| Name | Lawyer's search, then a distinctive name | Store upload, domain |
+| Name | **Chosen for now: Netspline.** Lawyer's search before it is final | Store upload |
 | Price and relay limit | As above | Stripe products, site |
 | Refunds, governing law, retention periods | None written yet. A lawyer reads terms and privacy | Charging anyone |
 | Who runs it: legal entity and contact address | None set; the server lists what's missing | Opening the site |
-| Domains | Two: one for the service, a separate one for links, so an abuse report can't take down both | Launch |
+| Domains | **Chosen:** `netspline.com`, with the server on `connect.netspline.com`, and `eezg.net` for links, so an abuse report can't take down both. Nothing is set up yet: DNS, server, then the default server of the builds | Launch |
 | Let's Encrypt limit | 50 new certificates per domain per week. Ask for more early | More than 50 new sharing devices a week |
 | Abuse of links | Report address, a switch per link address, and possibly links for paying accounts only | Launch |
 | Code signing (Windows, Apple) | Buy both | First public download |

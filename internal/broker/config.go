@@ -1,4 +1,4 @@
-// Package broker is the Burrow Connect server: sign-in, storage for the signed
+// Package broker is the Connect server: sign-in, storage for the signed
 // device list, presence, the relay between a person's own devices, share
 // hostnames and billing. docs/CONNECT.md has the contract.
 //

@@ -1,38 +1,40 @@
 #!/bin/sh
-# Makes burrow_<version>_<arch>.deb from dist/linux (burrow-desktop, burrow-node,
-# maybe burrow-tether).
+# Makes <name>_<version>_<arch>.deb from dist/linux (<name>-desktop, <name>-node,
+# maybe <name>-tether). The name comes from ../main.go.
 #   desktop/package/linux.sh 1.0.0 dist/linux [amd64|arm64]
 set -eu
 V=$1
 D=$2
 A=${3:-$(dpkg --print-architecture)}
 HERE=$(cd "$(dirname "$0")" && pwd)
+eval "$(sh "$HERE/names.sh")"
+N=$APP_SLUG
 R=$(mktemp -d)
 trap 'rm -rf "$R"' EXIT
 chmod 755 "$R"
-install -Dm755 "$D/burrow-desktop" "$R/usr/lib/burrow/burrow-desktop"
-install -Dm755 "$D/burrow-node" "$R/usr/lib/burrow/burrow-node"
-[ ! -f "$D/burrow-tether" ] || install -Dm755 "$D/burrow-tether" "$R/usr/lib/burrow/burrow-tether"
-install -Dm644 "$HERE/../build/icon.svg" "$R/usr/share/icons/hicolor/scalable/apps/app.burrow.desktop.svg"
+install -Dm755 "$D/$N-desktop" "$R/usr/lib/$N/$N-desktop"
+install -Dm755 "$D/$N-node" "$R/usr/lib/$N/$N-node"
+[ ! -f "$D/$N-tether" ] || install -Dm755 "$D/$N-tether" "$R/usr/lib/$N/$N-tether"
+install -Dm644 "$HERE/../build/icon.svg" "$R/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
 mkdir -p "$R/usr/bin" "$R/usr/share/applications" "$R/DEBIAN"
-ln -s ../lib/burrow/burrow-desktop "$R/usr/bin/burrow-desktop"
-cat > "$R/usr/share/applications/app.burrow.desktop.desktop" <<DESKTOP
+ln -s ../lib/$N/$N-desktop "$R/usr/bin/$N-desktop"
+cat > "$R/usr/share/applications/$APP_ID.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Burrow
+Name=$APP_NAME
 Comment=Your devices' files, on all your devices
-Exec=burrow-desktop %u
-Icon=app.burrow.desktop
+Exec=$N-desktop %u
+Icon=$APP_ID
 Terminal=false
 Categories=Network;FileTransfer;
-MimeType=x-scheme-handler/burrow;
-StartupWMClass=burrow
+MimeType=x-scheme-handler/$N;
+StartupWMClass=$N
 DESKTOP
 cat > "$R/DEBIAN/control" <<CONTROL
-Package: burrow
+Package: $N
 Version: $V
 Architecture: $A
-Maintainer: Burrow <support@burrow.invalid>
+Maintainer: $APP_NAME <support@${N}.invalid>
 Depends: libgtk-4-1, libwebkitgtk-6.0-4, xdg-utils
 Recommends: fuse3
 Section: net
@@ -41,4 +43,4 @@ Description: Your devices' files, on all your devices
  Shares folders between your own computers, NAS and phone, straight from
  device to device. Nothing is uploaded to a cloud.
 CONTROL
-dpkg-deb --root-owner-group --build "$R" "$D/burrow_${V}_$A.deb"
+dpkg-deb --root-owner-group --build "$R" "$D/${N}_${V}_$A.deb"
