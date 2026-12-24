@@ -499,12 +499,14 @@ func (h *hosting) expel(ctx context.Context, c *acct, u *User, mark string) (*ac
 
 // crowded: what a person does never makes a list this long. Someone was filling it, and
 // it would soon take no more devices.
+var crowdedBytes = 8 << 20
+
 func crowded(r *account.Roster) bool {
 	n := 0
 	for _, e := range r.Entries {
 		n += len(e.Body) + len(e.Sig)
 	}
-	return len(r.Entries) > account.MaxEntries/2 || n > 8<<20
+	return len(r.Entries) > account.MaxEntries/2 || n > crowdedBytes
 }
 
 // beginAgain gives a person a new account with only this NAS on it. The devices that were

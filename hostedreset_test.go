@@ -86,6 +86,9 @@ func TestHostedResetBeatsFlood(t *testing.T) {
 
 // A list someone filled takes no more changes from them, and a reset begins a new one.
 func TestHostedResetFullList(t *testing.T) {
+	was8MB := crowdedBytes
+	crowdedBytes = 1 << 20                      // to be quick
+	t.Cleanup(func() { crowdedBytes = was8MB }) // after the server has stopped
 	h := newHostEnv(t, "Music")
 	ben := h.user("ben", true)
 	b := h.browser("203.0.113.9").login(netURL, "ben")
@@ -94,7 +97,7 @@ func TestHostedResetFullList(t *testing.T) {
 	r, me, _ := c.ready()
 	was := r.Account
 	// long entries by hand: only their number of bytes matters
-	for n := 0; n < 9<<20; {
+	for n := 0; n < crowdedBytes; {
 		var e account.Entry
 		var err error
 		_, e, inv, err := r.NewInvite(me, true, time.Hour)
