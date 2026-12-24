@@ -155,6 +155,14 @@ await test('settings name the server only when it is not the app\u2019s own', { 
   assert.equal(await p.getByRole('link', { name: 'Delete account' }).getAttribute('href'), 'https://connect.home.example:8443/account#delete');
   assert.equal(await p.getByRole('button', { name: /server/i }).count(), 0, 'it can\u2019t be changed on an account');
 });
+await test('own server: adding a device says to choose it there', { hash: '#/devices' }, async ({ p, w, btn, text, poke }) => {
+  await btn('Add device').click();
+  await p.getByText('Sign in there with the same account, then approve it here.').waitFor();
+  await btn('Close').click();
+  w.server = { address: 'connect.home.example', own: true, default: true, providers: null, error: '' }; poke();
+  await btn('Add device').click();
+  await p.locator('dialog').getByText('There, choose Use my own server and type connect.home.example. Sign in with the same account').waitFor();
+});
 await test('a join code that is not one is explained without asking the server', { scene: 'welcome' }, async ({ p, w, btn }) => {
   await btn('Use a join code').click();
   await p.getByRole('textbox', { name: 'Join code' }).fill('hello');

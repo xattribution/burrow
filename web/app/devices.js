@@ -143,7 +143,7 @@ export async function addDevice() {
   await dialog('Add a device', close => {
     const pane = h('div', {});
     const show = v => put(pane, v === 'nas' ? joinCode({ nas: true }) : [
-      h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, 'Sign in there with the same account, then approve it here. Or use a code:')),
+      h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account, then approve it here. Or use a code:'] : 'Sign in there with the same account, then approve it here. Or use a code:')),
       joinCode()]);
     show('any');
     // when the new device appears, say so and get out of the way
