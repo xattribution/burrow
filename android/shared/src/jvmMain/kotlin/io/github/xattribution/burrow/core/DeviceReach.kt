@@ -123,18 +123,25 @@ class DeviceReach(
 
     private val settling = Mutex()
 
-    private suspend fun <T> agreed(block: suspend (BurrowApi) -> T): T = try {
-        block(api())
-    } catch (e: ListsDiffer) {
-        // once for all requests that wait for it, over a session of its own that asks for nothing but the lists
-        settling.withLock {
-            if (e.theirs != settled && !account.sameList(id, e.theirs)) {
-                val keys = account.deviceKeys(id) ?: throw NotPairedException("no key")
-                account.reconcile(id, e.theirs, BurrowApi(BurrowChannel(transport, routes, keys)))
-                settled = e.theirs
+    private suspend fun <T> agreed(block: suspend (BurrowApi) -> T): T {
+        // either list can grow while the two are compared, so once may not be enough
+        repeat(4) {
+            try {
+                return block(api())
+            } catch (e: ListsDiffer) {
+                settle(e.theirs)
             }
         }
-        block(api())
+        throw UnreachableException("the device lists keep changing")
+    }
+
+    /** Once for all requests that wait for it, over a session of its own that asks for nothing but the lists. */
+    private suspend fun settle(theirs: RosterHead) = settling.withLock {
+        if (theirs != settled && !account.sameList(id, theirs)) {
+            val keys = account.deviceKeys(id) ?: throw NotPairedException("no key")
+            account.reconcile(id, theirs, BurrowApi(BurrowChannel(transport, routes, keys)))
+            settled = theirs
+        }
     }
 
     /** Runs [block] against the device. */

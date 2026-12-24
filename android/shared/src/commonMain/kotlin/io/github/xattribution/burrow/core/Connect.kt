@@ -29,6 +29,9 @@ class ConnectException(val status: Int, val code: String, message: String) : Acc
 
 class ConnectDownException(cause: Throwable? = null) : Exception("Can't reach Burrow. Check the internet connection.", cause)
 
+/** Trouble on the way or a server that is busy: worth another try, and no answer to anything. */
+fun transient(e: Exception) = e is ConnectDownException || e is ConnectException && (e.status == 429 || e.status >= 500)
+
 @Serializable
 data class ConnectConfig(
     val name: String = "", val version: String = "",
@@ -109,7 +112,7 @@ class ConnectApi(val server: String, private val http: ConnectHttp) {
 
     private fun errorOf(r: ConnectReply): ConnectException {
         val e = runCatching { json.decodeFromString(ConnectError.serializer(), r.body.decodeToString()) }.getOrDefault(ConnectError())
-        return ConnectException(r.status, e.code, e.error.ifBlank { "Burrow Connect answered with error ${r.status}." })
+        return ConnectException(r.status, e.code, e.error.ifBlank { "Burrow Connect answered with error ${r.status}." + if (r.status >= 500) " Try again in a moment." else "" })
     }
 
     private fun <T> read(b: ByteArray, s: KSerializer<T>): T = try {

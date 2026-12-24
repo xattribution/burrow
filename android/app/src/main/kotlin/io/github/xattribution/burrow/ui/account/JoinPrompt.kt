@@ -41,10 +41,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xattribution.burrow.core.Approved
-import io.github.xattribution.burrow.core.ConnectDownException
 import io.github.xattribution.burrow.core.PendingJoin
 import io.github.xattribution.burrow.core.WrongDigitsException
 import io.github.xattribution.burrow.core.kindName
+import io.github.xattribution.burrow.core.transient
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.formatWhen
 import io.github.xattribution.burrow.ui.common.friendly
@@ -78,8 +78,11 @@ fun JoinPrompt(j: PendingJoin, onClose: () -> Unit) {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 error = friendly(e)
-                digits = ""
-                if (e !is WrongDigitsException && e !is ConnectDownException) over = opened // this request can't be used any more
+                when {
+                    transient(e) -> {} // the same digits can be sent again, also when they did arrive
+                    e is WrongDigitsException -> digits = ""
+                    else -> over = opened // this request can't be used any more
+                }
             } finally {
                 busy = false
             }

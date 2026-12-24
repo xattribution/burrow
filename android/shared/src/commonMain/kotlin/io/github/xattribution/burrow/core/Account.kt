@@ -72,6 +72,8 @@ enum class AccountPhase {
 data class AccountDevice(
     val id: String, val kind: String, val manager: Boolean, val isThis: Boolean,
     val online: Boolean, val lastSeen: Long, val presence: Presence, private val current: Boolean = false,
+    /** Taking it off the account ends the recovery code. */
+    val endsCode: Boolean = false,
 ) {
     /** Known to be off or away. While this phone has no connection itself, nothing is known. */
     val asleep: Boolean get() = !online && current
@@ -180,6 +182,7 @@ private class SavedState(
     val check: Boolean = false,
     /** Id of the recovery key this device came back with. */
     @SerialName("used_code") val usedCode: String = "",
+    @SerialName("offer_code") val offerCode: Boolean = false,
 )
 
 @Serializable
@@ -191,9 +194,12 @@ private class SavedSignin(val verifier: String, val state: String, val until: Lo
 @Serializable
 private class SavedAsk(val join: String, val seq: Int, val head: String, val digits: String)
 
-/** A key that may be on an account's list although the person called it off: taken off there as soon as possible. */
+/**
+ * A key that may be on an account's list although this device doesn't use it: taken off
+ * there as soon as possible. Until [until] another device may still put it there.
+ */
 @Serializable
-private class SavedLeft(@Serializable(Bytes::class) val seed: ByteArray, val server: String, val account: String)
+private class SavedLeft(@Serializable(Bytes::class) val seed: ByteArray, val server: String, val account: String, val until: Long = 0)
 
 @Serializable
 private class SavedSecrets(
@@ -202,7 +208,8 @@ private class SavedSecrets(
     val ask: SavedAsk? = null,
     /** Hashes of the entries that put this device on a list, noted before they are sent: the answer can get lost. */
     val signed: Set<String> = emptySet(),
-    val left: SavedLeft? = null,
+    val left: List<SavedLeft> = emptyList(),
+    @SerialName("broke_off") val brokeOff: Boolean = false,
 )
 
 private data class Inner(
@@ -211,7 +218,7 @@ private data class Inner(
     val signin: SavedSignin? = null,
     val pending: SignedIn? = null,
     val ask: SavedAsk? = null,
-    val signed: Set<String> = emptySet(), val left: SavedLeft? = null,
+    val signed: Set<String> = emptySet(), val left: List<SavedLeft> = emptyList(),
     val confirm: Boolean = false, val retry: Boolean = false, val brokeOff: Boolean = false, val nobody: Boolean = false, val notice: String? = null,
     val check: Boolean = false, val usedCode: String = "", val offerCode: Boolean = false, val approved: Approved? = null,
     /** Devices whose list contradicts this one's. */
@@ -238,7 +245,7 @@ private data class Inner(
     /** Off any account, or before one. A key that may have made it onto a list isn't dropped, or nobody could take it off. */
     fun blank(server: String) = Inner(
         name = name, server = server,
-        left = if (pending != null && signed.isNotEmpty()) SavedLeft(me!!.seed(), this.server, pending.account) else left,
+        left = if (pending != null && (signed.isNotEmpty() || ask != null)) left + SavedLeft(me!!.seed(), this.server, pending.account, if (ask != null) nowSeconds() + ASK_LIFE else 0) else left,
     )
 
     fun view(): AccountState {
@@ -248,7 +255,7 @@ private data class Inner(
             manager = roster?.devices?.get(myId)?.manager == true, error = error, digits = digits,
             alert = alert ?: if (forks.isEmpty()) null else "One of your devices was given a different device list than this phone. Burrow stopped connecting them. Remove devices you don't recognize, or sign out and in again.",
             confirm = confirm, retry = retry, brokeOff = brokeOff, nobody = nobody, notice = notice, approved = approved, offerCode = offerCode && !check,
-            lastManager = roster != null && !removed && roster.devices.size > 1 && roster.devices.values.filter { it.manager }.map { it.id } == listOf(myId),
+            lastManager = roster != null && !removed && roster.onlyManager(myId),
             recovery = when {
                 roster?.hasCode != true -> Recovery.NONE
                 roster.recoveryBy !in roster || roster.recovery!!.id == usedCode -> Recovery.REPLACE
@@ -260,12 +267,19 @@ private data class Inner(
             devices = if (removed) emptyList() else roster?.devices?.values.orEmpty().map { m ->
                 val d = devices[m.id] ?: SavedDevice()
                 val mine = m.id == myId
-                AccountDevice(m.id, m.kind, m.manager, mine, mine || (online && d.online), d.lastSeen, if (mine) d.presence.copy(name = name) else d.presence, online)
+                AccountDevice(m.id, m.kind, m.manager, mine, mine || (online && d.online), d.lastSeen, if (mine) d.presence.copy(name = name) else d.presence, online,
+                    endsCode = !mine && roster!!.hasCode && (roster.recoveryBy == m.id || roster.recoveryBy !in roster))
             }.sortedWith(compareBy({ !it.isThis }, { it.name.lowercase() }, { it.id })),
             joins = joins.map { PendingJoin(it.id, it.kind, it.created, it.ip) },
         )
     }
 }
+
+/** Nobody else could let a device in, and others stay when this one leaves. */
+private fun Roster.onlyManager(id: String) = devices.size > 1 && devices.values.filter { it.manager }.map { it.id } == listOf(id)
+
+/** How long digits that were shown can still lead to an entry on the list. */
+private const val ASK_LIFE = 10 * 60L
 
 class AccountClient(
     private val store: AccountStore,
@@ -303,7 +317,10 @@ class AccountClient(
     private class Waiting(val signed: SignedIn, val me: Identity, val api: ConnectApi)
 
     /** A join code being used: trying it again keeps the same device key, in case the first try did arrive. */
-    private class Joining(val code: String, val me: Identity, val signed: MutableSet<String> = mutableSetOf())
+    private class Joining(val code: String, val me: Identity, server: String, account: String) {
+        val signed = mutableSetOf<String>()
+        val left = SavedLeft(me.seed(), server, account)
+    }
 
     init {
         if (!s.value.loading) loaded.complete(Unit)
@@ -314,7 +331,7 @@ class AccountClient(
                 change { it.copy(loading = false) }
                 loaded.complete(Unit)
             }
-            if (own() != null) goLive()
+            if (own() != null) goLive() else settleLater()
             if (s.value.phase == AccountPhase.APPROVE) awaitList() // the app was closed while waiting
         }
     }
@@ -326,15 +343,22 @@ class AccountClient(
         val blank = Inner(name = defaultName, server = defaultServer)
         val sec = store.read(AccountStore.SECRETS)?.let { runCatching { json.decodeFromString(SavedSecrets.serializer(), it.decodeToString()) }.getOrNull() } ?: return blank
         val st = store.read(AccountStore.STATE)?.let { runCatching { json.decodeFromString(SavedState.serializer(), it.decodeToString()) }.getOrNull() } ?: SavedState()
-        val me = sec.seed?.let { runCatching { Identity(it) }.getOrNull() } ?: return blank.copy(left = sec.left)
-        val roster = if (st.entries.isEmpty()) null else runCatching { Roster.verify(st.account, st.entries) }.getOrNull()
+        val list = if (st.entries.isEmpty()) null else runCatching { Roster.verify(st.account, st.entries) }.getOrNull()
+        // closed after the list was written and before the keys were: the key that belongs to it is still among the ones to take off
+        val late = if (list == null || st.removed || identity(sec.seed)?.id.orEmpty() in list) null else sec.left.firstOrNull { it.account == st.account && identity(it.seed)?.id.orEmpty() in list }
+        val me = identity(late?.seed ?: sec.seed) ?: return blank.copy(left = sec.left, brokeOff = sec.brokeOff)
+        val roster = list?.takeIf { st.removed || me.id in it }
+        val waiting = roster == null
         return blank.copy(
-            me = me, signin = sec.signin?.takeIf { it.until > nowSeconds() }, pending = st.pending, ask = sec.ask, signed = sec.signed, left = sec.left, roster = roster, check = st.check, usedCode = st.usedCode,
+            me = me, signin = sec.signin?.takeIf { waiting && it.until > nowSeconds() }, pending = st.pending, ask = sec.ask.takeIf { waiting }, signed = if (waiting) sec.signed else emptySet(),
+            left = sec.left - listOfNotNull(late).toSet(), brokeOff = sec.brokeOff && waiting, roster = roster, check = st.check, usedCode = st.usedCode, offerCode = st.offerCode,
             server = st.server.ifEmpty { defaultServer }, email = st.email, provider = st.provider, name = st.name.ifBlank { defaultName },
             recovery = st.recovery, removed = st.removed, devices = st.devices,
             keys = sec.keys.mapNotNull { (id, k) -> runCatching { id to DeviceKeys(k.id, k.key) }.getOrNull() }.toMap(),
         )
     }
+
+    private fun identity(seed: ByteArray?) = seed?.let { runCatching { Identity(it) }.getOrNull() }
 
     private inline fun change(crossinline f: (Inner) -> Inner) {
         s.update { f(it) }
@@ -345,20 +369,24 @@ class AccountClient(
         } while (s.value !== n)
     }
 
-    /** Writes the newest state; whoever comes last wins, and nothing older can overwrite it. */
+    /**
+     * Writes the newest state; whoever comes last wins, and nothing older can overwrite it.
+     * The app can be killed between the two files: the list comes first, so what the keys
+     * file notes about getting onto it goes only once it is there.
+     */
     private suspend fun save() = saving.withLock {
         val n = s.value
         withContext(ioDispatcher + NonCancellable) {
             if (n.me == null) {
+                store.write(AccountStore.SECRETS, if (n.left.isEmpty() && !n.brokeOff) null else json.encodeToString(SavedSecrets.serializer(), SavedSecrets(left = n.left, brokeOff = n.brokeOff)).encodeToByteArray())
                 store.write(AccountStore.STATE, null)
-                store.write(AccountStore.SECRETS, n.left?.let { json.encodeToString(SavedSecrets.serializer(), SavedSecrets(left = it)).encodeToByteArray() })
                 return@withContext
             }
-            store.write(AccountStore.SECRETS, json.encodeToString(SavedSecrets.serializer(), SavedSecrets(n.me.seed(), n.signin, n.keys.mapValues { (_, k) -> SavedKey(k.deviceId, k.deviceKey) }, n.ask, n.signed, n.left)).encodeToByteArray())
             store.write(
                 AccountStore.STATE,
-                json.encodeToString(SavedState.serializer(), SavedState(n.server, n.roster?.account.orEmpty(), n.email, n.provider, n.name, n.roster?.entries.orEmpty(), n.recovery, n.removed, n.pending, n.devices, n.check, n.usedCode)).encodeToByteArray(),
+                json.encodeToString(SavedState.serializer(), SavedState(n.server, n.roster?.account.orEmpty(), n.email, n.provider, n.name, n.roster?.entries.orEmpty(), n.recovery, n.removed, n.pending, n.devices, n.check, n.usedCode, n.offerCode)).encodeToByteArray(),
             )
+            store.write(AccountStore.SECRETS, json.encodeToString(SavedSecrets.serializer(), SavedSecrets(n.me.seed(), n.signin, n.keys.mapValues { (_, k) -> SavedKey(k.deviceId, k.deviceKey) }, n.ask, n.signed, n.left, n.brokeOff)).encodeToByteArray())
         }
     }
 
@@ -407,10 +435,10 @@ class AccountClient(
         stopAsking()
         change { it.blank(defaultServer).copy(error = it.error, brokeOff = it.brokeOff) }
         save()
-        settle()
+        s.value.left.filter { it.server == defaultServer }.forEach { settle(it) } // one left on another server doesn't matter to this one
         val me = withContext(ioDispatcher) { Identity.random() }
         val f = SavedSignin(randomWord(32), randomWord(24), nowSeconds() + SIGNIN_LIMIT)
-        change { it.blank(defaultServer).copy(me = me, signin = f) }
+        change { it.blank(defaultServer).copy(me = me, signin = f, brokeOff = it.brokeOff) }
         save() // the app may be closed while the browser is open
         api().signinUrl(me.id, f.verifier, f.state, kind, provider)
     }
@@ -437,7 +465,7 @@ class AccountClient(
                 change { it.copy(busy = true, error = null) }
                 try {
                     val r = api().redeem(s.value.me!!, code, f.verifier, kind)
-                    change { it.copy(pending = r, email = r.email, provider = r.provider, busy = false) }
+                    change { it.copy(pending = r, email = r.email, provider = r.provider, busy = false, brokeOff = false) }
                     save()
                     awaitList()
                     return true
@@ -450,28 +478,30 @@ class AccountClient(
         return true
     }
 
-    /** Gives up signing in or waiting for approval. */
+    /** Gives up signing in or waiting for approval. Once the digits were up, the other device may have let this one in all the same. */
     suspend fun cancelSignin() = alone {
         stopAsking()
         if (own() == null) {
-            change { it.blank(defaultServer) }
+            change { it.blank(defaultServer).copy(brokeOff = it.brokeOff || it.ask != null) }
             save()
-            runCatching { withTimeoutOrNull(8000) { settle() } } // else before the next sign-in
+            runCatching { withTimeoutOrNull(8000) { s.value.left.forEach { settle(it) } } } // else before the next sign-in
         }
     }
 
     /**
-     * Takes a key that was called off from the list it may have made it onto. Left there
+     * Takes a key that isn't used any more off the list it may be on. Left there
      * it would count as a device, and as the one to ask, although nobody has it.
      */
-    private suspend fun settle() {
-        val l = s.value.left ?: return
+    private suspend fun settle(l: SavedLeft) {
         val a = api(l.server)
         try {
             val me = withContext(ioDispatcher) { Identity(l.seed) }
             while (true) {
                 val r = a.roster(me).second.let { withContext(ioDispatcher) { Roster.verify(l.account, it) } }
-                if (me.id !in r) break
+                if (me.id !in r) {
+                    if (nowSeconds() < l.until) return
+                    break
+                }
                 try {
                     a.append(me, l.account, withContext(ioDispatcher) { r.remove(me, me.id) }.entry)
                     break
@@ -483,12 +513,15 @@ class AccountClient(
             if (transient(e)) throw e
             // no list, or it doesn't know the key: then it isn't on one
         }
-        change { if (it.left === l) it.copy(left = null) else it }
+        change { it.copy(left = it.left - l) }
         save()
     }
 
-    /** Trouble on the way or a server that is busy: worth another try, and no answer to anything. */
-    private fun transient(e: Exception) = e is ConnectDownException || e is ConnectException && (e.status == 429 || e.status >= 500)
+    /** The same on the side, while there is a connection anyway. */
+    private fun settleLater() {
+        val all = s.value.left
+        if (all.isNotEmpty()) scope.launch { all.forEach { runCatching { settle(it) } } }
+    }
 
     private fun awaitList() {
         val n = s.value
@@ -565,6 +598,7 @@ class AccountClient(
     private suspend fun breakOff(why: String, listed: Boolean = true) = withContext(NonCancellable) {
         change { it.blank(defaultServer).copy(error = why, brokeOff = listed) }
         save()
+        settleLater()
     }
 
     fun tryAgain() {
@@ -701,9 +735,9 @@ class AccountClient(
         val j = JoinCode.parse(code)
         if (own() != null) throw AccountException("This phone is already on an account.")
         val inv = withContext(ioDispatcher) { Identity(j.seed) }
-        val t = joining?.takeIf { it.code == inv.id } ?: Joining(inv.id, withContext(ioDispatcher) { Identity.random() }).also { joining = it }
-        val me = t.me
         val server = j.server ?: defaultServer
+        val t = joining?.takeIf { it.code == inv.id } ?: Joining(inv.id, withContext(ioDispatcher) { Identity.random() }, server, j.account).also { joining = it }
+        val me = t.me
         val a = api(server)
         // only a code that worked ends the way in that was under way
         val r = try {
@@ -711,10 +745,15 @@ class AccountClient(
         } catch (e: OffAgainException) {
             joining = null // the next try needs a new key
             throw e
-        } ?: addSelf(a, inv, me, j.account, { t.signed += it.hash }) { a.invited(inv, j.account) }
+        } ?: addSelf(a, inv, me, j.account, {
+            t.signed += it.hash
+            // the app may be closed before the answer comes; nobody else could take this key off again
+            change { i -> i.copy(left = i.left - t.left + t.left) }
+            save()
+        }) { a.invited(inv, j.account) }
         joining = null
         stopAsking()
-        change { it.blank(server).copy(me = me) }
+        change { i -> i.blank(server).let { it.copy(me = me, left = it.left - t.left) } }
         enter(r, null)
     }
 
@@ -803,20 +842,33 @@ class AccountClient(
     }
 
     /**
-     * Takes this device off the account and forgets it. If the server can't be reached
-     * the device still forgets; another device can remove it from the list. The only
-     * device leaves an empty list, so the next sign-in starts a new one. Leaving devices
-     * behind that can't let anyone in takes [last]: the person was told what it means.
+     * Takes this device off the account and forgets it. If the server can't be reached,
+     * only the key stays, to take it off the list later. The only device leaves an empty
+     * list, so the next sign-in starts a new one. Leaving devices behind that can't let
+     * anyone in takes [last]: the person was told what it means.
      */
     suspend fun signOut(last: Boolean = false) = step {
         if (!last && s.value.view().lastManager) throw LastManagerException()
         stopAsking()
-        own()?.let { (_, me) -> runCatching { withTimeoutOrNull(15_000) { edit(leaving = true) { r, i -> r.remove(i, me.id) } } } }
+        val gone = own() == null || try {
+            withTimeoutOrNull(15_000) {
+                edit(leaving = true) { r, me ->
+                    // the list just fetched can say something else than the one the person saw
+                    if (!last && r.onlyManager(me.id)) throw LastManagerException()
+                    r.remove(me, me.id)
+                }
+            } != null
+        } catch (e: LastManagerException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        val left = if (gone) null else own()?.let { (r, me) -> SavedLeft(me.seed(), s.value.server, r.account) }
         live?.cancelAndJoin()
         live = null
         joining = null
         approvals.value = emptyMap()
-        change { Inner(name = it.name, server = defaultServer) }
+        change { i -> i.blank(defaultServer).let { it.copy(left = it.left + listOfNotNull(left)) } }
         save()
     }
 
@@ -918,7 +970,10 @@ class AccountClient(
 
     fun dismissNotice() = change { it.copy(notice = null) }
 
-    fun closeOffer() = change { it.copy(offerCode = false) }
+    fun closeOffer() {
+        change { it.copy(offerCode = false) }
+        scope.launch { save() }
+    }
 
     /** Makes a new recovery code; the old one stops working. */
     suspend fun newRecoveryCode(): String {
@@ -1061,7 +1116,10 @@ class AccountClient(
     private suspend fun catchUp(what: String, connected: Boolean = false) {
         try {
             if (what == "" || what == "roster") refresh()
-            if (connected) alert(null) // it knows this device, and its list continues this one's
+            if (connected) {
+                alert(null) // it knows this device, and its list continues this one's
+                settleLater()
+            }
             val (r, me) = own() ?: return
             val open = membership() != null // until the person has looked at the list, nothing about this device goes to the others
             if (open && (what == "" || what == "roster")) {

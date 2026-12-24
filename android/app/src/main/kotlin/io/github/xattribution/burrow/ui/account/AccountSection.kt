@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -89,25 +90,35 @@ fun SignOutDialog(s: AccountState, onClose: () -> Unit) {
     val g = LocalContext.current.graph
     var recovery by remember { mutableStateOf(false) }
     // with nobody left to let this phone in again, the code is the only way back
-    val needsCode = s.lastManager && s.phase == AccountPhase.READY && (s.recovery == Recovery.NONE || s.recovery == Recovery.UNSAVED)
+    val noCode = s.lastManager && (s.recovery == Recovery.NONE || s.recovery == Recovery.UNSAVED)
+    val needsCode = noCode && s.phase == AccountPhase.READY
+    var busy by remember { mutableStateOf(false) }
     if (recovery) {
         RecoverySheet(s.recovery) { recovery = false }
         return
     }
     val leave: @Composable (String) -> Unit = { label ->
-        TextButton(onClick = {
-            onClose()
+        TextButton(enabled = !busy, onClick = {
+            busy = true
             // outlives this screen, which goes away halfway through
-            g.scope.launch { signOut(g, last = s.lastManager) }
-        }) { Text(label, color = MaterialTheme.colorScheme.error) }
+            g.scope.launch {
+                try {
+                    // if not, another device went just now, and this dialog says what that means
+                    if (signOut(g, last = s.lastManager)) onClose()
+                } finally {
+                    busy = false
+                }
+            }
+        }) { Text(label, color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error) }
     }
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = { if (!busy) onClose() },
         title = { Text("Sign out of Burrow?") },
         text = {
             Text(
                 "This phone can no longer reach your devices, and folder syncing with them stops. Nothing is deleted. " + when {
                     needsCode -> "None of your other devices can let a device in, so a recovery code is the only way back. Make one first."
+                    noCode -> "None of your other devices can let a device in, and no recovery code works any more. To be able to come back, first answer the question about your devices, then make a new code."
                     s.lastManager -> "None of your other devices can let a device in, so your recovery code is the only way back. Make sure you have it."
                     s.devices.size == 1 -> "It is the only device on the account. The next time you sign in, a new device list starts."
                     else -> "To come back, sign in and approve it on another device."
@@ -117,22 +128,26 @@ fun SignOutDialog(s: AccountState, onClose: () -> Unit) {
         confirmButton = {
             if (needsCode) {
                 leave("Sign out anyway")
-                TextButton(onClick = { recovery = true }) { Text("Make a recovery code") }
-            } else leave("Sign out")
+                TextButton(enabled = !busy, onClick = { recovery = true }) { Text("Make a recovery code") }
+            } else leave(if (noCode) "Sign out anyway" else "Sign out")
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") } },
     )
 }
 
-/** Leaves the account, then stops what depended on it. [last]: the person knows no other device can let one in. */
-suspend fun signOut(g: AppGraph, last: Boolean = false) {
+/**
+ * Leaves the account, then stops what depended on it. [last]: the person knows no other
+ * device can let one in. False, and still on the account, when that turns out to be so and they don't.
+ */
+suspend fun signOut(g: AppGraph, last: Boolean = false): Boolean {
     try {
         g.account.signOut(last)
     } catch (e: LastManagerException) {
-        return // another device went just now: asking again says what that means
+        return false
     }
     g.db.pairQueries.all().executeAsList().filter { it.place.startsWith(Place.DEVICE) }.forEach { g.scheduler.cancel(it.id); g.db.pairQueries.remove(it.id) }
     g.scheduler.reschedule()
+    return true
 }
 
 private fun planLines(s: AccountState): List<String> {

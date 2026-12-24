@@ -7,6 +7,8 @@ import android.os.Bundle
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import io.github.xattribution.burrow.core.ConnectHttp
+import io.github.xattribution.burrow.core.OkHttpConnect
 import io.github.xattribution.burrow.data.KeyWrapper
 import io.github.xattribution.burrow.data.KeystoreWrapper
 import io.github.xattribution.burrow.data.PhoneAccess
@@ -28,7 +30,7 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         val problems = Problems(this).also { it.catchCrashes() }
-        graph = AppGraph(this, ::keyWrapper, ::phoneAccess, safeStart = problems.safeStart, connectUrl = connectUrl())
+        graph = AppGraph(this, ::keyWrapper, ::phoneAccess, safeStart = problems.safeStart, connectUrl = connectUrl(), connectHttp = connectHttp())
         graph.documents.watch()
         followUse()
         graph.notifications.createChannels()
@@ -86,6 +88,9 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
 
     /** The Connect server to sign in to; empty when this build has none (tests swap it out). */
     open fun connectUrl(): String = BuildConfig.CONNECT_URL
+
+    /** The way to the Connect server (tests put trouble on it). */
+    open fun connectHttp(): ConnectHttp = OkHttpConnect()
 
     /** Whether Burrow may read all of the phone's storage (tests swap it out). */
     open fun phoneAccess(): Boolean = PhoneAccess.granted(this)

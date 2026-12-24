@@ -289,7 +289,7 @@ private fun DeviceSheet(d: AccountDevice, canRemove: Boolean, onOpen: () -> Unit
 private fun RemoveDialog(d: AccountDevice, onClose: () -> Unit, onRemove: () -> Unit) = AlertDialog(
     onDismissRequest = onClose,
     title = { Text("Remove ${d.name}?") },
-    text = { Text("It can no longer reach your other devices, and they can't reach it. Its files stay on it. Join codes you handed out stop working.") },
+    text = { Text("It can no longer reach your other devices, and they can't reach it. Its files stay on it. Join codes you handed out stop working." + if (d.endsCode) " Your recovery code stops working too. Make a new one after this." else "") },
     confirmButton = { TextButton(onClick = onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
     dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
 )
@@ -342,6 +342,7 @@ internal fun CheckDevices(s: AccountState) {
                 }
             }
         }
+        if (s.recovery == Recovery.NONE) Quiet("Your recovery code no longer works. You can make a new one after this.")
         Problem(error ?: s.alert)
         Button(onClick = { run { g.account.confirmDevices(others.map { it.id }.toSet()) } }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (others.size == 1) "Yes, it's mine" else "Yes, all are mine")
