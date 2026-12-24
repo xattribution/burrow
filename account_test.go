@@ -137,11 +137,18 @@ type appState struct {
 	Phase, Alert string
 	Online       bool
 	Device       struct{ ID, Name string }
-	Approve      struct{ Code, Error, Ask string }
-	Signin       struct{ Error string }
-	Account      struct {
-		Email   string
-		Manager bool
+	Alerts       []struct{ About, Text string }
+	Approve      struct{ Code, Error, Ask, Waiting string }
+	Signin       struct {
+		Error    string
+		Declined bool
+	}
+	Account struct {
+		Email          string
+		Manager        bool
+		LastManager    bool   `json:"last_manager"`
+		NewCode        string `json:"new_code"`
+		RecoveryExists bool   `json:"recovery_exists"`
 	}
 	Devices []struct {
 		ID, Name, Kind, Link  string
@@ -211,7 +218,9 @@ func (d *device) approveOn(srv *brokertest.Server, by *device, email string) {
 	}
 	by.do("POST", "/api/app/joins/"+j.ID+"/approve", map[string]string{"code": wrong}, 400, nil)
 	by.do("POST", "/api/app/joins/"+j.ID+"/approve", map[string]string{"code": digits[:3] + " " + digits[3:]}, 200, nil)
-	d.until("the question", func(s appState) bool { return s.Approve.Ask == "confirm" })
+	if s := d.until("the question", func(s appState) bool { return s.Approve.Ask == "confirm" }); s.Approve.Code != digits {
+		d.t.Fatalf("asked about %q, but %q was typed", s.Approve.Code, digits)
+	}
 	if s := d.state(); s.Phase != phaseApprove || len(s.Devices) != 0 {
 		d.t.Fatalf("on the list before the person said so: %+v", s)
 	}
@@ -494,7 +503,7 @@ func TestRecoveryAndStartingOver(t *testing.T) {
 		t.Fatalf("a wrong recovery code ended the approval: %+v", s)
 	}
 	fresh.do("POST", "/api/app/recover", map[string]string{"code": strings.ToLower(rec.Code)}, 200, nil)
-	s := fresh.ready()
+	s := fresh.until("asked about the other devices", func(s appState) bool { return s.Phase == phaseCheck })
 	if len(s.Devices) != 2 || !s.Account.Manager {
 		t.Fatalf("after recovery: %+v", s)
 	}
@@ -502,6 +511,9 @@ func TestRecoveryAndStartingOver(t *testing.T) {
 		if !d.This {
 			fresh.do("DELETE", "/api/app/devices/"+d.ID, nil, 200, nil)
 		}
+	}
+	if s := fresh.ready(); s.Account.NewCode == "" { // with nobody left to look at, it goes to work
+		t.Fatalf("no new recovery code is offered: %+v", s)
 	}
 
 	third := newDevice(t, srv, "Third", "mac", true)

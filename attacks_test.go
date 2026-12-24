@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -588,5 +590,504 @@ func TestTextForAnAI(t *testing.T) {
 		if got := asText([]byte(c.in), c.cut); got != c.want {
 			t.Errorf("%q cut %v: %q", c.in, c.cut, got)
 		}
+	}
+}
+
+type rt func(*http.Request) (*http.Response, error)
+
+func (f rt) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func answer(code int, v any) (*http.Response, error) {
+	b, _ := json.Marshal(v)
+	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(b))}, nil
+}
+
+// through puts f between d and the Connect server; it can be changed while d works.
+func (d *device) through(f rt) {
+	if s, ok := d.n.a.acct.hc.Transport.(*swap); ok {
+		s.f.Store(&f)
+		return
+	}
+	s := &swap{}
+	s.f.Store(&f)
+	d.n.a.acct.hc = &http.Client{Transport: s, Timeout: 10 * time.Second}
+}
+
+type swap struct{ f atomic.Pointer[rt] }
+
+func (s *swap) RoundTrip(r *http.Request) (*http.Response, error) { return (*s.f.Load())(r) }
+
+func waitingJoin(t *testing.T, by *device) string {
+	t.Helper()
+	return by.until("a request to approve", func(s appState) bool { return len(s.Joins) == 1 }).Joins[0].ID
+}
+
+// The server withholds a real approval, then shows its own list on a second try, while
+// the other device still says "Approved" from the first.
+func TestAttackSecondAttempt(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "q@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	list, _, _ := a.n.a.acct.ready()
+	n := newDevice(t, srv, "N", "windows", true)
+	var hold atomic.Bool
+	n.through(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case !hold.Load() || r.Method != "GET":
+			return http.DefaultTransport.RoundTrip(r)
+		case r.URL.Path == "/v1/roster":
+			return answer(200, rosterReply{list.Account, list.Entries})
+		}
+		return answer(404, map[string]any{})
+	})
+	n.signIn(srv, who)
+	j := waitingJoin(t, a)
+	a.do("POST", "/api/app/joins/"+j+"/open", nil, 200, nil)
+	digits := n.until("digits", func(s appState) bool { return len(s.Approve.Code) == 6 }).Approve.Code
+	hold.Store(true)
+	a.do("POST", "/api/app/joins/"+j+"/approve", map[string]string{"code": digits}, 200, nil)
+	// no second try with this key: the person is sent to the other device first
+	s := n.until("told to look there", func(s appState) bool { return s.Phase == phaseSignin && s.Signin.Error != "" })
+	if !s.Signin.Declined || !strings.Contains(s.Signin.Error, "remove it") {
+		t.Fatalf("%+v", s.Signin)
+	}
+	n.do("POST", "/api/app/approval", map[string]string{"answer": "again"}, 400, nil)
+	hold.Store(false)
+	first := n.id()
+	a.do("DELETE", "/api/app/devices/"+first, nil, 200, nil)
+	n.approveOn(srv, a, who) // which checks that the question comes with the digits typed on A
+	if n.id() == first {
+		t.Fatal("the removed key was used again")
+	}
+}
+
+// A recovery code made before a removal can't tell that the server hides it. The person
+// can, and until they have looked nobody on the list gets anything.
+func TestAttackRecoveryHidesRemoval(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "r@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	b := newDevice(t, srv, "Stolen", "linux", true)
+	b.approveOn(srv, a, who)
+	_, thief, _ := b.n.a.acct.ready()
+	var rec struct{ Code string }
+	a.do("POST", "/api/app/recovery", nil, 200, &rec)
+	before, _, _ := a.n.a.acct.ready()
+	a.do("DELETE", "/api/app/devices/"+b.id(), nil, 200, nil)
+	c := newDevice(t, srv, "C", "linux", true)
+	list := before // as the server tells it
+	var mu sync.Mutex
+	var tunnels atomic.Int32
+	c.through(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch p := r.URL.Path; {
+		case p == "/v1/roster" && r.Method == "POST":
+			var in struct{ Entry account.Entry }
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			next, err := list.Extend([]account.Entry{in.Entry})
+			if err != nil {
+				return answer(400, map[string]string{"error": err.Error()})
+			}
+			list = next
+			return answer(200, map[string]int{"seq": 1})
+		case p == "/v1/roster":
+			var after int
+			_, _ = fmt.Sscan(r.URL.Query().Get("after"), &after)
+			return answer(200, rosterReply{list.Account, list.Entries[after:]})
+		case p == "/v1/presence" || p == "/v1/tunnel":
+			tunnels.Add(1)
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	c.signIn(srv, who)
+	c.until("approve", func(s appState) bool { return s.Phase == phaseApprove })
+	c.do("POST", "/api/app/recover", map[string]string{"code": rec.Code}, 200, nil)
+	s := c.state()
+	if s.Phase != phaseCheck || len(s.Devices) != 3 || !s.Account.Manager {
+		t.Fatalf("after recovery: %+v", s)
+	}
+	sharePhotos(c)
+	quiet := func(what string) {
+		t.Helper()
+		if got, err := readAs(t, thief, c, "Photos/beach.txt"); err == nil {
+			t.Fatalf("%s: the removed device read %q", what, got)
+		}
+		_, me, _ := c.n.a.acct.listed()
+		hc := directClient(c.n.a.certPins())
+		post := func(p string, b []byte) (int, []byte, error) { return postBin(hc, "https://"+c.n.a.cfg.Addr+p, b) }
+		if _, _, _, code, _ := enrollWith(thief, me.ID(), me.Public, post); code != 404 {
+			t.Fatalf("%s: enrollment answered %d", what, code)
+		}
+		if _, err := c.n.a.acct.peer(a.id()); !errors.Is(err, errPeerGone) {
+			t.Fatalf("%s: it would connect to others: %v", what, err)
+		}
+		for _, p := range []string{"recovery", "invites"} {
+			c.do("POST", "/api/app/"+p, nil, 400, nil)
+		}
+	}
+	quiet("before the answer")
+	if tunnels.Load() > 0 {
+		t.Fatal("it told the others where it is before the answer")
+	}
+	// the same after a restart
+	again, err := newAcct(c.n.a, "linux")
+	if err != nil || again.phase != phaseCheck || again.driveWanted() {
+		t.Fatalf("a restart ends the check: %v %v", again, err)
+	}
+	// only for the devices that were shown
+	c.do("POST", "/api/app/check", map[string][]string{"devices": {a.id()}}, 409, nil)
+	quiet("after an answer about other devices")
+	c.do("DELETE", "/api/app/devices/"+thief.ID(), nil, 200, nil)
+	if s := c.state(); s.Phase != phaseCheck {
+		t.Fatalf("one device is still unanswered for: %+v", s)
+	}
+	c.do("POST", "/api/app/check", map[string][]string{"devices": {a.id()}}, 200, nil)
+	if s := c.until("at work", func(s appState) bool { return s.Phase == phaseReady }); s.Account.NewCode != "used" {
+		t.Fatalf("no new code is offered: %+v", s.Account)
+	}
+	if _, err := readAs(t, thief, c, "Photos/beach.txt"); err == nil {
+		t.Fatal("the removed device got in after all")
+	}
+	c.do("POST", "/api/app/recovery", nil, 200, nil)
+	c.do("POST", "/api/app/recovery/saved", nil, 200, nil)
+	if s := c.state(); s.Account.NewCode != "" {
+		t.Fatalf("still asks for a new code: %+v", s.Account)
+	}
+}
+
+// The only computer signs out while a NAS stays: it is said first, and the recovery
+// code gets back in.
+func TestLastManagerSignsOut(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "m@example.test"
+	a := newDevice(t, srv, "PC", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	var rec, inv struct{ Code string }
+	a.do("POST", "/api/app/recovery", nil, 200, &rec)
+	a.do("POST", "/api/app/recovery/saved", nil, 200, nil)
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &inv)
+	nas := newDevice(t, srv, "NAS", "nas", true)
+	nas.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 200, nil)
+	nas.ready()
+	a.until("two devices", func(s appState) bool { return len(s.Devices) == 2 && s.Account.LastManager })
+	var no struct{ Code string }
+	a.do("POST", "/api/app/signout", nil, 409, &no)
+	if s := a.state(); no.Code != "last_manager" || s.Phase != phaseReady {
+		t.Fatalf("%q %+v", no.Code, s)
+	}
+	a.do("POST", "/api/app/signout", map[string]bool{"last_manager": true}, 200, nil)
+	a.signIn(srv, who)
+	a.until("told that nobody can approve it", func(s appState) bool { return s.Approve.Waiting == waitCode })
+	if s := nas.until("alone", func(s appState) bool { return len(s.Devices) == 1 }); s.Alert != "" || !s.Account.RecoveryExists {
+		t.Fatalf("the NAS says: %+v", s)
+	}
+	a.do("POST", "/api/app/recover", map[string]string{"code": rec.Code}, 200, nil)
+	a.do("POST", "/api/app/check", map[string][]string{"devices": {nas.id()}}, 200, nil)
+	a.ready()
+
+	// without the code: the NAS, although it is on, doesn't stand in the way
+	a.do("POST", "/api/app/signout", map[string]bool{"last_manager": true}, 200, nil)
+	a.signIn(srv, who)
+	a.until("told that nobody can approve it", func(s appState) bool { return s.Approve.Waiting == waitCode })
+	a.do("POST", "/api/app/startover", nil, 200, nil)
+	a.ready()
+}
+
+// The only device signs out, online or not, and signs in again.
+func TestOnlyDeviceSignsOut(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "PC", "windows", true)
+	var down atomic.Bool
+	a.through(func(r *http.Request) (*http.Response, error) {
+		if down.Load() {
+			return nil, errors.New("offline")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	a.signIn(srv, "o@example.test")
+	a.ready()
+	first := a.id()
+	for _, off := range []bool{false, true} {
+		down.Store(off)
+		a.do("POST", "/api/app/signout", nil, 200, nil)
+		if s := a.state(); s.Phase != phaseWelcome || len(s.Devices) != 0 {
+			t.Fatalf("after signing out: %+v", s)
+		}
+		if _, err := os.Stat(filepath.Join(a.n.a.cfg.StateDir, "device.key")); !off && err == nil {
+			t.Fatal("the key stayed behind")
+		}
+		down.Store(false)
+		a.signIn(srv, "o@example.test")
+		if s := a.ready(); len(s.Devices) != 1 || s.Device.ID == first {
+			t.Fatalf("back with %+v", s)
+		}
+		first = a.id()
+	}
+}
+
+// The first device's list was stored, but the answer never came.
+func TestFirstAnswerLost(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "PC", "windows", true)
+	lose := &loseOne{}
+	lose.n.Store(1)
+	a.n.a.acct.hc = &http.Client{Transport: lose, Timeout: 10 * time.Second}
+	a.signIn(srv, "f@example.test")
+	a.ready() // by itself
+
+	// or the connection stays away and the person gives up, then tries again
+	b := newDevice(t, srv, "PC", "windows", true)
+	var down atomic.Bool
+	b.through(func(r *http.Request) (*http.Response, error) {
+		if down.Load() {
+			return nil, errors.New("offline")
+		}
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil && r.URL.Path == "/v1/roster" && r.Method == "POST" && down.CompareAndSwap(false, true) {
+			resp.Body.Close()
+			return nil, io.ErrUnexpectedEOF
+		}
+		return resp, err
+	})
+	b.signIn(srv, "g@example.test")
+	b.until("trouble", func(s appState) bool { return s.Approve.Error != "" && s.Approve.Waiting == waitConnect })
+	b.do("DELETE", "/api/app/signin", nil, 200, nil)
+	var out struct{ URL string }
+	b.do("POST", "/api/app/signin", nil, 200, &out) // still offline: the key is kept
+	b.do("DELETE", "/api/app/signin", nil, 200, nil)
+	b.through(http.DefaultTransport.RoundTrip)
+	b.signIn(srv, "g@example.test")
+	if s := b.ready(); len(s.Devices) != 1 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// A join code while the device waits for approval, used up or good.
+func TestJoinDuringApproval(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "k@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	var used, inv struct{ Code string }
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &used)
+	nas := newDevice(t, srv, "NAS", "nas", true)
+	nas.do("POST", "/api/app/join", map[string]string{"code": used.Code}, 200, nil)
+	b := newDevice(t, srv, "B", "linux", true)
+	b.through(http.DefaultTransport.RoundTrip)
+	b.signIn(srv, who)
+	j := waitingJoin(t, a)
+	b.do("POST", "/api/app/join", map[string]string{"code": used.Code}, 404, nil)
+	a.do("POST", "/api/app/joins/"+j+"/open", nil, 200, nil) // the approval still runs
+	b.until("digits", func(s appState) bool { return s.Phase == phaseApprove && len(s.Approve.Code) == 6 })
+
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &inv)
+	var fail atomic.Bool
+	fail.Store(true)
+	b.through(func(r *http.Request) (*http.Response, error) {
+		if fail.Load() && r.URL.Path == "/v1/roster" && r.Method == "POST" {
+			return answer(500, map[string]string{"error": "Something broke."})
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	b.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 500, nil)
+	if s := b.state(); s.Phase != phaseWelcome {
+		t.Fatalf("a screen that waits for nothing: %+v", s)
+	}
+	fail.Store(false)
+	b.signIn(srv, who)
+	j = waitingJoin(t, a)
+	b.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 200, nil)
+	b.ready()
+	a.until("the request is withdrawn", func(s appState) bool { return len(s.Joins) == 0 && len(s.Devices) == 3 })
+	b.do("POST", "/api/app/signout", nil, 200, nil)
+	time.Sleep(4 * time.Second) // nothing of the old approval is left to trip over the missing key
+	if s := b.state(); s.Phase != phaseWelcome {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// The network drops while a recovery code is used: the approval goes on.
+func TestRecoveryBlip(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "b@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	var rec struct{ Code string }
+	a.do("POST", "/api/app/recovery", nil, 200, &rec)
+	b := newDevice(t, srv, "B", "linux", true)
+	var down atomic.Bool
+	b.through(func(r *http.Request) (*http.Response, error) {
+		if down.Load() && r.URL.Path == "/v1/roster" && r.Method == "POST" {
+			return nil, errors.New("blip")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	b.signIn(srv, who)
+	first := waitingJoin(t, a)
+	down.Store(true)
+	b.do("POST", "/api/app/recover", map[string]string{"code": rec.Code}, 503, nil)
+	down.Store(false)
+	a.until("asked again", func(s appState) bool { return len(s.Joins) == 1 && s.Joins[0].ID != first })
+	if s := b.state(); s.Phase != phaseApprove || s.Approve.Waiting != waitDevice {
+		t.Fatalf("%+v", s)
+	}
+	// the entry arrives this time, but not the answer, nor anything after it
+	var cut atomic.Bool
+	b.through(func(r *http.Request) (*http.Response, error) {
+		if cut.Load() {
+			return nil, errors.New("blip")
+		}
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil && r.URL.Path == "/v1/roster" && r.Method == "POST" {
+			cut.Store(true)
+			resp.Body.Close()
+			return nil, io.ErrUnexpectedEOF
+		}
+		return resp, err
+	})
+	b.do("POST", "/api/app/recover", map[string]string{"code": rec.Code}, 503, nil)
+	cut.Store(false)
+	b.until("on the list after all", func(s appState) bool { return s.Phase == phaseCheck })
+}
+
+// Exchanging lists: trouble on the way is no alarm, but nothing goes through before the
+// shorter list was brought up to date.
+func TestEvenOutHiccup(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "e@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	d := newDevice(t, srv, "D", "linux", true)
+	hold := &withhold{}
+	d.n.a.acct.hc = &http.Client{Transport: hold, Timeout: 10 * time.Second}
+	d.approveOn(srv, a, who)
+	aID := a.id()
+	d.until("A", func(s appState) bool { return len(s.Devices) == 2 })
+	hold.on.Store(true)
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, nil)
+	var busy atomic.Bool
+	busy.Store(true)
+	inner := a.n.a.devMux
+	a.n.a.devMux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/device/roster" && busy.Load() {
+			time.Sleep(200 * time.Millisecond)
+			http.Error(w, `{"error":"busy"}`, 503)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	ls := "/api/peer/" + aID + "/api/ls?path="
+	var wg sync.WaitGroup
+	for range 4 { // at once, and one after the other
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if code, b, _ := d.req("GET", ls, nil); code != 503 {
+				t.Errorf("while the lists differ: %d %s", code, b)
+			}
+		}()
+	}
+	wg.Wait()
+	d.do("GET", ls, nil, 503, nil)
+	if s := d.state(); s.Alert != "" {
+		t.Fatalf("alarm: %s", s.Alert)
+	}
+	busy.Store(false)
+	d.do("GET", ls, nil, 200, nil)
+	mine, _, _ := d.n.a.acct.ready()
+	if theirs, _, _ := a.n.a.acct.ready(); len(mine.Entries) != len(theirs.Entries) {
+		t.Fatal("the lists still differ")
+	}
+}
+
+// Two lists that contradict each other: nothing goes through, and the alert ends when
+// they agree.
+func TestForkBlocksEveryRequest(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "fo@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	d := newDevice(t, srv, "D", "linux", true)
+	hold := &withhold{}
+	d.n.a.acct.hc = &http.Client{Transport: hold, Timeout: 10 * time.Second}
+	d.approveOn(srv, a, who)
+	aID, c := a.id(), d.n.a.acct
+	ls := "/api/peer/" + aID + "/api/ls?path="
+	d.do("GET", ls, nil, 200, nil)
+	real, me, _ := c.ready()
+	base, err := account.Verify(real.Account, real.Entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, _, err := base.NewInvite(me, true, time.Hour) // an entry A never saw
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(r *account.Roster) {
+		c.mu.Lock()
+		c.roster = r
+		c.mu.Unlock()
+	}
+	hold.on.Store(true)
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, nil)
+	set(other)
+	p, _ := c.peer(aID)
+	p.mu.Lock()
+	p.sess = nil
+	p.mu.Unlock()
+	for range 3 {
+		d.do("GET", ls, nil, 400, nil)
+	}
+	if s := d.state(); !strings.Contains(s.Alert, "different device list") {
+		t.Fatalf("no alert: %+v", s)
+	}
+	set(real)
+	d.do("GET", ls, nil, 200, nil)
+	if s := d.state(); s.Alert != "" {
+		t.Fatalf("the alert stays: %s", s.Alert)
+	}
+}
+
+// What is said about links and about the recovery code don't replace each other.
+func TestNoticesStaySeparate(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "n@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	sharePhotos(a)
+	b := newDevice(t, srv, "B", "linux", true)
+	b.approveOn(srv, a, who)
+	b.do("POST", "/api/peer/"+a.id()+"/api/shares", map[string]any{"path": "Photos"}, 200, nil)
+	b.do("POST", "/api/app/recovery", nil, 200, nil)
+	a.until("told about the code", func(s appState) bool { return s.Alert != "" })
+	a.do("DELETE", "/api/app/devices/"+b.id(), nil, 200, nil)
+	about := func() (out string) {
+		for _, x := range a.state().Alerts {
+			out += x.About + " "
+		}
+		return out
+	}
+	if got := about(); got != "recovery links " {
+		t.Fatalf("after the removal: %q", got)
+	}
+	a.do("POST", "/api/app/recovery", nil, 200, nil)
+	a.do("POST", "/api/app/recovery/saved", nil, 200, nil)
+	if got := about(); got != "links " {
+		t.Fatalf("after a new code: %q", got)
+	}
+	a.do("DELETE", "/api/app/notice", nil, 200, nil)
+	if got := about(); got != "" {
+		t.Fatalf("after both: %q", got)
 	}
 }

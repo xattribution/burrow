@@ -101,12 +101,11 @@ func (s *appServer) routes() http.Handler {
 		},
 		"POST /api/app/recovery":       s.recovery,
 		"POST /api/app/recovery/saved": s.recoverySaved,
+		"POST /api/app/check":          s.check,
 		"DELETE /api/app/notice": func(w http.ResponseWriter, r *http.Request) { // read; only the one about links can be put away
 			s.c.mu.Lock()
-			if s.c.s.About == "links" {
-				s.c.s.Notice, s.c.s.About = "", ""
-				_ = s.c.save()
-			}
+			s.c.s.LinksNotice = ""
+			_ = s.c.save()
 			s.c.mu.Unlock()
 			s.c.changed()
 			ok(w)
@@ -171,6 +170,8 @@ func errCode(err error) int {
 		return http.StatusServiceUnavailable
 	case errors.Is(err, errPeerGone):
 		return http.StatusNotFound
+	case errors.Is(err, errListChanged):
+		return http.StatusConflict
 	case errors.Is(err, account.ErrManager):
 		return http.StatusForbidden
 	}
@@ -309,28 +310,41 @@ func (s *appServer) file(w http.ResponseWriter, r *http.Request, f string) {
 
 func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	c := s.c
-	roster, me, ready := c.ready()
 	c.mu.Lock()
-	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": c.alert}
-	if c.alert == "" {
-		out["alert"], out["alert_about"] = c.s.Notice, c.s.About
+	roster, me, listed := c.roster, c.me, c.onLocked()
+	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": "", "alert_about": ""}
+	alerts := []map[string]string{}
+	for _, x := range [][2]string{{"list", c.alertLocked()}, {"recovery", c.s.CodeNotice}, {"links", c.s.LinksNotice}} {
+		if x[1] != "" {
+			alerts = append(alerts, map[string]string{"about": x[0], "text": x[1]})
+		}
+	}
+	if out["alerts"] = alerts; len(alerts) > 0 {
+		out["alert"], out["alert_about"] = alerts[0]["text"], alerts[0]["about"]
 	}
 	dev := map[string]any{"name": c.s.Name, "kind": c.kind, "id": ""}
 	if c.me != nil {
 		dev["id"] = c.me.ID()
 	}
 	out["device"] = dev
-	if f := c.signin; f != nil {
-		out["signin"] = map[string]any{"url": f.URL, "user_code": f.UserCode, "error": f.Err}
+	email := c.s.Email
+	f := c.signin
+	if f != nil {
+		out["signin"] = map[string]any{"url": f.URL, "user_code": f.UserCode, "error": f.Err, "declined": f.declined}
 	}
-	out["approve"] = map[string]any{"code": c.digits, "opened": c.digits != "", "error": c.digitsErr, "ask": c.ask}
-	acc := map[string]any{"email": c.s.Email, "provider": c.s.Provider, "plan": c.me2.Plan, "relay": c.me2.Relay, "recovery_saved": c.s.Recovery, "manager": false, "url": ""}
+	if f == nil || c.phase != phaseApprove {
+		f = &signinFlow{}
+	} else {
+		email = f.rd.Email
+	}
+	out["approve"] = map[string]any{"code": f.digits, "opened": f.digits != "", "error": f.note, "ask": f.ask, "waiting": f.waiting}
+	acc := map[string]any{"email": email, "provider": c.s.Provider, "plan": c.me2.Plan, "relay": c.me2.Relay, "recovery_saved": c.s.Recovery, "manager": false, "last_manager": false, "new_code": "", "url": ""}
 	if srv := c.serverLocked(); srv != "" {
 		acc["url"] = srv + "/account"
 	}
 	devices := []map[string]any{}
-	if ready {
-		acc["recovery_exists"] = roster.HasCode()
+	if listed {
+		acc["recovery_exists"], acc["last_manager"], acc["new_code"] = roster.HasCode(), lastManager(roster, me.ID()), c.newCodeLocked()
 		acc["manager"] = roster.Devices[me.ID()].Manager
 		for id, m := range roster.Devices {
 			d := map[string]any{"id": id, "kind": m.Kind, "manager": m.Manager, "this": id == me.ID(), "online": false, "link": "offline", "name": "", "last_seen": 0, "folders": 0}
@@ -503,6 +517,21 @@ func (s *appServer) approval(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, s.c.answer(in.Answer))
 }
 
+// check is the person's word that the devices they were shown after a recovery are all
+// theirs.
+func (s *appServer) check(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Devices []string }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	err := s.c.allMine(in.Devices)
+	if err == nil && s.drive != nil && s.c.driveWanted() {
+		go func() { _ = s.drive.Set(true); s.c.changed() }()
+	}
+	s.reply(w, err)
+}
+
 func (s *appServer) invite(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Hours int }
 	_ = readJSON(r, &in)
@@ -552,7 +581,7 @@ func (s *appServer) recovery(w http.ResponseWriter, r *http.Request) {
 
 func (s *appServer) recoverySaved(w http.ResponseWriter, r *http.Request) {
 	s.c.mu.Lock()
-	s.c.s.Recovery, s.c.s.Notice, s.c.s.About = true, "", ""
+	s.c.s.Recovery, s.c.s.NewCode, s.c.s.CodeNotice = true, false, ""
 	_ = s.c.save()
 	s.c.mu.Unlock()
 	s.c.changed()
@@ -560,10 +589,27 @@ func (s *appServer) recoverySaved(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *appServer) signout(w http.ResponseWriter, r *http.Request) {
-	if s.drive != nil {
-		_ = s.drive.Set(false)
+	var in struct {
+		LastManager bool `json:"last_manager"` // the person knows nobody else can let them back in
 	}
-	if err := s.c.leave(r.Context()); err != nil { // it left either way
+	_ = readJSON(r, &in)
+	err := s.c.mayLeave(in.LastManager)
+	if err == nil {
+		drive := s.drive != nil && s.drive.Status().On
+		if drive {
+			_ = s.drive.Set(false)
+		}
+		if err = s.c.leave(r.Context(), in.LastManager); drive && errors.Is(err, errLastManager) {
+			_ = s.drive.Set(true)
+		}
+	}
+	if errors.Is(err, errLastManager) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = jsonEncode(w, map[string]string{"error": sentence(err), "code": "last_manager"})
+		return
+	}
+	if err != nil { // it left either way
 		writeJSON(w, map[string]any{"ok": true, "note": "This device is signed out, but Burrow Connect couldn't be told. Remove it from the list on another device."})
 		return
 	}
@@ -578,6 +624,10 @@ func (s *appServer) setDrive(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.drive == nil {
 		httpErr(w, 400, "This device can't show a Burrow drive")
+		return
+	}
+	if err := s.c.working(); in.On && err != nil {
+		s.reply(w, err)
 		return
 	}
 	err := s.drive.Set(in.On)
