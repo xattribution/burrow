@@ -212,7 +212,7 @@ func csp(page string) string {
 	form := "'self'"
 	switch page {
 	case "consent.html":
-		form += " http://127.0.0.1:* burrow:" // back to the app that asked
+		form += " http://127.0.0.1:* netspline: burrow:" // back to the app that asked
 	case "account.html":
 		form += " https://checkout.stripe.com https://billing.stripe.com"
 	}

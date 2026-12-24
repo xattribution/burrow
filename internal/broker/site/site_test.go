@@ -109,7 +109,7 @@ func TestConsentCanReturnToTheApp(t *testing.T) {
 		t.Error("the cancel link was blanked")
 	}
 	csp := w.Header().Get("Content-Security-Policy")
-	if !strings.Contains(csp, "http://127.0.0.1:* burrow:") || !strings.Contains(csp, "frame-ancestors 'none'") {
+	if !strings.Contains(csp, "http://127.0.0.1:* netspline: burrow:") || !strings.Contains(csp, "frame-ancestors 'none'") {
 		t.Errorf("csp %q", csp)
 	}
 	if strings.Contains(csp, "unsafe") || w.Header().Get("Cache-Control") != "no-store" {

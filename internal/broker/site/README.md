@@ -52,7 +52,7 @@ Things that are easy to get wrong:
 - **`Consent.Cancel`, `Link.URL` are `template.URL`**, because they can be `burrow://signin?…`, which
   html/template would otherwise blank out. Pass only URLs the server built or checked.
 - **Forms that redirect elsewhere.** Browsers apply `form-action` to the redirect after a POST too.
-  `Render` therefore allows `http://127.0.0.1:*` and `burrow:` on the consent page, and
+  `Render` therefore allows `http://127.0.0.1:*`, `netspline:` and `burrow:` on the consent page, and
   Stripe on the account page. If billing goes elsewhere, change `csp` in `site.go`.
 - **`Email` may be empty**, because Apple can leave it out. The pages say something else instead, and the
   delete form has no confirmation field then.
