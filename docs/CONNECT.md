@@ -118,8 +118,9 @@ For a server a person runs for themselves. On when neither Google nor Apple is s
 | `POST /account/login` | adds a login to an account from Google or Apple, within 10 minutes of signing in. The account and its devices stay the same, also when Google is later turned off |
 
 - Invitations and reset keys work once, for 24 hours, and are stored as hashes. They travel after the `#` of a link or in a form, never in a query.
-- Passwords have at least 10 characters and at most 72 bytes, and are kept as bcrypt hashes, cost 12. At most two are computed at a time and 16 wait.
+- Passwords have at least 10 characters and at most 72 bytes, and are kept as bcrypt hashes, cost 12. At most two are computed at a time and 16 wait, no more than four of these for one address.
 - An unknown username gets the same answer after the same time as a wrong password. Wrong tries are limited per address (10, then 2 a minute) and per username (30, then 6 a minute). One address runs out before a username does. A browser that signed in as this person before has tries of its own, so a flood from many addresses doesn't keep the owner out there.
+- Right passwords count too, because each takes a third of a second of processor time to check: 20 per address, then 10 a minute, together with the wrong ones and with setting a new password. Otherwise anyone with a login could keep everyone else waiting by signing in over and over. If an address has used up its share, a browser that signed in as this person before goes on with a share of the person's own.
 - A new password ends that person's other browser sessions, sign-ins under way, and devices that aren't on the list yet. Devices on the list have their own keys and stay.
 - Deleting the account deletes the login. Without any login the server is at its first launch again, with a new setup key.
 

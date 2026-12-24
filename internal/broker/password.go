@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -206,22 +205,52 @@ func checkPassword(p string) error {
 
 // ---- hashing ----
 
-func (s *Server) hash(ctx context.Context, password string) (string, error) {
-	if !s.hashing.take(ctx) {
-		return "", errBusy
+// hashesPerAddress is how many places in the queue one address can have.
+const hashesPerAddress = 4
+
+// hashFor runs a hash someone asked for. Each one counts against the address, also for
+// the right password, so nobody can fill the queue for everyone else by signing in over
+// and over. If others used up the address, a browser that signed in as l before can use
+// what l has.
+func (s *Server) hashFor(r *http.Request, l *login, run func() error) error {
+	ip := ipBucket(clientIP(r))
+	if !s.hashers.take(ip, hashesPerAddress) {
+		return errBusy
+	}
+	defer s.hashers.drop(ip)
+	if !s.hashLimit.allow(ip) && (s.knownBrowser(r, l) == "" || !s.hashLimit.allow("login "+l.ID)) {
+		return errTries
+	}
+	if !s.hashing.take(r.Context()) { // not given back, or leaving early would make waiting free
+		return errBusy
 	}
 	defer s.hashing.drop()
+	return run()
+}
+
+// hash makes the hash of a new password, for l unless the login is new too.
+func (s *Server) hash(r *http.Request, l *login, password string) (h string, err error) {
+	err = s.hashFor(r, l, func() (err error) { h, err = s.bcrypt(password); return err })
+	return h, err
+}
+
+func (s *Server) bcrypt(password string) (string, error) {
 	b, err := bcrypt.GenerateFromPassword([]byte(password), s.cfg.PasswordCost)
 	return string(b), err
 }
 
-func (s *Server) matches(ctx context.Context, hash, password string) (bool, error) {
-	if !s.hashing.take(ctx) {
-		return false, errBusy
+// matches compares with l's password, or with nobody's if l is nil.
+func (s *Server) matches(r *http.Request, l *login, password string) (ok bool, err error) {
+	hash := s.noLogin
+	if l != nil {
+		hash = l.Hash
 	}
-	defer s.hashing.drop()
-	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password[:min(len(password), passwordMax)]))
-	return err == nil && len(password) <= passwordMax, nil
+	err = s.hashFor(r, l, func() error {
+		right := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password[:min(len(password), passwordMax)])) == nil
+		ok = right && l != nil && len(password) <= passwordMax
+		return nil
+	})
+	return ok, err
 }
 
 // checkLogin says whose username and password these are. It answers an unknown name
@@ -255,16 +284,12 @@ func (s *Server) checkLogin(r *http.Request, name, password string) (*login, err
 		}
 		back = func() { s.passwordLimit.giveBack(ip); s.nameLimit.giveBack(lower) }
 	}
-	hash := s.noLogin
-	if l != nil {
-		hash = l.Hash
-	}
-	ok, err := s.matches(r.Context(), hash, password)
+	ok, err := s.matches(r, l, password)
 	if err != nil {
 		back()
 		return nil, err
 	}
-	if !ok || l == nil {
+	if !ok {
 		return nil, errWrongPassword
 	}
 	back()
@@ -438,7 +463,7 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) error {
 		f := s.asFault(err)
 		return s.renderSetup(w, r, f.Status, site.Setup{DeviceKind: a.Kind, Username: name, Error: f.Msg, Field: "key"})
 	}
-	l, err := s.addLogin(r.Context(), name, r.PostForm.Get("password"), "", use)
+	l, err := s.addLogin(r, name, r.PostForm.Get("password"), "", use)
 	if err != nil {
 		f := s.asFault(err)
 		d := site.Setup{DeviceKind: a.Kind, Username: name, Error: f.Msg, Field: faultField(f)}
@@ -505,7 +530,7 @@ func once(q string, args ...any) func(*sqlTx) error {
 
 // addLogin makes a login. Without an account it gets a new one. use runs with it: if
 // anything fails, a key isn't spent.
-func (s *Server) addLogin(ctx context.Context, name, password, acct string, use func(*sqlTx) error) (*login, error) {
+func (s *Server) addLogin(r *http.Request, name, password, acct string, use func(*sqlTx) error) (*login, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
@@ -517,7 +542,7 @@ func (s *Server) addLogin(ctx context.Context, name, password, acct string, use 
 	} else if l != nil {
 		return nil, errTaken
 	}
-	h, err := s.hash(ctx, password)
+	h, err := s.hash(r, nil, password)
 	if err != nil {
 		return nil, err
 	}
@@ -551,11 +576,11 @@ func (s *Server) addLogin(ctx context.Context, name, password, acct string, use 
 
 // setPassword ends every sign-in made with the old one: browsers, except keep, and
 // devices nobody let onto the list yet. Devices on the list have their own keys and stay.
-func (s *Server) setPassword(ctx context.Context, l *login, password, keep string, use func(*sqlTx) error) error {
+func (s *Server) setPassword(r *http.Request, l *login, password, keep string, use func(*sqlTx) error) error {
 	if err := checkPassword(password); err != nil {
 		return err
 	}
-	h, err := s.hash(ctx, password)
+	h, err := s.hash(r, l, password)
 	if err != nil {
 		return err
 	}
@@ -645,7 +670,7 @@ func (s *Server) resetPost(w http.ResponseWriter, r *http.Request) error {
 	if !r.PostForm.Has("password") {
 		return s.renderReset(w, r, 200, d)
 	}
-	if err := s.setPassword(r.Context(), l, r.PostForm.Get("password"), "", use); err != nil {
+	if err := s.setPassword(r, l, r.PostForm.Get("password"), "", use); err != nil {
 		f := s.asFault(err)
 		d.Error = f.Msg
 		if f.Code == "bad_key" {
@@ -678,7 +703,7 @@ func (s *Server) accountPassword(r *http.Request, ws *webSession) error {
 	if err != nil {
 		return err
 	}
-	return s.setPassword(r.Context(), now, r.PostForm.Get("password"), sha(ws.id), nil)
+	return s.setPassword(r, now, r.PostForm.Get("password"), sha(ws.id), nil)
 }
 
 // accountLogin adds a username and password to an account that came from Google or Apple.
@@ -694,6 +719,6 @@ func (s *Server) accountLogin(r *http.Request, ws *webSession) error {
 	} else if l != nil {
 		return fail(409, "has_login", "This account already has a username.")
 	}
-	_, err := s.addLogin(r.Context(), strings.TrimSpace(r.PostForm.Get("username")), r.PostForm.Get("password"), ws.acct.ID, nil)
+	_, err := s.addLogin(r, strings.TrimSpace(r.PostForm.Get("username")), r.PostForm.Get("password"), ws.acct.ID, nil)
 	return err
 }

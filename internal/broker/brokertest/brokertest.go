@@ -66,6 +66,7 @@ func NewTest(t testing.TB, opts ...func(*broker.Config)) *Server {
 	many.IPRate, many.IPBurst, many.SigninRate, many.SigninBurst = 1e5, 1e5, 1e5, 1e5
 	many.DeviceRate, many.DeviceBurst, many.RelayRate, many.RelayBurst = 1e5, 1e5, 1e5, 1e5
 	many.PasswordRate, many.PasswordBurst, many.NameRate, many.NameBurst = 1e5, 1e5, 1e5, 1e5
+	many.HashRate, many.HashBurst = 1e5, 1e5
 	many.JoinsPerHour, many.RosterPerMinute = 1e6, 1e6
 	cfg := broker.Config{
 		URL: s.URL, Hosts: []string{s.TLSAddr}, LinksDomain: LinksDomain, DBPath: s.DBPath,

@@ -64,6 +64,7 @@ type Limits struct {
 	RelayRate, RelayBurst       float64 // relayed requests per device
 	PasswordRate, PasswordBurst float64 // wrong passwords and keys per address
 	NameRate, NameBurst         float64 // wrong passwords per username, from everywhere
+	HashRate, HashBurst         float64 // passwords per address, right or wrong: each takes a third of a second to check
 	JoinsPerHour                float64 // approval requests per device
 	RosterPerMinute             float64 // device list changes per account
 
@@ -86,6 +87,7 @@ func DefaultLimits() Limits {
 		RelayRate: 100, RelayBurst: 1000,
 		PasswordRate: 1. / 30, PasswordBurst: 10,
 		NameRate: 1. / 10, NameBurst: 30,
+		HashRate: 1. / 6, HashBurst: 20,
 		JoinsPerHour: 20, RosterPerMinute: 30,
 		APIStreams: 64, LinkStreams: 128, AccountStreams: 512,
 		VisitorConns: 64, Conns: 20000, AddressConns: 512,
@@ -199,6 +201,7 @@ func (c *Config) check() (*url.URL, error) {
 		{&c.Limits.RelayRate, &d.RelayRate}, {&c.Limits.RelayBurst, &d.RelayBurst},
 		{&c.Limits.PasswordRate, &d.PasswordRate}, {&c.Limits.PasswordBurst, &d.PasswordBurst},
 		{&c.Limits.NameRate, &d.NameRate}, {&c.Limits.NameBurst, &d.NameBurst},
+		{&c.Limits.HashRate, &d.HashRate}, {&c.Limits.HashBurst, &d.HashBurst},
 		{&c.Limits.JoinsPerHour, &d.JoinsPerHour}, {&c.Limits.RosterPerMinute, &d.RosterPerMinute},
 	} {
 		if *f.v <= 0 {

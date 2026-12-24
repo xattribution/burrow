@@ -45,6 +45,8 @@ type Server struct {
 	ipLimit, signinLimit, deviceLimit, relayLimit *buckets
 	joinLimit, rosterLimit                        *buckets
 	passwordLimit, nameLimit                      *buckets // wrong tries, by address or browser and by username
+	hashLimit                                     *buckets // password hashes, right or wrong, by address
+	hashers                                       counts   // places in hashing, by address
 	hashing                                       *slots   // so guessing can't take all of the processor
 	noLogin                                       string   // a hash to compare when there is no such username, so the answer takes as long
 	visitors                                      counts
@@ -92,6 +94,7 @@ func New(cfg Config) (*Server, error) {
 		rosterLimit:   newBuckets(l.RosterPerMinute/60, l.RosterPerMinute),
 		passwordLimit: newBuckets(l.PasswordRate, l.PasswordBurst),
 		nameLimit:     newBuckets(l.NameRate, l.NameBurst),
+		hashLimit:     newBuckets(l.HashRate, l.HashBurst),
 		hashing:       newSlots(2, 16),
 		meters:        map[string]*meter{}, seen: map[string]int64{}, plans: map[string]string{},
 	}
@@ -102,7 +105,7 @@ func New(cfg Config) (*Server, error) {
 		s.providers[p.ID] = &provider{Provider: p, http: cfg.Client, now: cfg.Now}
 	}
 	if cfg.Passwords {
-		if s.noLogin, err = s.hash(context.Background(), randToken(32)); err != nil {
+		if s.noLogin, err = s.bcrypt(randToken(32)); err != nil {
 			st.db.Close()
 			return nil, err
 		}

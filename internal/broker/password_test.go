@@ -60,6 +60,24 @@ func (b *tab) signIn(name, password string) answer {
 	return b.send("/signin", "/signin/password", "username", name, "password", password)
 }
 
+// signInFrom signs in from another address, on a server that believes X-Forwarded-For.
+func (b *tab) signInFrom(ip, name, password string) answer {
+	b.t.Helper()
+	return b.sendFrom(ip, "/signin", "/signin/password", "username", name, "password", password)
+}
+
+func (b *tab) sendFrom(ip, page, path string, kv ...string) answer {
+	b.t.Helper()
+	v := url.Values{"csrf": {between(b.get(page).page, `name="csrf" value="`, `"`)}}
+	for i := 0; i < len(kv); i += 2 {
+		v.Set(kv[i], kv[i+1])
+	}
+	req, _ := http.NewRequest("POST", b.s.URL+path, strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Forwarded-For", ip)
+	return b.done(b.Do(req))
+}
+
 func (a answer) want(t *testing.T, status int, text string) {
 	t.Helper()
 	if a.status != status || !strings.Contains(a.page+a.to, text) {
@@ -422,36 +440,62 @@ func TestGuessing(t *testing.T) {
 	}
 	s := brokertest.NewTest(t, real)
 	s.AddLogin("ann", annsPassword)
-	from := func(b *tab, ip, name, pw string) answer {
-		v := url.Values{"csrf": {between(b.get("/signin").page, `name="csrf" value="`, `"`)}, "username": {name}, "password": {pw}}
-		req, _ := http.NewRequest("POST", s.URL+"/signin/password", strings.NewReader(v.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-Forwarded-For", ip)
-		return b.done(b.Do(req))
-	}
 	home := newTab(t, s)
 	for range 12 { // the right one costs nothing
-		from(home, "192.0.2.1", "ann", annsPassword).want(t, 303, "/account")
+		home.signInFrom("192.0.2.1", "ann", annsPassword).want(t, 303, "/account")
 	}
 	bad := newTab(t, s)
 	for range 10 {
-		from(bad, "198.51.100.1", "ann", "wrong password").want(t, 400, "isn&#39;t right")
+		bad.signInFrom("198.51.100.1", "ann", "wrong password").want(t, 400, "isn&#39;t right")
 	}
-	from(bad, "198.51.100.1", "ann", annsPassword).want(t, 429, "Too many tries")
+	bad.signInFrom("198.51.100.1", "ann", annsPassword).want(t, 429, "Too many tries")
 	// one address can't keep ann out, wherever she is
-	from(newTab(t, s), "192.0.2.2", "ann", annsPassword).want(t, 303, "/account")
+	newTab(t, s).signInFrom("192.0.2.2", "ann", annsPassword).want(t, 303, "/account")
 	for i := range 3 {
 		for range 10 {
-			from(bad, fmt.Sprint("198.51.100.", 10+i), "Ann", "wrong password")
+			bad.signInFrom(fmt.Sprint("198.51.100.", 10+i), "Ann", "wrong password")
 		}
 	}
 	// a flood from many can, but not in a browser that was hers before
-	from(newTab(t, s), "192.0.2.2", "ann", annsPassword).want(t, 429, "Too many tries")
-	from(home, "198.51.100.1", "ann", annsPassword).want(t, 303, "/account")
+	newTab(t, s).signInFrom("192.0.2.2", "ann", annsPassword).want(t, 429, "Too many tries")
+	home.signInFrom("198.51.100.1", "ann", annsPassword).want(t, 303, "/account")
 	for range 10 { // which isn't a way to guess without end
-		from(home, "192.0.2.1", "ann", "wrong password").want(t, 400, "isn&#39;t right")
+		home.signInFrom("192.0.2.1", "ann", "wrong password").want(t, 400, "isn&#39;t right")
 	}
-	from(home, "192.0.2.1", "ann", annsPassword).want(t, 429, "Too many tries")
+	home.signInFrom("192.0.2.1", "ann", annsPassword).want(t, 429, "Too many tries")
+}
+
+// Each check of a password takes processor time, so also the right one is counted.
+func TestRightPasswordsOverAndOver(t *testing.T) {
+	s := brokertest.NewTest(t, brokertest.Passwords, func(c *broker.Config) {
+		c.Limits.HashRate, c.Limits.HashBurst = 1e-9, broker.DefaultLimits().HashBurst
+		c.Proxies = mustPrefixes(t, "127.0.0.1/32")
+	})
+	s.AddLogin("ann", annsPassword)
+	s.AddLogin("bob", annsPassword)
+	home := newTab(t, s)
+	home.signInFrom("192.0.2.1", "ann", annsPassword).want(t, 303, "/account")
+	const flood = "198.51.100.1"
+	for range 20 { // each in a browser of its own
+		newTab(t, s).signInFrom(flood, "bob", annsPassword).want(t, 303, "/account")
+	}
+	newTab(t, s).signInFrom(flood, "bob", annsPassword).want(t, 429, "Too many tries")
+	newTab(t, s).signInFrom("192.0.2.2", "ann", annsPassword).want(t, 303, "/account")
+	// neither a new login nor a new password is a way around it, and the key still works after
+	key := invite(t, s)
+	newTab(t, s).sendFrom(flood, "/setup", "/setup", "key", key, "username", "cem", "password", annsPassword).want(t, 429, "Too many tries")
+	newTab(t, s).sendFrom("192.0.2.3", "/setup", "/setup", "key", key, "username", "cem", "password", annsPassword).want(t, 303, "/account")
+	key, _, err := broker.ResetPassword(s.DBPath, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newTab(t, s).sendFrom(flood, "/reset", "/reset", "key", key, "password", annsPassword).want(t, 429, "Too many tries")
+	// ann's own browser gets in even at that address, though not without end
+	for range 20 {
+		home.signInFrom(flood, "ann", annsPassword).want(t, 303, "/account")
+	}
+	home.signInFrom(flood, "ann", annsPassword).want(t, 429, "Too many tries")
+	home.signInFrom("192.0.2.1", "ann", annsPassword).want(t, 303, "/account")
 }
 
 func TestGuessingKeys(t *testing.T) {
