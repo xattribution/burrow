@@ -46,7 +46,7 @@ The owner's choice, for now: the consumer edition is **Netspline**. The self-hos
 | Address | For | State |
 |---|---|---|
 | `netspline.com` | the website | owned by the owner, not set up |
-| `connect.netspline.com` | the Connect server | not set up. Builds have no default server until it runs |
+| `connect.netspline.com` | the Connect server | not set up. Desktop builds have no default server until it runs; the Android app already names this one, so signing in there works only with `BURROW_CONNECT_URL` set at build time until then |
 | `<random>.eezg.net` | share links, on a domain of their own | owned by the owner, not set up |
 
 Why not Burrow for the paid product:
@@ -66,7 +66,7 @@ One name in each codebase:
 | `internal/product/product.go` | `Name` and `ID` (the link address and the names of files) |
 | `web/app/index.html` | `<title>` |
 | `desktop/main.go` | `appName`, `appID`, `scheme`. The packages, installers and the `connect` workflow read these |
-| `android/` | the consumer flavor's app name, application ID and link address |
+| `android/app/build.gradle.kts` | the `netspline` line of `editions` (application ID, name, link scheme) and the default server above it; the flavor's own name also appears in `release.yml`, `android/ci/device-tests.sh` and the tests |
 
 `go test ./internal/product` fails when the first three don't agree. A server can be given another name without a build, with `BURROW_CONNECT_NAME`.
 
