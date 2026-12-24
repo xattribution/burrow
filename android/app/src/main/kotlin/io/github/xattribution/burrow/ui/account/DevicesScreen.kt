@@ -78,9 +78,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.AccountDevice
 import io.github.xattribution.burrow.core.AccountState
-import io.github.xattribution.burrow.core.JoinCode
 import io.github.xattribution.burrow.core.PendingJoin
 import io.github.xattribution.burrow.core.Recovery
 import io.github.xattribution.burrow.core.kindName
@@ -154,7 +154,7 @@ fun DevicesScreen(onReview: (PendingJoin) -> Unit, onOpen: (String) -> Unit) {
                 // the notice says so by itself when the code stopped working
                 if (s.manager && s.recovery == Recovery.REPLACE) item { Notice("Your recovery code was used, or the device that made it is gone. Make a new one.", action = "Make one") { recovery = true } }
                 s.notice?.let { item { Notice(it, action = "OK") { g.account.dismissNotice() } } }
-                if (!s.online) item { Notice("No connection to Burrow. Devices on this network still work.") }
+                if (!s.online) item { Notice("No connection to ${BuildConfig.APP_NAME}. Devices on this network still work.") }
                 items(s.joins, key = { "j${it.id}" }) { j ->
                     Notice("A new ${kindName(j.kind)} asks to join", action = "Review") { onReview(j) }
                 }
@@ -402,8 +402,8 @@ fun AddDeviceSheet(email: String, onClose: () -> Unit) {
         val m = made
         when {
             m != null -> {
-                Quiet("Install Burrow on it, then scan this or paste the code. It works for one device until ${formatDate(m.second, ctx)}.")
-                val bmp = remember(m.first) { qrBitmap(JoinCode.link(m.first), 720) }
+                Quiet("Install ${BuildConfig.APP_NAME} on it, then scan this or paste the code. It works for one device until ${formatDate(m.second, ctx)}.")
+                val bmp = remember(m.first) { qrBitmap(g.account.joinLink(m.first), 720) }
                 Box(Modifier.background(Color.White, MaterialTheme.shapes.large).padding(12.dp)) { Image(bmp.asImageBitmap(), "QR code that adds a device", Modifier.size(232.dp)) }
                 // breaks between groups, never inside one; Copy hands out the code itself
                 Text(m.first.replace("-", "-\u200b").replace("@", "\u200b@"), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), textAlign = TextAlign.Center)

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Share
 import io.github.xattribution.burrow.core.ShareInput
 import io.github.xattribution.burrow.core.quickDir
@@ -115,7 +116,7 @@ fun sharedOf(i: Intent): Shared {
 }
 
 /**
- * "Burrow" in other apps' share menus: a small popup over the app you were in.
+ * The app in other apps' share menus: a small popup over the app you were in.
  * It turns what you shared into a QR code anyone nearby can scan, through a short-lived
  * link on Burrow that keeps working after the popup closes, or saves it to a folder.
  * A web link's QR code is the link itself.
@@ -176,14 +177,14 @@ class ShareActivity : ComponentActivity() {
             }
             graph.connectUrl.isNotEmpty() -> {
                 Text("Sign in first", style = MaterialTheme.typography.titleLarge)
-                Text("Open Burrow and sign in, then share again.")
+                Text("Open ${BuildConfig.APP_NAME} and sign in, then share again.")
             }
             else -> {
                 Text("Pair Burrow first", style = MaterialTheme.typography.titleLarge)
                 Text("Open the Burrow app and scan the code from Burrow's Settings.")
             }
         }
-        Button(onClick = { startActivity(Intent(this, MainActivity::class.java)); finish() }, modifier = Modifier.fillMaxWidth()) { Text("Open Burrow") }
+        Button(onClick = { startActivity(Intent(this, MainActivity::class.java)); finish() }, modifier = Modifier.fillMaxWidth()) { Text("Open ${BuildConfig.APP_NAME}") }
     }
 
     @Composable
@@ -379,14 +380,14 @@ class ShareActivity : ComponentActivity() {
             else -> "text"
         }
         BurrowFolderPicker(
-            title = if (graph.device.current != null) "Save $what to Burrow" else "Save $what", needWrite = true, confirm = "Save here",
+            title = if (graph.places.onlyHome) "Save $what to Burrow" else "Save $what", needWrite = true, confirm = "Save here",
             onCancel = onCancel,
             onPick = { place, dir ->
                 staging = true
                 scope.launch {
                     val msg = try {
                         queue(shared, dir, place)
-                        "Sending to ${dir.ifEmpty { "Burrow" }}"
+                        "Sending to ${dir.ifEmpty { graph.places.nameOf(place) }}"
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         "Couldn't save it: ${friendly(e)}"

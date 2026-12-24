@@ -6,12 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.theme.BurrowTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    /** A burrow://pair or burrow://join link this activity was opened with (from a QR scanned in another app). */
+    /** A pairing link (burrow://pair, from any Burrow) or a join link of this edition this activity was opened with (from a QR scanned in another app). */
     private val pairLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,12 +31,15 @@ class MainActivity : ComponentActivity() {
         linkOf(intent)?.let { pairLink.value = it }
     }
 
-    private fun linkOf(i: Intent?) = i?.data?.takeIf { it.scheme == "burrow" }?.let {
-        when (it.host) {
-            "pair", "join" -> it.toString()
-            "signin" -> {
+    private fun linkOf(i: Intent?): String? {
+        val u = i?.data ?: return null
+        val accounts = u.scheme == BuildConfig.SCHEME && graph.connectUrl.isNotEmpty()
+        return when {
+            u.scheme == "burrow" && u.host == "pair" -> u.toString()
+            accounts && u.host == "join" -> u.toString()
+            accounts && u.host == "signin" -> {
                 // checked against the sign-in under way; anything else that opens this address is ignored
-                graph.scope.launch { graph.account.finishSignin(it.toString()) }
+                graph.scope.launch { graph.account.finishSignin(u.toString()) }
                 null
             }
             else -> null

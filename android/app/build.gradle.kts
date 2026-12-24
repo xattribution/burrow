@@ -10,10 +10,26 @@ plugins {
 val versionTag = System.getenv("BURROW_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.1.0-dev"
 val versionParts = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(versionTag)?.destructured?.toList()?.map { it.toInt() } ?: listOf(0, 1, 0)
 
-// The Burrow Connect server this build signs in to, like https://connect.example.com.
-// Empty: no sign-in is offered, only pairing with one's own Burrow.
-val connectUrl = providers.environmentVariable("BURROW_CONNECT_URL").getOrElse("").trim().trimEnd('/')
-require(connectUrl.isEmpty() || Regex("https?://[A-Za-z0-9.:-]+").matches(connectUrl)) { "BURROW_CONNECT_URL must look like https://connect.example.com" }
+/**
+ * The app comes in two editions, which install side by side:
+ * - burrow: for people with a self-hosted Burrow. Pairs with it, has no accounts, and
+ *   updates itself from this project's GitHub releases.
+ * - netspline: the consumer edition. Accounts through a Connect server, pairs with a
+ *   self-hosted Burrow too, and never updates itself: those releases are of the other app.
+ * Everything that names the consumer edition on Android is in the line of `editions` below;
+ * the flavor's own name only shows up in task and file names. After a store upload the id
+ * can't change, and links made with the old scheme stop opening the app.
+ */
+class Edition(val id: String, val appName: String, val scheme: String, val connectUrl: String, val selfUpdate: Boolean)
+
+// The Connect server the consumer edition signs in to; BURROW_CONNECT_URL names another.
+val connectUrl = providers.environmentVariable("BURROW_CONNECT_URL").getOrElse("").trim().trimEnd('/').ifEmpty { "https://connect.netspline.com" }
+require(Regex("https?://[A-Za-z0-9.:-]+").matches(connectUrl)) { "BURROW_CONNECT_URL must look like https://connect.example.com" }
+
+val editions = mapOf(
+    "burrow" to Edition("io.github.xattribution.burrow", "Burrow", "burrow", connectUrl = "", selfUpdate = true),
+    "netspline" to Edition("com.netspline.app", "Netspline", "netspline", connectUrl, selfUpdate = false),
+)
 
 android {
     namespace = "io.github.xattribution.burrow"
@@ -22,14 +38,28 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.xattribution.burrow"
         minSdk = 29
         targetSdk = 36
         versionName = versionTag
         versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
-        buildConfigField("String", "CONNECT_URL", "\"$connectUrl\"")
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        editions.forEach { (flavor, e) ->
+            create(flavor) {
+                isDefault = flavor == "burrow"
+                dimension = "edition"
+                applicationId = e.id
+                manifestPlaceholders += mapOf("appName" to e.appName, "scheme" to e.scheme)
+                buildConfigField("String", "APP_NAME", "\"${e.appName}\"")
+                buildConfigField("String", "SCHEME", "\"${e.scheme}\"")
+                buildConfigField("String", "CONNECT_URL", "\"${e.connectUrl}\"")
+                buildConfigField("boolean", "SELF_UPDATE", "${e.selfUpdate}")
+            }
+        }
     }
 
     signingConfigs {
@@ -105,6 +135,9 @@ androidComponents {
 kotlin {
     jvmToolchain(21)
 }
+
+// both editions' tests build and run the same Go programs, and need a lot of memory: one after the other
+tasks.matching { it.name == "testNetsplineDebugUnitTest" }.configureEach { mustRunAfter("testBurrowDebugUnitTest") }
 
 dependencies {
     implementation(project(":shared"))

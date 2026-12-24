@@ -86,7 +86,7 @@ class AccountUiTest {
 
     private fun shot(name: String) {
         compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/account-$name.png")
+        captureScreenRoboImage("$SHOTS/account-$name.png")
     }
 
     /** The same screen at the sizes and in the colors people have. */
@@ -311,7 +311,7 @@ class AccountUiTest {
         tab("Settings")
         waitFor("bo@example.test")
         compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("Sign out of Burrow?")
+        waitFor("Sign out of ${BuildConfig.APP_NAME}?")
         waitFor("approve it on another device")
         compose.onAllNodesWithText("Sign out").onLast().performClick()
         waitFor("Files go straight from device to device")
@@ -326,7 +326,7 @@ class AccountUiTest {
             override fun write(name: String, data: ByteArray?) {}
         },
         io.github.xattribution.burrow.core.OkHttpConnect(), world.url, kind, name, "Test", "1.0",
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default), BuildConfig.SCHEME,
     ).also { c ->
         c.setActive(true)
         runBlocking { assertTrue(c.finishSignin(world.signIn(c.startSignin(null), email))) }
@@ -467,7 +467,7 @@ class AccountUiTest {
         waitFor("Make a recovery code")
         compose.onNodeWithText("Sign out anyway").performClick()
         waitFor("Files go straight from device to device")
-        gone("Sign out of Burrow?")
+        gone("Sign out of ${BuildConfig.APP_NAME}?")
     }
 
     /** An error on the way keeps the digits field: the entry may have arrived, and trying again finds out. */
@@ -534,7 +534,7 @@ class AccountUiTest {
         launch()
         waitFor("Files go straight from device to device")
         // a page that opens the sign-in address does nothing
-        open("burrow://signin?code=abc&state=def")
+        open("${BuildConfig.SCHEME}://signin?code=abc&state=def")
         compose.waitForIdle()
         assertEquals(AccountPhase.WELCOME, app.graph.account.state.value.phase)
 
@@ -545,7 +545,7 @@ class AccountUiTest {
         waitFor("isn't complete or has a typo")
         shots("code")
         // a join link opened from another app waits for a tap
-        open("burrow://join?code=" + Uri.encode(code))
+        open("${BuildConfig.SCHEME}://join?code=" + Uri.encode(code))
         waitFor(code.take(12))
         assertEquals(AccountPhase.WELCOME, app.graph.account.state.value.phase)
         compose.onNodeWithText("Continue").performClick()

@@ -110,6 +110,7 @@ import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.common.kindIcon
 import io.github.xattribution.burrow.ui.links.LinkRow
 import io.github.xattribution.burrow.ui.links.NewLinkSheet
+import io.github.xattribution.burrow.work.SAVED_IN
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -201,7 +202,7 @@ fun DetailPane(
                         if (d.canShare && home) Button(onClick = { sharing = true }) { Icon(Icons.Outlined.Link, null); Text("Share link", Modifier.padding(start = 8.dp)) }
                         if (fs !is PhoneFs) OutlinedButton(onClick = {
                             ctx.graph.transfers.download(path, d.entry.size, place)
-                            scope.launch { snack.showSnackbar("Saving to Downloads/Burrow") }
+                            scope.launch { snack.showSnackbar("Saving to $SAVED_IN") }
                         }) { Icon(Icons.Outlined.FileDownload, null); Text("Save to phone", Modifier.padding(start = 8.dp)) }
                         if (!d.entry.dir) OutlinedButton(onClick = {
                             runCatching { sendFiles(ctx, place, listOf(d.entry)) }.onFailure { scope.launch { snack.showSnackbar(friendly(it)) } }
@@ -254,7 +255,7 @@ fun DetailPane(
                             onRenamed(fs.move(path, (if (dir.isEmpty()) "" else "$dir/") + name))
                         } else {
                             ctx.graph.transfers.copy(place, i.entry, dst, dir, move)
-                            snack.showSnackbar((if (move) "Moving " else "Copying ") + "$name to ${ctx.graph.places.get(dst)?.name ?: "Burrow"}")
+                            snack.showSnackbar((if (move) "Moving " else "Copying ") + "$name to ${ctx.graph.places.nameOf(dst)}")
                         }
                     } catch (e: Exception) {
                         snack.showSnackbar(friendly(e))

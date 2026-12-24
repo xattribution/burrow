@@ -188,7 +188,7 @@ internal object Hello {
      */
     fun finish(keys: DeviceKeys, hs: Handshake, reply: ByteArray): Session {
         val rh = 1 + Wire.ID + Wire.NONCE + Wire.CT + Wire.X + 8
-        if (reply.size <= rh || reply[0] != Wire.VERSION) throw ChannelException("Burrow sent a reply the app doesn't understand.")
+        if (reply.size <= rh || reply[0] != Wire.VERSION) throw ChannelException("The other device sent a reply this app doesn't understand.")
         val ct = reply.copyOfRange(1 + Wire.ID + Wire.NONCE, 1 + Wire.ID + Wire.NONCE + Wire.CT)
         val sx = reply.copyOfRange(rh - 8 - Wire.X, rh - 8)
         val ss = hs.offer.finish(ct, sx)
@@ -197,7 +197,7 @@ internal object Hello {
         val payload = try {
             Crypto.aesGcm(hkdfExpand(prk, "burrow-v1 hello payload")).open(ByteArray(12), reply.copyOfRange(rh, reply.size), th)
         } catch (e: ChannelException) {
-            throw ChannelException("This server couldn't prove it is your Burrow.")
+            throw ChannelException("The device that answered couldn't prove it is the right one.")
         }
         var exp = 0L
         for (i in rh - 8 until rh) exp = (exp shl 8) or (reply[i].toLong() and 0xff)

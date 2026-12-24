@@ -113,7 +113,7 @@ class AccountInteropTest {
         val stream = me.authorization("POST", "a.test", "/r/x/api/d", null)
         assertEquals(me.id, ok(Msg("auth", public = me.public, url = "http://a.test/r/x/api/d", kind = "POST", manager = true, text = stream)).text)
 
-        val j = JoinCode.parse("burrow://join?code=" + percentEncode(Codes.encode("BJ", ByteArray(32)) + "@$ACCT#connect.example.org"))
+        val j = JoinCode.parse("netspline://join?code=" + percentEncode(Codes.encode("BJ", ByteArray(32)) + "@$ACCT#connect.example.org"))
         assertEquals(ACCT, j.account)
         assertEquals("https://connect.example.org", j.server)
         assertEquals("https://a.test", serverUrl("a.test:443"))

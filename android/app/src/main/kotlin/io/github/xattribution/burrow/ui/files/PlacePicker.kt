@@ -81,7 +81,7 @@ fun PlaceTargetPicker(
     }
     val listing = (state as? Load.Ready)?.value
     val usable = (path.isNotEmpty() || !fs.isBurrow) && listing?.canWrite == true
-    val placeName = places.firstOrNull { it.id == place }?.name ?: "Burrow"
+    val placeName = g.places.nameOf(place)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = path.isNotEmpty()) { path = path.substringBeforeLast('/', "") }
         Scaffold(

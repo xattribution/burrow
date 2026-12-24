@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What only the consumer edition has: the links of its accounts -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name="io.github.xattribution.burrow.ui.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${scheme}" android:host="join" />
+                <!-- where the browser comes back to after signing in. Any page can open this,
+                     so it counts only while a sign-in is under way, with the state made for it -->
+                <data android:scheme="${scheme}" android:host="signin" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

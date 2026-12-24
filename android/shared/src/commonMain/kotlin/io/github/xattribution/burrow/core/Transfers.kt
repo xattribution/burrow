@@ -13,7 +13,7 @@ import okio.buffer
 data class Stamp(val size: Long, val mtime: Long)
 
 /** The server refused to replace a file because it changed since it was last seen. */
-class UploadConflictException(val conflict: Conflict) : Exception("It changed on Burrow in the meantime.")
+class UploadConflictException(val conflict: Conflict) : Exception("It changed on the other device in the meantime.")
 
 /**
  * Resumable uploads: 8 MB chunks, each sent whole or not at all, a SHA-256 of

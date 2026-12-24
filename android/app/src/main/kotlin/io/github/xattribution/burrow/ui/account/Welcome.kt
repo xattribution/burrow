@@ -84,10 +84,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.R
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.core.Codes
+import io.github.xattribution.burrow.core.JoinCode
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.pair.AppMark
@@ -105,7 +107,7 @@ private enum class Step { START, SCAN, CODE, SERVER }
  */
 @Composable
 fun WelcomeScreen(
-    /** A burrow://pair or burrow://join link another app opened Burrow with. */
+    /** A pairing or join link another app opened this one with. */
     link: String?,
     onLinkUsed: () -> Unit,
     /** Set when this is opened from Settings of a phone already in use. */
@@ -115,8 +117,7 @@ fun WelcomeScreen(
     val g = ctx.graph
     val scope = rememberCoroutineScope()
     val s by g.account.state.collectAsState()
-    val offersSignin = g.connectUrl.isNotEmpty()
-    var step by rememberSaveable { mutableStateOf(if (offersSignin) Step.START else Step.CODE) }
+    var step by rememberSaveable { mutableStateOf(Step.START) }
     var pairLink by rememberSaveable { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
     // a recovery code typed before signing in: used right after. Never written anywhere
@@ -159,7 +160,7 @@ fun WelcomeScreen(
 
     LaunchedEffect(link) {
         if (link != null) {
-            if (link.startsWith("burrow://join")) {
+            if (JoinCode.isLink(link)) {
                 // opened by another app: it is shown first and joins only when asked to
                 code = link
                 step = Step.CODE
@@ -176,7 +177,7 @@ fun WelcomeScreen(
     }
     // which ways in this server offers; until it answers, both are shown
     val providers by produceState<List<String>?>(null) {
-        while (offersSignin && value == null) {
+        while (value == null) {
             try {
                 value = g.account.config().providers
             } catch (e: Exception) {
@@ -195,12 +196,12 @@ fun WelcomeScreen(
     val signIn: (String?) -> Unit = { provider -> run { openPage(ctx, g.account.startSignin(provider)) } }
 
     if (step == Step.SERVER && s.phase != AccountPhase.CHECK) {
-        val back = { step = if (offersSignin) Step.START else Step.CODE; pairLink = null }
+        val back = { step = Step.START; pairLink = null }
         BackHandler { back() }
         PairScreen(initialLink = pairLink, onLinkUsed = { pairLink = null }, onBack = back)
         return
     }
-    BackHandler(enabled = step != Step.START && offersSignin) { error = null; step = Step.START }
+    BackHandler(enabled = step != Step.START) { error = null; step = Step.START }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             when {
@@ -208,7 +209,7 @@ fun WelcomeScreen(
                 step == Step.SCAN -> Page(onBack = { step = Step.START }) {
                     Heading("Scan the code on your other device")
                     QrScanner(
-                        onCode = { step = Step.START; use(it) }, accepts = { it.startsWith("burrow://pair?") || it.startsWith("burrow://join?") },
+                        onCode = { step = Step.START; use(it) }, accepts = { it.startsWith("burrow://pair?") || JoinCode.isLink(it) },
                         modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
                     )
                     Quiet("It's under Add a device.")
@@ -216,7 +217,7 @@ fun WelcomeScreen(
                 }
                 step == Step.CODE -> CodeStep(
                     code, { code = it; error = null }, busy = working, error = error, onScan = scan,
-                    onBack = if (offersSignin) ({ error = null; step = Step.START }) else onClose,
+                    onBack = { error = null; step = Step.START },
                 ) { use(code) }
                 s.phase == AccountPhase.APPROVE -> Approve(s, error, working, onCode = { code = ""; error = null; step = Step.CODE }, onScan = scan, run = ::run)
                 s.busy || s.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -388,7 +389,7 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
             }
             else -> {
                 Heading("Let this phone in from another device")
-                Quiet("Open Burrow on a computer or phone that is already signed in. It asks about this phone.")
+                Quiet("Open ${BuildConfig.APP_NAME} on a computer or phone that is already signed in. It asks about this phone.")
                 if (s.email.isNotEmpty()) Text(s.email, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 if (problem == null || working) CircularProgressIndicator(Modifier.padding(vertical = 24.dp))
                 Problem(problem)

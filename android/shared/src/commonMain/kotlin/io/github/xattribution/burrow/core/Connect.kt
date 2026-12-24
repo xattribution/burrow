@@ -27,7 +27,7 @@ class ConnectReply(val status: Int, val body: ByteArray)
 /** The Connect server said no: [code] is its machine word, [message] a sentence for the person. */
 class ConnectException(val status: Int, val code: String, message: String) : AccountException(message)
 
-class ConnectDownException(cause: Throwable? = null) : Exception("Can't reach Burrow. Check the internet connection.", cause)
+class ConnectDownException(cause: Throwable? = null) : Exception("Can't connect. Check the internet connection.", cause)
 
 /** Trouble on the way or a server that is busy: worth another try, and no answer to anything. */
 fun transient(e: Exception) = e is ConnectDownException || e is ConnectException && (e.status == 429 || e.status >= 500)
@@ -112,13 +112,13 @@ class ConnectApi(val server: String, private val http: ConnectHttp) {
 
     private fun errorOf(r: ConnectReply): ConnectException {
         val e = runCatching { json.decodeFromString(ConnectError.serializer(), r.body.decodeToString()) }.getOrDefault(ConnectError())
-        return ConnectException(r.status, e.code, e.error.ifBlank { "Burrow Connect answered with error ${r.status}." + if (r.status >= 500) " Try again in a moment." else "" })
+        return ConnectException(r.status, e.code, e.error.ifBlank { "The Connect server answered with error ${r.status}." + if (r.status >= 500) " Try again in a moment." else "" })
     }
 
     private fun <T> read(b: ByteArray, s: KSerializer<T>): T = try {
         json.decodeFromString(s, b.decodeToString())
     } catch (e: IllegalArgumentException) {
-        throw ConnectException(200, "unreadable", "Burrow Connect sent something this app doesn't understand. Update the app.")
+        throw ConnectException(200, "unreadable", "The Connect server sent something this app doesn't understand. Update the app.")
     }
 
     private fun obj(f: JsonObjectBuilder.() -> Unit): String = buildJsonObject(f).toString()
@@ -191,15 +191,11 @@ class ConnectApi(val server: String, private val http: ConnectHttp) {
     fun relayHeaders(me: Identity, url: String): Map<String, String> =
         mapOf("Authorization" to me.authorization("POST", host, url.removePrefix(server), null))
 
-    /** The page the browser signs in on. [provider] skips the page that asks which one. */
-    fun signinUrl(me: String, verifier: String, state: String, kind: String, provider: String?): String {
+    /** The page the browser signs in on. [provider] skips the page that asks which one; [redirect] is the app's own link it ends at. */
+    fun signinUrl(me: String, verifier: String, state: String, kind: String, provider: String?, redirect: String): String {
         val challenge = b64url.encode(Crypto.sha256(verifier.encodeToByteArray())).trimEnd('=')
-        val q = listOf("device" to me, "challenge" to challenge, "redirect" to REDIRECT, "state" to state, "kind" to kind)
+        val q = listOf("device" to me, "challenge" to challenge, "redirect" to redirect, "state" to state, "kind" to kind)
         return "$server/signin" + (provider?.let { "/$it" } ?: "") + "?" + q.joinToString("&") { (k, v) -> "$k=${percentEncode(v)}" }
-    }
-
-    companion object {
-        const val REDIRECT = "burrow://signin"
     }
 }
 

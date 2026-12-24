@@ -39,7 +39,7 @@ import java.io.File
 /**
  * The real app against a real Burrow server, at the window sizes it must handle:
  * a phone, a foldable's narrow cover screen, a foldable opened up, and a tablet.
- * Screenshots land in app/build/outputs/roborazzi.
+ * Screenshots land in app/build/outputs/roborazzi, a folder per edition.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -69,7 +69,7 @@ class UiTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    private fun shot(name: String) = compose.onRoot().captureRoboImage("$SHOTS/$name.png")
 
     private var step = 0
 
@@ -232,7 +232,7 @@ class UiTest {
         app.allFiles = false
         try {
             compose.onNodeWithContentDescription("Show another place beside").performClick()
-            waitFor("Burrow needs access to all files")
+            waitFor("${BuildConfig.APP_NAME} needs access to all files")
             shot("unfolded-phone-access")
 
             // the switch turned on in Android's settings, then back in the app

@@ -63,12 +63,16 @@ class ConnectWorld : AutoCloseable {
         val b = browser()
         val u = signinUrl.toHttpUrl().newBuilder().encodedPath("/signin/dev").setQueryParameter("as", email).build()
         val consent = b.newCall(Request.Builder().url(u).build()).execute().use { check(it.code == 303) { "sign-in: ${it.code} ${it.body.string()}" }; url + it.header("Location") }
-        val page = b.newCall(Request.Builder().url(consent).build()).execute().use { it.body.string() }
+        val (page, csp) = b.newCall(Request.Builder().url(consent).build()).execute().use { it.body.string() to it.header("Content-Security-Policy").orEmpty() }
         val csrf = Regex("name=\"csrf\" value=\"([^\"]+)\"").find(page)!!.groupValues[1]
         val action = Regex("<form method=\"post\" action=\"([^\"]+)\"").find(page)!!.groupValues[1].replace("&amp;", "&")
         return b.newCall(Request.Builder().url(url + action).post(FormBody.Builder().add("csrf", csrf).build()).build()).execute().use {
             check(it.code == 303) { "consent: ${it.code} ${it.body.string()}" }
-            it.header("Location")!!
+            // a browser holds a form to the page's form-action, also where its answer redirects to
+            val back = it.header("Location")!!
+            val allowed = csp.substringAfter("form-action ", "").substringBefore(';').split(' ')
+            check(allowed.any { if (it.endsWith(":*")) back.startsWith(it.dropLast(1)) else back.substringBefore("//") == it }) { "a browser wouldn't go back to $back, only to $allowed" }
+            back
         }
     }
 

@@ -99,7 +99,7 @@ class SyncEngine(
         val root = pair.remote
         var base = q.baseOf(pair.id).executeAsList().associate { it.path to Base(it.dir != 0L, Stamp(it.l_size, it.l_mtime), Stamp(it.r_size, it.r_mtime), it.hash) }
 
-        progress(SyncProgress("Checking Burrow", 0, 0, 0, 0, ""))
+        progress(SyncProgress("Checking the other device", 0, 0, 0, 0, ""))
         // List Burrow's side only when something changed there since last time
         // (or every few hours, in case a change slipped past the change log).
         val fresh = now() - pair.last_full > 6 * 3600 || pair.cursor == 0L ||
@@ -119,7 +119,7 @@ class SyncEngine(
                 // that was there and is gone is never read as "everything was
                 // deleted": a backup puts it all back, the other modes stop.
                 if (mode == SyncMode.DOWNLOAD || (mode == SyncMode.TWO_WAY && base.isNotEmpty()))
-                    throw ApiException(404, "The folder $root isn't on Burrow any more. Nothing on the phone was changed.")
+                    throw ApiException(404, "The folder $root isn't on the other device any more. Nothing on the phone was changed.")
                 api.mkdir(root, parents = true)
                 api.syncList(root)
             }
@@ -281,11 +281,11 @@ class SyncEngine(
                             q.dropBaseTree(pair.id, p, likeEscape(p) + "/%")
                         } else {
                             val r = api.deleteIfUnchanged("$root/$p", a.expect.size, a.expect.mtime)
-                            if (!r.ok && r.code == 409) throw IllegalStateException("changed on Burrow in the meantime; next time")
+                            if (!r.ok && r.code == 409) throw IllegalStateException("changed on the other device in the meantime; next time")
                             if (!r.ok && r.code != 404) throw IllegalStateException(r.error)
                             q.dropBase(pair.id, p)
                         }
-                        log("deleted on Burrow", p)
+                        log("deleted on the other device", p)
                         rep = rep.copy(deletedRemote = rep.deletedRemote + 1)
                     }
                     is DelLocal -> {
@@ -298,7 +298,7 @@ class SyncEngine(
                     }
                 }
             } catch (e: UploadConflictException) {
-                errors += "$p: changed on Burrow in the meantime; it will be sorted out next time"
+                errors += "$p: changed on the other device in the meantime; it will be sorted out next time"
             } catch (e: UnreachableException) {
                 throw e
             } catch (e: ChannelException) {

@@ -356,12 +356,12 @@ go test ./...
 BURROW_DATA=./testdata BURROW_STATE=./state BURROW_DROP=./drop go run .   # then https://localhost:47823
 ```
 
-The phone app is in `android/`: a Kotlin Multiplatform core (`shared`: the encrypted channel, API client and sync engine) and the Jetpack Compose app (`app`). Its tests start the Go server and talk to it for real.
+The phone app is in `android/`: a Kotlin Multiplatform core (`shared`: the encrypted channel, API client and sync engine) and the Jetpack Compose app (`app`). Its tests start the Go server and talk to it for real. It builds in two editions: `burrow` for a self-hosted Burrow, and `netspline`, the consumer edition with accounts (`:app:assembleNetsplineDebug`); `android/app/build.gradle.kts` says how they differ.
 
 ```bash
 cd android
-./gradlew :shared:jvmTest :app:testDebugUnitTest   # protocol, sync and UI tests, with screenshots
-./gradlew :app:assembleDebug                       # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :shared:jvmTest :app:testBurrowDebugUnitTest   # protocol, sync and UI tests, with screenshots
+./gradlew :app:assembleBurrowDebug                       # app/build/outputs/apk/burrow/debug/app-burrow-debug.apk
 ```
 
 Reach from anywhere needs Rust. The tests that use it are skipped without these builds:

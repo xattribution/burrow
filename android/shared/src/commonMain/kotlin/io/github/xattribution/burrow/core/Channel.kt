@@ -121,9 +121,9 @@ class BurrowChannel(
             when (r.code) {
                 200 -> bytes
                 401 -> throw NotPairedException("This phone was removed from Burrow. Pair it again.")
-                403 -> throw AccountDisabledException(errorText(bytes, "Your Burrow account is turned off."))
+                403 -> throw AccountDisabledException(errorText(bytes, "Your user account there is turned off."))
                 429 -> throw ChannelException("Too many attempts. Try again in 15 minutes.")
-                else -> throw ChannelException(errorText(bytes, "Burrow answered ${r.code}."))
+                else -> throw ChannelException(errorText(bytes, "The other device answered with error ${r.code}."))
             }
         }
         val s = Hello.finish(keys, hs, reply)
@@ -247,7 +247,7 @@ class BurrowChannel(
                 200 -> {
                     if (resp.body.readByte() != Wire.VERSION) {
                         resp.close()
-                        throw ChannelException("Burrow sent a reply the app doesn't understand.")
+                        throw ChannelException("The other device sent a reply this app doesn't understand.")
                     }
                     val s2c = hkdfExpand(s.key, concat("burrow-v1 s2c ".encodeToByteArray(), msgBytes(n)))
                     val reader = SegmentReader(resp.body, s2c, head).buffer()
@@ -269,8 +269,8 @@ class BurrowChannel(
                     }
                     throw NotPairedException("This phone was removed from Burrow. Pair it again.")
                 }
-                403 -> throw AccountDisabledException(resp.use { errorText(it.body.readByteArray(), "Your Burrow account is turned off.") })
-                else -> throw ChannelException(resp.use { errorText(it.body.readByteArray(), "Burrow answered ${it.code}.") })
+                403 -> throw AccountDisabledException(resp.use { errorText(it.body.readByteArray(), "Your user account there is turned off.") })
+                else -> throw ChannelException(resp.use { errorText(it.body.readByteArray(), "The other device answered with error ${it.code}.") })
             }
         }
     }

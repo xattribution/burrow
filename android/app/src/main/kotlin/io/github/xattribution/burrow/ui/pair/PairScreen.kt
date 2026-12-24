@@ -56,6 +56,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.R
 import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.graph
@@ -81,7 +82,7 @@ fun PairScreen(initialLink: String?, onLinkUsed: () -> Unit, onBack: (() -> Unit
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) scanning = true else error = "Burrow needs the camera to scan the code. You can paste the pairing link instead."
+        if (ok) scanning = true else error = "${BuildConfig.APP_NAME} needs the camera to scan the code. You can paste the pairing link instead."
     }
     val parsed = remember(link) { link?.let { runCatching { PairingLink.parse(it) } } }
 

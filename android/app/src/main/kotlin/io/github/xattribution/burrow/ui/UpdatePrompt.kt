@@ -25,7 +25,8 @@ import io.github.xattribution.burrow.work.AppUpdates
 import kotlinx.coroutines.launch
 
 /**
- * Looks for a newer phone app when Burrow opens (every few hours at most) and offers
+ * Only in the edition that updates itself from Burrow's GitHub releases
+ * (BuildConfig.SELF_UPDATE). Looks for a newer phone app when it opens (every few hours at most) and offers
  * to install it. With [force] it checks now and says so when there is nothing new.
  */
 @Composable

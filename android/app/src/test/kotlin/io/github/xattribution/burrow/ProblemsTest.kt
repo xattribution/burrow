@@ -29,7 +29,7 @@ class ProblemsTest {
             Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), boom)
             assertEquals("Android still gets the crash", boom, handedOn)
             val report = dir.listFiles()!!.single { it.name.endsWith("_crash.txt") }.readText()
-            assertTrue(report, report.contains("IllegalStateException: boom") && report.contains("Burrow "))
+            assertTrue(report, report.contains("IllegalStateException: boom") && report.contains(BuildConfig.APP_NAME + " "))
             assertTrue(prefs.getBoolean("crashed", false))
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(before)

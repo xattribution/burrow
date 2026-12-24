@@ -163,6 +163,9 @@ class Places(
     /** The Burrows that can hold links, folder syncs and files sent to them: this phone's own and the account's devices. */
     val burrows: List<Place> get() = _list.value.filter { it is Place.Home || it is Place.Device }
 
+    /** The paired Burrow is the only place for those, so a screen can call it that before one is chosen. */
+    val onlyHome: Boolean get() = device.current != null && _list.value.none { it is Place.Device }
+
     /** How to talk to one of [burrows], or another paired one. */
     fun conn(id: String): BurrowConn? = when (val p = get(id)) {
         is Place.Home -> home
@@ -187,6 +190,9 @@ class Places(
     }
 
     fun get(id: String): Place? = _list.value.firstOrNull { it.id == id }
+
+    /** What to call [id] in a sentence, also when it has gone from the list. */
+    fun nameOf(id: String): String = get(id)?.name ?: if (id == Place.HOME) "Burrow" else "a device that is gone"
 
     /** The way to browse [id]; this phone's Burrow when it's gone. */
     fun fs(id: String): PlaceFs = synchronized(fs) {

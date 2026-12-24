@@ -48,7 +48,7 @@ class RemoteFileProvider : ContentProvider() {
     override fun getType(uri: Uri): String? = parse(uri)?.let { mimeOf(it.name) }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        if (mode != "r") throw SecurityException("Files from Burrow are read-only here.")
+        if (mode != "r") throw SecurityException("These files are read-only here.")
         val f = parse(uri) ?: throw FileNotFoundException(uri.toString())
         val ctx = context ?: throw FileNotFoundException(uri.toString())
         waiting(f)?.let { return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }

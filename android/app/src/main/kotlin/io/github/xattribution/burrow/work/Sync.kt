@@ -14,6 +14,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.AccountException
 import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.ChannelException
@@ -102,7 +103,7 @@ class SyncScheduler(private val context: Context, private val db: () -> BurrowDb
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val g = context.graph
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = foreground("Syncing with Burrow", "", 0, 0)
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground("Syncing", "", 0, 0)
 
     private fun foreground(title: String, text: String, done: Long, total: Long) =
         ForegroundInfo(Notifications.ID_SYNC, g.notifications.progress(Notifications.SYNC, title, text, done, total), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -153,7 +154,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     }
                 } catch (e: SecurityException) {
                     // the folder permission was taken back (or the photo permission): the pair can't run
-                    q.finished(p.last_sync, "Burrow lost access to this folder on the phone. Pick it again.", p.id)
+                    q.finished(p.last_sync, "${BuildConfig.APP_NAME} lost access to this folder on the phone. Pick it again.", p.id)
                 } catch (e: UnreachableException) {
                     if (p.place == Place.HOME) throw e
                     // one device that is asleep doesn't hold up folders on the others

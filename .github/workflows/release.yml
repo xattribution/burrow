@@ -130,13 +130,20 @@ jobs:
           sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: Test, lint and build
         working-directory: android
-        run: ./gradlew --no-daemon :shared:jvmTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: ./gradlew --no-daemon :shared:jvmTest :app:testBurrowDebugUnitTest :app:lintBurrowDebug :app:assembleBurrowDebug
+      - name: The debug APK under the name it always had
+        if: runner.environment == 'github-hosted'
+        run: cp android/app/build/outputs/apk/burrow/debug/app-burrow-debug.apk app-debug.apk
       - uses: actions/upload-artifact@v4
         if: runner.environment == 'github-hosted'
         with:
           name: burrow-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: app-debug.apk
           retention-days: 14
+      # the consumer edition of the same app (android/app/build.gradle.kts); tested here, not published
+      - name: Test, lint and build the Netspline edition
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testNetsplineDebugUnitTest :app:lintNetsplineDebug :app:assembleNetsplineDebug
       - uses: actions/upload-artifact@v4
         if: failure() || (always() && runner.environment == 'github-hosted')
         with:
@@ -178,7 +185,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build the app, its device tests and the release build
         working-directory: android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleBurrowDebug :app:assembleBurrowDebugAndroidTest :app:assembleBurrowRelease :app:assembleNetsplineRelease
       - name: Start Burrow
         run: android/ci/server.sh
       - uses: reactivecircus/android-emulator-runner@v2
@@ -192,7 +199,8 @@ jobs:
 
   # A version tag (v1.2.3) builds the APK signed with the release key, which
   # only exists in the "release" environment (limited to v* tags), and
-  # attaches it to a GitHub release.
+  # attaches it to a GitHub release. Only the Burrow edition: the app installs
+  # updates from here and takes the APK it finds, so no other one may be attached.
   apk:
     needs: [test, android, android-device]
     if: startsWith(github.ref, 'refs/tags/v')
@@ -228,11 +236,11 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           BURROW_VERSION: ${{ github.ref_name }}
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleBurrowRelease
       - name: Check the signature
         id: sig
         run: |
-          APK=android/app/build/outputs/apk/release/app-release.apk
+          APK=android/app/build/outputs/apk/burrow/release/app-burrow-release.apk
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --verbose --print-certs "$APK" | tee certs.txt
           if grep -q 'Android Debug' certs.txt; then echo "::error::The APK was signed with a debug key."; exit 1; fi
@@ -244,7 +252,7 @@ jobs:
         run: |
           command -v gh > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q gh > /dev/null; }
           V="$GITHUB_REF_NAME"
-          cp android/app/build/outputs/apk/release/app-release.apk "burrow-$V.apk"
+          cp android/app/build/outputs/apk/burrow/release/app-burrow-release.apk "burrow-$V.apk"
           sha256sum "burrow-$V.apk" > SHA256SUMS
           {
             echo "## Phone app"

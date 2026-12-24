@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.LocalEntry
 import io.github.xattribution.burrow.core.LocalTree
 import io.github.xattribution.burrow.graph
@@ -35,7 +36,7 @@ class PhoneTree(private val root: java.io.File, private val volumeTop: Boolean, 
     private val files = io.github.xattribution.burrow.core.FileTree(root)
 
     private fun check() {
-        if (!access()) throw java.io.IOException("Burrow no longer has access to all files. Turn it back on to sync ${root.name}.")
+        if (!access()) throw java.io.IOException("${BuildConfig.APP_NAME} no longer has access to all files. Turn it back on to sync ${root.name}.")
         if (!root.isDirectory) throw java.io.IOException("${root.path} isn't there any more (a memory card that was taken out?).")
     }
 

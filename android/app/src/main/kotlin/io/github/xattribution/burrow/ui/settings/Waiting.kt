@@ -21,10 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.db.Transfer
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.formatSize
 import io.github.xattribution.burrow.ui.common.friendly
+import io.github.xattribution.burrow.work.SAVED_IN
 import io.github.xattribution.burrow.work.at
 import io.github.xattribution.burrow.work.saveToPhone
 import io.github.xattribution.burrow.work.shownDir
@@ -63,7 +65,7 @@ internal fun WaitingRow(t: Transfer, say: (String) -> Unit) {
                         scope.launch {
                             say(try {
                                 withContext(Dispatchers.IO) { g.saveToPhone(t) }
-                                "${t.name} is in Downloads/Burrow"
+                                "${t.name} is in $SAVED_IN"
                             } catch (e: Exception) {
                                 if (e is CancellationException) throw e
                                 friendly(e)
@@ -78,7 +80,7 @@ internal fun WaitingRow(t: Transfer, say: (String) -> Unit) {
     if (discarding) AlertDialog(
         onDismissRequest = { discarding = false },
         title = { Text("Discard ${t.name}?") },
-        text = { Text(if (t.direction == "put") "The change you made to it is lost for good. What $place has stays as it is." else "It isn't sent, and the copy Burrow kept for sending is deleted.") },
+        text = { Text(if (t.direction == "put") "The change you made to it is lost for good. What $place has stays as it is." else "It isn't sent, and the copy ${BuildConfig.APP_NAME} kept for sending is deleted.") },
         confirmButton = { TextButton(onClick = { discarding = false; g.outbox.discard(t.id) }) { Text(if (t.direction == "put") "Discard change" else "Discard file", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { discarding = false }) { Text("Cancel") } },
     )

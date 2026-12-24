@@ -214,10 +214,14 @@ object Codes {
 class JoinCode(val seed: ByteArray, val account: String, val server: String?) {
     companion object {
         private val hexId = Regex("[0-9a-f]{8,64}")
+        private val joinLink = Regex("[a-z][a-z0-9]*://join\\?.*")
+
+        /** A join link, whichever edition of the app made it. */
+        fun isLink(text: String) = joinLink.matches(text.trim())
 
         fun parse(text: String): JoinCode {
             var t = text.trim()
-            if (t.startsWith("burrow://join?")) t = parseQuery(t.substringAfter('?'))["code"].orEmpty()
+            if (isLink(t)) t = parseQuery(t.substringAfter('?'))["code"].orEmpty()
             val rest = t.substringBefore('#')
             val at = rest.indexOf('@')
             if (at < 0) throw BadCodeException()
@@ -228,7 +232,7 @@ class JoinCode(val seed: ByteArray, val account: String, val server: String?) {
             return JoinCode(seed, account, server)
         }
 
-        fun link(code: String) = "burrow://join?code=" + percentEncode(code)
+        fun link(scheme: String, code: String) = "$scheme://join?code=" + percentEncode(code)
     }
 }
 

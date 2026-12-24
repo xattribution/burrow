@@ -10,8 +10,8 @@ link() {
 }
 
 echo "== instrumented tests"
-adb install -r -g "$APKS/debug/app-debug.apk"
-adb install -r "$APKS/androidTest/debug/app-debug-androidTest.apk"
+adb install -r -g "$APKS/burrow/debug/app-burrow-debug.apk"
+adb install -r "$APKS/androidTest/burrow/debug/app-burrow-debug-androidTest.apk"
 adb shell "am instrument -w -r -e link '$(link)' io.github.xattribution.burrow.test/androidx.test.runner.AndroidJUnitRunner" | tee "$W/instrument.txt"
 if grep -q 'FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed' "$W/instrument.txt" || ! grep -q '^OK (' "$W/instrument.txt"; then
   echo "instrumented tests failed"; tail -40 "$W/server.log"; exit 1
@@ -19,7 +19,7 @@ fi
 
 echo "== release build"
 adb uninstall io.github.xattribution.burrow > /dev/null || true
-adb install -g "$APKS/release/app-release.apk"
+adb install -g "$APKS/burrow/release/app-burrow-release.apk"
 L=$(link)
 adb shell "am start -W -a android.intent.action.VIEW -d '$L' io.github.xattribution.burrow"
 
@@ -54,3 +54,12 @@ wait_for "hello.txt"
 tap "hello.txt"
 wait_for "hello from the NAS"
 echo "release build: paired, browsed and opened a file"
+
+# Android refuses a second app that claims a provider or permission of the first
+echo "== the Netspline edition beside it"
+adb install -g "$APKS/netspline/release/app-netspline-release.apk"
+adb shell "am start -W -n com.netspline.app/io.github.xattribution.burrow.ui.MainActivity"
+# the heading: the buttons can be below the edge of the emulator's small screen
+wait_for "The folders on your computers, here on your phone"
+adb shell pm list packages | grep '^package:io.github.xattribution.burrow$' > /dev/null
+echo "both editions are installed, and Netspline shows its first screen"
