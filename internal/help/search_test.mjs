@@ -29,6 +29,11 @@ first('how do I install it', 'start-computer');
 first('recovery code', 'recovery-code');
 first('forgot password', 'start-computer#if-you-forgot-your-password');
 first('sign in with google', 'start-computer');
+for (const [q, want] of Object.entries({
+  username: 'password', 'make a login': 'password', 'i got an invite link': 'password', 'wrong password': 'password', 'change my password': 'password#change-your-password',
+  'setup key': 'own-logins#the-first-login', 'first login': 'own-logins#the-first-login', 'invite someone': 'own-logins#invite-someone', 'reset password for someone': 'own-logins#set-a-new-password-for-someone', 'burrow-connect invite': 'own-logins', BURROW_CONNECT_PASSWORDS: 'own-logins', 'stop using google': 'password',
+  'That username or password isn\u2019t right.': 'password', 'That key isn\u2019t right, was already used or has expired.': 'password', 'windows protected your pc': 'start-computer', notarized: 'start-computer',
+})) first(q, want);
 first('netwrok drive', 'drive');
 first('recvery code', 'recovery-code');
 first('expirey', 'make-link');
@@ -46,7 +51,7 @@ for (const [q, want] of Object.entries({
 // questions the way people ask them, typing mistakes included
 for (const [q, want] of Object.entries({
   'is there an iphone app': 'questions', ios: 'questions', 'what is netspline': 'questions#what-is-netspline', 'is it free': 'questions', '2fa': 'questions', 'dropbox alternative': 'questions', 'can i use it without internet': 'questions', 'share with family': 'questions', 'add my wife': 'questions',
-  'receive files from someone': 'questions', 'file request': 'questions', 'port forwarding': 'questions', tailscale: 'questions', chromecast: 'questions', 'login with username and password': 'questions', 'change my email': 'questions', 'contact support': 'questions', 'what happens if you go out of business': 'questions', 'remote desktop': 'questions', 'which ports to open': 'questions',
+  'receive files from someone': 'questions', 'file request': 'questions', 'port forwarding': 'questions', tailscale: 'questions', chromecast: 'questions', 'login with username and password': 'password', 'change my email': 'questions', 'contact support': 'questions', 'what happens if you go out of business': 'questions', 'remote desktop': 'questions', 'which ports to open': 'questions',
   'my laptop doesnt show up': 'trouble-reach', 'computer asleep cant open files': 'trouble-reach', 'app wont start': 'trouble-reach', 'can netspline see my files': 'how-it-works', hackers: 'how-it-works', 'smartscreen': 'start-computer', 'which windows version': 'start-computer', 'sign up': 'start-computer',
   'version history': 'recently-deleted', 'i deleted a file by accident': 'recently-deleted', 'remove password from link': 'manage-links', 'see who downloaded my file': 'manage-links', 'how many people opened my link': 'manage-links', 'share a movie with my brother': 'make-link', 'open excel file': 'drive', 'file wont open': 'trouble-files',
   'start automaticaly': 'settings', 'quit app': 'app-map', 'move to new computer': 'approve-device', 'wrong account': 'trouble-signin', 'connect cursor': 'ai-access', 'read pdf': 'open-files', 'where did my downloaded file go': 'open-files', 'what is a nas': 'glossary', 'lost evrything': 'lost-devices', 'cancle subscription': 'plan', 'delete my acount': 'account-page',

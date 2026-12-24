@@ -44,6 +44,7 @@ Signatures use Ed25519, which isn't safe against quantum computers. They can't b
 ## What the server stores
 
 - the ID that Google or Apple gives you, your email address, and when the account was made
+- on a server with [usernames and passwords](password): the username and a bcrypt hash of the password. For an invitation or a new password, a hash of its key, until it's used or for a day
 - the signed list, with public keys, kinds of devices and times
 - device names and home addresses, sealed with a key that only your devices have. It's replaced when a device is removed
 - when each device was last on, and how many bytes were passed along for each month
@@ -61,6 +62,19 @@ The limit: whoever controls the domain could get a certificate for that name and
 ## If someone took over the server
 
 They'd get the list above and could stop devices from finding each other from outside. For links they'd have the one possibility described above. They wouldn't get files, file names or device names, and couldn't add a device.
+
+They could read a password while someone types it on the server's page, as with any website. That gets them no further than what a stolen password can do, below.
+
+## If someone has your password
+
+A stolen password, or a stolen Google or Apple account, lets someone sign in as you, but not onto [the device list](#the-device-list). So there are no files, file names or device names for them. They can:
+
+- see on [the account page](account-page) how many devices you have, what kind, and when they were on
+- ask to be approved, which your devices show until you turn it down
+- start the device list over, but only if no computer or phone on it was on in the last day. Your devices then stop, and theirs is alone on the new list, without your files
+- change the password, or delete the account from the server
+
+On your own server, [a new password](own-logins#set-a-new-password-for-someone) shuts them out: it ends other browsers' sign-ins and those of devices that aren't on the list yet.
 
 ## AI keys
 

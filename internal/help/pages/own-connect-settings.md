@@ -3,7 +3,7 @@ title: Every setting of the Connect server
 about: The environment variables of your own Connect server, what each one does, and what happens if you leave it out.
 for: connect
 words: environment variables, env file, configuration, config, stripe, relay limit, iroh relays, certificate, tls, port, health check, backup command, cloudflare tunnel
-related: own-connect, trouble-server
+related: own-connect, own-logins, trouble-server
 ---
 
 They go into the file `.env` next to `compose.yaml`. Leave a line empty to use the default. `docker compose run --rm connect check` lists every mistake at once.
@@ -13,10 +13,18 @@ They go into the file `.env` next to `compose.yaml`. Leave a line empty to use t
 | Setting | What it does |
 |---|---|
 | `BURROW_CONNECT_URL` | The address people and devices use, such as `https://connect.example.com`. No port, no path |
+
+That's all for a server with usernames and passwords.
+
+## Signing in
+
+| Setting | What it does |
+|---|---|
+| `BURROW_CONNECT_PASSWORDS` | [Usernames and passwords](own-logins). Empty turns them on if neither Google nor Apple is set up. `1` keeps them on next to those, `0` turns them off |
 | `BURROW_CONNECT_GOOGLE_CLIENT_ID`, `BURROW_CONNECT_GOOGLE_CLIENT_SECRET` | Sign-in with Google. Set both or neither |
 | `BURROW_CONNECT_APPLE_SERVICES_ID`, `BURROW_CONNECT_APPLE_TEAM_ID`, `BURROW_CONNECT_APPLE_KEY_ID`, `BURROW_CONNECT_APPLE_KEY_FILE` | Sign-in with Apple. Set all four or none. The last one is the path to the `.p8` file, `/run/secrets/apple.p8` |
 
-At least one way to sign in is needed.
+At least one way to sign in is needed. A server with payments needs Google or Apple, and doesn't take passwords.
 
 ## Links for other people
 
@@ -87,7 +95,9 @@ Only if you charge for the service. Without them every account is free.
 | Command | What it does |
 |---|---|
 | `burrow-connect` | Run the server |
-| `burrow-connect check` | Check the settings and stop |
+| `burrow-connect check` | Check the settings, name the ways to sign in, and stop |
+| `burrow-connect invite` | Print a link for [one more person](own-logins#invite-someone) to make a login |
+| `burrow-connect reset-password <username>` | Print a link that [sets a new password](own-logins#set-a-new-password-for-someone) |
 | `burrow-connect healthcheck` | Succeed if the server on this machine is up |
 | `burrow-connect backup <file>` | Copy the database, also while the server runs. `-` writes it to the output |
 | `burrow-connect restore <file>` | Put a backup in place. Stop the server first |

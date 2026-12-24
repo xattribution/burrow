@@ -17,7 +17,7 @@ In short:
 3. Ask the person to confirm that the device shows up and that a file opens.
 4. Delete the join code from the machine.
 
-A join code is a password. Don't put it in a log, a chat summary, a repository, or on a command line that a shell remembers. Never ask for the recovery code or for a Google or Apple password.
+A join code is a password. Don't put it in a log, a chat summary, a repository, or on a command line that a shell remembers. Never ask for the recovery code or for any password.
 
 To run a [Connect server](own-connect), follow the last part of `deploy/connect/README.md` in the source. It has the same form, and says where only the person can go on.
 
@@ -59,4 +59,4 @@ Have the person put the key in themselves. How the file is called and where it i
 
 ## For people
 
-If you want an AI to set things up, give it this address and say what you want. Stay with it: some steps need you, such as making a join code or signing in at Google.
+If you want an AI to set things up, give it this address and say what you want. Stay with it: some steps need you, such as making a join code or signing in.

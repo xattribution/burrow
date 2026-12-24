@@ -3,7 +3,7 @@ title: Your own server
 about: Messages of your own Connect server and of apps that use it, with what to do about each.
 for: connect, computer, android
 words: connect server error, server won't start, settings need work, certificate failed, port 443 in use, redirect uri mismatch, can't reach server, let's encrypt error, docker logs
-related: own-connect, own-connect-settings, trouble-reach
+related: own-connect, own-logins, own-connect-settings, trouble-reach
 ---
 
 Start with `docker compose run --rm connect check` in `deploy/connect`, then `docker compose logs`. Between them they name nearly every problem.
@@ -21,15 +21,18 @@ Start with `docker compose run --rm connect check` in `deploy/connect`, then `do
 | this copy of the app has no server of its own | This build comes without one. Type an address under **Use my own server** |
 | this copy of the app has no server yet. Choose Use my own server, or set BURROW_CONNECT_URL for a container | As it says |
 | this device is already on an account | Sign out first. The server can only be changed without an account |
-| This server has no way to sign in yet. Set one up on the server first. | Set up Google or Apple on the server |
+| This server has no way to sign in yet. Set one up on the server first. | Set up [a way to sign in](own-connect-settings#signing-in) on the server: usernames and passwords, Google or Apple |
 
 At home only: if devices can open the address from outside but not from inside, your router doesn't lead its own address back in. Give the name the server's local address in your home DNS. Port 443 has to answer there too.
 
 ## Signing in fails
 
+- **Forgot the password?** [Set a new one](own-logins#set-a-new-password-for-someone) on the server.
+- **It asks for a setup key?** Nobody has a login yet. [The key is in the log](own-logins#the-first-login).
+- **Sign in with a password** is missing: Google or Apple is set up, and that turns passwords off. `BURROW_CONNECT_PASSWORDS=1` [turns them on](own-logins#turn-passwords-on-or-off).
 - Google says that the redirect address doesn't match: it has to be exactly `https://connect.example.com/signin/google/callback` in the Google Cloud console.
 - Google says that access is blocked: publish the app under **Audience**, or add the person as a test user.
-- After setup, the website says "You don't have a {app} account yet". That's right: accounts are made in the app.
+- After setup, the website says "You don't have a {app} account yet". That's right with Google or Apple: those accounts are made in the app.
 
 ## The server doesn't start
 
@@ -38,7 +41,7 @@ It lists everything that's wrong at once:
 ```
 burrow-connect: the settings need work:
   - set BURROW_CONNECT_URL to the public address, like https://connect.example.com
-  - set up at least one way to sign in: Google or Apple
+  - BURROW_CONNECT_PASSWORDS is 1, 0 or empty
 ```
 
 | Message | What to do |
@@ -48,7 +51,12 @@ burrow-connect: the settings need work:
 | public address must start with https:// | The same |
 | the public address must start with https://. Plain http only works on 127.0.0.1 | The same |
 | write the public address in lower case | The same |
-| set up at least one way to sign in: Google or Apple | Fill in one of the two |
+| BURROW_CONNECT_PASSWORDS is 1, 0 or empty | Write one of these. Empty suits most servers |
+| set up at least one way to sign in: Google or Apple, or leave BURROW_CONNECT_PASSWORDS empty for usernames and passwords | Passwords are turned off with `0`, and there's nothing else. Do one of the two |
+| set up at least one way to sign in: a username and password, Google or Apple | The same |
+| a server with payments doesn't take passwords: leave BURROW_CONNECT_PASSWORDS empty, or remove the BURROW_CONNECT_STRIPE_ settings | Decide for one of the two |
+| a server with payments doesn't take passwords. Use Google or Apple to sign in | The same |
+| a server with payments needs Google or Apple to sign in | Set up one of them, or remove the `BURROW_CONNECT_STRIPE_` settings |
 | Google sign-in also needs BURROW_CONNECT_GOOGLE_CLIENT_SECRET | A group of settings is incomplete. Add the one it names, or empty them all |
 | sign-in with google isn't fully set up | The same |
 | sign-in with google has no secret | The same |

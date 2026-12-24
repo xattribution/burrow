@@ -73,15 +73,14 @@ function home(w) {
 
 // site runs the real Connect server, with the developer sign-in and made-up keys for the
 // others, so its pages are the ones people see.
-const LINKS = 'links.example', EMAIL = 'mara.lindqvist@example.com';
-let siteURL;
+const SESSION = 'a-session-only-for-the-pictures', LINKS = 'links.example', EMAIL = 'mara.lindqvist@example.com';
+let connectBin, siteURL;
+const connect = () => connectBin ||= (execFileSync('go', ['build', '-o', path.join(TMP, 'connect'), './cmd/burrow-connect'], { cwd: ROOT, stdio: 'inherit' }), path.join(TMP, 'connect'));
 async function site() {
   if (siteURL) return siteURL;
   const key = path.join(TMP, 'apple.p8'), port = 47931;
   fs.writeFileSync(key, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
-  const bin = path.join(TMP, 'connect');
-  execFileSync('go', ['build', '-o', bin, './cmd/burrow-connect'], { cwd: ROOT, stdio: 'inherit' });
-  const c = spawn(bin, { env: { PATH: process.env.PATH, HOME: TMP, BURROW_CONNECT_DEV: '1', BURROW_CONNECT_DATA: TMP, BURROW_CONNECT_HTTP_ADDR: `127.0.0.1:${port}`, BURROW_CONNECT_URL: `http://127.0.0.1:${port}`, BURROW_CONNECT_GOOGLE_CLIENT_ID: 'x', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'x', BURROW_CONNECT_APPLE_SERVICES_ID: 'x', BURROW_CONNECT_APPLE_TEAM_ID: 'x', BURROW_CONNECT_APPLE_KEY_ID: 'x', BURROW_CONNECT_APPLE_KEY_FILE: key, BURROW_CONNECT_STRIPE_KEY: 'x', BURROW_CONNECT_STRIPE_WEBHOOK_SECRET: 'x', BURROW_CONNECT_STRIPE_PRICE_MONTHLY: 'x', BURROW_CONNECT_STRIPE_PRICE_YEARLY: 'x', BURROW_CONNECT_LINKS_DOMAIN: LINKS }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn(connect(), { env: { PATH: process.env.PATH, HOME: TMP, BURROW_CONNECT_DEV: '1', BURROW_CONNECT_DATA: TMP, BURROW_CONNECT_HTTP_ADDR: `127.0.0.1:${port}`, BURROW_CONNECT_URL: `http://127.0.0.1:${port}`, BURROW_CONNECT_GOOGLE_CLIENT_ID: 'x', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'x', BURROW_CONNECT_APPLE_SERVICES_ID: 'x', BURROW_CONNECT_APPLE_TEAM_ID: 'x', BURROW_CONNECT_APPLE_KEY_ID: 'x', BURROW_CONNECT_APPLE_KEY_FILE: key, BURROW_CONNECT_STRIPE_KEY: 'x', BURROW_CONNECT_STRIPE_WEBHOOK_SECRET: 'x', BURROW_CONNECT_STRIPE_PRICE_MONTHLY: 'x', BURROW_CONNECT_STRIPE_PRICE_YEARLY: 'x', BURROW_CONNECT_LINKS_DOMAIN: LINKS }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   c.stdout.on('data', b => { said += b; }); c.stderr.on('data', b => { said += b; });
   process.on('exit', () => c.kill());
@@ -148,6 +147,42 @@ async function account(p) {
   })();
   await member;
   await p.goto(at + '/signin/dev?as=' + encodeURIComponent(EMAIL));
+}
+
+// login runs a Connect server of one's own that takes passwords. "new": nobody has a
+// login yet. "mara": she has one, and "signin" opens the page as her. "google": her account
+// came from Google, which needs a real one, so it is written into the database instead.
+const own = {}, PASSWORD = 'only-for-pictures';
+async function login(p, who, signin, open) {
+  const s = await (own[who] ||= (async () => {
+    const n = Object.keys(own).length, at = `http://127.0.0.1:${47940 + n}`, dir = path.join(TMP, 'login-' + who);
+    fs.mkdirSync(dir);
+    const env = { PATH: process.env.PATH, HOME: TMP, BURROW_CONNECT_DATA: dir, BURROW_CONNECT_URL: at, BURROW_CONNECT_HTTP_ADDR: at.slice(7), BURROW_CONNECT_HEALTH_ADDR: `127.0.0.1:${47950 + n}`, ...(who === 'google' && { BURROW_CONNECT_PASSWORDS: '1', BURROW_CONNECT_GOOGLE_CLIENT_ID: 'x', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'x' }) };
+    const bin = connect(), run = (...a) => /#(\S+)/.exec(execFileSync(bin, a, { env }).toString())[1], c = spawn(bin, { env, stdio: 'ignore' });
+    process.on('exit', () => c.kill());
+    await until('the Connect server for logins', async () => (await fetch(at + '/healthz')).ok);
+    if (who === 'mara') {
+      const w = await browser.newPage();
+      await w.goto(at + '/setup#' + run('invite'));
+      await w.fill('#username', 'mara'); await w.fill('#password', PASSWORD); await w.click('button[type=submit]');
+      await w.waitForURL('**/account*');
+      await w.close();
+    }
+    if (who === 'google') {
+      const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(path.join(dir, 'connect.db')), now = Math.floor(performance.timeOrigin / 1000);
+      db.prepare('INSERT INTO accounts(id,iss,sub,provider,email,created,trial_end) VALUES(?,?,?,?,?,?,?)').run('00112233445566778899', 'https://accounts.google.com', '1', 'google', EMAIL, now, now);
+      db.prepare('INSERT INTO web_sessions(hash,account,created,expires) VALUES(?,?,?,?)').run(crypto.createHash('sha256').update(SESSION).digest('hex'), '00112233445566778899', now + 3600, now + 7200);
+      db.close();
+    }
+    return { at, run };
+  })());
+  if (signin && who === 'google') await p.context().addCookies([{ name: 'burrow_session', value: SESSION, url: s.at }]);
+  else if (signin) {
+    await p.goto(s.at + '/signin');
+    await p.fill('#username', 'mara'); await p.fill('#password', PASSWORD); await p.click('button[type=submit]');
+    await p.waitForURL('**/account');
+  }
+  await p.goto(s.at + open.replace('{reset}', () => s.run('reset-password', 'mara')));
 }
 
 async function step(p, s, m) {
@@ -287,6 +322,7 @@ async function take(name, cfg, size, tone) {
   try {
     if (cfg.from === 'site') await p.goto(await site() + cfg.open);
     else if (cfg.from === 'guest') await p.goto(await guest(cfg.share) + (cfg.open || ''));
+    else if (cfg.from === 'login') await login(p, cfg.who, cfg.signin, cfg.open);
     else if (cfg.from === 'account') { await account(p); await p.goto(await site() + (cfg.open || '/account')); }
     else {
       const wo = mix(home(world(cfg.scene || 'ready')), cfg.world);

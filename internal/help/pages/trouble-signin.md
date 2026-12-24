@@ -3,7 +3,7 @@ title: Signing in and adding devices
 about: What to do when signing in fails, a device isn't let in, or a code is refused. With every message.
 for: computer, android
 words: can't sign in, login failed, sign in error, code refused, not approved, clock wrong, device list, session expired, browser doesn't open, google sign in problem, wrong account, can't sign in with google
-related: approve-device, join-code, recovery-code, trouble-server
+related: password, approve-device, join-code, recovery-code, trouble-server
 ---
 
 ## Signing in stops in the browser
@@ -12,7 +12,8 @@ related: approve-device, join-code, recovery-code, trouble-server
 
 - **No browser opened?** Choose **Open the page again**. If nothing happens, your system has no standard browser set.
 - **You finished, and nothing happens in {app}?** Go back to its window. If it still waits after a minute, choose **Cancel** and start again.
-- **You chose the wrong account?** Choose **Cancel**, sign out of Google or Apple in the browser, and start again.
+- **You chose the wrong account?** Choose **Cancel**, sign out of Google or Apple in the browser, and start again. With a username and password, type the other one.
+- **Forgot your password?** With Google or Apple, ask them. On a server with usernames and passwords, [ask the person who runs it](password#if-you-forgot-it).
 
 If {app} says **Signing in** and "Trying again", it has no connection to the server. It goes on by itself.
 
@@ -44,6 +45,8 @@ Only type a code you see on your own device. If someone sent you a code, close t
 | There is nothing here. | The address is wrong |
 | This isn't the kind of device that was approved. | Start again, and approve only the sign-in you started |
 | That isn't a web address | {app} only opens web pages. Nothing to do |
+
+Messages about usernames, passwords and keys are on [the page for those](password#if-something-goes-wrong).
 
 ## The new device isn't let in
 
@@ -97,7 +100,7 @@ The signatures of your devices carry the time. A clock that's wrong by more than
 | this device isn't on the account | The same, or it was removed |
 | this device isn't on an account | Sign in first |
 | sign in first | The same |
-| That device hasn't signed in to this account. | The new device used another Google or Apple account. Sign in there with the same one |
+| That device hasn't signed in to this account. | The new device used another account. Sign in there the same way as on your other devices |
 | There is no such device on this account. | It was removed in the meantime |
 
 ## The device list

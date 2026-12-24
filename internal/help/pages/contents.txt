@@ -48,9 +48,11 @@ phone-pair
 settings
 plan
 account-page
+password
 
 # Your own server
 own-connect
+own-logins
 own-connect-settings
 ?burrow Set up the self-hosted server
 ?burrow-settings Every setting of the self-hosted server

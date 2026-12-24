@@ -3,7 +3,7 @@ title: Run your own Connect server
 about: The server that lets your devices find each other, on your own machine and address. No plan, no payment, no one else involved.
 for: connect, computer, android
 words: self host, selfhosted, vps, docker, own server, private server, connect server setup, dns, lets encrypt, reverse proxy, nginx, truenas, change server, backup server
-related: own-connect-settings, trouble-server, security, add-nas
+related: own-logins, own-connect-settings, trouble-server, security, add-nas
 ---
 
 {connect} is the server in the middle. It signs people in, keeps each account's signed list of devices, and passes sealed data along when two devices have no direct way. It never holds files, and it can't read what it passes on.
@@ -35,7 +35,8 @@ You need:
 - A machine that's always on, with Docker, whose port **443** can be reached from the internet. A small rented server with 1 CPU and 512 MB of memory is enough
 - A domain name for it, such as `connect.example.com`
 - For links to other people: a **second** domain, such as `example-links.net`
-- A Google or Apple developer account. Google's is free
+
+Signing in needs nothing else: people get a username and a password. [Google](#sign-in-with-google) and [Apple](#sign-in-with-apple) are optional.
 
 Then:
 
@@ -48,9 +49,8 @@ Then:
    cp .env.example .env && chmod 600 .env && mkdir -p secrets
    ```
 
-3. Set up Google or Apple as below, and put the values in `.env`.
-4. In `.env`, set `BURROW_CONNECT_URL=https://connect.example.com`, and `BURROW_CONNECT_LINKS_DOMAIN=example-links.net` if you want links. [All settings](own-connect-settings) has the rest.
-5. Check and start:
+3. In `.env`, set `BURROW_CONNECT_URL=https://connect.example.com`, and `BURROW_CONNECT_LINKS_DOMAIN=example-links.net` if you want links. [All settings](own-connect-settings) has the rest.
+4. Check and start:
 
    ```
    docker compose build
@@ -58,12 +58,15 @@ Then:
    docker compose up -d
    ```
 
-   The check says **The settings are complete.** or lists everything that's wrong at once.
-6. Open your address in a browser. The first visit takes a few seconds, while the server gets its certificate.
+   The check says **The settings are complete.** and the ways to sign in, or lists everything that's wrong at once.
+5. Read the log with `docker compose logs connect` and open the link near its end. There you [make the first login](own-logins#the-first-login). The first visit takes a few seconds, while the server gets its certificate.
+6. On each device, [choose the server](#tell-your-devices-about-it) and sign in. For other people, [print an invitation](own-logins#invite-someone).
 
 > **Why a second domain?** People's own files are shown under it. On the server's own domain, a shared web page could interfere with signing in.
 
 ### Sign-in with Google
+
+Only if you want it. To keep usernames and passwords next to it, also set [`BURROW_CONNECT_PASSWORDS=1`](own-logins#turn-passwords-on-or-off).
 
 1. In the Google Cloud console, make a project and set up the consent screen as **External**. The only permission it needs is the email address.
 2. Under **Clients**, make one of type **Web application**. The redirect address is `https://connect.example.com/signin/google/callback`.
@@ -74,7 +77,7 @@ Then:
 
 This needs a paid Apple Developer membership. Make an App ID with **Sign in with Apple**, a Services ID with the return address `https://connect.example.com/signin/apple/callback`, and a key. Fill in the four `BURROW_CONNECT_APPLE_…` settings and save the key file as `secrets/apple.p8`.
 
-Google and Apple make two separate accounts, even with the same email address.
+Google and Apple make two separate accounts, even with the same email address. A [username](password#add-a-username-to-the-account-you-have) can be added to either.
 
 ## Behind a reverse proxy
 
@@ -95,17 +98,19 @@ Run these in `deploy/connect`:
 | Back up | `umask 077; docker compose exec -T connect /burrow-connect backup - > connect-$(date +%F).db` |
 | Update | `git pull && docker compose build && docker compose up -d` |
 | Read the log | `docker compose logs -f` |
+| Let one more person make a login | `docker compose exec connect /burrow-connect invite` |
+| Set a new password for someone | `docker compose exec connect /burrow-connect reset-password <username>` |
 | Stop someone's links after a complaint | `docker compose exec connect /burrow-connect block-host <hostname>` |
 
 To restore, stop it with `docker compose down`, run `docker compose run --rm -T connect restore - < connect-<date>.db`, and start it again. The database it replaces is kept as `connect.db.before-restore`.
 
-Keep backups private, because they hold email addresses. If you lose the database, nobody loses files, but every device has to sign in and be approved again.
+Keep backups private, because they hold email addresses, usernames and hashes of passwords. If you lose the database, nobody loses files, but every device has to sign in and be approved again.
 
 Always restore the newest backup. Devices that have seen a newer list refuse an old one, because that is what an attack looks like too.
 
 ## What happens behind it
 
-It's one program and one SQLite file. It keeps for each account the address, the signed device list with public keys, when devices were last on, and how much was passed along. Device names and home addresses are stored sealed. There is no log of requests or file names. [How it's protected](security) has more.
+It's one program and one SQLite file. It keeps for each account the email address or the username with a hash of the password, the signed device list with public keys, when devices were last on, and how much was passed along. Device names and home addresses are stored sealed. There is no log of requests or file names. While nobody has a login, the log has the setup key. [How it's protected](security) has more.
 
 ## If something goes wrong
 

@@ -84,7 +84,7 @@ It opens the real app with made-up data, takes the picture in light and dark, fo
 
 | Key | What it does |
 |---|---|
-| `from` | nothing: the app, on the stand-in server of `web/app/test/_mock.mjs`. `"site"`: the real Connect server. `"account"`: the account page there, of a real device that signed in. `"guest"`: what someone with a link sees, on a real server; `share` has the link's options. `"android"`: see below |
+| `from` | nothing: the app, on the stand-in server of `web/app/test/_mock.mjs`. `"site"`: the real Connect server. `"account"`: the account page there, of a real device that signed in. `"guest"`: what someone with a link sees, on a real server; `share` has the link's options. `"login"`: a Connect server that takes passwords. `who` is `new` (no login yet), `mara` (she has one) or `google` (an account from Google), `signin` signs in first, and `{reset}` in `open` is a real key for a new password. `"android"`: see below |
 | `answer` | for `site`: what an address should say about a device there isn't, as `{ "/l/status": { … } }` |
 | `scene`, `world`, `devices` | the stand-in's scene (`ready`, `welcome`, `approve`, `check`, `empty`, …), changes to it, and which devices there are |
 | `open`, `store` | the address after the server's, and what the app remembered from before |
