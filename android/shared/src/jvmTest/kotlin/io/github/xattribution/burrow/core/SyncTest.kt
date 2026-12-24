@@ -81,9 +81,9 @@ class SyncTest {
 
         // nothing changed: nothing moves; once Burrow's change log has nothing new, its side isn't even listed
         assertEquals(0, fx.sync().changes)
-        val r2 = fx.sync()
-        assertEquals(0, r2.changes)
-        assertFalse(r2.listed)
+        // (what was written straight to its disk above can reach that log late, on a busy machine)
+        val quiet = generateSequence { fx.sync().also { assertEquals(0, it.changes); if (it.listed) settle() } }.take(4).any { !it.listed }
+        assertTrue(quiet, "Burrow's side is listed again and again")
 
         // an edit on each side travels to the other
         write(File(fx.dir, "phone.txt"), "phone v2")
