@@ -79,10 +79,12 @@ func (c *acct) server() string {
 	return c.serverLocked()
 }
 
-// serverLocked: the account's server while on an account, else the one the person chose,
-// else the environment's, else the build's.
+// serverLocked: the one in this process when hosting, else the account's server while on
+// an account, else the one the person chose, else the environment's, else the build's.
 func (c *acct) serverLocked() string {
 	switch {
+	case c.srvURL != "":
+		return c.srvURL
 	case c.onLocked() && c.s.Server != "":
 		return c.s.Server
 	case c.s.Chosen != "":

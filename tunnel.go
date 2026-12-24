@@ -78,6 +78,9 @@ func (c *acct) dialUpgrade(ctx context.Context) (net.Conn, error) {
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second}}
+	if c.tr != nil {
+		hc.Transport = c.tr
+	}
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err

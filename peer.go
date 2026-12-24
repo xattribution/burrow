@@ -209,7 +209,11 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 	if srv == "" {
 		return nil, errPeerGone
 	}
-	return &peerRoute{linkRelay, srv + "/r/" + p.id, relayClient}, nil
+	hc := relayClient
+	if c.tr != nil {
+		hc = &http.Client{CheckRedirect: relayClient.CheckRedirect, Transport: c.tr}
+	}
+	return &peerRoute{linkRelay, srv + "/r/" + p.id, hc}, nil
 }
 
 var relayClient = &http.Client{
