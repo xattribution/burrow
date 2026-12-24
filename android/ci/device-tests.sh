@@ -59,6 +59,7 @@ echo "release build: paired, browsed and opened a file"
 echo "== the Netspline edition beside it"
 adb install -g "$APKS/netspline/release/app-netspline-release.apk"
 adb shell "am start -W -n com.netspline.app/io.github.xattribution.burrow.ui.MainActivity"
-wait_for "Scan a code"
+# the heading: the buttons can be below the edge of the emulator's small screen
+wait_for "The folders on your computers, here on your phone"
 adb shell pm list packages | grep '^package:io.github.xattribution.burrow$' > /dev/null
 echo "both editions are installed, and Netspline shows its first screen"

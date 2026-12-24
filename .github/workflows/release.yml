@@ -131,10 +131,6 @@ jobs:
       - name: Test, lint and build
         working-directory: android
         run: ./gradlew --no-daemon :shared:jvmTest :app:testBurrowDebugUnitTest :app:lintBurrowDebug :app:assembleBurrowDebug
-      # the consumer edition of the same app (android/app/build.gradle.kts); tested here, not published
-      - name: Test, lint and build the Netspline edition
-        working-directory: android
-        run: ./gradlew --no-daemon :app:testNetsplineDebugUnitTest :app:lintNetsplineDebug :app:assembleNetsplineDebug
       - name: The debug APK under the name it always had
         if: runner.environment == 'github-hosted'
         run: cp android/app/build/outputs/apk/burrow/debug/app-burrow-debug.apk app-debug.apk
@@ -144,6 +140,10 @@ jobs:
           name: burrow-debug-apk
           path: app-debug.apk
           retention-days: 14
+      # the consumer edition of the same app (android/app/build.gradle.kts); tested here, not published
+      - name: Test, lint and build the Netspline edition
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testNetsplineDebugUnitTest :app:lintNetsplineDebug :app:assembleNetsplineDebug
       - uses: actions/upload-artifact@v4
         if: failure() || (always() && runner.environment == 'github-hosted')
         with:
