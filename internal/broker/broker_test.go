@@ -561,6 +561,34 @@ func TestSigninAloneCantDestroy(t *testing.T) {
 	n.call("DELETE", "/v1/account", nil).want(t, 403, "not_on_list")
 }
 
+// Who is still on the list matters for starting over only if they could approve someone.
+func TestStartOverWithoutManagers(t *testing.T) {
+	s := brokertest.NewTest(t)
+	d, _ := first(t, s, "ann@example.test")
+	nas := d.add("nas", false, "ann@example.test")
+	nas.events()
+	n := newDev(t, s, "mac")
+	n.signIn("ann@example.test")
+	r, _, _ := account.Start(n.acct, n.Identity, "mac")
+	reset := func() reply { return n.call("POST", "/v1/roster/reset", map[string]any{"entry": r.Entries[0]}) }
+	reset().want(t, 409, "still_used")
+	d.remove(d.ID())
+	n.call("POST", "/v1/joins", map[string]any{"commit": make([]byte, 32)}).want(t, 409, "no_manager")
+	if rep := reset(); rep.status != 200 {
+		t.Fatalf("a NAS stands in the way: %s", rep.body)
+	}
+	// the only device takes itself off; the next one begins again at once
+	n.r = r
+	n.remove(n.ID())
+	d = newDev(t, s, "windows")
+	d.signIn("ann@example.test")
+	r, _, _ = account.Start(d.acct, d.Identity, "windows")
+	d.call("POST", "/v1/joins", map[string]any{"commit": make([]byte, 32)}).want(t, 409, "no_devices")
+	if rep := d.call("POST", "/v1/roster/reset", map[string]any{"entry": r.Entries[0]}); rep.status != 200 {
+		t.Fatalf("%s", rep.body)
+	}
+}
+
 func TestReset(t *testing.T) {
 	s := brokertest.NewTest(t, func(c *broker.Config) { c.Quiet = -1 })
 	old, _ := first(t, s, "ann@example.test")
