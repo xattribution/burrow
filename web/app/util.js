@@ -141,7 +141,8 @@ export class ApiError extends Error {
 }
 const sentence = s => { s = cap(String(s).trim()); return /[.?]$/.test(s) ? s : s + '.'; };
 
-export async function api(path, { method = 'GET', body, signal } = {}) {
+export async function api(path, opts = {}) {
+  const { method = 'GET', body, signal } = opts;
   const o = { method, signal, headers: { 'X-Burrow': '1' } };
   if (body !== undefined) { o.body = JSON.stringify(body); o.headers['Content-Type'] = 'application/json'; }
   let r;
@@ -153,6 +154,8 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   let data = null;
   try { data = await r.json(); } catch { /* an empty answer */ }
   if (r.status === 401) dispatchEvent(new Event('burrow-locked'));
+  // a NAS behind Cloudflare can't keep a request open for minutes, so it says when to ask again
+  if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
   if (!r.ok) throw new ApiError(sentence(data?.error || `That didn\u2019t work (error ${r.status})`), r.status, data);
   return data;
 }

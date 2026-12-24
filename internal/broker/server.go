@@ -22,6 +22,7 @@ import (
 
 	"burrow/internal/account"
 	"burrow/internal/broker/site"
+	"burrow/internal/edge"
 	"burrow/internal/help"
 )
 
@@ -445,7 +446,7 @@ func clientIP(r *http.Request) string {
 }
 
 func (s *Server) outer(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
@@ -472,7 +473,7 @@ func (s *Server) outer(next http.Handler) http.Handler {
 			}
 		}()
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ipKey, ip)))
-	})
+	}))
 }
 
 // remoteIP believes X-Forwarded-For only from a proxy the owner named, and then

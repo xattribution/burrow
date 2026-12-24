@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"burrow/internal/edge"
 )
 
 type App struct {
@@ -46,6 +48,7 @@ type App struct {
 	dropConns sync.Map     // drop upload id -> *idleReader of the request sending it
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
+	slow      slowAnswers  // work that outlasts a request through Cloudflare
 	tether    *tether      // reach from anywhere, over tethersys
 	tlsCfg    *tls.Config  // what the listeners serve, for the tether listener too
 	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
@@ -213,6 +216,9 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/shares/{id}/items", us(a.apiAddItems))
 	mux.HandleFunc("DELETE /api/shares/{id}/items", us(a.apiRemoveItem))
 	mux.HandleFunc("POST /api/shares/{id}/upload", us(a.apiOwnerUpload))
+	for _, rt := range []string{"POST /api/shares/{id}/upload-start", "GET /api/shares/{id}/upload-state", "PUT /api/shares/{id}/upload-part"} {
+		mux.HandleFunc(rt, us(a.apiOwnerUploadPart))
+	}
 	mux.HandleFunc("DELETE /api/shares/{id}/uploads", us(a.apiDeleteUpload))
 	mux.HandleFunc("GET /api/shares/{id}/events", us(a.apiShareEvents))
 	mux.HandleFunc("GET /api/events", us(a.apiEvents))
@@ -311,7 +317,7 @@ func (a *App) writeRoutes() []route {
 		{"POST /api/uploads", a.apiUploadStart},
 		{"GET /api/uploads/{id}", a.apiUploadStatus},
 		{"PUT /api/uploads/{id}", a.apiUploadChunk},
-		{"POST /api/uploads/{id}/finish", a.apiUploadFinish},
+		{"POST /api/uploads/{id}/finish", a.answerInTime(finishKey, a.apiUploadFinish)},
 		{"DELETE /api/uploads/{id}", a.apiUploadCancel},
 		{"GET /api/jobs", a.apiJobs},
 		{"GET /api/jobs/{id}", a.apiJob},
@@ -359,7 +365,7 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 
 // secure adds baseline headers and an optional admin IP allow-list.
 func (a *App) secure(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		baseHeaders(w, r)
 		p := r.URL.Path
 		public := strings.HasPrefix(p, "/s/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
@@ -369,7 +375,7 @@ func (a *App) secure(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
-	})
+	}))
 }
 
 func baseHeaders(w http.ResponseWriter, r *http.Request) {
@@ -962,6 +968,8 @@ type Settings struct {
 	DataDir            string     `json:"data_dir"`
 	DropDir            string     `json:"drop_dir"`
 	ScanHours          float64    `json:"scan_hours"`
+
+	Unnamed *unnamedProxies `json:"unnamed_proxies,omitempty"`
 }
 
 func (a *App) currentSettings(u *User) Settings {
@@ -979,6 +987,7 @@ func (a *App) currentSettings(u *User) Settings {
 		out.PublicUI, out.PublicMCP, out.PublicAddr = a.publicUI.Load(), a.publicMCP.Load(), a.cfg.PublicAddr
 		out.LanURL = a.st.get("lan_url")
 		out.Tether = a.st.get("tether") == "1"
+		out.Unnamed = a.unnamedProxies()
 	}
 	return out
 }

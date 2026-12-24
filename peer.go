@@ -655,8 +655,11 @@ func (p *peer) jsonAs(ctx context.Context, even bool, method, uri string, in, ou
 		return errPeerOffline
 	}
 	if resp.Status < 200 || resp.Status > 299 {
-		var e struct{ Error string }
+		var e struct{ Error, Code string }
 		_ = json.Unmarshal(b, &e)
+		if resp.Status == http.StatusServiceUnavailable && e.Code == stillSaving && sleep(ctx, time.Second) {
+			return p.jsonAs(ctx, even, method, uri, in, out)
+		}
 		return &errStatus{resp.Status, e.Error}
 	}
 	if out != nil {

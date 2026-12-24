@@ -18,7 +18,7 @@ Share links, file drops, paired phones, tokens and the address you use at home s
 
 You need a name for it that's different from the one your share links have, such as `netspline.example.com`.
 
-1. **Give the name to your proxy.** Make a proxy host [like the one for your links](burrow#open-it-to-the-internet): scheme `https`, port `47824`, the same lines under **Advanced**. Also turn on **Websockets Support**. Check that the proxy's address is in `BURROW_TRUSTED_PROXIES`.
+1. **Give the name to your proxy.** Make a proxy host [like the one for your links](burrow#open-it-to-the-internet): scheme `https`, port `47824`, the same lines under **Advanced**. Also turn on **Websockets Support**. Check that the proxy's address is in `BURROW_TRUSTED_PROXIES`. With a Cloudflare tunnel, [do this instead](cloudflare-tunnel#add-the-two-addresses).
 2. **Add the line** under `environment:` in the container's settings, and start it again:
 
    ```
@@ -90,6 +90,8 @@ If this part can't start, your files, links and phones work as before. **Setting
 | The NAS is still setting up this account. Try again in a minute. | The same |
 | the folder with this NAS's keys was lost | `connect/users` is missing from the state folder. Put it back from a backup, or [set a new password](burrow-users#when-a-password-is-lost-or-stolen) for the person, which begins a new list of devices |
 | the connection can't be upgraded | Said by a device: a proxy in between doesn't pass WebSockets on. Turn on **Websockets Support** |
+| a proxy in between doesn't pass the WebSocket on | The same |
+| nothing comes through the tunnel | The same |
 | the account of mara: … | It couldn't be opened. The reason stands behind it, also in the log |
 | couldn't sign out the devices of mara yet: … | It tries again by itself every few seconds. Until then those devices can't connect |
 

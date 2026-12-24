@@ -182,6 +182,8 @@ func (l *remoteLib) close() {
 	}
 }
 
+var errStillSaving = errors.New("it isn't done yet") // see answerInTime
+
 var errRemoteDown = errors.New("the connected NAS isn't answering")
 
 // fileErr: the error is about the file (missing, exists, refused), not the connection.
@@ -662,8 +664,11 @@ func (b *burrowFS) call(method, u string, body io.Reader, hdr map[string]string)
 		return resp, nil
 	}
 	defer resp.Body.Close()
-	var e struct{ Error string }
+	var e struct{ Error, Code string }
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+	if resp.StatusCode == http.StatusServiceUnavailable && e.Code == stillSaving {
+		return nil, errStillSaving
+	}
 	switch resp.StatusCode {
 	case 401:
 		return nil, errors.New("that Burrow didn't accept the token; make a new one there")
@@ -689,6 +694,10 @@ func (b *burrowFS) json(method, u string, in, out any) error {
 		hdr["Content-Type"] = "application/json"
 	}
 	resp, err := b.call(method, u, body, hdr)
+	if errors.Is(err, errStillSaving) {
+		time.Sleep(time.Second)
+		return b.json(method, u, in, out)
+	}
 	if err != nil {
 		return err
 	}

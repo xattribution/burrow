@@ -32,6 +32,7 @@ import (
 	"burrow/internal/account"
 	"burrow/internal/broker"
 	"burrow/internal/broker/site"
+	"burrow/internal/edge"
 	"burrow/internal/product"
 )
 
@@ -626,7 +627,9 @@ func brokerPath(p string) bool {
 
 // front is the public port when a Connect server was asked for. Its name gets that server
 // and the whole web UI. Every other name gets public, as if there were none.
-func (h *hosting) front(public http.Handler) http.Handler {
+func (h *hosting) front(public http.Handler) http.Handler { return edge.Handler(h.byName(public)) }
+
+func (h *hosting) byName(public http.Handler) http.Handler {
 	if h == nil || h.host == "" {
 		return public
 	}
@@ -639,6 +642,7 @@ func (h *hosting) front(public http.Handler) http.Handler {
 		p := r.URL.Path
 		switch {
 		case brokerPath(p):
+			h.a.clientIP(r) // notes a proxy that isn't named; the server here can't tell anyone
 			rc := http.NewResponseController(w)
 			if !strings.HasPrefix(p, "/r/") { // relayed requests take as long as they take
 				_ = rc.SetReadDeadline(time.Now().Add(time.Minute))
