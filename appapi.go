@@ -56,6 +56,8 @@ type appServer struct {
 	host   string // 127.0.0.1:port; any other Host is refused, against DNS rebinding
 	drive  driveCtl
 	open   func(url string) // the system browser
+	shell  *shellLink       // the desktop shell, when it started this Burrow
+	saves  saves
 }
 
 func (s *appServer) routes() http.Handler {
@@ -91,6 +93,11 @@ func (s *appServer) routes() http.Handler {
 		"POST /api/app/folders":            s.addFolder,
 		"DELETE /api/app/folders/{name}":   s.removeFolder,
 		"POST /api/app/drive":              s.setDrive,
+		"GET /api/app/autostart":           s.autostart,
+		"POST /api/app/autostart":          s.autostart,
+		"POST /api/app/open":               s.openLink,
+		"POST /api/app/save":               s.save,
+		"POST /api/app/show":               s.show,
 		"GET /api/app/search":              s.search,
 		"POST /api/app/signout":            func(w http.ResponseWriter, r *http.Request) { s.signout(w, r) },
 		"/api/peer/{device}/api/{rest...}": s.peerProxy,
@@ -260,6 +267,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 		}
 		return strings.ToLower(a["name"].(string)) < strings.ToLower(b["name"].(string))
 	})
+	out["shell"], out["saves"] = s.shell != nil, s.saves.list()
 	out["account"], out["devices"], out["joins"], out["folders"] = acc, devices, joins, s.folders()
 	if s.drive != nil {
 		out["drive"] = s.drive.Status()

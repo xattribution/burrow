@@ -38,6 +38,7 @@ type Config struct {
 	StateDir       string        // database, thumbnails, secrets
 	ScanInterval   time.Duration // full rescan interval
 	Watch          bool          // use inotify for live updates
+	App            bool          // someone's own computer: the app window replaces first-launch setup
 	TrustedProxies []string      // CIDRs allowed to set X-Forwarded-For / -Proto
 }
 

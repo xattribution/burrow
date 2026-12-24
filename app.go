@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -100,8 +101,11 @@ func appMain(args []string) error {
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return err
 	}
+	var sayMu sync.Mutex
 	say := func(v any) {
 		b, _ := json.Marshal(v)
+		sayMu.Lock()
+		defer sayMu.Unlock()
 		_, _ = os.Stdout.Write(append(b, '\n'))
 	}
 	if r, ok := runningApp(state); ok {
@@ -128,6 +132,7 @@ func appMain(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	cfg.App = true
 	n, err := startNode(ctx, cfg, platformKind(), true)
 	if err != nil {
 		return err
@@ -157,17 +162,25 @@ func appMain(args []string) error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "burrow app") })
 	mux.Handle("/", s.routes())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
 	log.Printf("burrow %s: app on http://%s", version, run.Addr)
 	if shell {
+		s.shell = &shellLink{say: say, wait: map[int]chan shellAnswer{}}
 		say(map[string]any{"url": run.url("")})
 		go func() {
 			sc := bufio.NewScanner(os.Stdin)
 			for sc.Scan() {
-				var in struct{ Cmd, Go string }
-				if json.Unmarshal(sc.Bytes(), &in) == nil && in.Cmd == "url" {
+				var in struct {
+					Cmd, Go string
+					shellAnswer
+				}
+				if json.Unmarshal(sc.Bytes(), &in) != nil {
+					continue
+				}
+				switch in.Cmd {
+				case "url":
 					say(map[string]any{"url": run.url(in.Go)})
+				case "answer":
+					s.shell.answer(in.shellAnswer)
 				}
 			}
 			stop()
@@ -175,6 +188,8 @@ func appMain(args []string) error {
 	} else if open {
 		openBrowser(run.url(""))
 	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }() // connections made since listening have been waiting
 	select {
 	case <-ctx.Done():
 	case err = <-errc:

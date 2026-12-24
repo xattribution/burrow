@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -26,3 +27,7 @@ func osNameOK(string) bool { return true }
 func hideFile(string) {} // a leading dot already hides it
 
 func hiddenDir(os.DirEntry) bool { return false } // names with a dot are left out already
+
+func explorer(string, bool) *exec.Cmd { return nil }
+
+func fromInternet(string) {} // no such mark on Linux; on a Mac these are the person's own files, copied like any other

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -104,4 +105,21 @@ func hiddenDir(d os.DirEntry) bool {
 	}
 	at, ok := fi.Sys().(*syscall.Win32FileAttributeData)
 	return ok && at.FileAttributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+// explorer needs its own quoting, so the command line is written out.
+func explorer(p string, sel bool) *exec.Cmd {
+	c := exec.Command("explorer.exe")
+	line := `explorer.exe "` + p + `"`
+	if sel {
+		line = `explorer.exe /select,"` + p + `"`
+	}
+	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
+	return c
+}
+
+// fromInternet marks a saved file the way browsers do, so Windows asks before running
+// a program that came from another device.
+func fromInternet(p string) {
+	_ = os.WriteFile(p+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600)
 }

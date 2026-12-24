@@ -72,7 +72,7 @@ func newApp(cfg Config, st *Store) (*App, error) {
 	a.publicUI.Store(st.get("public_ui") == "1")
 	a.publicMCP.Store(st.get("public_mcp") == "1")
 	a.tether = newTether(a)
-	if !a.setupDone() {
+	if !a.setupDone() && !cfg.App {
 		a.currentSetupKey()
 	}
 	return a, nil
