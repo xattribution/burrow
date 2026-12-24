@@ -24,7 +24,9 @@ in the templates as text. It comes from `Site.Name`.
 | Route | Template | Data |
 |---|---|---|
 | `GET /` | `landing.html` | `Site` |
-| `GET /signin`, `GET /account` when signed out | `signin.html` | `SignIn{Site, DeviceKind, Providers []Provider{ID, URL}, Error}` |
+| `GET /signin`, `GET /account` when signed out | `signin.html` | `SignIn{Site, DeviceKind, Providers []Provider{ID, URL}, Password, Setup, Others, CSRF, Username, Error}` |
+| `GET /setup` | `setup.html` | `Setup{Site, DeviceKind, First, CSRF, Action, Key, Username, Error, Field}` |
+| `GET /reset` | `reset.html` | `Reset{Site, CSRF, Key, Username, Error}` |
 | after the provider, before a device is bound | `consent.html` | `Consent{Site, DeviceKind, Email, CSRF, Action, Cancel}` |
 | `GET /device` | `device.html` | `Device{Site, CSRF, Action, Code, Error}` |
 | `GET /l` | `link.html` | `Site` (uses `LinksDomain`) |
@@ -37,11 +39,13 @@ What the pages send back:
 
 | Page | Request |
 |---|---|
-| signin | plain links (`GET Provider.URL`), not forms, because the next stop is another site |
+| signin | plain links (`GET Provider.URL`), not forms, because the next stop is another site. With `Password`: `POST Password` with `csrf`, `username`, `password` |
+| setup | `POST Action` with `csrf`, `key`, `username`, `password` |
+| reset | `POST /reset` with `csrf`, `key`, then the same again with `password` |
 | consent | `POST Action` with `csrf`. **Cancel** is a link to `Cancel` |
 | device | `POST Action` with `csrf`, `user_code` (as typed: ignore case, spaces and dashes) |
 | link | `GET /l/status?host=<host>` → `{"online":bool,"last_seen":unix seconds or 0,"kind":"windows"}`. Any other status than 200 reads as "couldn't check". 404 reads as "this link's device isn't known here" |
-| account | `POST /account/checkout` `csrf`, `period=month\|year`; `POST /account/portal` `csrf`; `POST /account/signout` `csrf`; `POST /account/delete` `csrf`, `confirm` (the account's email, compare without case) |
+| account | `POST /account/checkout` `csrf`, `period=month\|year`; `POST /account/portal` `csrf`; `POST /account/signout` `csrf`; `POST /account/delete` `csrf`, `confirm` (the account's email, or the username of someone who signs in with one, compare without case); `POST /account/password` `csrf`, `current`, `password`; `POST /account/login` `csrf`, `username`, `password` |
 
 Things that are easy to get wrong:
 
@@ -59,6 +63,10 @@ Things that are easy to get wrong:
 - **`Account.Recent`** says the person signed in within 10 minutes. If false, the page offers
   `ReauthURL` in place of the delete form. The server must check it again on the POST.
 - **Apple's private relay address** is long. The pages wrap it.
+- **Keys come after a `#`** in the links to `/setup` and `/reset`. `site.js` moves them into the field and
+  off the address. Without scripts the person types the key.
+- **Password fields have no `maxlength`**, because it would cut a pasted password without a word. The server
+  says when one is too long.
 - `/account#delete` is the public address for account deletion that Google Play asks for. It must
   work without the app, which it does: signing in on the web is enough.
 
@@ -75,6 +83,7 @@ Things that are easy to get wrong:
 | `Operator`, `Contact`, `LegalDate` | empty | needed before the hosted service opens. `Site.Missing()` lists what's absent, so the server can say so at start |
 | `Image` | `ghcr.io/xattribution/burrow:latest` | the container image named in `llms.txt` |
 | `SourceURL` | empty: no source links | |
+| `Passwords`, `OnlyPasswords` | false | set by the server: people sign in with a username and password, and in no other way. The privacy and security pages follow |
 | `SelfHosted` | false | true: no price, no sales copy, legal pages say the server's owner is responsible |
 
 The privacy and terms pages describe what `docs/CONNECT.md` says the service does. They are not legal

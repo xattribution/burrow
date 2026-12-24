@@ -41,3 +41,11 @@
 {{define "photo"}}<svg class="photo" viewBox="0 0 160 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="p1" width="160" height="120"/><circle class="p4" cx="94" cy="30" r="11"/><path class="p2" d="M0 78l38-34 27 24 22-17 73 46v23H0z"/><path class="p3" d="M0 96c34-12 60-9 88 1s50 9 72 2v21H0z"/></svg>{{end}}
 
 {{define "error"}}<p class="error" role="alert">{{template "i-alert"}}<span>{{.}}</span></p>{{end}}
+
+
+{{define "newpassword"}}<label for="password">{{.label}}</label>
+<input id="password" name="password" type="password" required autocomplete="new-password" minlength="10" aria-describedby="password-note"{{if .bad}} aria-invalid="true"{{end}}{{if .focus}} autofocus{{end}}>
+<p class="hint" id="password-note">At least 10 characters. A few words together work well.</p>
+{{template "show" "password"}}{{end}}
+
+{{define "show"}}<label class="check" hidden><input type="checkbox" data-show="{{.}}">Show password</label>{{end}}

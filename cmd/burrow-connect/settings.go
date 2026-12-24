@@ -151,6 +151,17 @@ func load(env func(string) string) (*settings, error) {
 		s.Stripe = &broker.Stripe{Key: stripe["STRIPE_KEY"], WebhookSecret: stripe["STRIPE_WEBHOOK_SECRET"], PriceMonthly: stripe["STRIPE_PRICE_MONTHLY"], PriceYearly: stripe["STRIPE_PRICE_YEARLY"], Tax: get("STRIPE_TAX") == "1"}
 		relayGB = 100
 	}
+	switch v := get("PASSWORDS"); v {
+	case "": // what a server for one household needs, and nothing to set up elsewhere
+		s.Passwords = len(s.Providers) == 0 && !s.Dev && s.Stripe == nil
+	case "0":
+	case "1":
+		if s.Passwords = true; s.Stripe != nil {
+			bad = append(bad, "a server with payments doesn't take passwords: leave BURROW_CONNECT_PASSWORDS empty, or remove the BURROW_CONNECT_STRIPE_ settings")
+		}
+	default:
+		bad = append(bad, "BURROW_CONNECT_PASSWORDS is 1, 0 or empty")
+	}
 	s.Limits = broker.DefaultLimits()
 	s.Limits.MonthlyRelay = int64(num("RELAY_GB", relayGB) * 1e9)
 	s.Limits.SlowRate = int64(num("RELAY_SLOW_MBIT", 5) * 1e6 / 8)
@@ -190,8 +201,12 @@ func load(env func(string) string) (*settings, error) {
 			s.Site.Downloads = d
 		}
 	}
-	if len(s.Providers) == 0 && !s.Dev && len(bad) == 0 {
-		bad = append(bad, "set up at least one way to sign in: Google or Apple")
+	if len(s.Providers) == 0 && !s.Dev && !s.Passwords && len(bad) == 0 {
+		if s.Stripe != nil {
+			bad = append(bad, "a server with payments needs Google or Apple to sign in")
+		} else {
+			bad = append(bad, "set up at least one way to sign in: Google or Apple, or leave BURROW_CONNECT_PASSWORDS empty for usernames and passwords")
+		}
 	}
 	if len(bad) > 0 {
 		return nil, errors.New("the settings need work:\n  - " + strings.Join(bad, "\n  - "))
@@ -200,6 +215,21 @@ func load(env func(string) string) (*settings, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// ways says how people sign in here.
+func (s *settings) ways() string {
+	var out []string
+	if s.Passwords {
+		out = append(out, "username and password")
+	}
+	for _, p := range s.Providers {
+		out = append(out, map[string]string{"google": "Google", "apple": "Apple"}[p.ID])
+	}
+	if s.Dev {
+		out = append(out, "developer sign-in")
+	}
+	return "ways to sign in: " + strings.Join(out, ", ")
 }
 
 // notes is what the owner should know but can start without.

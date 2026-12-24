@@ -303,8 +303,9 @@ private fun Start(
                 }
                 if (providers == null || "google" in providers) BrandButton("Continue with Google", google = true, enabled = !working) { onSignIn("google") }
                 if (providers == null || "apple" in providers) BrandButton("Continue with Apple", google = false, enabled = !working) { onSignIn("apple") }
+                if (providers != null && "password" in providers) Wide("Sign in with a password", enabled = !working) { onSignIn("password") }
                 // the developer sign-in, or one this app doesn't know yet: the server's own page has it
-                if (providers != null && providers.any { it != "google" && it != "apple" }) Wide("Sign in", enabled = !working) { onSignIn(null) }
+                if (providers != null && providers.any { it !in setOf("google", "apple", "password") }) Wide("Sign in", enabled = !working) { onSignIn(null) }
                 if (providers != null && providers.isEmpty()) Quiet("This server has no way to sign in yet. Set one up on the server first.")
                 if (!recovering) {
                     OutlinedButton(onClick = onScan, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {

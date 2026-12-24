@@ -1112,6 +1112,7 @@ func TestConfigRefuses(t *testing.T) {
 		"no sign-in":           {URL: "https://connect.example.com"},
 		"links on own domain":  {URL: "https://connect.example.com", LinksDomain: "example.com", Providers: []broker.Provider{broker.Google("a", "b")}},
 		"no secret":            {URL: "https://connect.example.com", Providers: []broker.Provider{broker.Google("a", "")}},
+		"passwords and Stripe": {URL: "https://connect.example.com", Passwords: true, Stripe: &broker.Stripe{Key: "k", WebhookSecret: "w", PriceMonthly: "m", PriceYearly: "y"}},
 		"half of Stripe":       {URL: "https://connect.example.com", Providers: []broker.Provider{broker.Google("a", "b")}, Stripe: &broker.Stripe{Key: "k"}},
 	} {
 		c.DBPath = filepath.Join(t.TempDir(), "x.db")

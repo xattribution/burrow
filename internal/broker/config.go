@@ -33,6 +33,7 @@ type Config struct {
 	Version     string
 
 	Providers []Provider
+	Passwords bool // usernames and passwords kept here, for a server of one's own
 	Dev       bool // a sign-in without a password, for tests and local work. Loopback only
 
 	Stripe *Stripe // nil: self-hosted, no plans and no limits by plan
@@ -48,6 +49,8 @@ type Config struct {
 	Client *http.Client // for calls to the sign-in providers and Stripe
 	Logf   func(string, ...any)
 	Now    func() time.Time // for tests
+
+	PasswordCost int // of bcrypt; 0 is 12. Lower only in tests
 }
 
 // Limits protect the server and, on a paid one, its traffic bill.
@@ -55,12 +58,14 @@ type Limits struct {
 	MonthlyRelay int64 // bytes per account and month at full speed; 0 is no limit
 	SlowRate     int64 // bytes a second per account after that
 
-	IPRate, IPBurst         float64 // requests a second per address
-	SigninRate, SigninBurst float64 // sign-in steps and typed codes per address
-	DeviceRate, DeviceBurst float64 // signed API calls per device
-	RelayRate, RelayBurst   float64 // relayed requests per device
-	JoinsPerHour            float64 // approval requests per device
-	RosterPerMinute         float64 // device list changes per account
+	IPRate, IPBurst             float64 // requests a second per address
+	SigninRate, SigninBurst     float64 // sign-in steps and typed codes per address
+	DeviceRate, DeviceBurst     float64 // signed API calls per device
+	RelayRate, RelayBurst       float64 // relayed requests per device
+	PasswordRate, PasswordBurst float64 // wrong passwords and keys per address
+	NameRate, NameBurst         float64 // wrong passwords per username, from everywhere
+	JoinsPerHour                float64 // approval requests per device
+	RosterPerMinute             float64 // device list changes per account
 
 	APIStreams     int // open relayed requests per receiving device
 	LinkStreams    int // open visitor connections per device
@@ -79,6 +84,8 @@ func DefaultLimits() Limits {
 		SigninRate: 0.25, SigninBurst: 40,
 		DeviceRate: 10, DeviceBurst: 200,
 		RelayRate: 100, RelayBurst: 1000,
+		PasswordRate: 1. / 30, PasswordBurst: 10,
+		NameRate: 1. / 10, NameBurst: 30,
 		JoinsPerHour: 20, RosterPerMinute: 30,
 		APIStreams: 64, LinkStreams: 128, AccountStreams: 512,
 		VisitorConns: 64, Conns: 20000, AddressConns: 512,
@@ -152,8 +159,11 @@ func (c *Config) check() (*url.URL, error) {
 	if c.Dev && !loopbackName(u.Hostname()) {
 		return nil, errors.New("the developer sign-in has no password, so it only runs with a public address on 127.0.0.1")
 	}
-	if len(c.Providers) == 0 && !c.Dev {
-		return nil, errors.New("set up at least one way to sign in: Google or Apple")
+	if len(c.Providers) == 0 && !c.Dev && !c.Passwords {
+		return nil, errors.New("set up at least one way to sign in: a username and password, Google or Apple")
+	}
+	if c.Passwords && c.Stripe != nil {
+		return nil, errors.New("a server with payments doesn't take passwords. Use Google or Apple to sign in")
 	}
 	c.LinksDomain = strings.ToLower(strings.Trim(c.LinksDomain, "."))
 	if c.LinksDomain != "" && (u.Hostname() == c.LinksDomain || strings.HasSuffix(u.Hostname(), "."+c.LinksDomain)) {
@@ -187,6 +197,8 @@ func (c *Config) check() (*url.URL, error) {
 		{&c.Limits.SigninRate, &d.SigninRate}, {&c.Limits.SigninBurst, &d.SigninBurst},
 		{&c.Limits.DeviceRate, &d.DeviceRate}, {&c.Limits.DeviceBurst, &d.DeviceBurst},
 		{&c.Limits.RelayRate, &d.RelayRate}, {&c.Limits.RelayBurst, &d.RelayBurst},
+		{&c.Limits.PasswordRate, &d.PasswordRate}, {&c.Limits.PasswordBurst, &d.PasswordBurst},
+		{&c.Limits.NameRate, &d.NameRate}, {&c.Limits.NameBurst, &d.NameBurst},
 		{&c.Limits.JoinsPerHour, &d.JoinsPerHour}, {&c.Limits.RosterPerMinute, &d.RosterPerMinute},
 	} {
 		if *f.v <= 0 {
@@ -221,6 +233,9 @@ func (c *Config) check() (*url.URL, error) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
+	if c.PasswordCost == 0 {
+		c.PasswordCost = 12
+	}
 	if c.Version == "" {
 		c.Version = "dev"
 	}
@@ -228,6 +243,7 @@ func (c *Config) check() (*url.URL, error) {
 		c.Site = site.Default()
 	}
 	c.Site.Origin, c.Site.LinksDomain, c.Site.SelfHosted = c.URL, c.LinksDomain, c.Stripe == nil
+	c.Site.Passwords, c.Site.OnlyPasswords = c.Passwords, c.Passwords && len(c.Providers) == 0
 	c.Site.Price.TrialDays = int(c.Trial / (24 * time.Hour))
 	c.Site.Price.RelayGB, c.Site.Price.RelaySlowMbit = 0, 0
 	if c.Limits.MonthlyRelay > 0 {

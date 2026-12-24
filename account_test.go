@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -147,6 +148,7 @@ type appState struct {
 	}
 	Account struct {
 		Email          string
+		Provider       string
 		Manager        bool
 		LastManager    bool   `json:"last_manager"`
 		NewCode        string `json:"new_code"`
@@ -191,12 +193,37 @@ func (d *device) signIn(srv *brokertest.Server, email string) {
 	d.t.Helper()
 	var out struct{ URL string }
 	d.do("POST", "/api/app/signin", nil, 200, &out)
-	back := srv.SignIn(out.URL, email)
+	d.follow(srv.SignIn(out.URL, email))
+}
+
+func (d *device) follow(back string) {
+	d.t.Helper()
 	r, err := http.Get(back)
 	if err != nil {
 		d.t.Fatal(err)
 	}
 	r.Body.Close()
+}
+
+// A server with usernames and passwords, from the first launch to a device on the account.
+func TestAccountWithAPassword(t *testing.T) {
+	srv := brokertest.NewTest(t, brokertest.Passwords)
+	srv.AddLogin("Ann", "correct horse battery")
+	pc := newDevice(t, srv, "PC", "windows", true)
+	builtFor(t, "")
+	pc.use(srv.URL, 200)
+	if s := pc.server(); !s.Own || !slices.Equal(s.Providers, []string{"password"}) {
+		t.Fatalf("%+v", s)
+	}
+	var out struct{ URL string }
+	pc.do("POST", "/api/app/signin", map[string]string{"provider": "password"}, 200, &out)
+	if !strings.HasPrefix(out.URL, srv.URL+"/signin/password?") {
+		t.Fatal(out.URL)
+	}
+	pc.follow(srv.SignInAs(out.URL, "ann", "correct horse battery"))
+	if a := pc.ready().Account; a.Email != "Ann" || a.Provider != "password" {
+		t.Fatalf("%+v", a)
+	}
 }
 
 func (d *device) ready() appState {

@@ -32,6 +32,9 @@ const usage = `burrow-connect: the Connect server
 
   burrow-connect                    run the server; settings come from the environment
   burrow-connect check              check the settings and stop
+  burrow-connect invite             print a link for one more person to make a login
+  burrow-connect reset-password <username>
+                                    print a link that sets a new password
   burrow-connect healthcheck        succeed if the server on this machine is up
   burrow-connect backup <file>      copy the database, also while the server runs
   burrow-connect restore <file>     put a backup in place; stop the server first
@@ -57,7 +60,7 @@ func command(args []string) error {
 	if len(args) > 0 {
 		cmd = args[0]
 	}
-	want := map[string]int{"backup": 2, "restore": 2, "block-host": 2, "unblock-host": 2}[cmd]
+	want := map[string]int{"backup": 2, "restore": 2, "block-host": 2, "unblock-host": 2, "reset-password": 2}[cmd]
 	if want == 0 {
 		want = min(len(args), 1)
 	}
@@ -74,10 +77,15 @@ func command(args []string) error {
 			return err
 		}
 		fmt.Println("The settings are complete.")
+		fmt.Println(upper(s.ways()) + ".")
 		for _, m := range s.notes() {
 			fmt.Println("Note:", m)
 		}
 		return nil
+	case "invite":
+		return invite(os.Stdout)
+	case "reset-password":
+		return resetPassword(os.Stdout, args[1])
 	case "healthcheck":
 		return healthcheck()
 	case "backup":
@@ -115,6 +123,53 @@ func command(args []string) error {
 	}
 	flag.Usage()
 	return fmt.Errorf("there is no command %q", cmd)
+}
+
+func upper(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
+// loginSettings are for the commands about logins, which run next to the server.
+func loginSettings() (*settings, error) {
+	s, err := load(os.Getenv)
+	if err == nil && !s.Passwords {
+		err = errors.New("this server doesn't take passwords. BURROW_CONNECT_PASSWORDS=1 turns them on")
+	}
+	return s, err
+}
+
+func invite(w io.Writer) error {
+	s, err := loginSettings()
+	if err != nil {
+		return err
+	}
+	key, first, err := broker.Invite(s.DBPath)
+	if err != nil {
+		return err
+	}
+	if first {
+		fmt.Fprintln(w, "Nobody has a login here yet. Open this link to make the first one:")
+	} else {
+		fmt.Fprintln(w, "This link lets one more person make a login. It works once, for 24 hours:")
+	}
+	printKey(w, broker.SetupURL(s.URL, key), key)
+	return nil
+}
+
+func resetPassword(w io.Writer, name string) error {
+	s, err := loginSettings()
+	if err != nil {
+		return err
+	}
+	key, shown, err := broker.ResetPassword(s.DBPath, name)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "This link sets a new password for %s. It works once, for 24 hours:\n", shown)
+	printKey(w, broker.ResetURL(s.URL, key), key)
+	return nil
+}
+
+func printKey(w io.Writer, link, key string) {
+	fmt.Fprintf(w, "\n  %s\n\nIf the page asks for the key: %s\n", link, key)
 }
 
 // backupTo goes through a file next to the database: a container may have no other
@@ -196,6 +251,7 @@ func serve() error {
 	defer hs.Close()
 
 	log.Printf("burrow-connect %s for %s", version, set.URL)
+	log.Print(set.ways())
 	for _, m := range set.notes() {
 		log.Print(m)
 	}
@@ -210,6 +266,9 @@ func serve() error {
 		n++
 		log.Printf("listening on %s (plain HTTP, for a reverse proxy on this machine or network)", plain.Addr())
 		go func() { done <- s.ServePlain(ctx, plain) }()
+	}
+	if err := s.LogSetup(); err != nil { // last, where people look
+		return err
 	}
 	var first error
 	for ; n > 0; n-- {

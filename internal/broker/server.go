@@ -44,6 +44,9 @@ type Server struct {
 
 	ipLimit, signinLimit, deviceLimit, relayLimit *buckets
 	joinLimit, rosterLimit                        *buckets
+	passwordLimit, nameLimit                      *buckets // wrong tries, by address or browser and by username
+	hashing                                       *slots   // so guessing can't take all of the processor
+	noLogin                                       string   // a hash to compare when there is no such username, so the answer takes as long
 	visitors                                      counts
 	conns                                         counts
 
@@ -80,20 +83,29 @@ func New(cfg Config) (*Server, error) {
 	l := cfg.Limits
 	s := &Server{
 		cfg: cfg, url: u, st: st, key: key, hosts: []string{strings.ToLower(u.Host)},
-		providers:   map[string]*provider{},
-		ipLimit:     newBuckets(l.IPRate, l.IPBurst),
-		signinLimit: newBuckets(l.SigninRate, l.SigninBurst),
-		deviceLimit: newBuckets(l.DeviceRate, l.DeviceBurst),
-		relayLimit:  newBuckets(l.RelayRate, l.RelayBurst),
-		joinLimit:   newBuckets(l.JoinsPerHour/3600, l.JoinsPerHour),
-		rosterLimit: newBuckets(l.RosterPerMinute/60, l.RosterPerMinute),
-		meters:      map[string]*meter{}, seen: map[string]int64{}, plans: map[string]string{},
+		providers:     map[string]*provider{},
+		ipLimit:       newBuckets(l.IPRate, l.IPBurst),
+		signinLimit:   newBuckets(l.SigninRate, l.SigninBurst),
+		deviceLimit:   newBuckets(l.DeviceRate, l.DeviceBurst),
+		relayLimit:    newBuckets(l.RelayRate, l.RelayBurst),
+		joinLimit:     newBuckets(l.JoinsPerHour/3600, l.JoinsPerHour),
+		rosterLimit:   newBuckets(l.RosterPerMinute/60, l.RosterPerMinute),
+		passwordLimit: newBuckets(l.PasswordRate, l.PasswordBurst),
+		nameLimit:     newBuckets(l.NameRate, l.NameBurst),
+		hashing:       newSlots(2, 16),
+		meters:        map[string]*meter{}, seen: map[string]int64{}, plans: map[string]string{},
 	}
 	for _, h := range cfg.Hosts {
 		s.hosts = append(s.hosts, strings.ToLower(h))
 	}
 	for _, p := range cfg.Providers {
 		s.providers[p.ID] = &provider{Provider: p, http: cfg.Client, now: cfg.Now}
+	}
+	if cfg.Passwords {
+		if s.noLogin, err = s.hash(context.Background(), randToken(32)); err != nil {
+			st.db.Close()
+			return nil, err
+		}
 	}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	s.handler = s.routes()
@@ -200,6 +212,7 @@ func (s *Server) tidy() {
 	}{
 		{`DELETE FROM joins WHERE expires<?`, now},
 		{`DELETE FROM web_sessions WHERE expires<?`, now},
+		{`DELETE FROM login_keys WHERE expires<?`, now},
 		{`DELETE FROM stripe_events WHERE ts<?`, now - 60*day},
 		{`DELETE FROM usage WHERE month<?`, month(time.Unix(now-400*day, 0))},
 		// removed devices, and ones that signed in but were never let in
@@ -210,8 +223,8 @@ func (s *Server) tidy() {
 		}
 	}
 	s.dropPending(now - 30*day)
-	// accounts that never got a device and never paid
-	if _, err := s.st.exec(`DELETE FROM accounts WHERE created<? AND customer='' AND NOT EXISTS (SELECT 1 FROM devices WHERE account=accounts.id) AND NOT EXISTS (SELECT 1 FROM entries WHERE account=accounts.id)`, now-30*day); err != nil {
+	// accounts that never got a device, never paid and have no login of their own
+	if _, err := s.st.exec(`DELETE FROM accounts WHERE created<? AND customer='' AND NOT EXISTS (SELECT 1 FROM devices WHERE account=accounts.id) AND NOT EXISTS (SELECT 1 FROM entries WHERE account=accounts.id) AND NOT EXISTS (SELECT 1 FROM logins WHERE account=accounts.id)`, now-30*day); err != nil {
 		s.cfg.Logf("housekeeping: %v", err)
 	}
 }
@@ -375,7 +388,7 @@ func (s *Server) routes() http.Handler {
 		})
 	}
 
-	page("GET /{$}", s.staticPage("landing.html"))
+	page("GET /{$}", s.landingPage)
 	for _, p := range []string{"privacy", "terms", "security"} {
 		page("GET /"+p, s.staticPage(p+".html"))
 	}
@@ -384,6 +397,11 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /site/", site.Static())
 	page("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) error { return site.RenderLLMs(w, s.cfg.Site) })
 	page("GET /signin", s.signinPage)
+	page("POST /signin/password", s.passwordPost)
+	page("GET /setup", s.setupPage)
+	page("POST /setup", s.setupPost)
+	page("GET /reset", s.resetPage)
+	page("POST /reset", s.resetPost)
 	page("GET /signin/{provider}", s.signinStart)
 	page("GET /signin/{provider}/callback", s.signinCallback)
 	page("POST /signin/{provider}/callback", s.signinCallback)
@@ -653,6 +671,9 @@ func (s *Server) providerIDs() []string {
 	for _, p := range s.cfg.Providers {
 		ids = append(ids, p.ID)
 	}
+	if s.cfg.Passwords {
+		ids = append(ids, byPassword)
+	}
 	if s.cfg.Dev {
 		ids = append(ids, "dev")
 	}
@@ -667,6 +688,18 @@ func (s *Server) mac(purpose, v string) string {
 }
 
 // ---- pages ----
+
+// landingPage of a server nobody can sign in to yet is the page that changes that.
+func (s *Server) landingPage(w http.ResponseWriter, r *http.Request) error {
+	if s.onlyPasswords() {
+		if first, err := s.firstLaunch(); err != nil {
+			return err
+		} else if first {
+			return seeOther(w, "/setup")
+		}
+	}
+	return s.render(w, 200, "landing.html", s.cfg.Site)
+}
 
 func (s *Server) staticPage(name string) func(http.ResponseWriter, *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error { return s.render(w, 200, name, s.cfg.Site) }

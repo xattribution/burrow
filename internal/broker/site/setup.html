@@ -1,0 +1,21 @@
+{{template "head" dict "title" (print (or (and .First "Set up this server") "Make your login") ": " .Name)}}
+</head>
+<body>
+<main id="main" class="small">
+<h1>{{if .First}}Set up this server{{else}}Make your login{{end}}</h1>
+{{if .Error}}{{template "error" .Error}}{{end}}
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="box pad fields">
+<label for="key">{{if .First}}Setup key{{else}}Key{{end}}</label>
+<input id="key" class="key" name="key" type="text" value="{{.Key}}" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" aria-describedby="key-note"{{if eq .Field "key"}} aria-invalid="true"{{end}}{{if not .Key}} autofocus{{end}}>
+<p class="hint" id="key-note">{{if .First}}It's in the server's log. On TrueNAS, open the app there and choose Logs.{{else}}The person who runs this server gives you one. It works once, for 24 hours.{{end}}</p>
+<label for="username">Username</label>
+<input id="username" name="username" type="text" value="{{.Username}}" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="2" maxlength="64"{{if eq .Field "username"}} aria-invalid="true" autofocus{{end}}>
+{{template "newpassword" dict "label" "Password" "bad" (eq .Field "password") "focus" (eq .Field "password")}}
+<button class="btn main full" type="submit">{{if .DeviceKind}}Continue{{else}}Make login{{end}}</button>
+</div>
+</form>
+<p class="fine">{{if .First}}This makes the first login. To give someone else one, run <code>burrow-connect invite</code> on the server.{{else}}If you already have a login, <a href="/signin">sign in</a>.{{end}} By continuing you accept the <a href="/terms">terms</a> and <a href="/privacy">privacy page</a>.</p>
+</main>
+{{template "foot" .}}

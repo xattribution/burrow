@@ -88,6 +88,19 @@ CREATE TABLE IF NOT EXISTS web_sessions (
   created INTEGER NOT NULL,
   expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS logins (
+  id TEXT PRIMARY KEY,
+  lower TEXT NOT NULL UNIQUE,      -- the username as it is compared
+  name TEXT NOT NULL,              -- as it was typed
+  hash TEXT NOT NULL,              -- bcrypt
+  account TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS login_keys (
+  hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,              -- invite, reset
+  login TEXT REFERENCES logins(id) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 `
 
@@ -332,10 +345,7 @@ func Restore(dbPath string, from io.Reader) error {
 
 // BlockHost turns a share hostname off or on again, for abuse reports.
 func BlockHost(dbPath, host string, block bool) error {
-	if _, err := os.Stat(dbPath); err != nil {
-		return fmt.Errorf("no database at %s", dbPath)
-	}
-	st, err := openStore(dbPath)
+	st, err := openExisting(dbPath)
 	if err != nil {
 		return err
 	}

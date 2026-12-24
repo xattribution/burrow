@@ -178,14 +178,25 @@ class FirstScreenTest {
         RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         val none = "no way to sign in yet"
+        val password = "Sign in with a password"
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Continue with Google")
-            for ((ways, shown) in listOf("\"google\"" to "Continue with Google", "\"apple\"" to "Continue with Apple", "" to none)) {
+            for ((ways, shown) in listOf("\"google\"" to "Continue with Google", "\"apple\"" to "Continue with Apple", "\"password\"" to password, "" to none)) {
                 app.chosen = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
                 runBlocking { app.graph.account.useServer("connect.a-rather-long-name.example.com:8443") }
                 waitFor("Signing in to connect.a-rather-long-name.example.com:8443")
                 waitFor(shown)
-                for (other in listOf("Continue with Google", "Continue with Apple", none) - shown) gone(other)
+                for (other in listOf("Continue with Google", "Continue with Apple", password, none) - shown) gone(other)
+                if (shown == password) {
+                    shots("own-password")
+                    compose.onNodeWithText("Sign in").assertDoesNotExist() // one button for it, not two
+                    while (shadowOf(app).nextStartedActivity != null) Unit
+                    tap(password)
+                    var page: String? = null
+                    compose.waitUntil(20_000) { shadowOf(app).nextStartedActivity?.also { page = it.dataString } != null }
+                    assertTrue(page, page!!.startsWith("https://connect.a-rather-long-name.example.com:8443/signin/password?"))
+                    runBlocking { app.graph.account.cancelSignin() }
+                }
                 if (ways == "\"google\"") shots("own-google")
                 if (ways == "") shots("own-none")
                 runBlocking { app.graph.account.useDefaultServer() }

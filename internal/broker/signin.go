@@ -56,6 +56,7 @@ type flow struct {
 	browser                   string // the cookie of the browser that started
 	apple                     string // the same for Apple's cross-site POST
 	who                       *who   // set once the provider answered
+	next                      string // where the website goes on, instead of the account page
 	expires                   time.Time
 }
 
@@ -252,21 +253,28 @@ func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderSignin(w, a, r.URL.RawQuery, "")
+	return s.renderSignin(w, r, a, r.URL.RawQuery, "")
 }
 
-func (s *Server) renderSignin(w http.ResponseWriter, a ask, query, msg string) error {
-	if query != "" {
-		query = "?" + query
+func (s *Server) renderSignin(w http.ResponseWriter, r *http.Request, a ask, query, msg string) error {
+	if len(s.cfg.Providers) == 0 && !s.cfg.Passwords && msg == "" { // only the developer sign-in: nothing to choose
+		return seeOther(w, withQuery("/signin/dev", query))
 	}
-	if len(s.cfg.Providers) == 0 && msg == "" { // only the developer sign-in: nothing to choose
-		w.Header().Set("Location", "/signin/dev"+query)
-		w.WriteHeader(http.StatusSeeOther)
-		return nil
+	first, err := s.firstLaunch()
+	if err != nil {
+		return err
+	}
+	if first && s.onlyPasswords() {
+		return seeOther(w, withQuery("/setup", query))
 	}
 	d := site.SignIn{Site: s.cfg.Site, DeviceKind: a.Kind, Error: msg}
 	for _, p := range s.cfg.Providers {
-		d.Providers = append(d.Providers, site.Provider{ID: p.ID, URL: "/signin/" + p.ID + query})
+		d.Providers = append(d.Providers, site.Provider{ID: p.ID, URL: withQuery("/signin/"+p.ID, query)})
+	}
+	if first {
+		d.Setup = withQuery("/setup", query)
+	} else if s.cfg.Passwords {
+		d.Password, d.CSRF = withQuery("/signin/password", query), s.mac("form", s.browser(w, r))
 	}
 	status := 200
 	if msg != "" {
@@ -285,10 +293,17 @@ func (s *Server) signinStart(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := r.PathValue("provider")
+	if id == byPassword && s.cfg.Passwords {
+		a, err := s.parseAsk(r.URL.Query())
+		if err != nil {
+			return err
+		}
+		return s.passwordPage(w, r, a, "", "", 200)
+	}
 	p := s.providers[id]
 	dev := id == "dev" && s.cfg.Dev
 	if p == nil && !dev {
-		if id == "google" || id == "apple" { // chosen in the app, but not set up on this server
+		if id == "google" || id == "apple" || id == byPassword { // chosen in the app, but not set up on this server
 			w.Header().Set("Location", "/signin?"+r.URL.RawQuery)
 			w.WriteHeader(http.StatusSeeOther)
 			return nil
@@ -384,7 +399,7 @@ func (s *Server) signinCallback(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) vouched(w http.ResponseWriter, r *http.Request, f *flow) error {
 	w.Header().Set("Cache-Control", "no-store")
 	if f.Device == "" {
-		return s.webSignin(w, r, f.who)
+		return s.webSignin(w, r, f)
 	}
 	id := randToken(24)
 	s.flows.mu.Lock()
@@ -619,7 +634,7 @@ func (s *Server) redeem(c *call) error {
 
 func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
 	now := s.unix()
-	a, err := s.st.acctWhere(`iss=? AND sub=?`, w.Iss, w.Sub)
+	a, err := s.whose(w)
 	if err != nil {
 		return err
 	}
@@ -639,6 +654,9 @@ func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
 	mu := s.lock(a.ID)
 	mu.Lock()
 	defer mu.Unlock()
+	if _, err := s.whose(w); err != nil { // the password may have changed while waiting for the lock
+		return err
+	}
 	r, err := s.roster(a.ID)
 	if err != nil {
 		return err
@@ -654,7 +672,7 @@ func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
 		}
 	}
 	err = s.st.tx(func(t *sqlTx) error {
-		if w.Email != "" {
+		if w.Email != "" && w.Iss == a.Iss { // not a login someone added to their Google account
 			if _, err := t.Exec(`UPDATE accounts SET email=? WHERE id=?`, w.Email, a.ID); err != nil {
 				return err
 			}
@@ -665,11 +683,15 @@ func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
 	if err != nil {
 		return err
 	}
+	name, provider, _, err := s.shown(a)
+	if err != nil {
+		return err
+	}
 	n := 0
 	if r != nil {
 		n = len(r.Devices)
 	}
-	return c.json(map[string]any{"account": a.ID, "email": a.Email, "provider": a.Provider, "devices": n})
+	return c.json(map[string]any{"account": a.ID, "email": name, "provider": provider, "devices": n})
 }
 
 // appleNotify takes Apple's word that someone stopped using Apple to sign in here.
@@ -711,13 +733,19 @@ func (s *Server) appleNotify(w http.ResponseWriter, r *http.Request) error {
 
 const webSessionTTL = 12 * time.Hour
 
-func (s *Server) webSignin(w http.ResponseWriter, r *http.Request, p *who) error {
-	a, err := s.st.acctWhere(`iss=? AND sub=?`, p.Iss, p.Sub)
+func (s *Server) webSignin(w http.ResponseWriter, r *http.Request, f *flow) error {
+	a, err := s.whose(f.who)
 	if err != nil {
 		return err
 	}
 	if a == nil {
 		return fail(404, "no_account", "You don't have a "+s.cfg.Site.Name+" account yet. Install the app and sign in there first.")
+	}
+	mu := s.lock(a.ID)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, err := s.whose(f.who); err != nil { // the password may have changed while waiting for the lock
+		return err
 	}
 	id := randToken(32)
 	now := s.unix()
@@ -725,7 +753,11 @@ func (s *Server) webSignin(w http.ResponseWriter, r *http.Request, p *who) error
 		return err
 	}
 	s.setCookie(w, "session", id, webSessionTTL, http.SameSiteLaxMode)
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	to := f.next
+	if to == "" {
+		to = "/account"
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 	return nil
 }
 
@@ -765,7 +797,7 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if ws == nil {
-		return s.renderSignin(w, ask{}, "", "")
+		return s.renderSignin(w, r, ask{}, "", "")
 	}
 	notice := ""
 	if r.URL.Query().Get("paid") == "1" {
@@ -773,6 +805,14 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) error {
 		if s.plan(ws.acct).State == "active" {
 			notice = "Your plan is active."
 		}
+	}
+	switch r.URL.Query().Get("done") {
+	case "setup":
+		notice = "Your login is ready. Now open " + s.cfg.Site.Name + " on a device, choose Use my own server, type " + s.url.Host + " and sign in."
+	case "login":
+		notice = "Your username is ready. From now on you can sign in with it too."
+	case "password":
+		notice = "Your password is changed. Other browsers are signed out, and your devices stay connected."
 	}
 	return s.renderAccount(w, 200, ws, notice, "")
 }
@@ -791,12 +831,21 @@ func (s *Server) renderAccount(w http.ResponseWriter, status int, ws *webSession
 	if err != nil {
 		return err
 	}
+	name, provider, l, err := s.shown(a)
+	if err != nil {
+		return err
+	}
 	p := s.plan(a)
 	d := site.Account{
-		Site: s.cfg.Site, Email: a.Email, Provider: a.Provider, Plan: site.Plan{State: p.State, Until: time.Unix(p.Until, 0)},
+		Site: s.cfg.Site, Email: name, Provider: provider, Plan: site.Plan{State: p.State, Until: time.Unix(p.Until, 0)},
 		RelayUsed: m.used(), RelayLimit: s.cfg.Limits.MonthlyRelay, CSRF: s.mac("form", ws.id),
 		Billing: s.cfg.Stripe != nil, Customer: a.Customer != "", Recent: ws.recent(s.unix()),
-		ReauthURL: "/signin/" + a.Provider, Notice: notice, Error: msg,
+		ReauthURL: "/signin/" + provider, Notice: notice, Error: msg,
+	}
+	if l != nil {
+		if d.Username = l.Name; provider != byPassword {
+			d.ReauthURL = "/signin" // two ways to choose from
+		}
 	}
 	for _, i := range devs {
 		x := site.AccountDevice{Kind: i.Kind, Online: i.Online}
@@ -814,7 +863,7 @@ func (s *Server) accountPost(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if ws == nil {
-		return s.renderSignin(w, ask{}, "", "You were signed out. Sign in and try again.")
+		return s.renderSignin(w, r, ask{}, "", "You were signed out. Sign in and try again.")
 	}
 	if err := s.checkForm(r, ws.id); err != nil {
 		return err
@@ -829,11 +878,26 @@ func (s *Server) accountPost(w http.ResponseWriter, r *http.Request) error {
 		_, err = s.st.exec(`DELETE FROM web_sessions WHERE hash=?`, sha(ws.id))
 		s.setCookie(w, "session", "", 0, http.SameSiteLaxMode)
 		to = "/"
+	case "password":
+		if err = s.accountPassword(r, ws); err == nil {
+			to = "/account?done=password"
+		}
+	case "login":
+		if err = s.accountLogin(r, ws); err == nil {
+			to = "/account?done=login"
+		}
 	case "delete":
-		if !ws.recent(s.unix()) {
+		name, provider, _, serr := s.shown(ws.acct)
+		what := "email address"
+		if provider == byPassword {
+			what = "username"
+		}
+		if serr != nil {
+			err = serr
+		} else if !ws.recent(s.unix()) {
 			err = errAgain
-		} else if ws.acct.Email != "" && !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm")), ws.acct.Email) {
-			err = fail(400, "confirm", "That isn't this account's email address. Nothing was deleted.")
+		} else if name != "" && !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm")), name) {
+			err = fail(400, "confirm", "That isn't this account's "+what+". Nothing was deleted.")
 		} else if err = s.deleteAccount(r, ws.acct.ID); err == nil {
 			s.setCookie(w, "session", "", 0, http.SameSiteLaxMode)
 			return s.render(w, 200, "message.html", site.Message{Site: s.cfg.Site, Title: "Account deleted", Body: "Your account is gone from this server. The files on your devices weren't touched."})
@@ -899,5 +963,8 @@ func (s *Server) deleteAccount(r *http.Request, id string) error {
 	}
 	s.relays.end("", id)
 	s.hub.closeDevice(id, "")
+	if err := s.LogSetup(); err != nil { // the last login may be gone with it
+		s.cfg.Logf("setup key: %v", err)
+	}
 	return nil
 }

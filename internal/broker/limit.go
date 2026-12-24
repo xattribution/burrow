@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -49,6 +50,41 @@ func (b *buckets) allow(key string) bool {
 	b.m[key] = v
 	return ok
 }
+
+// giveBack undoes an allow for something that turned out not to count.
+func (b *buckets) giveBack(key string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if v, ok := b.m[key]; ok {
+		v.left = min(b.burst, v.left+1)
+		b.m[key] = v
+	}
+}
+
+// slots lets a few things happen at once and some more wait their turn.
+type slots struct{ all, busy chan struct{} }
+
+func newSlots(run, wait int) *slots {
+	return &slots{all: make(chan struct{}, run+wait), busy: make(chan struct{}, run)}
+}
+
+// take reports false if too many wait already, or the caller gave up.
+func (s *slots) take(ctx context.Context) bool {
+	select {
+	case s.all <- struct{}{}:
+	default:
+		return false
+	}
+	select {
+	case s.busy <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		<-s.all
+		return false
+	}
+}
+
+func (s *slots) drop() { <-s.busy; <-s.all }
 
 // counts keeps how many of something each key has open.
 type counts struct {

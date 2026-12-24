@@ -917,6 +917,19 @@ class AccountE2ETest {
     private fun Memory.text(name: String) = files[name]?.decodeToString().orEmpty()
 
     @Test
+    fun aUsernameAndAPassword() = ConnectWorld(passwords = true).use { w ->
+        w.addLogin("Ann", "correct horse battery")
+        Phone(server = nowhere).use { p ->
+            runBlocking { p.client.useServer(w.url) }
+            assertEquals(listOf("password"), p.client.state.value.providers)
+            val url = runBlocking { p.client.startSignin("password") }
+            assertTrue(url.startsWith(w.url + "/signin/password?"), url)
+            runBlocking { assertTrue(p.client.finishSignin(w.signInAs(url, "ann", "correct horse battery"))) }
+            p.ready().let { assertEquals("Ann" to "password", it.email to it.provider) }
+        }
+    }
+
+    @Test
     fun aServerOfOnesOwnOutlastsTheAccount() {
         val store = Memory()
         Phone(store, server = nowhere).use { p ->

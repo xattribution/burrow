@@ -12,12 +12,13 @@
 <h2>What we keep, and why</h2>
 <div class="box prose">
 <ul>
-<li><strong>Your email address</strong>, and the ID that Google or Apple uses for you, to know which account is yours.</li>
+{{if .Passwords}}<li><strong>Your username</strong>, and a one-way hash of your password (bcrypt), to sign you in. The password itself isn't stored. If you ask for a new one, the hash of the key for it is kept until you use it, for up to a day.</li>{{end}}
+{{if not .OnlyPasswords}}<li><strong>Your email address</strong>, and the ID that Google or Apple uses for you, to know which account is yours.</li>{{end}}
 <li><strong>Your list of devices</strong>: what kind each one is, its public keys, and when it was last online. While a device is connected the server knows its internet address, as any server does. It isn't kept, except for up to an hour with a new device's request to join, so you can see where it came from.</li>
 <li><strong>Device names and home addresses</strong>, sealed with a key that only your devices have.</li>
 <li><strong>How much data passed through our server</strong> this month, as a total.</li>
 {{if not .SelfHosted}}<li><strong>Your plan</strong> and your customer number at Stripe, which handles the payment. We never receive your card number.</li>{{end}}
-<li><strong>Cookies only for signing in</strong> on this website. There are no tracking cookies and no analytics.</li>
+<li><strong>Cookies only for signing in</strong> on this website.{{if .Passwords}} One of them stays for a year, so that this browser can still sign in while others are guessing at your password.{{end}} There are no tracking cookies and no analytics.</li>
 </ul>
 </div>
 
@@ -33,7 +34,7 @@
 <h2>Who else is involved</h2>
 <div class="box prose">
 <ul>
-<li><strong>Google or Apple</strong>, whichever you sign in with, learns that you use {{.Name}}.</li>
+{{if not .OnlyPasswords}}<li><strong>Google or Apple</strong>, whichever you sign in with, learns that you use {{.Name}}.{{if .Passwords}} With a username and password, neither does.{{end}}</li>{{end}}
 {{if not .SelfHosted}}<li><strong>Stripe</strong> handles payments.</li>{{end}}
 <li><strong>A certificate authority</strong> gives a device that sends links its own web address. Those addresses are random, and they're listed in public logs, as all certificates are.</li>
 <li><strong>People you send links to</strong> can see the file, and your device sees their internet address.</li>
@@ -43,7 +44,7 @@
 
 <h2>Delete it</h2>
 <div class="box prose">
-<p>You can <a href="/account#delete">delete your account</a> at any time, from the app or on this website. That removes your email address, devices and usage from the server.{{if not .SelfHosted}} Stripe keeps the payment records the law requires.{{end}}</p>
+<p>You can <a href="/account#delete">delete your account</a> at any time, from the app or on this website. That removes your {{if .Passwords}}login{{if not .OnlyPasswords}}, email address{{end}}{{else}}email address{{end}}, devices and usage from the server.{{if not .SelfHosted}} Stripe keeps the payment records the law requires.{{end}}</p>
 {{if .Contact}}<p>To ask what we have about you, or for anything else, write to <a href="mailto:{{.Contact}}">{{.Contact}}</a>.</p>{{end}}
 {{if .Operator}}<p>{{.Name}} Connect is run by {{.Operator}}.</p>{{end}}
 </div>
