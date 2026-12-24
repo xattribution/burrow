@@ -1,0 +1,48 @@
+{
+ "from": "nas",
+ "who": "new",
+ "size": [
+  760,
+  900
+ ],
+ "do": [
+  {
+   "fill": [
+    "input[name=user]",
+    "mara"
+   ]
+  },
+  {
+   "fill": [
+    "input[name=password]",
+    "only-for-pictures"
+   ]
+  }
+ ],
+ "crop": ".gate form",
+ "pad": [
+  24,
+  64,
+  24,
+  64
+ ],
+ "marks": [
+  {
+   "target": "input[name=user]",
+   "n": 2
+  },
+  {
+   "target": "input[name=url]",
+   "n": 3
+  },
+  {
+   "target": ".checks",
+   "n": 4
+  },
+  {
+   "target": "role=button[name=\"Finish setup\"]",
+   "n": 5
+  }
+ ],
+ "narrow": false
+}

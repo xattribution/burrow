@@ -6,11 +6,11 @@ words: add a device, new phone, new computer, second device, six digits, verific
 related: start-computer, share-folder
 ---
 
-You need both devices in front of you: the new one, and one you already use. A computer or phone can approve. A NAS can't.
+You need both devices in front of you: the new one, and one you already use. A computer or phone can approve. A NAS can't, unless it's also [your server](burrow-devices): then any browser will do.
 
 ## Approve it
 
-1. Install {app} on the new device and sign in with the same account. It says **Approve this device on one you already use** and waits.
+1. Install {app} on the new device and sign in with the same account. It says **Approve this device on one you already use** and waits. If it only says **Approve this device**, your server is a NAS and you can also [do it in a browser](burrow-devices#let-it-in-from-the-browser).
 
    ![The new device, waiting to be approved on one you already use](approve-wait)
 

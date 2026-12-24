@@ -8,6 +8,8 @@ related: own-logins, own-connect-settings, trouble-server, security, add-nas
 
 {connect} is the server in the middle. It signs people in, keeps each account's signed list of devices, and passes sealed data along when two devices have no direct way. It never holds files, and it can't read what it passes on.
 
+**Do you have a NAS with {server}, or want one?** Then you need no separate server: [one line](burrow-connect) turns it into both. This page is for a server without your files, such as a rented one.
+
 You can use the one {app} comes with, if it has one, or run your own. Everything works the same. The apps are the same too.
 
 ## Tell your devices about it

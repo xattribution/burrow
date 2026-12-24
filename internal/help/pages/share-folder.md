@@ -58,6 +58,7 @@ Everyone who uses a device on your account can see the folder. So share what the
 | Part of that folder is already shared as Photos; stop sharing that one first | Stop sharing the smaller folder, then add the bigger one |
 | That folder holds {app}'s own keys, so it can't be shared; choose a folder inside it, such as Documents | Pick the folders you need one by one. Your whole home folder can't be shared, because the keys in it would open your account |
 | That folder holds the {app} drive, so it can't be shared; choose a folder inside it, such as Documents | As above: pick folders inside it |
+| That name can't be used for a shared folder | Rename the folder on the computer first, without a dot at the beginning |
 | That folder can't be opened | This user of the computer may not read it. Choose another, or change who may open it |
 | macOS keeps this folder private. Allow {app} under System Settings, Privacy & Security, Files and Folders | Do that on the Mac, then choose the folder again |
 | **Not found. Its disk may be disconnected.** | Connect the disk again. The folder comes back by itself |

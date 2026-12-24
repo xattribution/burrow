@@ -1,0 +1,14 @@
+{
+ "from": "nas",
+ "open": "?view=shares",
+ "size": [
+  1120,
+  460
+ ],
+ "crop": [
+  ".sub",
+  "#content table"
+ ],
+ "pad": 0,
+ "marks": []
+}

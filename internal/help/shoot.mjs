@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import http from 'node:http';
+import net from 'node:net';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -185,6 +187,126 @@ async function login(p, who, signin, open) {
   await p.goto(s.at + open.replace('{reset}', () => s.run('reset-password', 'mara')));
 }
 
+// nas runs the program the way it runs on a NAS, also as its own Connect server
+// (BURROW_SERVE_CONNECT), with two people, links, and real devices that joined over the
+// network. "who": mara, an admin; "nobody": nobody is signed in; "new": a server without the
+// new line, before its first setup. "asking" shows the computer that waits to be let in.
+const NAS = 'https://netspline.example.com', NAS_PORT = 47934, HOME = 'https://127.0.0.1:47935', FRESH = 'https://127.0.0.1:47936';
+let nasUp, freshUp, seat, wayUp;
+const clock = () => Math.floor((performance.timeOrigin + performance.now()) / 1000);
+function files(dir, all) {
+  let n = 0;
+  for (const f of all) {
+    const at = path.join(dir, f), t = clock() - 86400 * (3 + 5 * n++) - 3000 * n;
+    if (f.endsWith('/')) { fs.mkdirSync(at, { recursive: true }); continue; }
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    if (/\.jpg$/.test(f)) fs.copyFileSync(path.join(TMP, 'media', `p${n % 7}.jpg`), at); else fs.writeFileSync(at, Buffer.alloc(9000 + 41113 * (n % 9), 'All good.\n'));
+    fs.utimesSync(at, t, t);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  const age = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) { age(path.join(d, e.name)); const t = clock() - 86400 * (2 + 3 * n++) - 4000 * n; fs.utimesSync(path.join(d, e.name), t, t); } };
+  age(dir);
+}
+// way is a proxy that only knows the NAS's name: how browsers and devices reach it here.
+const way = () => wayUp ||= new Promise(ok => {
+  const s = http.createServer((q, r) => r.writeHead(502).end());
+  s.on('connect', (q, sock) => { const to = net.connect(NAS_PORT, '127.0.0.1', () => { sock.write('HTTP/1.1 200 OK\r\n\r\n'); to.pipe(sock); sock.pipe(to); }); for (const x of [to, sock]) x.on('error', () => { to.destroy(); sock.destroy(); }); });
+  s.listen(0, '127.0.0.1', () => ok('http://127.0.0.1:' + s.address().port));
+});
+const outside = async o => browser.newContext({ ...o, ignoreHTTPSErrors: true, proxy: { server: await way(), bypass: '127.0.0.1' } });
+async function nas() {
+  const dir = path.join(TMP, 'nas'), crt = path.join(dir, 'crt.pem'), key = path.join(dir, 'key.pem'), lib = path.join(dir, 'lib');
+  files(lib, ['Documents/House/Insurance.pdf', 'Documents/House/Floor plan.pdf', 'Documents/Taxes/2025 return.pdf', 'Documents/Packing list Norway.txt', 'Films/Summer 2024.mp4', 'Films/Norway from the ferry.mp4', 'Music/Road trip/01 Harbor lights.mp3', 'Photos/Norway 2026/Bergen harbor.jpg', 'Photos/Norway 2026/Ferry crossing.jpg', 'Photos/Norway 2026/Fjord at noon.jpg', 'Photos/Norway 2026/Red cabin.jpg', 'Photos/Garden/First tulips.jpg', 'Backups/', 'Drop/']);
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '30', '-subj', '/CN=pictures', '-addext', `subjectAltName=DNS:${NAS.slice(8)},IP:127.0.0.1`, '-keyout', key, '-out', crt], { stdio: 'ignore' });
+  const c = program([], { BURROW_DATA: lib, BURROW_STATE: path.join(dir, 'state'), BURROW_DROP: path.join(lib, 'Drop'), BURROW_ADDR: HOME.slice(8), BURROW_PUBLIC_ADDR: `127.0.0.1:${NAS_PORT}`, BURROW_TETHER_BIN: 'none', BURROW_TLS_CERT: crt, BURROW_TLS_KEY: key, BURROW_SERVE_CONNECT: NAS });
+  const cx = await browser.newContext({ ignoreHTTPSErrors: true });
+  const caller = (cx, base) => async (m, q, data) => { const r = await cx.request.fetch(base + q, { method: m, data, headers: { 'X-Burrow': '1' } }); if (!r.ok()) die(`${m} ${q}: ${await r.text()}`); return r.json(); };
+  await until('the NAS: ' + c.said, async () => (await cx.request.get(HOME + '/healthz')).ok());
+  const call = caller(cx, HOME);
+  await call('POST', '/api/setup', { user: 'mara', password: PASSWORD, public_url: 'https://share.example.com', roots: ['Documents', 'Films', 'Music', 'Photos'] });
+  await call('PUT', '/api/settings', { lan_url: 'https://192.168.1.20:47823' });
+  await call('PATCH', '/api/app/device', { name: 'Attic NAS' });
+  await call('POST', '/api/users', { username: 'jonas', password: PASSWORD, grants: [{ path: 'Photos', read: true, share: true }, { path: 'Music', read: true, write: true }] });
+  const share = o => call('POST', '/api/shares', { mode: 'link', expires_hours: 168, ...o });
+  await share({ path: 'Photos/Norway 2026', note: 'Our week in Norway' });
+  await share({ path: 'Documents/House/Insurance.pdf', password: 'for-dana', max_downloads: 5, expires_hours: 24 * 30 });
+  await share({ mode: 'collection', label: 'Trip box', items: ['Photos/Norway 2026', 'Documents/Packing list Norway.txt'], allow_upload: true });
+  await share({ mode: 'drop', label: 'Photos from Grandma', expires_hours: -1 });
+  const node = async (name, all, port) => {
+    const home = path.join(dir, name.replace(/\W/g, ''));
+    files(home, all);
+    const c = program(['app', '--shell'], { BURROW_STATE: path.join(home, '.state'), BURROW_CONNECT_URL: NAS, BURROW_TETHER_BIN: 'none', HTTPS_PROXY: await way(), SSL_CERT_FILE: crt, ...(port && { BURROW_ADDR: `127.0.0.1:${port}`, BURROW_LAN_URL: `https://127.0.0.1:${port}` }) });
+    const { url } = await until(name, () => JSON.parse(c.said.split('\n').find(l => l.startsWith('{'))));
+    const cx = await browser.newContext(), w = await cx.newPage();
+    await w.goto(url);
+    await w.close();
+    const call = caller(cx, new URL(url).origin);
+    const ready = () => until(name + ' on the account', async () => { const s = await call('GET', '/api/app/state'); return s.phase === 'ready' && s.online; });
+    return { call, home, ready };
+  };
+  for (const [name, all, port] of [['Studio PC', ['Designs/Poster v4.pdf', 'Designs/Logo sketches.jpg', 'Documents/Norway route.txt', 'Documents/Budget 2026.xlsx', 'Pictures/Norway raw/DSC_0041.jpg', 'Pictures/Norway raw/DSC_0042.jpg'], 47937], ['Mara\u2019s MacBook', ['Movies/Norway cut.mp4', 'Work/Offer Lindholm.docx']], ['Pixel 10', []]]) {
+    const d = await node(name, all, port);
+    await d.call('POST', '/api/app/join', { code: (await call('POST', '/api/app/invites', { hours: 1 })).code });
+    await d.ready();
+    await d.call('PATCH', '/api/app/device', { name });
+    for (const f of new Set(all.map(f => f.split('/')[0]))) await d.call('POST', '/api/app/folders', { path: path.join(d.home, f) });
+  }
+  const ask = await node('Kitchen laptop', []);
+  const signin = async () => { await ask.call('POST', '/api/app/signin', {}); return until('the address to sign in at', async () => (await ask.call('GET', '/api/app/state')).signin?.url); };
+  const w = await seated();
+  await w.goto(await signin());
+  await w.getByRole('button', { name: 'Sign in this device' }).click();
+  await until('the request to join', async () => (await call('GET', '/api/app/state')).joins?.length);
+  await w.context().close();
+  const other = await node('Den PC', []);
+  return { call, signin: async () => { await other.call('POST', '/api/app/signin', {}); return until('the address to sign in at', async () => (await other.call('GET', '/api/app/state')).signin?.url); } };
+}
+// seated is a page in which mara is signed in, not too long ago.
+async function seated(p) {
+  p ||= await (await outside()).newPage();
+  if (!seat || clock() - seat.at > 300) {
+    const cx = await outside(), w = await cx.newPage();
+    await w.goto(NAS);
+    await w.fill('input[name=user]', 'mara'); await w.fill('input[name=password]', PASSWORD); await w.click('button[type=submit]');
+    await w.locator('#nav').waitFor();
+    seat = { at: clock(), cookies: await cx.cookies() };
+    await cx.close();
+  }
+  await p.context().addCookies(seat.cookies);
+  return p;
+}
+async function selfHosted(p, cfg) {
+  if (cfg.who === 'new') {
+    await (freshUp ||= (async () => {
+      const dir = path.join(TMP, 'fresh');
+      files(path.join(dir, 'lib'), ['Documents/', 'Films/', 'Music/', 'Photos/']);
+      const c = program([], { BURROW_DATA: path.join(dir, 'lib'), BURROW_STATE: path.join(dir, 'state'), BURROW_DROP: path.join(dir, 'drop'), BURROW_ADDR: FRESH.slice(8), BURROW_PUBLIC_ADDR: 'off', BURROW_TETHER_BIN: 'none' });
+      const probe = await browser.newContext({ ignoreHTTPSErrors: true });
+      await until('the new server: ' + c.said, async () => (await probe.request.get(FRESH + '/healthz')).ok());
+    })());
+    return p.goto(FRESH);
+  }
+  const s = await (nasUp ||= nas());
+  if (cfg.who !== 'nobody') await seated(p);
+  // The program has the real time, the pictures always the same one. The devices run here,
+  // so they all say they are Linux and at this machine's own address.
+  await p.addInitScript(({ by, asking }) => {
+    const kinds = { 'Studio PC': 'windows', 'Mara\u2019s MacBook': 'mac', 'Pixel 10': 'android' }, json = Response.prototype.json;
+    const walk = v => {
+      if (typeof v === 'number') return Number.isInteger(v) && v > 17e8 && v < 21e8 ? v + by : v;
+      if (v === '127.0.0.1') return '192.168.1.34';
+      if (!v || typeof v !== 'object') return v;
+      if (Array.isArray(v)) return v.map(walk);
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+      if (kinds[o.name] && o.kind) o.kind = kinds[o.name];
+      if (o.joins) o.joins = asking ? o.joins.map(j => ({ ...j, kind: 'windows', created: Math.floor(Date.now() / 1000) - 60 })) : [];
+      return o;
+    };
+    Response.prototype.json = async function () { return walk(await json.call(this)); };
+  }, { by: Math.floor(NOW / 1000) - clock(), asking: !!cfg.asking });
+  await p.goto(cfg.open === '{signin}' ? await s.signin() : NAS + '/' + (cfg.open || ''));
+}
+
 async function step(p, s, m) {
   const [[verb, v]] = Object.entries(s);
   switch (verb) {
@@ -313,7 +435,7 @@ async function take(name, cfg, size, tone) {
   const label = `${name} (${size}, ${tone})`, slim = size === 'narrow';
   seed = 7;
   const [w, h] = cfg.size || (size === 'wide' ? [1120, 900] : [372, 820]);
-  const cx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: tone, reducedMotion: 'reduce', timezoneId: process.env.TZ, locale: 'en-US', ignoreHTTPSErrors: cfg.from === 'guest', bypassCSP: !!cfg.css });
+  const cx = await (cfg.from === 'nas' ? outside : o => browser.newContext(o))({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: tone, reducedMotion: 'reduce', timezoneId: process.env.TZ, locale: 'en-US', ignoreHTTPSErrors: cfg.from === 'guest', bypassCSP: !!cfg.css });
   const p = await cx.newPage();
   p.setDefaultTimeout(6000);
   await p.clock.setFixedTime(NOW);
@@ -322,6 +444,7 @@ async function take(name, cfg, size, tone) {
   try {
     if (cfg.from === 'site') await p.goto(await site() + cfg.open);
     else if (cfg.from === 'guest') await p.goto(await guest(cfg.share) + (cfg.open || ''));
+    else if (cfg.from === 'nas') await selfHosted(p, cfg);
     else if (cfg.from === 'login') await login(p, cfg.who, cfg.signin, cfg.open);
     else if (cfg.from === 'account') { await account(p); await p.goto(await site() + (cfg.open || '/account')); }
     else {
@@ -374,7 +497,7 @@ async function webp({ png, cut }) { // the smaller of lossless and very good
   const b64 = await enc.evaluate(async ([s, cut]) => {
     const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode();
     const [x, y, w, h] = cut || [0, 0, i.width, i.height], c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(i, -x, -y);
-    const get = q => new Promise(ok => c.toBlob(ok, 'image/webp', q)), [a, b] = [await get(1), await get(.9)], best = a.size < b.size * 1.15 ? a : b;
+    const get = q => new Promise(ok => c.toBlob(ok, 'image/webp', q)), [a, b] = [await get(1), await get(.8)], best = a.size < b.size * 1.15 ? a : b;
     return new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(best); });
   }, [png.toString('base64'), cut]);
   return Buffer.from(b64, 'base64');
@@ -394,6 +517,7 @@ for (const name of todo) {
         if (!CHECK) files.push([`${name}-${size}-${tone}.webp`, await webp(v)]);
       }
     }
+    if (!CHECK) for (const f of ['wide', 'narrow'].filter(z => !out[z]).flatMap(z => [`${name}-${z}-light.webp`, `${name}-${z}-dark.webp`])) fs.rmSync(path.join(HERE, 'img', f), { force: true }); // a size it no longer has
     for (const [f, b] of files) { fs.writeFileSync(path.join(HERE, 'img', f), b); bytes += b.length; }
     if (!CHECK) fs.writeFileSync(path.join(HERE, 'img', name + '.json'), JSON.stringify(out, null, 1) + '\n');
     console.log(`ok   ${name}${files.length ? `  ${files.map(f => (f[1].length / 1024).toFixed(0)).join(' + ')} KB` : ''}`);

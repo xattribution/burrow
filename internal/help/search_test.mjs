@@ -34,6 +34,11 @@ for (const [q, want] of Object.entries({
   'setup key': 'own-logins#the-first-login', 'first login': 'own-logins#the-first-login', 'invite someone': 'own-logins#invite-someone', 'reset password for someone': 'own-logins#set-a-new-password-for-someone', 'burrow-connect invite': 'own-logins', BURROW_CONNECT_PASSWORDS: 'own-logins', 'stop using google': 'password',
   'That username or password isn\u2019t right.': 'password', 'That key isn\u2019t right, was already used or has expired.': 'password', 'windows protected your pc': 'start-computer', notarized: 'start-computer',
 })) first(q, want);
+for (const [q, want] of Object.entries({
+  'install via yaml': 'burrow', 'setup key is in the container log': 'burrow', BURROW_SERVE_CONNECT: 'burrow-connect', 'websockets support': 'burrow-connect', 'web ui': 'burrow-web', 'approve in browser': 'burrow-devices', 'file drop': 'burrow-links',
+  'folder access': 'burrow-users#folder-access', 'authenticator app': 'burrow-users', 'locked out of my account': 'burrow-users', 'find shares': 'burrow-nas', BURROW_TRUSTED_PROXIES: 'burrow-settings', 'home address': 'burrow-settings', 'hidden names': 'burrow-settings',
+  'This username is turned off on the NAS.': 'burrow-users', 'it needs the public port, which BURROW_PUBLIC_ADDR turns off': 'burrow-connect',
+})) first(q, want);
 first('netwrok drive', 'drive');
 first('recvery code', 'recovery-code');
 first('expirey', 'make-link');

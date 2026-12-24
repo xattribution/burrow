@@ -1,0 +1,105 @@
+---
+title: Add devices in the browser
+about: On your own NAS you let a new computer or phone in from any browser. Sign in on it and type six digits, or use a code. Also how to remove a device.
+for: server, computer, android
+words: add device, approve in browser, approve in a browser, six digits, join code, qr code, wants to join, let it in, new phone, new laptop, remove device, lost phone, stolen laptop, revoke, password again, enter your password, downloads, get the app, rename nas
+related: burrow-connect, approve-device, join-code, remove-device, start-android
+---
+
+This is for a {server} that is [the server for your devices](burrow-connect). There are two ways to add one. For both, the new device needs {app} first.
+
+## Sign in on the new device
+
+1. In the browser, choose **Add device**. Get {app} for the new device there and install it. If it says **Not available yet**, ask the person who runs the server where to get it.
+2. On the new device, choose **Use my own server**, type the address shown and choose **Sign in with a password**.
+
+   ![Add a device: the apps to get, and the address and username to type on the new device](web-add)
+
+3. The browser opens on it. Type your username and password, then the code if you use two-factor sign-in, and choose **Sign in**.
+
+   ![The sign-in page with the address of the NAS, a username and a password](web-signin)
+
+4. Check that the page names your username, and choose **Sign in this device**. If it's someone else's, choose **Use another username**.
+
+   ![The question Sign in this device, with the kind of device and the username](web-consent)
+
+The new device then says **Approve this device** and waits for you.
+
+## Let it in from the browser
+
+Do this in any browser where you're signed in: on another device, or on the new one itself if it's a computer. {app} on a new phone has to stay on the screen meanwhile.
+
+1. A line at the top says that a device wants to join your account. Choose **Review**.
+
+   ![A line at the top of the page: A Windows PC wants to join your account, with the button Review](web-ask)
+
+2. Now six digits appear on the new device, under **Type these digits where you approve this device**. Type them.
+3. Choose **Approve**.
+
+   ![The window with the six digits and the button Approve](web-digits)
+
+4. The page says **Approved.** and shows the digits once more. The new device asks if they're the same. Choose **Yes** there.
+
+   ![The window says Approved and shows the same six digits](web-approved)
+
+It's there right away, with your folders. On a computer, [choose what it shares](share-folder) next.
+
+> **Didn't you ask for this?** Choose **Don't allow**. Someone knows your password, so change it, turn on [two-factor sign-in](burrow-users#two-factor-sign-in), and look through **Devices**.
+
+A computer or phone that's already on your account can [approve it too](approve-device).
+
+## Use a code instead
+
+Then nobody has to type a password on the new device.
+
+1. Choose **Add device**, then **Use a code**.
+2. Choose **Show code**.
+3. Scan the QR code with the phone, or choose **Copy code** and [paste it in {app}](join-code) on a computer.
+
+   ![Add a device with a QR code, the same code as text, and Copy code](web-code)
+
+The code works once, for an hour. Whoever has it gets into your account, so show it to nobody else.
+
+## See your devices
+
+**All devices** lists each one with how it's connected:
+
+| Words | What they mean |
+|---|---|
+| **On your network** | Files go straight across your own network |
+| **Over the internet** | The device is away, or found no direct way. Files go through the NAS |
+| **On** | The connection is made when you open something |
+| **On, but out of reach** | It's there, but nothing gets through |
+| **Off** | With the time it was last seen |
+
+## Remove a device
+
+1. Choose it under **All devices**.
+2. Choose **Remove device**, then once more with its name.
+
+   ![The list of devices with Studio PC chosen, and Remove device at the side](web-devices)
+
+It's signed out and can't open your files any more, and you can't open its files. Nothing on it is deleted, including what it copied before.
+
+**Lost a device?** Remove it here. If someone may have your password as well, have an admin [set a new one](burrow-users#when-a-password-is-lost-or-stolen). That signs out everything at once.
+
+The NAS itself can't be removed. An admin can **Rename** it here, for all accounts.
+
+## Why it asks for your password again
+
+Adding a device lasts longer than your sign-in. If you signed in more than ten minutes ago, the page asks for the password first. So nobody can add a device from a browser you left open. The same goes for pairing a phone, making a token, changing users and opening the web UI to the internet.
+
+## If something goes wrong
+
+| Message | What to do |
+|---|---|
+| Those digits don't match | Read them again on the new device. After three wrong tries it has to ask anew |
+| The new device didn't answer | Open {app} there, so that it's on the screen, and choose **Review** again |
+| Approve this device on your NAS. | Starting over doesn't work on this server, and isn't needed. Open its address in a browser and approve the device there |
+| This NAS runs the account, so it stays on it. | The NAS can't be taken off |
+| Your account runs on it. | {app} on the phone says this about the NAS. You can't remove it there either |
+| Only an admin can rename this NAS. | Ask one |
+| the name comes from BURROW_NAME in the container's settings; change it there | As it says |
+| sign in again to do this | Your sign-in is too old for this. Type your password |
+| Too many attempts. Wait 15 minutes. | There were too many wrong passwords |
+| No downloads show under **Add device** | The person who runs the server can list them with [BURROW_CONNECT_DOWNLOADS_FILE](own-connect-settings) |
