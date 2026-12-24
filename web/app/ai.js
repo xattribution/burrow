@@ -1,8 +1,8 @@
 // AI access: one key per AI, for chosen folders on any of the devices. The device a key
 // is made on answers the AI and asks the others. Other devices are only ever read;
 // changing files is for this device alone, and only when the person turns it on.
-import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, info, cap, row, section } from './util.js';
-import { S, here, devices, device, reachable, linkWords, nameOf, go, href, how } from './state.js';
+import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, cap, row, section } from './util.js';
+import { S, here, devices, device, reachable, linkWords, nameOf, go, href } from './state.js';
 import { load } from './cache.js';
 import { split } from './split.js';
 import { addFolder } from './folders.js';
@@ -34,7 +34,7 @@ export function aiScreen(main) {
     const item = k => h('a', { class: 'row', href: href('ai', [k.id]), 'data-id': String(k.id) }, icon('key', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, k.name), h('span', { class: 'note' }, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${k.last_used ? `Last used ${when(k.last_used)}` : 'Not used yet'}`)), icon('chevron', 'go'));
     const live = keys.filter(k => !over(k)), old = keys.filter(over);
     sp.list(live.length ? section(null, live.map(item)) : empty('No AI can read your files', 'A key lets one AI read the folders you pick.'),
-      old.length > 0 && section('Ended', old.map(item)), h('p', { class: 'fine' }, truth, ' ', how('ai-access')));
+      old.length > 0 && section('Ended', old.map(item)), h('p', { class: 'fine' }, truth));
     pick();
   }
   function pick() {
@@ -49,7 +49,7 @@ export function aiScreen(main) {
     const can = d.edit ? `Read, change and delete${d.share ? ', make links' : ''}` : d.read ? (d.share ? 'Read, make links' : 'Read only') : 'No access';
     const act = h('div', { class: 'section' }, h('div', { class: 'row' }, h('span', { class: 'note' }, 'Loading')));
     api(`/api/tokens/${k.id}/activity?limit=100`).then(list => {
-      put(act, list.length ? list.map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, DID[e.tool] || cap(String(e.tool).replaceAll('_', ' ')), e.ok === false && h('span', { class: 'bad' }, '\u00a0(refused)')), (e.device || e.path) && h('span', { class: 'note path', title: e.path }, [e.device === 'all' ? 'On every device' : e.device && `On ${e.device}`, e.path].filter(Boolean).join(': '))), h('span', { class: 'note num' }, when(e.ts))))
+      put(act, list.length ? list.map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, DID[e.tool] || cap(String(e.tool).replaceAll('_', ' ')), e.ok === false && h('span', { class: 'bad' }, '\u00a0(refused)')), (e.device || e.path) && h('span', { class: 'note path' }, [e.device === 'all' ? 'On every device' : e.device && `On ${e.device}`, e.path].filter(Boolean).join(': '))), h('span', { class: 'note num' }, when(e.ts))))
         : h('div', { class: 'row' }, h('span', { class: 'note' }, 'It hasn\u2019t done anything yet.')));
     }, x => put(act, h('div', { class: 'row' }, h('span', { class: 'note' }, x.message))));
     return h('div', {}, h('h2', { class: 'd-title', tabindex: -1 }, k.name),
@@ -126,8 +126,8 @@ export function aiScreen(main) {
       } },
       h('label', { class: 'field' }, h('span', {}, 'Which AI is it for'), name), local,
       mine.length > 0 && h('div', { class: 'opts' },
-        row(['Change files', info('change files', 'It can make, move and delete files too. AI apps that support it ask you before each change. Deleted files wait 30 days in Recently deleted.')], change, { note: only }),
-        row(['Make links', info('make links', 'It can share files from the folders picked here with anyone.')], links, { note: only })),
+        row(['Change files', null], change, { note: only }),
+        row(['Make links', null], links, { note: only })),
       others,
       h('div', { class: 'opts' }, h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Key ends after')), segmented('Key ends after', ENDS, end, x => { end = x; }))),
       h('p', { class: 'fine' }, truth), err, h('div', { class: 'actions' }, btn('Cancel', () => close()), go1)));

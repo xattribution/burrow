@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
 import { serve, world } from './_mock.mjs';
 
 const need = createRequire(import.meta.url);
@@ -168,7 +169,7 @@ await test('own server: adding a device says to choose it there', { hash: '#/dev
   await btn('Close').click();
   w.server = { address: 'connect.home.example', own: true, default: true, providers: null, error: '' }; poke();
   await btn('Add device').click();
-  await p.locator('dialog').getByText('There, choose Use my own server and type connect.home.example. Sign in with the same account').waitFor();
+  await p.locator('.panel').getByText('There, choose Use my own server and type connect.home.example. Sign in with the same account').waitFor();
 });
 await test('a join code that is not one is explained without asking the server', { scene: 'welcome' }, async ({ p, w, btn }) => {
   await btn('Use a join code').click();
@@ -249,7 +250,7 @@ await test('approve: on a server that is a NAS, any browser will do', { scene: '
   await p.getByRole('heading', { name: 'Type these digits where you approve this device' }).waitFor();
 });
 await test('devices: the NAS that runs the account can\u2019t be removed', { hash: '#/devices/d-nas', before: w => { w.ds.find(d => d.id === 'd-nas').manager = true; } }, async ({ p }) => {
-  await p.getByText('Recently deleted').waitFor();
+  await p.locator('.side').getByText('Recently deleted').waitFor();
   assert.equal(await p.getByText('Remove from account').count(), 0);
 });
 await test('no device left that can approve: the recovery code, then a look at the list', { scene: 'approve', before: w => { w.approve = { code: '', error: '', ask: '', waiting: 'connect' }; } }, async ({ p, w, btn, poke }) => {
@@ -307,7 +308,7 @@ await test('removed from the account', { scene: 'removed' }, async ({ p, btn }) 
 
 await test('files: every device, then into a folder and back', {}, async ({ p, text }) => {
   await text('Same network').waitFor(); await text('Through Netspline Connect').waitFor(); await p.getByText('Offline since').waitFor();
-  await p.getByText('Photos', { exact: true }).click();
+  await p.locator('main').getByText('Photos', { exact: true }).click();
   await p.getByRole('heading', { name: 'Photos' }).waitFor();
   await p.getByRole('link', { name: 'Norway 2026' }).click();
   await p.getByRole('heading', { name: 'Norway 2026' }).waitFor();
@@ -338,7 +339,7 @@ await test('files: 12,000 pictures draw only what is on screen', { hash: '#/file
   assert.ok(await p.locator('.files .file').count() < 60);
   await p.locator('[aria-rowindex="12000"]').evaluate(e => { if (document.activeElement !== e) throw new Error('focus was lost'); });
   const y = await p.evaluate(() => scrollY);
-  await p.getByRole('link', { name: 'IMG_11998.jpg' }).click(); await p.locator('.viewer').waitFor(); await p.keyboard.press('Escape');
+  await p.getByRole('link', { name: 'IMG_11998.jpg' }).dblclick(); await p.locator('.viewer').waitFor(); await p.keyboard.press('Escape');
   await until(async () => Math.abs(await p.evaluate(() => scrollY) - y) < 100, 'the place in the list is kept');
 });
 await test('files: sort, keyboard selection, delete and undo', { hash: '#/files/d-desk/Documents' }, async ({ p, w, btn, names }) => {
@@ -380,11 +381,11 @@ await test('upload: progress, a dropped connection, and carrying on', { hash: '#
   await p.getByText('2 files uploaded').waitFor({ timeout: 9000 });
   const got = w.ds[0].tree.get('Projects/Lamp/shade.stl');
   assert.ok(got.data.equals(body), 'every byte arrived once, in order');
-  await p.getByText('Saved as README (2).md').waitFor();
+  await btn('Show transfers').click(); await p.getByText('Saved as README (2).md').waitFor();
   await p.getByRole('link', { name: 'shade.stl' }).waitFor();
 });
 await test('upload: closed half way, the same file goes on from there', { hash: '#/files/d-desk/Projects/Lamp' }, async ({ p, w, btn }) => {
-  const file = async () => p.evaluate(() => { const b = new Uint8Array(10 << 20).fill(3); b[b.length - 1] = 9; const t = new DataTransfer(); t.items.add(new File([b], 'big.bin', { lastModified: 1e12 })); document.querySelector('[data-dev]').dispatchEvent(new DragEvent('drop', { dataTransfer: t, bubbles: true, cancelable: true })); });
+  const file = async () => p.evaluate(() => { const b = new Uint8Array(10 << 20).fill(3); b[b.length - 1] = 9; const t = new DataTransfer(); t.items.add(new File([b], 'big.bin', { lastModified: 1e12 })); document.querySelector('.content[data-dev]').dispatchEvent(new DragEvent('drop', { dataTransfer: t, bubbles: true, cancelable: true })); });
   await btn('Upload').waitFor();
   w.putDelay = 250;
   await file();
@@ -392,7 +393,7 @@ await test('upload: closed half way, the same file goes on from there', { hash: 
   p.on('dialog', d => d.accept());
   await p.reload();
   await btn('Upload').waitFor();
-  await until(() => p.evaluate(() => !document.querySelector('.tray')), 'a fresh page');
+  await until(() => p.evaluate(() => !document.querySelector('.tray')), 'a fresh page'); await p.locator('.content[data-dev]').waitFor();
   const before = [...w.ds[0].up.values()][0].off;
   assert.ok(before < 10 << 20);
   await file();
@@ -402,16 +403,18 @@ await test('upload: closed half way, the same file goes on from there', { hash: 
   assert.equal(d.length, 10 << 20); assert.equal(d[d.length - 1], 9);
 });
 await test('viewer: pictures, text, sound, PDF, a broken file, next and previous', { hash: '#/files/d-desk/Documents' }, async ({ p, go, btn }) => {
+  await p.getByRole('link', { name: 'export.js' }).click(); // once shows it beside the list, twice opens it
+  await p.locator('.preview pre', { hasText: 'parts list' }).waitFor(); assert.equal(await p.locator('.viewer').count(), 0);
   await p.getByRole('link', { name: 'export.js' }).click();
   await p.locator('.viewer pre', { hasText: 'parts list' }).waitFor();
   await p.keyboard.press('Escape');
   await until(async () => !await p.locator('.viewer').count(), 'Escape closes it');
   assert.equal(await p.evaluate(() => document.activeElement.textContent.includes('export.js')), true, 'focus goes back to the file');
-  await p.getByRole('link', { name: 'Broken picture.jpg' }).click();
+  await p.getByRole('link', { name: 'Broken picture.jpg' }).dblclick();
   await p.getByText('didn\u2019t send this file').waitFor();
   await p.keyboard.press('ArrowRight');
   await p.locator('.viewer').getByText('There\u2019s no preview for this kind of file').waitFor();
-  await btn('Close').click();
+  await p.locator('.viewer').getByRole('button', { name: 'Close' }).click();
   await go('#/files/d-desk/Documents?open=Interview.wav'); await p.locator('.viewer audio').waitFor();
   await go('#/files/d-desk/Documents?open=Rental%20agreement%202026.pdf'); await p.locator('.viewer').locator('iframe, .none').first().waitFor();
   await go('#/files/d-desk/Documents?open=export.js');
@@ -433,7 +436,7 @@ await test('downloads: a file as itself, a folder as a zip', { hash: '#/files/d-
 });
 await test('downloads in the desktop window go through Netspline', { hash: '#/files/d-desk/Photos', before: w => { w.shell = true; } }, async ({ p, w, act, btn, poke }) => {
   await act('Garden', 'Download as zip');
-  await p.getByText('977 KB of 3.8 MB').waitFor();
+  await btn('Show transfers').click(); await p.getByText('977 KB of 3.8 MB').waitFor();
   Object.assign(w.saves[0], { state: 'done', done: 4e6 }); poke();
   await btn('Show').click();
   await until(() => w.shown?.save === 1, 'its folder opens');
@@ -458,7 +461,7 @@ await test('search: grouped by device, honest about the one that is off', {}, as
 await test('a sleeping device says so, and its files open when it is back', { hash: '#/files/d-lap' }, async ({ p, w, poke }) => {
   await p.getByRole('heading', { name: 'Kitchen laptop is offline' }).waitFor();
   Object.assign(w.ds[4], { online: true, link: 'home' }); poke();
-  await p.getByRole('link', { name: 'Recipes' }).waitFor();
+  await p.locator('main').getByRole('link', { name: 'Recipes' }).waitFor();
 });
 await test('a device that drops out leaves its list up, and says from when', { hash: '#/files/d-mac/Work' }, async ({ p, w, poke, btn }) => {
   await p.getByRole('link', { name: 'Notes.md' }).waitFor();
@@ -502,11 +505,11 @@ await test('devices: approve by six digits, wrong ones first', { hash: '#/files'
   await f.fill('482 913'); await btn('Approve').click();
   const said = p.getByRole('heading', { name: 'Approved' });
   await said.waitFor();
-  assert.equal((await p.locator('dialog .digits-out').innerText()).replace(/\s/g, ''), '482913', 'with the digits that were typed');
-  assert.ok(await p.locator('dialog .digits-out').evaluate(e => e.scrollWidth <= e.clientWidth), 'and they fit');
+  assert.equal((await p.locator('.panel .digits-out').innerText()).replace(/\s/g, ''), '482913', 'with the digits that were typed');
+  assert.ok(await p.locator('.panel .digits-out').evaluate(e => e.scrollWidth <= e.clientWidth), 'and they fit');
   await p.getByText('Now tap Yes on the new device if it shows the same digits.', { exact: false }).last().waitFor();
   assert.equal(w.joins.length, 0);
-  await p.waitForTimeout(400); assert.ok(await said.isVisible(), 'it stays until it is dismissed');
+  await p.waitForTimeout(400); await p.evaluate(() => { location.hash = '#/links'; }); await p.getByRole('heading', { name: 'Links', level: 1 }).waitFor(); assert.ok(await said.isVisible(), 'it stays until it is dismissed');
   await btn('Done').click(); await until(async () => !await said.count(), 'it closes');
 });
 await test('devices: removing one takes its name typed', { hash: '#/devices/d-lap' }, async ({ p, w, btn }) => {
@@ -516,12 +519,9 @@ await test('devices: removing one takes its name typed', { hash: '#/devices/d-la
   await btn('Remove device').click();
   await until(() => !w.ds.some(d => d.id === 'd-lap'), 'it is gone');
 });
-await test('devices: the line drawn matches the connection', { hash: '#/devices' }, async ({ p }) => {
-  await p.locator('.branch').first().waitFor();
-  assert.deepEqual(await p.locator('.branch').evaluateAll(e => e.map(x => x.classList[1])), ['home', 'direct', 'relay', 'offline']);
-  const w = await p.locator('.branch').evaluateAll(e => e.map(x => +x.getAttribute('width')));
-  assert.ok(w[0] < w[1]);
-  assert.equal(await p.locator('.branch.relay rect').count(), 1); assert.equal(await p.locator('.branch.offline .broken').count(), 1);
+await test('devices: each says in words how it is connected', { hash: '#/devices' }, async ({ p }) => {
+  await p.locator('.twig').first().waitFor();
+  assert.deepEqual((await p.locator('.twig .row-text > .note').allInnerTexts()).map(x => x.split(' since')[0]), ['This device', 'Same network', 'Direct', 'Through Netspline Connect', 'Offline']);
 });
 await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai' }, async ({ p, w, btn }) => {
   await p.getByText('Read a file').first().waitFor();
@@ -589,7 +589,7 @@ await test('settings: drive, folders, appearance, recovery code, sign out', { ha
   await p.getByRole('link', { name: 'Manage' }).click();
   await until(() => w.opened === 'https://connect.example/account', 'web pages open in the browser');
   await p.getByRole('radio', { name: 'Dark' }).check();
-  assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(22, 24, 28)');
   await p.reload();
   assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await btn('Stop sharing').first().click(); await p.locator('dialog').getByRole('button', { name: 'Stop sharing' }).click();
@@ -613,16 +613,69 @@ await test('names from other devices are text, never markup', { hash: '#/files/d
   assert.equal(await p.locator('img[src=x], h1 b, .crumbs b').count(), 0);
 });
 
+// ---- nothing explains itself over the page ----
+
+await test('no info icons, no explaining bubbles, nothing on hover', {}, async () => {
+  const dir = new URL('..', import.meta.url), bad = [];
+  for (const f of fs.readdirSync(dir).filter(f => /\.(js|css|html)$/.test(f))) fs.readFileSync(new URL(f, dir), 'utf8').split('\n').forEach((l, i) => {
+    if (/\binfo\(|icon\('info'|data-tip|role: 'tooltip'|class: '(info|tip|hint-text|callout)\b|\.tip\b|\.info\b|[{,] title: (?!a\b|s\.|e\.name \}|`|'|es\b|\(\))|How this works|[Ll]earn more|cursor: help/.test(l)) bad.push(`${f}:${i + 1} ${l.trim().slice(0, 90)}`);
+  });
+  assert.deepEqual(bad, []);
+});
+
+// ---- a server that shows the app in the browser ----
+
+await test('server: signing in with a password, wrong first, and Google beside it', { scene: 'nas', size: [1440, 900], before: w => { w.out = true; } }, async ({ p, btn }) => {
+  await btn('Continue with Google').waitFor();
+  await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill('wrong'); await btn('Sign in').click();
+  await p.getByText('don\u2019t match').waitFor();
+  await p.getByLabel('Password').fill('correct horse'); await btn('Sign in').click();
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  assert.ok(await p.locator('.strip .tile').count() > 3, 'what is new is there');
+});
+await test('server: a link that receives files goes to the folder chosen for it, and later to another', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Family' }, async ({ p, w, btn }) => {
+  await btn('Receive files').first().click();
+  await p.getByLabel('Name', { exact: true }).fill('Photos from Greta');
+  await p.locator('.folder-field', { hasText: 'Family' }).click();
+  await btn('New folder').last().click();
+  await p.getByLabel('Name of the new folder').fill('Greta'); await btn('Create').click();
+  await btn('Save in Greta').click();
+  await p.locator('.folder-field', { hasText: 'Greta' }).waitFor();
+  assert.equal(await p.getByLabel('Name', { exact: true }).inputValue(), 'Photos from Greta', 'what was typed stays');
+  assert.ok(await p.locator('main .files').isVisible(), 'the files stay in view');
+  await btn('Make link').click(); await btn('Copy link').waitFor();
+  const s = w.ds[0].shares.find(x => x.label === 'Photos from Greta');
+  assert.deepEqual([s.mode, s.path], ['receive', 'Family/Greta']);
+  await p.locator('.folder-field').click(); await p.locator('.pick-list').getByText('House').waitFor({ state: 'detached' });
+  await p.getByLabel('Search folders').fill('offers'); await p.locator('.pick-list').getByText('Offers').click(); await btn('Save in Offers').click();
+  await until(() => s.path === 'House/Offers', 'the same link, another folder');
+});
+await test('server: favorites and copying to another device', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos' }, async ({ p, w, act, btn }) => {
+  await act('Garden', 'Add to favorites');
+  await p.locator('#places').getByText('Garden').waitFor();
+  await act('Garden', 'Copy to');
+  await p.locator('.pick-list').getByText('Studio PC').click(); await p.locator('.pick-list').getByText('Pictures').click(); await btn('Copy to Pictures').click();
+  await until(() => w.copies[0].to.path === 'Pictures/Garden' && w.copies[0].to.device === 'd-desk', 'the copy starts');
+});
+await test('server: a person\u2019s folders', { scene: 'nas', size: [1440, 900], hash: '#/settings' }, async ({ p, w, btn }) => {
+  await p.getByLabel('Search settings').fill('rights'); await p.locator('.set-index').getByText('People', { exact: true }).click();
+  await p.getByText('lena', { exact: true }).click();
+  await p.getByLabel('What Films is open for').selectOption('write');
+  await until(() => w.users[1].grants.find(g => g.path === 'Films').write, 'saved at once');
+  await btn('Add folder').click(); await p.locator('.pick-list').getByText('Music').click(); await btn('Add').click();
+  await until(() => w.users[1].grants.some(g => g.path === 'Music' && !g.write), 'only to look at first');
+});
+
 // every place at every size: nothing wider than the screen, targets big enough, names on controls, contrast
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
-  await test(`layout ${w} ${theme}`, { size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
+  for (const scene of ['ready', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone']) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'recovery', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone']) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };
         if (document.documentElement.scrollWidth > w || innerWidth > w) out.push(`page is ${Math.max(document.documentElement.scrollWidth, innerWidth)} wide`);
-        for (const e of document.querySelectorAll('main button, main a, main input, .nav a')) {
+        for (const e of document.querySelectorAll('main button, main a, main input, .side button, .side a, .side input, .side select, .nav a')) {
           const r = see(e); if (!r || e.closest('.crumbs li, .fine, h2') || e.matches('.fname, .info, .check, .skip')) continue;
           if (!(e.getAttribute('aria-label') || e.innerText || e.labels?.[0]?.innerText || e.closest('label')?.innerText || '').trim()) out.push('no name: ' + e.outerHTML.slice(0, 90));
           const hit = e.closest('label, .file.plain')?.getBoundingClientRect() || r;

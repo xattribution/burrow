@@ -16,7 +16,7 @@ export async function dropFolder(f) {
   try { await api('/api/app/folders/' + encodeURIComponent(f.name), { method: 'DELETE' }); await after(); toast(`${f.name} is no longer shared`); } catch (x) { toast(x.message); }
 }
 export const folderRow = f => h('div', { class: 'row' }, icon('folder', 'lead'),
-  h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, f.name), h('span', { class: 'note path', title: f.path }, f.path),
+  h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, f.name), h('span', { class: 'note path' }, f.path),
     f.ok ? f.files > 0 && h('span', { class: 'note num' }, `${plural(f.files, 'file')}, ${size(f.bytes)}`) : h('span', { class: 'note bad' }, icon('warn'), 'Not found. Its disk may be disconnected.')),
   btn('Stop sharing', () => dropFolder(f)));
 export const mine = () => S.state.folders || [];

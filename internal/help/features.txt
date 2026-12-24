@@ -8,6 +8,7 @@
 
 == screen: screens of the app and of its first run
 ai-access | AI access
+later:server-app | Activity
 join-code | Add your other devices
 burrow-devices | Approve this device
 approve-device | Approve this device on one you already use
@@ -30,6 +31,7 @@ trouble-signin | Signing in
 start-computer | Signing in didn't work
 remove-device | This device was removed from your account
 approve-device | This device wasn't added
+later:server-app | Transfers
 approve-device | Type these digits on your other device
 burrow-devices | Type these digits where you approve this device
 start-computer | Your devices' files, on all your devices
@@ -37,13 +39,18 @@ trouble-reach | {app} isn't running
 
 == dialog: dialogs and questions
 join-code | Add a device
+later:server-app | Add person
+later:server-app | Change password
 drive-changes | Changes from the drive
+later:server-app | Connect a NAS
 recently-deleted | Delete … for good?
 approve-device | Let this … join?
 ai-access | Make a key
 recovery-code | Make a new recovery code?
 change-files | New folder
+later:server-app | New password for …
 lost-devices | No other device?
+later:server-app | Receive files
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
@@ -58,39 +65,62 @@ recovery-code | Use your recovery code
 start-computer | Your recovery code
 
 == action: entries in menus
+later:server-app | Add device
+later:server-app | Add to favorites
+later:server-app | Copy to
 change-files | Delete
 open-files | Details
 open-files | Download
+later:server-app | Help
 change-files | Move
+later:server-app | New folder
 open-files | Open
+later:server-app | Receive files
+later:server-app | Receive files here
+later:server-app | Recently deleted
 change-files | Rename
 make-link | Share link
 open-files | Show in folder
+later:server-app | Take off favorites
+later:server-app | Upload files
 
 == setting: rows and sections
 settings | Account
+later:server-app | Also open from outside
+later:server-app | Authenticator app
+later:server-app | Can sign in
 ai-access | Change files
 account-page | Delete account
-make-link | Download limit
 drive | Drive
 ai-access | Ended
 ai-access | Ends
 start-computer | Files stay where they are
+later:server-app | Folders
 share-folder | Folders on this device
+later:server-app | Google
 settings | Help
+later:server-app | Index
+later:server-app | Kinds of files
+later:server-app | Last full look
 sign-out | Leave
 ai-access | Make links
 remove-device | Name of this device
+later:server-app | Name of this server
 share-folder | No folders are shared yet
 make-link | Password
 plan | Plan
+later:server-app | Reachable from outside
 approve-device | Recovery code
+later:server-app | Second step
 own-connect | Server
+later:server-app | Shown to people and devices
+later:server-app | Sign in with
 sign-out | Sign out
 settings | Signed in
 start-computer | Start with the computer
 settings | This app
 plan | Through {connect} this month
+later:server-app | Username
 settings | Version
 drive | {app} drive
 
@@ -98,12 +128,16 @@ drive | {app} drive
 never: an everyday word that says what it does | Add
 join-code | Add device
 share-folder | Add folder
+later:server-app | Add person
 lost-devices | All of these are mine
 never: an everyday word that says what it does | Back
 never: an everyday word that says what it does | Cancel
+later:server-app | Change
 own-connect | Change server
+later:server-app | Check again
 share-folder | Choose a folder
 never: an everyday word that says what it does | Close
+later:server-app | Connect a NAS
 never: an everyday word that says what it does | Continue
 never: an everyday word that says what it does | Copy
 ai-access | Copy address
@@ -121,6 +155,8 @@ lost-devices | I have no other device
 start-computer | I saved it
 lost-devices | It's mine
 start-computer | Later
+later:server-app | Link
+later:server-app | Look now
 ai-access | Make a key
 recovery-code | Make a new code
 recovery-code | Make a new one
@@ -129,6 +165,7 @@ make-link | Make link
 recovery-code | Make recovery code
 add-nas | Make the setup file
 never: an everyday word that says what it does | Move
+later:server-app | New
 change-files | New folder
 start-computer | Not now
 never: an everyday word that says what it does | Open
@@ -136,13 +173,18 @@ open-files | Open the folder above
 upload | Pause
 recovery-code | Print
 recently-deleted | Put back
+later:server-app | Receive files
 never: an everyday word that says what it does | Remove
+later:server-app | Remove …
 never: an everyday word that says what it does | Rename
 upload | Resume
 approve-device | Review
 change-files | Select all
 manage-links | Send
+later:server-app | Set a new one
+later:server-app | Set up
 manage-links | Share
+later:server-app | Share link
 never: an everyday word that says what it does | Show
 start-computer | Show QR code
 open-files | Show all files
@@ -155,6 +197,7 @@ share-folder | Stop sharing
 approve-device | Try again
 make-link | Turn off
 make-link | Turn on again
+later:server-app | Unlink
 upload | Upload
 join-code | Use a join code
 recovery-code | Use a recovery code
@@ -169,11 +212,14 @@ approve-device | A new device wants to join.
 recovery-code | A recovery code starts with BR-.
 trouble-links | Check your links.
 recovery-code | Check your recovery code.
+later:server-app | Choose the folder first.
+later:server-app | Copying … to …
 change-files | Deleted …
 share-folder | Folder added
 change-files | It couldn't be moved.
 upload | It was refused (error …).
 manage-links | Link turned off
+later:server-app | Looking through every folder
 recovery-code | Make a new recovery code.
 change-files | Moved back
 change-files | Moved … to …
@@ -182,11 +228,17 @@ ai-access | No AI can read your files
 open-files | No folders are shared on …
 manage-links | No links are on
 search | Nothing found for "…"
+later:server-app | Nothing happened in this time
 recently-deleted | Nothing here
+later:server-app | Nothing is on its way
+later:server-app | Password changed
+later:server-app | Password set
 ai-access | Pick at least one folder.
 recently-deleted | Put back
 recovery-code | Recovery code saved
 search | Search didn't work
+later:server-app | Settings couldn't be read
+later:server-app | Signing in didn't work.
 remove-device | Something is wrong with your device list.
 remove-device | That device isn't on your account any more
 approve-device | That device stopped asking
@@ -196,6 +248,8 @@ upload | The dropped files couldn't be read.
 ai-access | The keys couldn't be read
 plan | The last payment didn't go through.
 manage-links | The link works again
+later:server-app | The server didn't answer.
+later:server-app | This couldn't be read
 join-code | This device is already on an account. The code is for another device.
 open-files | This folder couldn't be opened
 open-files | This folder is empty
@@ -211,6 +265,7 @@ trouble-reach | {app} stopped.
 trouble-reach | {connect} can't be reached.
 trouble-reach | … can't be reached right now
 manage-links | … didn't answer, so that wasn't saved.
+later:server-app | … didn't answer.
 make-link | … didn't answer. Links are made on the device that has the file.
 change-files | … didn't answer. Nothing was deleted.
 manage-links | … didn't answer. The link is still on.

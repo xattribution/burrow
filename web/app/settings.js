@@ -4,6 +4,8 @@ import { S, here, accountURL, helpURL, refresh, devices } from './state.js';
 import { addFolder, folderRow, mine } from './folders.js';
 import { renameThis } from './devices.js';
 import { outbox, outboxWords } from './outbox.js';
+import { host } from './nav.js';
+import { serverSettings } from './server.js';
 
 export function setTheme(v) {
   try { if (v === 'system') localStorage.removeItem('burrow.theme'); else localStorage.setItem('burrow.theme', v); } catch { /* applies to this window only */ }
@@ -17,6 +19,7 @@ const PLAN = a => {
 };
 
 export function settingsScreen(main) {
+  if (host()) return serverSettings(main);
   const body = h('div', { class: 'content narrow' });
   main.append(h('header', { class: 'top' }, h('h1', {}, 'Settings')), body);
   let shown = '', auto = null, autoErr = '';

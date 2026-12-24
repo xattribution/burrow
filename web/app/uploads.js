@@ -5,8 +5,9 @@ import { S, onState, nameOf, device, reachable } from './state.js';
 
 const CHUNK = 4 << 20;
 const jobs = [];
-let running = 0, open = true;
+let running = 0, open = false;
 const done = new Set();
+export const running_ = () => jobs;
 export const onSent = fn => done.add(fn);
 
 // Unfinished uploads are remembered by what the file is, so the same file goes on
@@ -22,7 +23,6 @@ export function sendFiles(dev, dir, files) {
     jobs.push({ dev, dir: x.dir || dir, f, off: 0, state: 'waiting', rate: 0 });
   }
   if (!files.length) return;
-  open = true;
   say(`Uploading ${plural(files.length, 'file')} to ${nameOf(dev)}`);
   draw(); pump();
 }
@@ -106,7 +106,7 @@ function paint() {
   let t = $('.tray');
   const saved = (S.state?.saves || []).filter(s => !hiddenSaves.has(s.id));
   if (!jobs.length && !saved.length) { t?.remove(); return; }
-  if (!t) { t = h('section', { class: 'tray', 'aria-label': 'Transfers' }, h('header', {}), h('ul', {})); document.body.append(t); }
+  if (!t) { t = h('section', { class: 'tray', 'aria-label': 'Transfers' }, h('header', {}), h('ul', {})); ($('#status') || document.body).append(t); }
   const left = jobs.filter(j => j.state === 'sending' || j.state === 'waiting'), bad = jobs.filter(j => j.state === 'failed');
   const total = left.reduce((n, j) => n + j.f.size, 0), sent = left.reduce((n, j) => n + j.off + (j.part || 0), 0);
   const rate = jobs.filter(j => j.state === 'sending').reduce((n, j) => n + j.rate, 0);
@@ -123,6 +123,9 @@ function paint() {
     if (had) $('button', hd).focus();
   }
   $('b', hd).textContent = title;
+  const all = $('.tray > progress') || h('progress', { 'aria-label': 'Everything together' });
+  all.hidden = !left.length || open; all.max = total || 1; all.value = sent;
+  if (!all.parentNode) hd.after(all);
   $('.note', hd).textContent = left.length && rate ? time((total - sent) / rate) : '';
   const ul = $('ul', t);
   ul.hidden = !open;
@@ -142,7 +145,7 @@ const hiddenSaves = new Set(), saveEls = new Map();
 function saveItem(s) {
   let r = saveEls.get(s.id);
   if (r?.state !== s.state) {
-    r = { state: s.state, el: h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name', title: s.name }, s.name), h('span', { class: 'note num' + (s.state === 'failed' ? ' bad' : '') })),
+    r = { state: s.state, el: h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name' }, s.name), h('span', { class: 'note num' + (s.state === 'failed' ? ' bad' : '') })),
       s.state === 'saving' && h('progress', { max: s.total > 0 ? s.total : null, 'aria-label': `${s.name} progress` }),
       s.state === 'done' && btn('Show', () => post('/api/app/show', { save: s.id }).catch(x => toast(x.message)))) };
     saveEls.set(s.id, r);
@@ -154,7 +157,7 @@ function saveItem(s) {
   return r.el;
 }
 onState(() => { if (S.state?.saves?.length) draw(); });
-const item = j => h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name', title: j.f.name }, j.f.name), h('span', { class: 'note num' + (j.state === 'failed' ? ' bad' : '') }, j.state === 'failed' && icon('warn'), line(j))),
+const item = j => h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name' }, j.f.name), h('span', { class: 'note num' + (j.state === 'failed' ? ' bad' : '') }, j.state === 'failed' && icon('warn'), line(j))),
   (j.state === 'sending' || j.state === 'paused') && h('progress', { max: j.f.size || 1, 'aria-label': `${j.f.name} progress` }),
   j.state === 'done' ? icon('check', 'ok') : h('span', { class: 'up-act' },
     j.state === 'failed' ? btn('Try again', () => act.resume(j)) : j.state === 'paused' ? btn('Resume', () => act.resume(j)) : j.state === 'sending' ? btn('Pause', () => act.pause(j)) : null,
@@ -197,7 +200,7 @@ export function guardDrops() {
     on = x.t;
     on.classList.add('drop-on');
     hint = h('div', { class: 'toast hint' }, icon('upload'), h('span', {}, `Upload to ${base(x.dir)} on ${nameOf(x.dev)}`));
-    document.body.append(hint);
+    ($('#status') || document.body).prepend(hint);
   });
   addEventListener('dragleave', e => { if (!e.relatedTarget) clear(); });
   addEventListener('drop', async e => {

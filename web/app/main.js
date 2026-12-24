@@ -1,17 +1,21 @@
 // The frame: navigation, notices, and which screen is showing.
-import { APP, CONNECT, $, h, api, put, icon, btn, loading, date, store, toast, post } from './util.js';
-import { S, refresh, listen, onState, route, go, href, accountURL, helpURL, devices } from './state.js';
-import { filesScreen, searchScreen, trashScreen } from './files.js';
+import { APP, CONNECT, $, h, api, put, icon, btn, loading, date, store, toast, post, kindOf } from './util.js';
+import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
+import { filesScreen, searchScreen, trashScreen, searchBox } from './files.js';
 import { linksScreen } from './links.js';
 import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
+import { transfersScreen } from './transfers.js';
+import { activityScreen } from './activity.js';
+import { signIn } from './signin.js';
+import { navEl, navState, drawTree, readFavorites } from './nav.js';
+import { sideEl, closeForms } from './side.js';
 import { welcome, codeForm } from './welcome.js';
 import { guardDrops } from './uploads.js';
 
-const NAV = [['files', 'Files', 'folder'], ['links', 'Links', 'link'], ['devices', 'Devices', 'devices'], ['ai', 'AI access', 'key'], ['settings', 'Settings', 'gear']];
-const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
-const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
+const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, activity: activityScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
+const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', transfers: 'Transfers', activity: 'Activity', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
 
 let mode = '', screen = null, screenKey = '';
 const scrolls = new Map(); // where each place was scrolled to, for going back
@@ -21,10 +25,10 @@ history.scrollRestoration = 'manual';
 function shell() {
   put($('#app'),
     h('a', { class: 'skip', href: '#main', onclick: e => { e.preventDefault(); $('#main').focus(); } }, 'Skip to content'),
-    h('nav', { class: 'nav', 'aria-label': 'Main' }, NAV.map(([v, t, ic]) =>
-      h('a', { href: href(v), 'data-view': v }, h('span', { class: 'nav-ic' }, icon(ic), h('span', { class: 'badge', hidden: true })), h('span', { class: 'nav-t' }, t))),
-      helpURL() && h('a', { class: 'nav-help', href: helpURL(), target: '_blank', rel: 'noopener' }, h('span', { class: 'nav-ic' }, icon('help')), h('span', { class: 'nav-t' }, 'Help'))),
-    h('div', { class: 'body' }, h('div', { id: 'notices' }), h('main', { id: 'main', tabindex: -1 })));
+    navEl(),
+    h('div', { class: 'body' }, h('div', { class: 'bar' }, searchBox()),
+      h('div', { class: 'sheets' }, h('main', { id: 'main', tabindex: -1 }), sideEl())));
+  drawTree(); readFavorites();
 }
 
 function notice(ic, title, text, ...actions) {
@@ -52,26 +56,19 @@ function notices() {
     }
     if (a?.new_code && !(s.alerts || []).some(x => x.about === 'recovery')) out.push(notice('key', 'Make a new recovery code.', NEW_CODE[a.new_code], btn('Make a new code', recovery, { cls: 'primary' })));
     if (!s.online && others) out.push(notice('warn', `${CONNECT} can\u2019t be reached.`, 'Devices on the same network still work.'));
-    if (route().view !== 'devices') for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', '', btn('Review', () => reviewJoin(j), { cls: 'primary' })));
+    // everywhere else the number beside Devices says it
+    if (route().view === 'files' && !route().parts.length) for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', `It\u2019s a ${kindOf(j.kind).word}.`, btn('Review', () => reviewJoin(j), { cls: 'primary' })));
   }
   const key = out.map(n => n.textContent).join('|');
-  const box = $('#notices');
-  if (box && box.dataset.key !== key) { box.dataset.key = key; put(box, out); }
-}
-
-function navState(view) {
-  const cur = { search: 'files', trash: 'files' }[view] || view;
-  for (const a of document.querySelectorAll('.nav a')) {
-    if (a.dataset.view === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    if (a.dataset.view !== 'devices') continue;
-    const n = S.state?.joins?.length || 0, b = $('.badge', a);
-    b.hidden = !n;
-    put(b, n, h('span', { class: 'sr' }, ` waiting to join`));
-  }
+  const main = $('#main');
+  let box = $('#notices');
+  if (!box || !main.contains(box)) main.prepend(box = h('div', { id: 'notices' }));
+  if (box.dataset.key !== key) { box.dataset.key = key; put(box, out); }
 }
 
 function draw(fromState) {
   const s = S.state;
+  if (S.locked && S.site) { if (mode !== 'signin') { mode = 'signin'; screen = null; signIn($('#app'), S.site, () => { mode = ''; refresh().then(listen); }); } return; }
   if (S.locked) { mode = 'locked'; screen = null; put($('#app'), gate(`Open ${APP} from its icon`, `This window isn\u2019t signed in to ${APP} on this device. Opening it from its icon signs it in.`, btn('Try again', refresh, { cls: 'primary' }))); return; }
   if (!s) {
     if (S.down || S.error) { mode = 'down'; put($('#app'), gate(`${APP} isn\u2019t running`, S.error || 'Start it on this device. This page opens as soon as it answers.', btn('Try again', refresh, { cls: 'primary' }))); }
@@ -90,7 +87,8 @@ function draw(fromState) {
   const r = route();
   if (r.view === 'join') { toast('This device is already on an account. The code is for another device.'); go(href('files'), true); return; }
   if (!SCREENS[r.view]) { go(href('files'), true); return; }
-  notices();
+  if (!fromState) closeForms();
+  drawTree();
   navState(r.view);
   // a screen stays up while its view is the same, so moving between folders never blanks it
   if (screenKey !== r.view) {
@@ -100,9 +98,11 @@ function draw(fromState) {
     main.className = 'v-' + r.view;
     put(main);
     screen = SCREENS[r.view](main);
+    document.body.dataset.view = r.view;
     screen.show(r, { restore: restoreTo() });
   } else if (fromState) screen.update?.();
   else screen.show(r, { restore: restoreTo() });
+  notices();
   if (!fromState) document.title = `${screen.title?.() || TITLES[r.view]} \u2013 ${APP}`;
 }
 const restoreTo = () => (returning ? scrolls.get(entry) || 0 : 0);
@@ -128,7 +128,7 @@ document.addEventListener('keydown', e => {
   const typing = e.target.closest?.('input:not([type=checkbox], [type=radio]), textarea, select');
   if ((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
     e.preventDefault();
-    const f = $('#q');
+    const f = $('.bar input');
     if (f) { f.focus(); f.select(); } else go(href('files')), setTimeout(() => $('#q')?.focus(), 60);
   }
 });

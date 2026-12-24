@@ -257,7 +257,7 @@ func features(t *testing.T) []feature {
 		kind, fn string
 		arg      int
 	}{
-		{"screen", "screen", 1}, {"screen", "gate", 0}, {"dialog", "dialog", 0},
+		{"screen", "screen", 1}, {"screen", "gate", 0}, {"dialog", "dialog", 0}, {"dialog", "panel", 0},
 		{"setting", "section", 0}, {"setting", "row", 0}, {"setting", "extra", 0}, {"button", "btn", 0},
 		{"message", "empty", 0}, {"message", "notice", 1}, {"message", "fail", 1}, {"message", "Error", 0}, {"message", "toast", 0},
 	} {

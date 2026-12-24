@@ -1,0 +1,91 @@
+// The frame's own parts: where one can go, the folders of every device one step away, and
+// what can be added.
+import { h, put, icon, api, btn, iconBtn, menu, kindOf, store, $, $$ } from './util.js';
+import { S, devices, reachable, href, fileHref, route, helpURL, offWords, inOrder } from './state.js';
+import { cache, load, onChange } from './cache.js';
+import { chooseFiles } from './uploads.js';
+import { newFolder } from './actions.js';
+import { receive } from './receive.js';
+import { chooseFolder } from './choose.js';
+import { addDevice } from './devices.js';
+
+export const host = () => S.state?.host; // set when a server shows this app in the browser
+const NAV = () => [['files', 'Files', 'files'], ['links', 'Links', 'link'], ['transfers', 'Transfers', 'swap'], ['devices', 'Devices', 'devices'],
+  host() ? ['activity', 'Activity', 'clock'] : ['ai', 'AI access', 'key'], ['settings', 'Settings', 'gear']];
+
+export function navEl() {
+  const items = NAV();
+  // five fit on a phone; the rest are behind More
+  const link = ([v, t, ic]) => h('a', { href: href(v), 'data-view': v, class: v === 'activity' || v === 'ai' ? 'later' : v === 'settings' ? 'last' : '' }, h('span', { class: 'nav-ic' }, icon(ic), h('span', { class: 'badge', hidden: true })), h('span', { class: 'nav-t' }, t), v === 'transfers' && h('span', { class: 'moving num', hidden: true }));
+  return h('nav', { class: 'nav', 'aria-label': 'Main' },
+    btn('New', e => addMenu(e.currentTarget), { ic: 'plus', cls: 'new', 'aria-haspopup': 'menu' }),
+    h('div', { class: 'nav-links' }, items.slice(0, -1).map(link)),
+    h('div', { class: 'places', id: 'places' }),
+    h('div', { id: 'status', role: 'region', 'aria-label': 'What is running' }),
+    link(items.at(-1)),
+    h('button', { type: 'button', class: 'nav-more', 'data-view': 'more', onclick: e => menu(e.currentTarget, [
+      ...items.slice(4).map(([v, t, ic]) => [t, ic, () => { location.hash = href(v); }]),
+      ['Recently deleted', 'trash', () => { location.hash = href('trash'); }],
+      helpURL() && ['Help', 'help', () => open(helpURL(), '_blank', 'noopener')]]) }, h('span', { class: 'nav-ic' }, icon('menu')), h('span', { class: 'nav-t' }, 'More')));
+}
+export function navState(view) {
+  const r = route(), cur = { search: 'files', trash: 'files' }[view] || view, roomy = matchMedia('(min-width: 1100px)').matches;
+  // one place is marked: the folder itself among the favorites, else the shared folder it is in, else the screen
+  const leaves = roomy ? $$('#places a') : [], find = to => leaves.filter(a => a.getAttribute('href') === to).at(-1);
+  const twig = view === 'trash' ? find(href('trash')) : view === 'files' && r.parts.length ? find(fileHref(r.parts[0], r.parts.slice(1).join('/'))) || find(fileHref(r.parts[0], r.parts[1] || '')) : null;
+  for (const a of $$('.nav [data-view]')) {
+    const more = a.dataset.view === 'more' && ['activity', 'ai', 'settings'].includes(cur);
+    if ((a.dataset.view === cur || more) && !twig) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.view !== 'devices') continue;
+    const n = S.state?.joins?.length || 0, b = $('.badge', a);
+    b.hidden = !n;
+    put(b, n, h('span', { class: 'sr' }, ' waiting to join'));
+  }
+  for (const a of $$('#places a')) if (a === twig) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  const moving = $('.moving'), k = S.state?.moving || 0;
+  if (moving) { moving.hidden = !k; put(moving, k, h('span', { class: 'sr' }, ' on the way')); }
+}
+
+export function addMenu(at) {
+  const r = route(), here = r.view === 'files' && r.parts.length > 1 ? { dev: r.parts[0], path: r.parts.slice(1).join('/') } : null;
+  const where = async (title, action) => here || chooseFolder({ title, action });
+  menu(at, [
+    ['Upload files', 'upload', async () => { const x = await where('Upload to', 'Upload to'); if (x) chooseFiles(x.dev, x.path); }],
+    ['New folder', 'newfolder', async () => { const x = await where('New folder in', 'Create in'); if (x) newFolder(x.dev, x.path); }],
+    ['Receive files', 'inbox', () => receive(here || {}), { sep: true }],
+    ['Add device', 'devices', () => addDevice(), { sep: true }],
+  ]);
+}
+
+// ---- the folders of every device ----
+
+let shut = new Set(store('tree-shut') || []), favs = [], drawn = '';
+export async function readFavorites() {
+  if (!host()) return;
+  try { favs = (await api('/api/favorites')).filter(f => f.dir); drawTree(); } catch { /* the folders are there anyway */ }
+}
+export const favorites = () => favs;
+export function drawTree() {
+  const box = $('#places');
+  if (!box) return;
+  const ds = inOrder(devices()).filter(d => d.this || d.folders > 0);
+  const me = ds.find(d => d.this)?.id;
+  const twig = (dev, path, name) => h('a', { class: 'leaf', href: fileHref(dev, path), 'data-dev': dev, 'data-drop': path }, icon('folder'), h('span', {}, name));
+  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, cache.get(d.id, '')?.entries.map(e => e.name)]), [...shut], favs.map(f => f.path)]);
+  if (key === drawn && box.firstChild) return;
+  drawn = key;
+  put(box,
+    favs.length > 0 && h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), favs.map(f => twig(me, f.path, f.name))),
+    ds.map(d => {
+      const on = reachable(d), open = on && !shut.has(d.id), list = cache.get(d.id, '')?.entries || [];
+      if (on && !cache.get(d.id, '')) load(d.id, '').then(drawTree, () => {});
+      return h('div', { class: 'branch-of' + (on ? '' : ' off') },
+        h('div', { class: 'stem' }, h('a', { href: fileHref(d.id) }, icon(kindOf(d.kind).icon), h('span', {}, d.name)),
+          on ? iconBtn('chevron', open ? `Hide the folders of ${d.name}` : `Show the folders of ${d.name}`, () => { if (open) shut.add(d.id); else shut.delete(d.id); store('tree-shut', [...shut]); drawTree(); }, { cls: 'plain fold', 'aria-expanded': String(open) })
+            : h('span', { class: 'note' }, offWords(d))),
+        open && list.map(e => twig(d.id, e.path, e.name)));
+    }),
+    h('a', { class: 'leaf bin', href: href('trash') }, icon('trash'), h('span', {}, 'Recently deleted')));
+  navState(route().view);
+}
+onChange((dev, path) => { if (!path) setTimeout(drawTree); });
