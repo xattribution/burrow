@@ -46,6 +46,8 @@ The first scan takes seconds for thousands of files and about half a minute for 
 | 47823 | Everything: the web UI, search, settings, AI access | No. Keep it at home |
 | 47824 | Share links and the phone app. The web UI only if you turn it on, or under the [address for {app}](burrow-connect) | Yes, through your reverse proxy |
 
+No proxy, or no way to open a port? [Use a Cloudflare tunnel](cloudflare-tunnel).
+
 In Nginx Proxy Manager:
 
 1. Add a **Proxy Host** for your name: scheme `https`, the address of the NAS, port `47824`.
@@ -64,7 +66,7 @@ In Nginx Proxy Manager:
    proxy_ssl_protocols TLSv1.3;
    ```
 
-5. Set `BURROW_TRUSTED_PROXIES` to the proxy's address and start the container again. Without it, all visitors look like one, and the limits on wrong passwords count them together.
+5. Set `BURROW_TRUSTED_PROXIES` to the proxy's address and start the container again. Without it, all visitors look like one, and the limits on wrong passwords count them together. **Settings** shows the address and the line under **Name your proxy** as soon as someone comes through a proxy that isn't named.
 
 To check it from outside, run `docker run --rm ghcr.io/xattribution/burrow verify-public https://share.example.com`. It says what can be reached and what shouldn't be.
 

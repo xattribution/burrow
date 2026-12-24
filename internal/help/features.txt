@@ -427,6 +427,7 @@ burrow-web | Account
 burrow-web | Activity
 burrow-web | Changes per day
 burrow-links | Links
+cloudflare-tunnel#name-the-tunnel-in-your-settings | Name your proxy
 burrow-web | Overview
 burrow-web | Recently deleted
 burrow-web | Settings
@@ -554,6 +555,7 @@ burrow-web | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
 burrow-nas | a folder on this NAS already has that name
 never: only a broken or foreign program gets to see it | a placeholder without an identity
+burrow-connect | a proxy in between doesn't pass the WebSocket on
 never: only the program itself can cause it | a server that uses another program's users has no other way to sign in and no payments
 trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords. Use Google or Apple to sign in
 trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords: leave BURROW_CONNECT_PASSWORDS empty, or remove the BURROW_CONNECT_STRIPE_ settings
@@ -648,6 +650,7 @@ ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
+never: only between two servers, which ask again by themselves | it isn't done yet
 burrow-connect | it needs the public port, which BURROW_PUBLIC_ADDR turns off
 trouble-files | it was changed in the meantime
 burrow-web | it was changed while it was being copied
@@ -692,6 +695,7 @@ recently-deleted | not in the trash
 never: only a broken or foreign program gets to see it | not known here
 never: only a broken or foreign program gets to see it | not the device we're looking for
 never: only a broken or foreign program gets to see it | not this device's name
+burrow-connect | nothing comes through the tunnel
 never: said between two parts of the program | nothing to do
 ai-tools | on other devices this key can only search, list and read
 burrow-web | one file after another couldn't be copied: …
@@ -1068,6 +1072,7 @@ api | GET /api/shares
 api | GET /api/shares/{id}/events
 api | GET /api/shares/{id}/items
 api | GET /api/shares/{id}/qr.png
+burrow-links | GET /api/shares/{id}/upload-state
 burrow-web | GET /api/state
 burrow-web | GET /api/stats
 burrow-settings | GET /api/status
@@ -1137,6 +1142,7 @@ burrow-settings | POST /api/setup
 api | POST /api/shares
 api | POST /api/shares/{id}/items
 burrow-links | POST /api/shares/{id}/upload
+burrow-links | POST /api/shares/{id}/upload-start
 api | POST /api/tokens
 api | POST /api/trash/{id}/restore
 api | POST /api/uploads

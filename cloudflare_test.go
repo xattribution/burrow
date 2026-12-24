@@ -54,6 +54,9 @@ type cloudflare struct {
 	limit  time.Duration // for an answer to begin, and for silence
 	ip     string        // the visitor's, when the connection says only 127.0.0.1
 
+	look atomic.Pointer[string] // words to look for in everything that passes
+	saw  atomic.Int64
+
 	mu    sync.Mutex
 	kept  map[string]*http.Response // bodies in keptB
 	keptB map[string][]byte
@@ -95,6 +98,23 @@ func (cf *cloudflare) close() {
 	cf.origin.CloseIdleConnections()
 }
 
+func (cf *cloudflare) read(b []byte) {
+	if w := cf.look.Load(); w != nil && bytes.Contains(b, []byte(*w)) {
+		cf.saw.Add(1)
+	}
+}
+
+type eyes struct {
+	io.ReadCloser
+	cf *cloudflare
+}
+
+func (e eyes) Read(p []byte) (int, error) {
+	n, err := e.ReadCloser.Read(p)
+	e.cf.read(p[:n])
+	return n, err
+}
+
 // the endings Cloudflare keeps copies of when an answer doesn't say anything
 var cfKept = " .css .js .jpg .jpeg .png .gif .webp .svg .pdf .zip .mp4 .mp3 .bin .exe .apk .dmg .iso .csv .doc .docx .xls .xlsx .ico .woff2 "
 
@@ -133,6 +153,7 @@ func (cf *cloudflare) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "<html>413 Request Entity Too Large</html>", 413)
 			return
 		}
+		cf.read(body)
 		out.Body, out.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		if len(body) == 0 {
 			out.Body = http.NoBody
@@ -178,6 +199,7 @@ func (cf *cloudflare) serve(w http.ResponseWriter, r *http.Request) {
 		cf.socket(w, r, resp)
 		return
 	}
+	resp.Body = eyes{resp.Body, cf}
 	cf.answer(w, r, resp, host)
 }
 
@@ -372,6 +394,13 @@ func (cf *cloudflare) frame(to io.Writer, from *bufio.Reader, masked bool, silen
 			return err
 		}
 		cf.frames.Add(1)
+		if cf.look.Load() != nil {
+			plain := bytes.Clone(b)
+			for i := range plain {
+				plain[i] ^= mask[i&3] // no mask is four zeros
+			}
+			cf.read(plain)
+		}
 		var out []byte
 		put := func(first byte, b []byte, at int) {
 			var bit byte
@@ -495,6 +524,27 @@ func TestBothTunnelsAtOnce(t *testing.T) {
 	if n := h.cf.biggest.Load(); n > 64<<20 {
 		t.Fatal("a request with", n)
 	}
+
+	// what Cloudflare can read: nothing between devices, everything a browser opens
+	word := "nobody else's business"
+	plain.write("Docs/secret.txt", strings.Repeat(word+" ", 1<<16))
+	h.cf.look.Store(&word)
+	for _, d := range [][2]*device{{web, plain}, {plain, web}} {
+		at := "/api/peer/" + d[1].id() + "/api/"
+		if d[1] == web {
+			web.write("Docs/secret.txt", strings.Repeat(word+" ", 1<<16))
+		}
+		if code, body, _ := d[0].req("GET", at+"raw?path=Docs/secret.txt", nil); code != 200 || !strings.Contains(string(body), word) {
+			t.Fatal(code, len(body))
+		}
+	}
+	if h.cf.saw.Load() != 0 {
+		t.Fatal("Cloudflare reads what one device sends another")
+	}
+	if b.want(200, "GET", netURL+"/api/peer/"+plain.id()+"/api/raw?path=Docs/secret.txt", nil); h.cf.saw.Load() == 0 {
+		t.Fatal("the stand-in can't see")
+	}
+	h.cf.look.Store(nil)
 
 	// after a break the way that worked is tried first
 	was := refused.Load()

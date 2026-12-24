@@ -90,7 +90,7 @@ Use plain DNS records. A proxy in front, like Cloudflare's orange cloud, ends TL
 
 Share links need the visitor's TLS connection to arrive here unopened, because the certificate and its key are on the device. Each device gets its own certificate from Let's Encrypt through this server, using only port 443.
 
-**Behind an HTTP proxy**, set `BURROW_CONNECT_HTTP_ADDR=:47834`, publish that port to the proxy only, and add the proxy's address to `BURROW_CONNECT_TRUSTED_PROXIES`. The proxy must pass on the `Host` header unchanged, allow the `burrow-tunnel/1` upgrade, not buffer, and wait at least 10 minutes. For nginx:
+**Behind an HTTP proxy**, set `BURROW_CONNECT_HTTP_ADDR=:47834`, publish that port to the proxy only, and add the proxy's address to `BURROW_CONNECT_TRUSTED_PROXIES`. The proxy must pass on the `Host` header unchanged, pass on WebSockets (apps up to 0.1.1 also need the `burrow-tunnel/1` upgrade), not buffer, and wait at least 10 minutes. For nginx:
 
 ```nginx
 location / {

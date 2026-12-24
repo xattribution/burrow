@@ -57,6 +57,7 @@ own-connect-settings
 
 # The self-hosted server
 burrow
+cloudflare-tunnel
 burrow-connect
 burrow-web
 burrow-devices
