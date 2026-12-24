@@ -541,6 +541,7 @@ func (c *acct) adopt(n *account.Roster) {
 	if gone {
 		c.phase = phaseRemoved
 		c.s.Removed, c.s.Check = true, false
+		c.online = false
 	}
 	alone := c.phase == phaseCheck && len(n.Devices) == 1 && c.checkedLocked() == nil // nothing left to look at
 	for id := range c.forks {
@@ -1957,7 +1958,7 @@ func (c *acct) start() {
 		c.cancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel = cancel
+	c.cancel, c.online = cancel, false
 	working := c.phase == phaseReady
 	c.mu.Unlock()
 	go c.eventLoop(ctx)
@@ -2115,12 +2116,13 @@ func (c *acct) eventLoop(ctx context.Context) {
 		began := time.Now()
 		err := c.listen(ctx)
 		c.mu.Lock()
+		if ctx.Err() != nil { // whoever ended this loop has said so, and the next one may be connected already
+			c.mu.Unlock()
+			return
+		}
 		c.online = false
 		c.mu.Unlock()
 		c.changed()
-		if ctx.Err() != nil {
-			return
-		}
 		if err != nil && time.Since(began) < time.Minute {
 			wait = min(wait*2, time.Minute)
 		} else {
@@ -2164,6 +2166,10 @@ func (c *acct) listen(ctx context.Context) error {
 		return fmt.Errorf("events: status %d", resp.StatusCode)
 	}
 	c.mu.Lock()
+	if ctx.Err() != nil {
+		c.mu.Unlock()
+		return ctx.Err()
+	}
 	c.online, c.alert = true, ""
 	c.mu.Unlock()
 	var cfg struct {

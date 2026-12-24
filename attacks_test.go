@@ -1286,3 +1286,41 @@ func TestApprovalAnswerLost(t *testing.T) {
 	n.do("POST", "/api/app/approval", map[string]string{"answer": "yes"}, 200, nil)
 	n.ready()
 }
+
+// slowEnd lets go of its first event stream only a while after it was ended.
+type slowEnd struct{ n atomic.Int32 }
+
+func (h *slowEnd) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && r.URL.Path == "/v1/events" && h.n.Add(1) == 1 {
+		resp.Body = slowBody{resp.Body}
+	}
+	return resp, err
+}
+
+type slowBody struct{ io.ReadCloser }
+
+func (b slowBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		time.Sleep(700 * time.Millisecond)
+	}
+	return n, err
+}
+
+// Work starts over with a new connection, after a recovery for one. The old one ending
+// late must not leave this device thinking it is offline.
+func TestAccountStaysOnlineWhenWorkRestarts(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "A", "windows", true)
+	h := &slowEnd{}
+	a.n.a.acct.hc = &http.Client{Transport: h, Timeout: 10 * time.Second}
+	a.signIn(srv, "so@example.test")
+	a.ready()
+	a.n.a.acct.start()
+	a.until("connected again", func(s appState) bool { return s.Online && h.n.Load() == 2 })
+	time.Sleep(1200 * time.Millisecond)
+	if !a.state().Online {
+		t.Fatal("the old connection's end counts for the new one")
+	}
+}

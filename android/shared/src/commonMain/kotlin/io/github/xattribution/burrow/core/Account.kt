@@ -1090,6 +1090,7 @@ class AccountClient(
                 if (e is ConnectException && e.status in setOf(401, 403)) runCatching { whyRefused() }
                 if (own() == null) return
             }
+            currentCoroutineContext().ensureActive() // a newer loop may be connected already
             change { it.copy(online = false) }
             wait = if (nowSeconds() - began < 60) minOf(wait * 2, 60_000) else 1000
             pause(wait / 2 + Random.nextLong(wait))
