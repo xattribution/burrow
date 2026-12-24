@@ -374,7 +374,10 @@ func (h *hosting) dropOrphans() {
 	}
 	des, _ := os.ReadDir(filepath.Join(h.dir(), "users"))
 	for _, d := range des {
-		uid, created, _ := strings.Cut(d.Name(), ".")
+		var uid, created int64
+		if n, _ := fmt.Sscanf(d.Name(), "%d.%d", &uid, &created); n != 2 || d.Name() != fmt.Sprintf("%d.%d", uid, created) {
+			continue // not one of ours
+		}
 		var one int
 		if errors.Is(h.a.st.db.QueryRow(`SELECT 1 FROM users WHERE id=? AND created=?`, uid, created).Scan(&one), sql.ErrNoRows) {
 			h.forget(d.Name())
@@ -413,7 +416,7 @@ func (h *hosting) loop(ctx context.Context) {
 		for _, uid := range h.a.ids(`SELECT id FROM users WHERE disabled=0 AND EXISTS (SELECT 1 FROM settings WHERE k='expel ' || users.id)`) {
 			h.follow(ctx, uid)
 		}
-		if n%10 == 0 {
+		if n%100 == 0 { // five minutes
 			h.ensureAll(ctx)
 		}
 	}
@@ -694,6 +697,11 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	on := func(pattern string, f func(*appServer, http.ResponseWriter, *http.Request)) {
 		m.HandleFunc(pattern, a.requireSession(func(w http.ResponseWriter, r *http.Request) {
 			c := a.acctOf(userOf(r).ID)
+			if !c.on() && a.host.on() { // it failed earlier; the loop tries only now and then
+				ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+				c, _ = a.host.ensure(ctx, userOf(r).ID)
+				cancel()
+			}
 			if !c.on() {
 				httpErr(w, 404, sentence(errSettingUp)+".")
 				return

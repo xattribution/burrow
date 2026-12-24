@@ -724,22 +724,36 @@ func TestHostedApproval(t *testing.T) {
 		t.Fatalf("%+v", s.Devices)
 	}
 	// paired phones and account devices each have their own list, and stay in it
-	var row string
-	_ = h.a.st.db.QueryRow(`SELECT id FROM devices WHERE acct=?`, id2).Scan(&row)
-	if row != "" {
-		b.want(404, "DELETE", netURL+"/api/devices/"+row, nil)
-		b.want(404, "PATCH", netURL+"/api/devices/"+row, map[string]string{"name": "x"})
+	if _, err := lists(tower.n.a.acct, nas); err != nil {
+		t.Fatal(err)
 	}
+	var row string
+	if h.a.st.db.QueryRow(`SELECT id FROM devices WHERE acct=?`, id2).Scan(&row) != nil {
+		t.Fatal("it isn't connected")
+	}
+	b.want(404, "DELETE", netURL+"/api/devices/"+row, nil)
+	b.want(404, "PATCH", netURL+"/api/devices/"+row, map[string]string{"name": "x"})
 }
 
 func TestHostedFiles(t *testing.T) {
 	h := newHostEnv(t, "Music")
-	h.user("ben", true)
+	ben := h.user("ben", true)
 	b := h.browser("203.0.113.9").login(netURL, "ben")
 	for _, lan := range []bool{true, false} {
 		d := h.pc(map[bool]string{true: "Tower", false: "Laptop"}[lan], lan)
 		id := b.addByCode(netURL, d)
 		at := netURL + "/api/peer/" + id
+		if err := soon(func() error { // its note has its addresses; before that the relay is the only way, for a minute
+			c := h.acct(ben)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if x := c.devices[id]; x == nil || len(x.P.LAN) == 0 {
+				return errors.New("no note from the device")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if err := soon(func() error {
 			if g := b.send("GET", at+"/api/ls?path=", nil); g.code != 200 || lsNames(t, g) != "Docs" {
 				return errors.New(g.body)
@@ -991,6 +1005,15 @@ func TestHostedUserLifecycle(t *testing.T) {
 		}
 		h.a.dropSessions(anna.ID)
 	})
+
+	// also when the NAS was alone on the account, with nothing to take off it
+	var inv struct{ Code string }
+	a.want(200, "POST", netURL+"/api/app/invites", map[string]any{"hours": 1}).into(t, &inv)
+	b.want(200, "PATCH", path, map[string]any{"password": goodPass})
+	if code, body, _ := h.pc("Another PC", false).req("POST", "/api/app/join", map[string]string{"code": inv.Code}); code == 200 {
+		t.Fatal("the old join code still works:", string(body))
+	}
+	a.login(netURL, "anna")
 
 	// deleted: the account goes, and the same name begins with an empty one
 	d.do("POST", "/api/app/signout", nil, 200, nil)
