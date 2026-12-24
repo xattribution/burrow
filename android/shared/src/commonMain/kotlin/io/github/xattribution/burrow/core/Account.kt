@@ -415,6 +415,17 @@ class AccountClient(
 
     private fun api(server: String = s.value.server) = ConnectApi(server.ifEmpty { throw AccountException("This app has no Connect server set.") }, http)
 
+    /**
+     * The account's server while this phone is still on the account as [me]. An answer can
+     * take longer than signing out and in elsewhere: what was asked for one account neither
+     * goes to nor counts for the next, which may be on another server.
+     */
+    private fun api(me: Identity) = api(s.value.also { still(me, it) }.server)
+
+    private fun still(me: Identity, n: Inner = s.value) {
+        if (n.me !== me) throw AccountException("This device isn't on that account any more.")
+    }
+
     /** The list and this device's identity while it is on an account, looked at by the person or not: for keeping the list itself. */
     private fun own(): Pair<Roster, Identity>? = s.value.takeIf { it.phase == AccountPhase.READY || it.phase == AccountPhase.CHECK }?.let { it.roster!! to it.me!! }
 
@@ -465,8 +476,13 @@ class AccountClient(
         val phase = s.value.phase
         if (own() != null) throw AccountException("This phone is already on an account. Sign out before you choose another server.")
         if (phase != AccountPhase.WELCOME && phase != AccountPhase.REMOVED) throw AccountException("Cancel signing in before you choose another server.")
+        keep(c)
+        change { it.copy(error = null) }
+    }
+
+    private suspend fun keep(c: ChosenServer?) {
         withContext(ioDispatcher) { store.write(AccountStore.SERVER, c?.let { json.encodeToString(ChosenServer.serializer(), it).encodeToByteArray() }) }
-        change { it.copy(home = c?.url ?: defaultServer, providers = c?.providers, error = null) }
+        change { it.copy(home = c?.url ?: defaultServer, providers = c?.providers) }
     }
 
     // ---- signing in ----
@@ -542,7 +558,9 @@ class AccountClient(
         if (own() == null) {
             change { it.blank().copy(brokeOff = it.brokeOff || it.ask != null) }
             save()
-            runCatching { withTimeoutOrNull(8000) { s.value.left.forEach { settle(it) } } } // else before the next sign-in
+            val (here, elsewhere) = s.value.left.partition { it.server == s.value.home }
+            settleLater(elsewhere) // that server may be long gone: nobody waits for it
+            runCatching { withTimeoutOrNull(8000) { here.forEach { settle(it) } } } // else before the next sign-in
         }
     }
 
@@ -576,8 +594,7 @@ class AccountClient(
     }
 
     /** The same on the side, while there is a connection anyway. */
-    private fun settleLater() {
-        val all = s.value.left
+    private fun settleLater(all: List<SavedLeft> = s.value.left) {
         if (all.isNotEmpty()) scope.launch { all.forEach { runCatching { settle(it) } } }
     }
 
@@ -938,8 +955,9 @@ class AccountClient(
     private suspend fun refreshLocked() {
         val (r, me) = need()
         val more = try {
-            api().roster(me, r.seq).second
+            api(me).roster(me, r.seq).second.also { still(me) }
         } catch (e: ConnectException) {
+            still(me)
             // only a signed entry can remove this device, so say so and keep working at home
             if (e.status == 401) alert("The Connect server no longer recognizes this phone. If you deleted the account or started it over, sign out here and sign in again.")
             throw e
@@ -951,15 +969,16 @@ class AccountClient(
             alert("The Connect server sent a device list that doesn't check out. This phone keeps using the last good one.")
             throw e
         }
-        adopt(n)
+        adopt(n, me)
     }
 
     private fun alert(text: String?) = change { it.copy(alert = text) }
 
     /** Makes [n] the list in use and lets go of whoever is no longer on it. */
-    private suspend fun adopt(n: Roster, mine: Boolean = false) {
+    private suspend fun adopt(n: Roster, me: Identity, mine: Boolean = false) {
         change { i ->
-            val gone = i.me!!.id !in n
+            if (i.me !== me) return@change i
+            val gone = me.id !in n
             val before = i.roster?.recovery?.id
             val now = n.recovery?.id
             // a code someone wrote down may have just stopped working
@@ -990,12 +1009,12 @@ class AccountClient(
             val (r, me) = need()
             val c = withContext(ioDispatcher) { make(r, me) }
             try {
-                append(api(), me, r.account, c)
+                append(api(me), me, r.account, c)
             } catch (e: ConnectException) {
                 if (e.code != "behind" || ++tries > 5) throw e
                 continue
             }
-            if (!leaving) adopt(c.roster, mine = true)
+            if (!leaving) adopt(c.roster, me, mine = true)
             return c
         }
         @Suppress("UNREACHABLE_CODE") error("")
@@ -1062,7 +1081,7 @@ class AccountClient(
         refresh() // the digits vouch for the newest list, so both sides have to look at the same one
         val (r, me) = ready()
         if (r.devices[me.id]?.manager != true) throw NotManagerException()
-        val a = api()
+        val a = api(me)
         val j = a.join(me, id)
         val commit = j.commit
         if (!j.device.valid || commit?.size != 32 || j.challenge?.isNotEmpty() == true || j.reveal?.isNotEmpty() == true) throw AccountException("That request can't be used. Start again on the new device.")
@@ -1115,7 +1134,7 @@ class AccountClient(
         change { i -> i.copy(joins = i.joins.filter { it.id != id }) }
         val (_, me) = need()
         try {
-            api().dropJoin(me, id)
+            api(me).dropJoin(me, id)
         } catch (e: ConnectException) {
             if (e.status != 404) throw e
         }
@@ -1134,7 +1153,7 @@ class AccountClient(
             val began = nowSeconds()
             try {
                 val me = need().second
-                api().events(me, onOpen = {
+                api(me).events(me, onOpen = {
                     change { it.copy(online = true) }
                     catchUp("", connected = true)
                 }, onEvent = { catchUp(it) })
@@ -1157,10 +1176,11 @@ class AccountClient(
     private suspend fun whyRefused() {
         refresh()
         val (r, me) = own() ?: return
-        val all = api().roster(me).second
+        val all = api(me).roster(me).second
         try {
             withContext(ioDispatcher) { r.update(all) }
         } catch (e: RollbackException) {
+            still(me)
             alert("This account was started over on another device, so this phone no longer belongs to it. Sign out here, then sign in again.")
         }
     }
@@ -1185,9 +1205,9 @@ class AccountClient(
                 publish()
                 tidy()
             }
-            if (what == "" || what == "plan") api().me(me).let { m -> change { it.copy(plan = m.plan, relay = m.relay, email = m.email.ifEmpty { it.email }, provider = m.provider.ifEmpty { it.provider }) } }
+            if (what == "" || what == "plan") api(me).me(me).let { m -> change { if (it.me !== me) it else it.copy(plan = m.plan, relay = m.relay, email = m.email.ifEmpty { it.email }, provider = m.provider.ifEmpty { it.provider }) } }
             if (what == "" || what == "presence" || what == "roster") loadDevices()
-            if (open && (what == "" || what == "joins") && r.devices[me.id]?.manager == true) api().joins(me).let { js -> change { it.copy(joins = js) } }
+            if (open && (what == "" || what == "joins") && r.devices[me.id]?.manager == true) api(me).joins(me).let { js -> change { if (it.me !== me) it else it.copy(joins = js) } }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive() // one failed fetch: the next event or reconnect makes up for it
         }
@@ -1208,7 +1228,7 @@ class AccountClient(
 
     private suspend fun loadDevices() {
         val (r, me) = need()
-        val rows = api().devices(me).filter { it.id in r }
+        val rows = api(me).devices(me).filter { it.id in r }
         val key = withContext(ioDispatcher) { r.key(me) }
         val got = withContext(ioDispatcher) {
             rows.associate { d ->
@@ -1220,6 +1240,7 @@ class AccountClient(
             }
         }
         change { i ->
+            if (i.me !== me) return@change i
             // a device that hasn't written under the new key yet keeps what it last said
             i.copy(devices = got.mapValues { (id, v) -> SavedDevice(v.first.online, v.first.lastSeen, v.second ?: i.devices[id]?.presence ?: Presence()) })
         }
@@ -1233,7 +1254,8 @@ class AccountClient(
         val key = "${r.epoch} $note"
         if (key == published) return
         val sealed = withContext(ioDispatcher) { sealWith(r.key(me), note.encodeToByteArray(), "presence ${me.id}") }
-        api().publish(me, r.epoch, sealed)
+        api(me).publish(me, r.epoch, sealed)
+        still(me)
         published = key
     }
 
@@ -1249,7 +1271,8 @@ class AccountClient(
     /** Where the Connect server passes sealed bytes on to [device], and the header that needs. */
     fun relayBase(device: String): String = api().relay(device)
 
-    fun relayHeaders(url: String): Map<String, String> = s.value.me?.let { api().relayHeaders(it, url) }.orEmpty()
+    fun relayHeaders(url: String): Map<String, String> =
+        s.value.let { n -> n.me?.takeIf { url.startsWith(n.server + "/") }?.let { api(n.server).relayHeaders(it, url) } }.orEmpty()
 
     /** Whether [device] has the same list as this one, so nothing needs comparing. No information counts as the same. */
     internal fun sameList(device: String, theirs: RosterHead?): Boolean {
@@ -1270,7 +1293,9 @@ class AccountClient(
      * a device that can't be reached.
      */
     internal suspend fun reconcile(device: String, theirs: RosterHead, api: BurrowApi) {
+        val me = need().second
         fun fork(): Nothing {
+            still(me)
             change { it.copy(forks = it.forks + device) }
             throw ForkException()
         }
@@ -1281,14 +1306,14 @@ class AccountClient(
                 // the server didn't have the rest, or didn't show it: the device does
                 val more = answered { api.deviceList(mine.seq) }
                 rosterLock.withLock {
-                    val now = need().first
+                    val now = need().first.also { still(me) }
                     val n = try {
                         withContext(ioDispatcher) { now.extend(more.drop(now.seq - mine.seq)) }
                     } catch (e: AccountException) {
                         fork()
                     }
                     if (!n.contains(theirs.seq, theirs.head)) fork()
-                    adopt(n)
+                    adopt(n, me)
                 }
             }
             !mine.contains(theirs.seq, theirs.head) -> fork()

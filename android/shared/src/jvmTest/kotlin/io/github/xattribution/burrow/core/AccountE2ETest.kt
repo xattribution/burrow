@@ -1126,4 +1126,124 @@ class AccountE2ETest {
             Phone(store, server = nowhere).use { assertEquals(nowhere, it.client.state.value.server) }
         }
     }
+
+    /** Holds the answer to one call, as a slow server would, until it is let go. */
+    private class Slow : ConnectHttp {
+        private val real = OkHttpConnect()
+        val asked = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+        @Volatile var hold: String? = null
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val go = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+        override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply {
+            asked += url to headers["Authorization"].orEmpty()
+            val mine = hold?.let { url.startsWith(it) } == true
+            if (mine) hold = null
+            val r = real.send(method, url, headers, body)
+            if (mine) {
+                held.complete(Unit)
+                go.await()
+            }
+            return r
+        }
+
+        override suspend fun lines(url: String, headers: Map<String, String>, quietMs: Long, onOpen: suspend () -> Unit, onLine: suspend (String) -> Unit) = real.lines(url, headers, quietMs, onOpen, onLine)
+        override suspend fun peek(url: String) = real.peek(url)
+    }
+
+    /** Signs out while [call] is under way, signs in on another server, and only then lets the answer come. */
+    private fun lateAnswer(call: String) = ConnectWorld().use { w ->
+        val http = Slow()
+        Phone(server = nowhere, http = http).use { p ->
+            runBlocking { p.client.useServer(world.url) }
+            p.signIn("old@example.test")
+            p.ready()
+            p.until("the old account's address") { it.email == "old@example.test" }
+            val old = p.client.membership()!!.second
+            // the list grows while this phone isn't listening, so the held answer has news
+            p.client.setActive(false)
+            p.until("not listening") { !it.online }
+            Phone(name = "Tablet").use { b ->
+                runBlocking { b.client.join(p.client.invite(1).first) }
+                b.ready()
+                runBlocking { b.client.invite(2) }
+            }
+            http.hold = world.url + call
+            val late = p.scope.async { runCatching { p.client.reload() } }
+            runBlocking {
+                withTimeout(10_000) { http.held.await() }
+                p.client.signOut(last = true)
+                p.client.setActive(true)
+                p.client.useServer(w.url)
+                assertTrue(p.client.finishSignin(w.signIn(p.client.startSignin(null), "new@example.test")))
+            }
+            val now = p.ready()
+            http.go.complete(Unit)
+            runBlocking { withTimeout(30_000) { late.await() } }
+            // and the new account goes on as if nothing had been
+            runBlocking { p.client.refresh() }
+            val s = p.client.state.value
+            assertEquals(AccountPhase.READY, s.phase)
+            assertEquals(now.id, s.id)
+            assertEquals("new@example.test", s.email)
+            assertEquals(listOf(now.id), s.devices.map { it.id })
+            assertNull(s.alert)
+            assertTrue(http.asked.none { (url, by) -> url.startsWith(w.url) && old.id in by }, "the new server heard of the old account")
+        }
+    }
+
+    @Test
+    fun aLateListStaysWithItsAccount() = lateAnswer("/v1/roster")
+
+    @Test
+    fun aLatePlanStaysWithItsAccount() = lateAnswer("/v1/me")
+
+    /** A key kept for a server that hangs holds nobody up who signs in elsewhere. */
+    @Test
+    fun aHangingServerHoldsUpNoOther() = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).use { dead ->
+        val store = Memory()
+        val seed = java.util.Base64.getEncoder().encodeToString(Identity.random().seed())
+        store.files[AccountStore.SECRETS] = """{"left":[{"seed":"$seed","server":"http://127.0.0.1:${dead.localPort}","account":"0123456789abcdef"}]}""".encodeToByteArray()
+        phone(store) { p ->
+            runBlocking { p.client.startSignin(null) }
+            val t = System.currentTimeMillis()
+            runBlocking { p.client.cancelSignin() }
+            assertTrue(System.currentTimeMillis() - t < 4_000, "waited for a server that has nothing to do with this")
+            assertTrue(dead.localPort.toString() in store.text(AccountStore.SECRETS), "the key was dropped")
+        }
+    }
+
+    /** Removed on a server a code named: the choice still stands, can be changed, and the next sign-in goes there. */
+    @Test
+    fun removedThenElsewhere() = ConnectWorld().use { w ->
+        val store = Memory()
+        phone { a ->
+            a.signIn("rae@example.test")
+            a.ready()
+            Phone(store, server = nowhere).use { p ->
+                runBlocking {
+                    p.client.useServer(w.url)
+                    p.client.join(a.client.invite(1).first + "#" + world.url)
+                    assertEquals(world.url, p.ready().server)
+                    a.client.removeDevice(p.client.state.value.id)
+                }
+                p.until("removed") { it.phase == AccountPhase.REMOVED }
+                assertEquals(w.url, p.client.state.value.server)
+            }
+        }
+        Phone(store, server = nowhere).use { p ->
+            assertEquals(AccountPhase.REMOVED, p.until("read") { !it.loading }.phase)
+            assertEquals(w.url, p.client.state.value.server)
+            runBlocking { p.client.useDefaultServer() }
+            assertEquals(nowhere, p.client.state.value.server)
+        }
+        Phone(store, server = nowhere).use { p ->
+            assertEquals(nowhere, p.until("read") { !it.loading }.server)
+            runBlocking {
+                p.client.useServer(w.url)
+                assertTrue(p.client.finishSignin(w.signIn(p.client.startSignin(null), "rae@example.test")))
+            }
+            assertEquals(w.url, p.ready().server)
+        }
+    }
 }
