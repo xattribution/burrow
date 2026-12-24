@@ -24,6 +24,8 @@ COPY --from=build --chown=65532:65532 --chmod=700 /out/data /data
 USER 65532:65532
 # HTTPS and share hostnames. Publish it as port 443
 EXPOSE 47833
+# STUN, for direct connections
+EXPOSE 3478/udp
 VOLUME /data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD ["/burrow-connect", "healthcheck"]
 ENTRYPOINT ["/burrow-connect"]

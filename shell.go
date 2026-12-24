@@ -381,8 +381,9 @@ func (p *pipeWriter) Write(b []byte) (int, error) { p.WriteHeader(200); return p
 // show opens the folder a saved file is in, or the drive.
 func (s *appServer) show(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Save  int
-		Drive bool
+		Save          int
+		Drive         bool
+		Receive, Name string // a code's folder on this device, and something in it
 	}
 	if readJSON(r, &in) != nil {
 		httpErr(w, 400, "bad request")
@@ -399,6 +400,17 @@ func (s *appServer) show(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.saves.mu.Unlock()
+	if in.Receive != "" {
+		if x, err := s.a.getShare(in.Receive); err == nil && x.Mode == "receive" {
+			p, _, _ = s.a.resolve(x.Path)
+			if in.Name != "" && s.a.validName(in.Name) == nil {
+				q := filepath.Join(p, in.Name)
+				if _, err := os.Lstat(q); err == nil && p != "" {
+					p, sel = q, true
+				}
+			}
+		}
+	}
 	if p == "" {
 		httpErr(w, 404, "That's gone")
 		return

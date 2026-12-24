@@ -48,7 +48,13 @@ func (p Progress) Title() string {
 	case Looking:
 		return "Looking at the files"
 	case Sending:
-		return "Sending: " + p.To
+		if p.Paused != "" {
+			return "Paused"
+		}
+		if p.To == "" {
+			return "Sending"
+		}
+		return "Sending to " + p.To
 	case Done:
 		if p.Files == 0 && p.FailedCount == 0 {
 			return "There were no files in there"
@@ -64,7 +70,13 @@ func (p Progress) Title() string {
 // Detail is the line below the title.
 func (p Progress) Detail() string {
 	if p.Phase == Stopped && p.Err != nil {
+		if p.Err == ErrStopped {
+			return "Send the same files again to go on where it stopped."
+		}
 		return p.Err.Error()
+	}
+	if p.Paused == "there" {
+		return "The other side paused this. It goes on when they let it."
 	}
 	if p.Waiting != "" {
 		return p.Waiting + " Trying again. Nothing that was sent is lost."
@@ -97,4 +109,20 @@ func (p Progress) Count() string {
 		t += fmt.Sprintf(". %s was already there", Size(p.Before))
 	}
 	return t
+}
+
+// Way says how the files get there, while sending.
+func (p Progress) Way() string {
+	if p.Phase != Sending {
+		return ""
+	}
+	switch p.Link {
+	case Home:
+		return "directly, on the same network"
+	case Direct:
+		return "directly"
+	case Relay:
+		return "through the server"
+	}
+	return ""
 }

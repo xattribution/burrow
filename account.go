@@ -178,6 +178,9 @@ type acct struct {
 	subs      map[chan struct{}]bool
 	peers     map[string]*peer
 	poke      chan struct{} // publish presence now
+	stun      []string      // the Connect server's, for direct connections of senders
+	told      string        // how announce went last
+	tunneled  bool
 
 	leftMu   sync.Mutex         // one tellLeft at a time
 	leftStop context.CancelFunc // of leftSoon
@@ -2175,8 +2178,12 @@ func (c *acct) listen(ctx context.Context) error {
 	c.mu.Unlock()
 	var cfg struct {
 		Relays []string `json:"relays"`
+		Stun   []string `json:"stun"`
 	}
 	if _, _, ok := c.ready(); ok && c.call(ctx, nil, "GET", "/v1/config", nil, &cfg) == nil {
+		c.mu.Lock()
+		c.stun = cfg.Stun[:min(len(cfg.Stun), 4)]
+		c.mu.Unlock()
 		go c.a.tether.setRelays(cfg.Relays)
 	}
 	c.catchUp(ctx, "")

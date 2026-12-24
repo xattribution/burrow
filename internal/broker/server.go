@@ -379,6 +379,14 @@ func (s *Server) routes() http.Handler {
 		}
 	})
 
+	signed("PUT /v1/receives", listed, s.putReceives)
+	open("GET /send/{handle}", s.sendStatus)
+	mux.HandleFunc("POST /send/{handle}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.sendTo(w, r); err != nil {
+			s.writeErr(w, err)
+		}
+	})
+
 	signed("POST /v1/billing/checkout", listed, s.deviceCheckout)
 	signed("POST /v1/billing/portal", listed, s.devicePortal)
 	signed("DELETE /v1/account", pending, s.deviceDeleteAccount)
@@ -664,7 +672,7 @@ func (s *Server) touch(id string) {
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, map[string]any{
 		"name": s.cfg.Site.Name, "version": s.cfg.Version, "links_domain": s.cfg.LinksDomain,
-		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...),
+		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...), "stun": append([]string{}, s.cfg.STUN...),
 	})
 	return nil
 }

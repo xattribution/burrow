@@ -140,6 +140,7 @@ func (a *App) routes() http.Handler {
 	// public shares
 	mux.HandleFunc("/s/{id}", a.handleShare)
 	mux.HandleFunc("/s/{id}/{action}", a.handleShare)
+	a.sendRoutes(mux)
 
 	// MCP
 	mux.HandleFunc("/mcp", a.handleMCP)
@@ -208,6 +209,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/shares/{id}/events", us(a.apiShareEvents))
 	mux.HandleFunc("GET /api/events", us(a.apiEvents))
 	mux.HandleFunc("GET /api/shares/{id}/qr.png", us(a.apiShareQR))
+	mux.HandleFunc("GET /api/receives", us(a.apiReceives))
+	mux.HandleFunc("POST /api/receives/{id}/transfers/{t}", us(a.apiTransfer))
 
 	// changing the library (write grant and a writable mount)
 	for _, rt := range a.writeRoutes() {
@@ -263,6 +266,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"DELETE /api/shares/{id}/items", a.apiRemoveItem},
 		{"GET /api/shares/{id}/events", a.apiShareEvents},
 		{"GET /api/shares/{id}/qr.png", a.apiShareQR},
+		{"GET /api/receives", a.apiReceives},
+		{"POST /api/receives/{id}/transfers/{t}", a.apiTransfer},
 		{"GET /api/device/me", a.apiDeviceMe},
 		{"PATCH /api/device/me", a.apiDeviceUpdate},
 		{"DELETE /api/device/me", a.apiDeviceUnpair},
@@ -335,7 +340,8 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	png, err := qrPNG(a.shareURL(r, s), atoiDef(r.URL.Query().Get("size"), 512))
+	a.address(r, &s)
+	png, err := qrPNG(s.URL, atoiDef(r.URL.Query().Get("size"), 512))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -385,6 +391,7 @@ func (a *App) publicRoutes() http.Handler {
 	pub := http.NewServeMux()
 	pub.HandleFunc("/s/{id}", a.handleShare)
 	pub.HandleFunc("/s/{id}/{action}", a.handleShare)
+	a.sendRoutes(pub)
 	pub.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
 		if !publicAssets[r.PathValue("file")] {
 			http.NotFound(w, r)
@@ -1177,7 +1184,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
-	s.URL = a.shareURL(r, s)
+	a.address(r, &s)
 	writeJSON(w, s)
 }
 

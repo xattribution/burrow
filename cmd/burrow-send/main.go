@@ -1,5 +1,6 @@
-// burrow-send sends files and folders to someone's Burrow with the link they made for
-// it. Nothing to install and no account: open it, or run it in a terminal.
+// burrow-send sends files and folders to someone who gave you a code for it. Nothing to
+// install and no account: open it, or run it in a terminal. It is built under the
+// product's name, netspline-send.
 package main
 
 import (
@@ -9,57 +10,92 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"burrow/internal/product"
 	"burrow/internal/receive"
 	"burrow/internal/send"
 )
 
-var version = "dev"
+var (
+	version    = "dev"
+	connectURL = "" // the server of codes that name none; set with -ldflags as in the app
+)
 
-const usage = `Sends files and folders to the person who gave you a link for it.
+const usage = `Sends files and folders to the person who gave you a code.
 
-  %s "https://their-server/s/...#..." file-or-folder...
+  %[1]s CODE FILE-OR-FOLDER...
+  %[1]s --as "Your name" CODE FILE-OR-FOLDER...
 
-Keep the quotes around the link. Start it again with the same files to go on where
-it stopped.
+A link works in place of a code; put it in quotes. If this stops for any reason, start
+it again with the same files: it goes on where it stopped, for a week.
 `
 
 func main() {
 	var paths []string
 	var code *receive.Code
-	for _, a := range os.Args[1:] {
-		switch a {
-		case "-h", "--help", "/?":
+	who, alone := "", len(os.Args) == 1
+	for i := 1; i < len(os.Args); i++ {
+		switch a := os.Args[i]; {
+		case a == "-h" || a == "--help" || a == "/?":
 			console()
-			fmt.Printf(usage, os.Args[0])
+			fmt.Printf(usage, filepath.Base(os.Args[0]))
 			return
-		case "--version":
+		case a == "--version":
 			console()
-			fmt.Println(version)
+			fmt.Println(product.Name, "Send", version)
 			return
-		}
-		if c, err := receive.ParseCode(a); err == nil && code == nil {
-			code = &c
-		} else if strings.HasPrefix(a, "https://") {
-			console()
-			fail(receive.ErrCode)
-		} else {
+		case a == "--as" && i+1 < len(os.Args):
+			i++
+			who = os.Args[i]
+		default:
+			if code == nil {
+				if c, err := receive.ParseCode(a); err == nil {
+					code = &c
+					continue
+				} else if strings.HasPrefix(a, "https://") || strings.HasPrefix(strings.ToUpper(a), receive.Prefix+"-") {
+					console()
+					fail(err)
+				}
+			}
 			paths = append(paths, a)
 		}
 	}
-	if code == nil || len(paths) == 0 {
-		if window(code, paths) {
-			return
-		}
-		code, paths = ask(code, paths)
+	if (code == nil || len(paths) == 0) && window(code, paths) {
+		return
 	}
 	console()
+	if l, ok := send.Recall(); ok && alone && yes(fmt.Sprintf("Last time this didn't finish: %s. Go on with it?", what(l.Paths))) {
+		if c, err := receive.ParseCode(l.Code); err == nil {
+			code, paths, who = &c, l.Paths, l.Who
+		}
+	}
+	asked := code == nil || len(paths) == 0
+	code, paths = ask(code, paths)
+	if code.Server == "" {
+		if code.Server = connectURL; code.Server == "" {
+			fail(errors.New("this code doesn't say which server it is for. Ask for the link instead"))
+		}
+	}
+	if who == "" {
+		who = userName()
+		if asked {
+			if s := line(fmt.Sprintf("Your name, for the other side [%s]: ", who)); s != "" {
+				who = s
+			}
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	os.Exit(run(ctx, *code, paths))
+	n := run(ctx, *code, paths, who)
+	if asked { // the window this opened in would close with the last words
+		line("Press Return to close this. ")
+	}
+	os.Exit(n)
 }
 
 func fail(err error) {
@@ -67,31 +103,66 @@ func fail(err error) {
 	os.Exit(1)
 }
 
+func userName() string {
+	u, err := user.Current()
+	if err != nil {
+		h, _ := os.Hostname()
+		return h
+	}
+	if u.Name != "" {
+		return u.Name
+	}
+	return u.Username[strings.LastIndex(u.Username, `\`)+1:]
+}
+
+func what(paths []string) string {
+	s := filepath.Base(paths[0])
+	if n := len(paths) - 1; n > 0 {
+		s += fmt.Sprintf(" and %d more", n)
+	}
+	return s
+}
+
+var stdin = bufio.NewReader(os.Stdin)
+
+func line(q string) string {
+	fmt.Print(q)
+	s, err := stdin.ReadString('\n')
+	if err != nil && strings.TrimSpace(s) == "" {
+		fmt.Println()
+	}
+	return strings.TrimSpace(s)
+}
+
+func yes(q string) bool {
+	s := strings.ToLower(line(q + " [Y/n] "))
+	return s == "" || strings.HasPrefix(s, "y")
+}
+
 // ask gets what is missing in the terminal.
 func ask(code *receive.Code, paths []string) (*receive.Code, []string) {
-	in := bufio.NewReader(os.Stdin)
-	line := func(q string) string {
-		fmt.Print(q)
-		s, err := in.ReadString('\n')
-		if err != nil && strings.TrimSpace(s) == "" {
-			fmt.Println()
+	need := func(q string) string {
+		s := line(q)
+		if _, err := stdin.Peek(1); s == "" && err != nil {
 			fail(errors.New("nothing was sent"))
 		}
-		return strings.TrimSpace(s)
+		return s
 	}
 	for code == nil {
-		c, err := receive.ParseCode(line("Paste the link you were given: "))
+		c, err := receive.ParseCode(need("Paste the code or link you were given: "))
 		if err != nil {
-			fmt.Println(err)
+			fmt.Println(upper(err.Error()) + ".")
 			continue
 		}
 		code = &c
 	}
 	for len(paths) == 0 {
-		paths = words(line("Drag the files or folders into this window and press Return: "))
+		paths = words(need("Drag the files or folders into this window and press Return: "))
 	}
 	return code, paths
 }
+
+func upper(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 // words takes a line apart the way a terminal writes dropped files into it: with
 // quotes, or a backslash before each odd character.
@@ -108,7 +179,7 @@ func words(s string) (out []string) {
 			esc, any = true, true
 		case quote != 0 && r == quote:
 			quote = 0
-		case quote == 0 && (r == '\'' || r == '"'):
+		case quote == 0 && (r == '\'' && os.PathSeparator != '\\' || r == '"'):
 			quote, any = r, true
 		case quote == 0 && (r == ' ' || r == '\t'):
 			if any {
@@ -128,10 +199,11 @@ func words(s string) (out []string) {
 }
 
 // run sends and shows how it goes, a line that changes in a terminal and one line now
-// and then elsewhere. It returns the exit code.
-func run(ctx context.Context, code receive.Code, paths []string) int {
-	defer awake()()
-	s := send.New(code, paths)
+// and then elsewhere. It returns the exit code: 0 for everything sent, 2 for all but
+// some files, 1 for stopped.
+func run(ctx context.Context, code receive.Code, paths []string, who string) int {
+	s := send.New(code, paths, who)
+	_ = send.Remember(send.Last{Code: code.String(), Who: who, Paths: s.Paths()})
 	end := make(chan error, 1)
 	go func() { end <- s.Run(ctx) }()
 	fi, err := os.Stdout.Stat()
@@ -144,15 +216,15 @@ func run(ctx context.Context, code receive.Code, paths []string) int {
 		select {
 		case <-t.C:
 			p := s.Progress()
-			if p.Title() != title {
+			if h := head(p); h != title {
 				if wide > 0 {
 					fmt.Println()
 				}
-				title, wide, said = p.Title(), 0, time.Time{}
+				title, wide, said = h, 0, time.Time{}
 				fmt.Println(title)
 			}
 			l := p.Detail()
-			if c := p.Count(); c != "" && p.Waiting == "" {
+			if c := p.Count(); c != "" && p.Waiting == "" && p.Paused == "" {
 				l += " (" + c + ")"
 			}
 			if tty {
@@ -185,7 +257,15 @@ func run(ctx context.Context, code receive.Code, paths []string) int {
 			case p.FailedCount > 0:
 				return 2
 			}
+			send.Forget()
 			return 0
 		}
 	}
+}
+
+func head(p send.Progress) string {
+	if w := p.Way(); w != "" {
+		return p.Title() + ", " + w
+	}
+	return p.Title()
 }

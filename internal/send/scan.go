@@ -19,7 +19,10 @@ type item struct {
 }
 
 // Failure is a file that couldn't be sent, and why.
-type Failure struct{ Path, Why string }
+type Failure struct {
+	Path string `json:"path"`
+	Why  string `json:"why"`
+}
 
 // left out without a word: the system makes these by itself
 var junk = map[string]bool{".ds_store": true, "thumbs.db": true, "desktop.ini": true, "$recycle.bin": true, "system volume information": true, ".trashes": true, ".spotlight-v100": true, ".fseventsd": true}

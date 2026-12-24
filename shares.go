@@ -22,8 +22,6 @@ import (
 	"sync"
 	"time"
 
-	"burrow/internal/receive"
-
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -120,13 +118,13 @@ func (a *App) baseURL(r *http.Request) string {
 	return scheme + "://" + host
 }
 
-// shareURL is a link as its owner hands it out.
-func (a *App) shareURL(r *http.Request, s Share) string {
+// address fills in the link as its owner hands it out.
+func (a *App) address(r *http.Request, s *Share) {
 	if s.Mode == "receive" {
-		a.fillReceive(&s, a.baseURL(r))
-		return s.URL
+		a.fillReceive(s, a.baseURL(r))
+		return
 	}
-	return a.linkURL(r, s.ID)
+	s.URL = a.linkURL(r, s.ID)
 }
 
 func (a *App) getShare(id string) (Share, error) {
@@ -225,7 +223,7 @@ type ShareInput struct {
 var slugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9 ._()-]+`)
 
-var errNoReceivePW = errors.New("a link for receiving files has its own key and takes no password")
+var errNoReceivePW = errors.New("a code for receiving files is its own password")
 
 var errAdminsOnly = errors.New("only admins can do that")
 
@@ -368,7 +366,7 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	}
 	s, err := a.getShare(id)
 	s.State = a.shareState(&s)
-	s.URL = a.shareURL(r, s)
+	a.address(r, &s)
 	return s, err
 }
 
@@ -627,7 +625,7 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.getShare(id)
-	if err != nil {
+	if err != nil || s.Mode == "receive" { // those have a code, not a page here
 		a.renderShare(w, http.StatusNotFound, sharePage{State: "missing", Title: "Link not found"})
 		return
 	}
@@ -638,13 +636,10 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 	// limit is reached (resuming, seeking in a video).
 	resuming := s.State == "used-up" && (action == "dl" || action == "raw") && a.resumeOK(r, s, cleanRel(r.URL.Query().Get("p")))
 	if s.State != "active" && !resuming {
-		if s.Mode == "receive" {
-			w.Header().Set(receive.LinkHeader, s.State)
-		}
 		a.renderShare(w, http.StatusGone, sharePage{S: s, State: s.State, Title: s.Label})
 		return
 	}
-	if action == "qr.png" && s.Mode != "receive" { // the rest of that link is only the owner's to show
+	if action == "qr.png" {
 		png, err := qrPNG(a.linkURL(r, s.ID), atoiDef(r.URL.Query().Get("size"), 512))
 		if err != nil {
 			httpErr(w, 500, err.Error())
@@ -685,10 +680,6 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.Mode == "receive" {
-		a.handleReceive(w, r, s, owner, action)
-		return
-	}
 	if s.Mode == "drop" {
 		a.handleDrop(w, r, s, action)
 		return

@@ -1,16 +1,18 @@
 package main
 
-// Receive files: a link through which someone without an account sends into one
-// folder of the library, however much it is. internal/receive has the format of the
-// code and the requests; cmd/burrow-send is the program that makes them, and the page
-// behind the link makes the same ones from a browser.
+// Receive files: a code with which someone without an account sends into one folder,
+// however much it is. internal/receive has the format of the code and the requests;
+// cmd/burrow-send is the program that makes them, the app does the same (sending.go),
+// and the page behind the link can make them from a browser.
 //
-// Whoever has the link can add files and learn whether files they already have
+// Whoever has the code can add files and learn whether files they already have
 // arrived. They can't list, read, change or overwrite anything: a name that is taken
 // gets a number, and a folder they send never merges into one that was there before.
 //
 // The program's requests come through the same end-to-end encrypted channel as a
-// phone's (devchan.go), with the key from the code, so a proxy on the way sees nothing.
+// phone's (devchan.go), with the key from the code. They get here in three ways: to
+// this device's own address, through the Connect server, or through a connection
+// punched between the two routers (receive_live.go).
 //
 // Files wait under a hidden name in the folder itself and are renamed into place once
 // complete. Before each rename its target is written down: after a crash, a hidden
@@ -18,7 +20,6 @@ package main
 
 import (
 	"bufio"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -34,13 +35,30 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/receive"
 )
 
 const receiveSchema = `
-CREATE TABLE IF NOT EXISTS receives (share_id TEXT PRIMARY KEY, key BLOB NOT NULL, max_bytes INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS receives (share_id TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, secret BLOB NOT NULL, max_bytes INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS receive_transfers (
+  share_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  who TEXT NOT NULL,
+  state TEXT NOT NULL,
+  hold TEXT NOT NULL DEFAULT '',
+  files INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  files_done INTEGER NOT NULL,
+  bytes_done INTEGER NOT NULL,
+  failed INTEGER NOT NULL,
+  started INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  saved TEXT NOT NULL DEFAULT '[]',
+  PRIMARY KEY(share_id, id)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS receive_tops (share_id TEXT NOT NULL, name TEXT NOT NULL, actual TEXT NOT NULL, PRIMARY KEY(share_id, name)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS receive_files (
   id INTEGER PRIMARY KEY,
@@ -57,7 +75,7 @@ CREATE TABLE IF NOT EXISTS receive_units (file INTEGER NOT NULL, n INTEGER NOT N
 `
 
 const (
-	receivePrefix  = "receive:" // sessions of a link, among the devices' sessions
+	receivePrefix  = "receive:" // sessions of a code, among the devices' sessions
 	receiveCommit  = 32 << 20   // how much of a large file may be lost when the server is killed
 	receiveGroup   = 64         // small files flushed to disk and written down together
 	receiveDepth   = 64
@@ -65,24 +83,30 @@ const (
 )
 
 var (
-	errLinkFull  = errors.New("this link has taken as much as it may")
+	errLinkFull  = errors.New("this code has taken as much as it may")
 	errRxDamaged = errors.New("a piece arrived damaged")
+	errRxEnded   = errors.New("this code was turned off")
+	errRxPaused  = errors.New("paused")
+	errRxStopped = errors.New("this transfer was stopped")
 )
 
-// receiveStats is what a link for receiving shows its owner.
+// receiveStats is what a code shows its owner.
 type receiveStats struct {
-	MaxBytes      int64 `json:"max_bytes,omitempty"` // how much may come in, 0 for no limit
-	Received      int   `json:"received,omitempty"`  // files that arrived
-	ReceivedBytes int64 `json:"received_bytes,omitempty"`
+	Code          string `json:"code,omitempty"`
+	Reach         string `json:"reach,omitempty"`     // see App.reach
+	MaxBytes      int64  `json:"max_bytes,omitempty"` // how much may come in, 0 for no limit
+	Received      int    `json:"received,omitempty"`  // files that arrived
+	ReceivedBytes int64  `json:"received_bytes,omitempty"`
 }
 
 // rxState is what is being written right now.
 type rxState struct {
 	mu   sync.Mutex
-	busy map[string]bool   // hidden names of small files
-	open map[int64]*rxFile // large files
-	tops sync.Mutex        // one new folder at a time
-	fill sync.Mutex        // counts against the size limits
+	busy map[string]*rxBody // hidden names of small files, and the request that sends each
+	open map[int64]*rxFile  // large files
+	tops sync.Mutex         // one new folder at a time
+	fill sync.Mutex         // counts against the size limits
+	live liveState          // receive_live.go
 }
 
 type rxFile struct {
@@ -91,17 +115,50 @@ type rxFile struct {
 	done bool
 }
 
-func (x *rxState) claim(k string) bool {
+// claim takes a small file for the request by. A request that has been silent for a while
+// is most likely one the sender gave up on, so it has to make room.
+func (x *rxState) claim(k string, by *rxBody) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.busy[k] {
+	if o := x.busy[k]; o != nil {
+		if o.silent() > 5*time.Second {
+			o.stop()
+		}
 		return false
 	}
 	if x.busy == nil {
-		x.busy = map[string]bool{}
+		x.busy = map[string]*rxBody{}
 	}
-	x.busy[k] = true
+	x.busy[k] = by
 	return true
+}
+
+// rxBody reads what a sender sends, and gives up when nothing comes for a minute.
+type rxBody struct {
+	io.ReadCloser
+	rc   *http.ResponseController
+	last atomic.Int64
+	gone atomic.Bool
+}
+
+func (b *rxBody) Read(p []byte) (int, error) {
+	_ = b.rc.SetReadDeadline(time.Now().Add(time.Minute))
+	if b.gone.Load() { // after setting the deadline, so stop is never undone
+		return 0, io.ErrUnexpectedEOF
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.last.Store(time.Now().UnixNano())
+	if err == io.EOF {
+		_ = b.rc.SetReadDeadline(time.Time{})
+	}
+	return n, err
+}
+
+func (b *rxBody) silent() time.Duration { return time.Duration(time.Now().UnixNano() - b.last.Load()) }
+
+func (b *rxBody) stop() {
+	b.gone.Store(true)
+	_ = b.rc.SetReadDeadline(time.Unix(1, 0))
 }
 
 func (x *rxState) release(k string) {
@@ -152,22 +209,32 @@ func (a *App) newReceive(u *User, dir string) (string, error) {
 }
 
 func (a *App) saveReceive(id string, maxBytes int64) error {
-	key := make([]byte, 32)
-	_, _ = rand.Read(key)
-	_, err := a.st.exec(`INSERT INTO receives(share_id,key,max_bytes) VALUES(?,?,?)`, id, key, max(maxBytes, 0))
+	c := receive.Code{Secret: receive.NewSecret()}
+	_, err := a.st.exec(`INSERT INTO receives(share_id,handle,secret,max_bytes) VALUES(?,?,?,?)`, id, c.Handle(), c.Secret, max(maxBytes, 0))
+	if err == nil {
+		a.acct.announce()
+	}
 	return err
 }
 
-func (a *App) receiveKey(id string) (key []byte, maxBytes int64) {
-	_ = a.st.db.QueryRow(`SELECT key,max_bytes FROM receives WHERE share_id=?`, id).Scan(&key, &maxBytes)
-	return
+// codeServer is the address in a code made here: the Connect server of the account,
+// which knows the way to this device wherever it is, else base, where this server is
+// reached itself.
+func (a *App) codeServer(base string) string {
+	if _, _, ok := a.acct.ready(); ok {
+		if srv := a.acct.server(); srv != "" {
+			return srv
+		}
+	}
+	return base
 }
 
-// fillReceive adds what a list of links shows about this one: the whole code, and how
-// much has come in.
+// fillReceive adds what a list of links shows about this one: the code, and how much
+// has come in.
 func (a *App) fillReceive(s *Share, base string) {
-	key, maxBytes := a.receiveKey(s.ID)
-	s.URL, s.MaxBytes = base+"/s/"+s.ID+"#"+receive.Fragment(key), maxBytes
+	c := receive.Code{Server: a.codeServer(base)}
+	_ = a.st.db.QueryRow(`SELECT secret,max_bytes FROM receives WHERE share_id=?`, s.ID).Scan(&c.Secret, &s.MaxBytes)
+	s.URL, s.Code, s.Reach = c.Link(), c.For(buildServer()), a.reach()
 	_ = a.st.db.QueryRow(`SELECT count(*), coalesce(sum(size),0) FROM receive_files WHERE share_id=? AND done=1`, s.ID).Scan(&s.Received, &s.ReceivedBytes)
 	var part int64
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM receive_units u JOIN receive_files f ON f.id=u.file WHERE f.share_id=?`, s.ID).Scan(&part)
@@ -180,9 +247,11 @@ func (a *App) dropReceive(s Share) {
 		removeRxParts(abs, s.ID, time.Now().Add(time.Hour), nil)
 	}
 	_, _ = a.st.exec(`DELETE FROM receive_units WHERE file IN (SELECT id FROM receive_files WHERE share_id=?)`, s.ID)
-	for _, t := range []string{"receive_files", "receive_tops", "receives"} {
+	a.rx.live.forget(s.ID, "")
+	for _, t := range []string{"receive_files", "receive_tops", "receive_transfers", "receives"} {
 		_, _ = a.st.exec(`DELETE FROM `+t+` WHERE share_id=?`, s.ID)
 	}
+	a.acct.announce()
 }
 
 func removeRxParts(dir, share string, before time.Time, keep map[string]bool) {
@@ -247,40 +316,69 @@ func (a *App) cleanReceives() {
 
 // ---- requests ----
 
-func (a *App) handleReceive(w http.ResponseWriter, r *http.Request, s Share, owner *User, action string) {
-	key, maxBytes := a.receiveKey(s.ID)
-	if len(key) != 32 {
-		a.renderShare(w, http.StatusNotFound, sharePage{State: "missing", Title: "Link not found"})
+// sendRoutes are what a sender calls, on every port and through the Connect server.
+func (a *App) sendRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /send/{handle}", a.handleSend)
+	mux.HandleFunc("POST /send/{handle}/{action}", a.handleSend)
+	mux.HandleFunc("PUT /send/{handle}/{action}", a.handleSend)
+}
+
+func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", shareNoStore)
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	enumKey := enumKeyPrefix + limitIP(a.clientIP(r))
+	if !a.limiter.take(enumKey, enumLimit, guessWindow) {
+		httpErr(w, 429, "too many tries; wait 15 minutes")
 		return
 	}
-	rx := &rxLink{a: a, s: s, u: owner, max: maxBytes}
-	switch {
-	case action == "" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-		a.logShare(r, s.ID, "view", "")
-		a.renderShare(w, 200, sharePage{S: s, Title: s.Label, State: "active", MaxUpload: maxBytes})
-	case action == "hello" && r.Method == http.MethodPost:
-		a.receiveHello(w, r, rx, key)
-	case action == "x" && r.Method == http.MethodPost:
-		id := receivePrefix + s.ID
+	var id string
+	rx := &rxLink{a: a, t: r.URL.Query().Get("t")}
+	var c receive.Code
+	err := a.st.db.QueryRow(`SELECT share_id,secret,max_bytes FROM receives WHERE handle=?`, r.PathValue("handle")).Scan(&id, &c.Secret, &rx.max)
+	if err == nil {
+		rx.s, err = a.getShare(id)
+	}
+	if err != nil {
+		httpErr(w, 404, "nobody receives files with this code")
+		return
+	}
+	a.limiter.refund(enumKey) // only misses count
+	rx.u = a.shareOwner(rx.s)
+	if st := a.shareStateFor(&rx.s, rx.u); st != "active" {
+		w.Header().Set(receive.StateHeader, st)
+		httpErr(w, 410, "this code doesn't work any more")
+		return
+	}
+	rx.body = &rxBody{ReadCloser: r.Body, rc: http.NewResponseController(w)}
+	rx.body.last.Store(time.Now().UnixNano())
+	r.Body = rx.body
+	switch action := r.PathValue("action"); action {
+	case "": // the page asks where it can send from: here
+		writeJSON(w, map[string]any{"online": true, "page": ""})
+	case "hello":
+		a.receiveHello(w, r, rx, c)
+	case "x":
 		a.tunnel(w, r, func(ds *devSession) (int, string) {
-			if ds.deviceID != id {
+			if !strings.HasPrefix(ds.deviceID, receivePrefix+id+" ") {
 				return 401, "session"
 			}
 			return 0, ""
 		}, func(w http.ResponseWriter, r *http.Request, _ *devSession) {
+			rx.t = r.URL.Query().Get("t")
 			rx.serve(w, r, strings.TrimPrefix(r.URL.Path, "/api/"))
 		}, func(string) bool { return true })
 	default: // from the page
-		if !hmacEqual(r.Header.Get("X-Burrow-Code"), receive.PageKey(key)) {
-			http.NotFound(w, r)
+		if !hmacEqual(r.Header.Get("X-Burrow-Code"), c.PageKey()) {
+			httpErr(w, 401, "wrong code")
 			return
 		}
 		rx.serve(w, r, action)
 	}
 }
 
-func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, key []byte) {
-	ipKey := "hello:" + limitIP(a.clientIP(r))
+func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c receive.Code) {
+	ip := limitIP(a.clientIP(r))
+	ipKey := "hello:" + ip
 	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
@@ -289,17 +387,19 @@ func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, k
 	if !ok {
 		return
 	}
+	key := c.Key()
 	if len(req) != chHelloLen || !hmac32Equal(chMac(chKey(key, "burrow-v1 hello auth"), req[:len(req)-chMAC]), req[len(req)-chMAC:]) {
 		httpErr(w, 401, "wrong code")
 		return
 	}
 	a.limiter.refund(ipKey)
-	reply, err := a.openSession(receivePrefix+rx.s.ID, rx.u.ID, key, req, func() any {
-		left := int64(-1)
+	reply, err := a.openSession(receivePrefix+rx.s.ID+" "+ip, rx.u.ID, key, req, func() any {
+		in := receive.Info{Name: rx.s.Label, Note: rx.s.Note, Left: -1, Ends: rx.s.Expires}
 		if rx.max > 0 {
-			left = max(rx.max-rx.used(), 0)
+			in.Left = max(rx.max-rx.used(), 0)
 		}
-		return receive.Info{Name: rx.s.Label, Note: rx.s.Note, Left: left, Ends: rx.s.Expires}
+		in.Direct, in.Pins, in.Stun = a.directAddrs(), a.certPins(), a.acct.stunServers()
+		return in
 	})
 	if err != nil {
 		httpErr(w, 400, "bad request")
@@ -313,7 +413,9 @@ func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, k
 type rxLink struct {
 	a       *App
 	s       Share
+	t       string // the transfer, or "" from a sender that names none
 	u       *User
+	body    *rxBody
 	max     int64
 	abs     string // its folder
 	folders map[string]string
@@ -327,7 +429,15 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 	}
 	x.abs, x.folders = abs, map[string]string{}
 	var out any
+	if err := x.may(); err != nil && what != "beat" {
+		x.refuse(w, err)
+		return
+	}
 	switch r.Method + " " + what {
+	case "POST beat":
+		out, err = x.beat(r)
+	case "POST punch":
+		out, err = x.punch(r)
 	case "POST check":
 		out, err = x.check(w, r)
 	case "POST open":
@@ -340,10 +450,22 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 		httpErr(w, 404, "not found")
 		return
 	}
+	if err == nil {
+		writeJSON(w, out)
+		return
+	}
+	x.refuse(w, err)
+}
+
+func (x *rxLink) refuse(w http.ResponseWriter, err error) {
 	var big *http.MaxBytesError
 	switch {
-	case err == nil:
-		writeJSON(w, out)
+	case errors.Is(err, errRxPaused):
+		httpErr(w, 423, err.Error())
+	case errors.Is(err, errRxStopped), errors.Is(err, errRxEnded):
+		httpErr(w, 410, err.Error())
+	case errors.Is(err, errRxBusy):
+		httpErr(w, 429, err.Error())
 	case errors.Is(err, errLinkFull):
 		httpErr(w, 413, err.Error())
 	case errors.Is(err, errNoSpace), diskFull(err):
@@ -571,56 +693,68 @@ func (x *rxLink) room(size int64) error {
 	return nil
 }
 
-// open begins or goes on with a file larger than one unit.
+// open begins or goes on with files larger than one unit.
 func (x *rxLink) open(w http.ResponseWriter, r *http.Request) (any, error) {
-	var f receive.File
-	if readJSON(r, &f) != nil || f.Size <= receive.Unit {
+	var in receive.CheckIn
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in) != nil || len(in.Files) > receive.MaxCheck {
 		return nil, errChFrame
 	}
-	var out receive.OpenOut
-	if _, err := x.names(f); err != nil {
-		out.Err = err.Error()
-		return out, nil
+	out := receive.OpenOut{Files: make([]receive.Opened, len(in.Files))}
+	for i, f := range in.Files {
+		if f.Size <= receive.Unit {
+			return nil, errChFrame
+		}
+		if _, err := x.names(f); err != nil {
+			out.Files[i].Err = err.Error()
+			continue
+		}
+		if err := x.openOne(&out.Files[i], f, r); err != nil {
+			return nil, err
+		}
 	}
+	return out, nil
+}
+
+func (x *rxLink) openOne(out *receive.Opened, f receive.File, r *http.Request) error {
 	x.a.rx.fill.Lock()
 	defer x.a.rx.fill.Unlock()
 	row, ok := x.row(f)
 	if ok && row.done {
 		out.Done = true
-		return out, nil
+		return nil
 	}
 	if !ok {
 		// an earlier version of the same file won't be finished any more
 		if err := x.replaced(f); err != nil {
-			return nil, err
+			return err
 		}
 		if err := x.room(f.Size); err != nil {
-			return nil, err
+			return err
 		}
 		res, err := x.a.st.exec(`INSERT INTO receive_files(share_id,path,size,mtime,updated) VALUES(?,?,?,?,?)`, x.s.ID, f.Path, f.Size, f.Mtime, now())
 		if err != nil {
-			return nil, err
+			return err
 		}
 		row.id, _ = res.LastInsertId()
 	}
 	p, err := os.OpenFile(x.part(f), os.O_WRONLY|os.O_CREATE|oNoFollow, 0o664)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	fi, err := p.Stat()
 	p.Close()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if fi.Size() == 0 { // new, or someone removed it
 		if _, err := x.a.st.exec(`DELETE FROM receive_units WHERE file=?`, row.id); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	out.ID, out.Have = row.id, x.have(row.id)
 	out.Got = min(rangesLen(out.Have)*receive.Unit, f.Size)
 	if err := x.a.checkSpaceAt(x.abs, f.Size-out.Got); err != nil {
-		return nil, err
+		return err
 	}
 	if rangesLen(out.Have) == f.Units() { // complete, and stopped before it was put in place
 		st, release := x.a.rx.file(row.id)
@@ -629,11 +763,11 @@ func (x *rxLink) open(w http.ResponseWriter, r *http.Request) (any, error) {
 		defer st.mu.Unlock()
 		out.Done = true
 		if row, _ = x.row(f); row.done {
-			return out, nil
+			return nil
 		}
-		return out, x.place(row.id, f, r)
+		return x.place(row.id, f, r)
 	}
-	return out, nil
+	return nil
 }
 
 // replaced drops unfinished files at the same path with another size or time.
@@ -725,6 +859,9 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		b := (*bp)[:min(receive.Unit, f.Size-n*receive.Unit)]
 		if _, fail = io.ReadFull(body, b); fail != nil {
+			break
+		}
+		if fail = x.may(); fail != nil { // turned off while this request was on its way
 			break
 		}
 		if sha256.Sum256(b) != sum {
@@ -834,7 +971,7 @@ func (x *rxLink) placeAll(fsm []receive.File, ids []int64) (done []int64, errs [
 		}
 		return nil
 	})
-	touched := map[string]bool{}
+	touched, tops := map[string]bool{}, map[string]bool{}
 	for i, f := range fsm {
 		if err != nil && errs[i] == nil {
 			errs[i] = err
@@ -851,8 +988,11 @@ func (x *rxLink) placeAll(fsm []receive.File, ids []int64) (done []int64, errs [
 		if errs[i] == nil {
 			done = append(done, ids[i])
 			touched[path.Join(x.s.Path, dirs[i])] = true
+			top, _, _ := strings.Cut(target(i, tries[i]), "/")
+			tops[top] = true
 		}
 	}
+	x.a.rx.live.saved(x, tops)
 	for d := range touched {
 		x.a.idx.Touch(d)
 	}
@@ -893,7 +1033,9 @@ func (x *rxLink) pack(w http.ResponseWriter, r *http.Request) (any, error) {
 			err = g.add(h, body)
 		}
 		if err == nil && len(g.files) >= receiveGroup {
-			err = flush()
+			if err = flush(); err == nil {
+				err = x.may()
+			}
 		}
 		if err != nil {
 			_ = flush()
@@ -943,7 +1085,7 @@ func (g *rxGroup) add(h receive.PackHead, body io.Reader) error {
 		return nil
 	}
 	name := rxPart(g.x.s.ID, h.File)
-	if !g.x.a.rx.claim(name) {
+	if !g.x.a.rx.claim(name, g.x.body) {
 		res.Again = true
 		return nil
 	}

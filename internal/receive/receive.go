@@ -1,23 +1,33 @@
-// Package receive is what a Burrow that receives files and the program that sends them
+// Package receive is what a device that receives files and the program that sends them
 // agree on: the code, and the requests (receive.go in the main package answers them,
 // internal/send makes them).
 //
-// The code is the link itself, https://server/s/<id>#<key>. What follows the # stays
-// with whoever has the link: it is the key both ends prove to each other, so the
-// program knows it reached the right server and nothing between them can read along.
+// A code is a 112-bit secret and the address of the server that knows the way to the
+// device. Two things follow from the secret: a handle, which is all that server ever
+// learns, and a key, which both ends prove to each other. So the sender knows it
+// reached the device the code was made on, whatever lies between, and nothing between
+// can read along or change anything.
 //
+// Requests go to https://server/send/<handle>/: "hello" opens a session and "x" carries
+// one sealed request (internal/channel). Inside:
+//
+//	POST beat   BeatIn, BeatOut     every two seconds: how far the sender is; may it go on
 //	POST check  CheckIn, CheckOut   which files are there already
-//	POST open   File, OpenOut       a file larger than one unit: which units are missing
+//	POST open   CheckIn, OpenOut    files larger than one unit: which units are missing
 //	PUT  put    ?f=<id>&n=<first unit>, then units one after another, each after its SHA-256
 //	POST pack   small files one after another, each after its PackHead; PackOut
+//	POST punch  PunchIn, PunchOut   a direct connection through both routers
 //
-// A file is known by its path, size and time, so a sender that starts over goes on
-// where it stopped without keeping anything itself.
+// All but punch take ?t=<transfer>. A file is known by its path, size and time, so a
+// sender that starts over goes on where it stopped without keeping anything itself.
 package receive
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"regexp"
@@ -25,9 +35,13 @@ import (
 )
 
 const (
-	Unit     = 4 << 20 // a file is sent and recorded in pieces of this size
+	Unit     = 2 << 20 // a file is sent and recorded in pieces of this size
 	MaxBody  = 64 << 20
 	MaxCheck = 1000 // files in one check
+
+	SecretLen = 14
+	Prefix    = "BS"
+	Path      = "/send" // of the page behind a link; requests are below it
 )
 
 // File is one file as the sender knows it: its path below what was picked, with /.
@@ -39,6 +53,29 @@ type File struct {
 
 // Units is how many pieces a file has.
 func (f File) Units() int64 { return (f.Size + Unit - 1) / Unit }
+
+// States of a transfer, as the sender says it in a beat.
+const (
+	Looking = "looking"
+	Sending = "sending"
+	Done    = "done"
+	Stopped = "stopped" // the sender gave up
+)
+
+type BeatIn struct {
+	Who       string `json:"who"` // the name the sender typed
+	State     string `json:"state"`
+	Files     int    `json:"files"`
+	Bytes     int64  `json:"bytes"`
+	FilesDone int    `json:"files_done"`
+	BytesDone int64  `json:"bytes_done"`
+	Failed    int    `json:"failed"`
+	Speed     int64  `json:"speed"` // bytes a second, lately
+}
+
+type BeatOut struct {
+	Paused bool `json:"paused,omitempty"` // by the person who receives
+}
 
 type CheckIn struct {
 	Files []File `json:"files"`
@@ -56,6 +93,10 @@ type CheckOut struct {
 }
 
 type OpenOut struct {
+	Files []Opened `json:"files"`
+}
+
+type Opened struct {
 	Status
 	ID   int64      `json:"id"`
 	Have [][2]int64 `json:"have"` // units that are there, as [from, to)
@@ -85,55 +126,147 @@ type PackResult struct {
 	Again bool   `json:"again,omitempty"`
 }
 
+// PunchIn is where the sender's socket is seen; both send to each other's addresses at
+// once, so that each router takes the other's packets for answers.
+type PunchIn struct {
+	Token string   `json:"token"` // 16 bytes in hex, in each of those packets
+	Addrs []string `json:"addrs"`
+}
+
+type PunchOut struct {
+	Addrs []string `json:"addrs"`
+	Pin   string   `json:"pin"` // SHA-256 of the certificate that answers there
+}
+
 // Info is what the sender is told once both ends know each other.
 type Info struct {
-	Name string `json:"name"`
-	Note string `json:"note"`
-	Left int64  `json:"left"` // bytes the link still takes, -1 for no limit
-	Ends int64  `json:"ends"`
+	Name   string   `json:"name"`
+	Note   string   `json:"note"`
+	Left   int64    `json:"left"` // bytes the code still takes, -1 for no limit
+	Ends   int64    `json:"ends"`
+	Direct []string `json:"direct,omitempty"` // https addresses of the device itself
+	Pins   []string `json:"pins,omitempty"`   // of its certificate there
+	Stun   []string `json:"stun,omitempty"`   // who can tell a socket its public address; none: no punching
 }
 
-// LinkHeader tells the program why a link doesn't work; people read the page.
-const LinkHeader = "X-Burrow-Link"
+// StateHeader says why a code doesn't work any more: expired, revoked, missing.
+const StateHeader = "X-Burrow-Code-State"
 
-// Code is a link taken apart.
+// RelayHeader is on every answer that came through a Connect server.
+const RelayHeader = "X-Burrow-Relay"
+
+// Code is what one person gives another.
 type Code struct {
-	Base string // https://server/s/<id>
-	ID   string
-	Key  []byte
+	Secret []byte
+	Server string // https://connect.example.com, or "" if the code names none
 }
 
-var (
-	ErrCode = errors.New("that isn't a code for sending files; copy the whole link again")
-	link    = regexp.MustCompile(`https://[^\s"'<>]+/s/[A-Za-z0-9_-]+#[A-Za-z0-9_-]{43}`)
-)
+// ErrCode is what people see for anything that isn't a whole code.
+var ErrCode = errors.New("that isn't a code for sending files. Copy the whole code or link again")
 
-// ParseCode finds the code in what someone pasted.
-func ParseCode(s string) (Code, error) {
-	u, err := url.Parse(link.FindString(s))
-	if err != nil || u.Host == "" {
-		return Code{}, ErrCode
-	}
-	key, err := base64.RawURLEncoding.DecodeString(u.Fragment)
-	if err != nil || len(key) != 32 {
-		return Code{}, ErrCode
-	}
-	u.Fragment, u.User = "", nil
-	return Code{Base: u.String(), ID: u.Path[strings.LastIndex(u.Path, "/")+1:], Key: key}, nil
+// Crockford's alphabet: no I, L, O or U. Typing i, l or o is read as 1, 1 and 0.
+var crockford = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
+
+func NewSecret() []byte {
+	b := make([]byte, SecretLen)
+	_, _ = rand.Read(b)
+	return b
 }
 
-// Fragment is a key as it stands after the # of a link.
-func Fragment(key []byte) string { return base64.RawURLEncoding.EncodeToString(key) }
+func check(secret []byte) byte {
+	s := sha256.Sum256(append([]byte("burrow-v1 receive check"), secret...))
+	return s[0]
+}
 
-// SessionID names a link in the channel's handshake.
-func SessionID(share string) []byte {
-	s := sha256.Sum256([]byte("burrow-v1 receive id" + share))
-	return s[:16]
+func (c Code) bare() string {
+	s := crockford.EncodeToString(append(append([]byte{}, c.Secret...), check(c.Secret)))
+	out := Prefix
+	for i := 0; i < len(s); i += 4 {
+		out += "-" + s[i:i+4]
+	}
+	return out
+}
+
+// String is the code to type or paste. home is the server a program uses for a code
+// that names none.
+func (c Code) String() string { return c.For("") }
+
+// For leaves the server out if it is home.
+func (c Code) For(home string) string {
+	if c.Server == "" || c.Server == home {
+		return c.bare()
+	}
+	return c.bare() + "@" + strings.TrimPrefix(c.Server, "https://")
+}
+
+// Link opens a page that says what to do. What follows the # stays in the browser.
+func (c Code) Link() string { return c.Server + Path + "#" + c.bare() }
+
+// Handle names the code to the server on the way, which can't get the code from it.
+func (c Code) Handle() string {
+	s := sha256.Sum256(append([]byte("burrow-v1 receive handle"), c.Secret...))
+	return hex.EncodeToString(s[:16])
+}
+
+// ID is the handle as the channel's handshake has it.
+func (c Code) ID() []byte { b, _ := hex.DecodeString(c.Handle()); return b }
+
+// Key is what both ends prove to each other.
+func (c Code) Key() []byte {
+	s := sha256.Sum256(append([]byte("burrow-v1 receive key"), c.Secret...))
+	return s[:]
 }
 
 // PageKey is what the page in a browser shows instead of the key: that it has the
-// whole link. The page has only HTTPS around it, so the key itself is never sent.
-func PageKey(key []byte) string {
-	s := sha256.Sum256(append([]byte("burrow-v1 receive page"), key...))
+// whole code. The page has only HTTPS around it, so the code itself is never sent.
+func (c Code) PageKey() string {
+	s := sha256.Sum256(append([]byte("burrow-v1 receive page"), c.Secret...))
 	return base64.RawURLEncoding.EncodeToString(s[:])
 }
+
+var (
+	inLink = regexp.MustCompile(`(https?://[^\s"'<>/#]+)` + Path + `/?#(\S+)`)
+	inText = regexp.MustCompile(`(?i)\bBS((?:[ -]*[0-9A-Z]){24})(?:@(https?://[^\s"'<>/]+|[^\s"'<>/]+))?`)
+)
+
+// ParseCode finds the code in what someone pasted: a code, a link, or either of them
+// in the middle of a message.
+func ParseCode(s string) (Code, error) {
+	server := ""
+	if m := inLink.FindStringSubmatch(s); m != nil {
+		server, s = m[1], m[2]
+	}
+	m := inText.FindStringSubmatch(s)
+	if m == nil {
+		return Code{}, ErrCode
+	}
+	if server == "" && m[2] != "" {
+		if server = m[2]; !strings.Contains(server, "://") {
+			server = "https://" + strings.TrimRight(server, ".,;:!?)")
+		}
+	}
+	b, err := crockford.DecodeString(strings.Map(func(r rune) rune {
+		switch r {
+		case '-', ' ':
+			return -1
+		case 'I', 'L':
+			return '1'
+		case 'O':
+			return '0'
+		}
+		return r
+	}, strings.ToUpper(m[1])))
+	if err != nil || len(b) != SecretLen+1 || check(b[:SecretLen]) != b[SecretLen] {
+		return Code{}, ErrCode
+	}
+	if server != "" {
+		u, err := url.Parse(server)
+		if err != nil || u.Host == "" || u.User != nil || u.Scheme == "http" && !loopback(u.Hostname()) {
+			return Code{}, ErrCode
+		}
+		server = u.Scheme + "://" + strings.ToLower(u.Host)
+	}
+	return Code{Secret: b[:SecretLen], Server: server}, nil
+}
+
+func loopback(h string) bool { return h == "localhost" || h == "127.0.0.1" || h == "::1" }

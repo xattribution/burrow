@@ -337,6 +337,7 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 
 func (n *node) close() {
 	n.a.acct.stop()
+	n.a.rx.live.closeSocket()
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, s := range n.servers {

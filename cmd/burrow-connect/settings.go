@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -18,11 +19,13 @@ import (
 const (
 	defaultAddr = ":47833"          // HTTPS; publish it as 443
 	devAddr     = "127.0.0.1:47834" // plain HTTP on this machine only
+	defaultSTUN = ":3478"           // UDP; helps two computers connect directly
 )
 
 type settings struct {
 	broker.Config
 	addr, httpAddr     string
+	stunAddr           string
 	data               string
 	cert, key          string
 	acmeEmail, acmeDir string
@@ -98,6 +101,16 @@ func load(env func(string) string) (*settings, error) {
 			break
 		}
 		s.Relays = append(s.Relays, r)
+	}
+	if s.stunAddr = get("STUN_ADDR"); s.stunAddr == "" {
+		s.stunAddr = defaultSTUN
+	}
+	s.STUN = strings.FieldsFunc(get("STUN"), func(c rune) bool { return c == ',' || c == ' ' })
+	for _, x := range s.STUN {
+		if _, _, err := net.SplitHostPort(x); err != nil {
+			bad = append(bad, "BURROW_CONNECT_STUN must be host:port, separated by commas")
+			break
+		}
 	}
 	switch v := get("DEV"); v {
 	case "", "0":
@@ -237,6 +250,9 @@ func (s *settings) notes() []string {
 	var out []string
 	if s.Dev {
 		out = append(out, "developer sign-in is on: anyone on this machine can sign in as anyone")
+	}
+	if len(s.STUN) == 0 && s.stunAddr == "off" {
+		out = append(out, "direct connections for people who send files are off: BURROW_CONNECT_STUN_ADDR")
 	}
 	if s.LinksDomain == "" {
 		out = append(out, "share links are off: BURROW_CONNECT_LINKS_DOMAIN isn't set")

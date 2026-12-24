@@ -30,6 +30,7 @@ type Config struct {
 	LinksDomain string   // share hostnames are <random>.<LinksDomain>; "" turns them off
 	DBPath      string
 	Relays      []string // iroh relays that help devices find a direct path; none: same network or /r/
+	STUN        []string // host:port of STUN servers for direct connections, usually this one's (ServeSTUN)
 	Version     string
 
 	Providers []Provider

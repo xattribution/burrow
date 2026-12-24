@@ -891,7 +891,7 @@ func (s *appServer) removeFolder(w http.ResponseWriter, r *http.Request) {
 	a.st.setJSON("folders", mapped)
 	a.st.setJSON("roots", keep)
 	// another folder may take this name later: nothing that pointed here may point there
-	_, _ = a.st.exec(`UPDATE shares SET revoked=1 WHERE mode='link' AND (path=? OR (path >= ? AND path < ?))`, name, name+"/", name+"0")
+	_, _ = a.st.exec(`UPDATE shares SET revoked=1 WHERE mode IN ('link','receive') AND (path=? OR (path >= ? AND path < ?))`, name, name+"/", name+"0")
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE path=? OR (path >= ? AND path < ?)`, name, name+"/", name+"0")
 	_, _ = a.st.exec(`DELETE FROM favs WHERE path=? OR (path >= ? AND path < ?)`, name, name+"/", name+"0")
 	a.dropTokenFolder(name)

@@ -1,61 +1,67 @@
-// Package send sends files and folders to a Burrow through a link for receiving files
-// (internal/receive says how). It keeps nothing itself: the server knows what arrived,
-// so sending the same files again goes on where the last try stopped.
+// Package send sends files and folders to a device whose owner gave out a code for it
+// (internal/receive says how). It keeps nothing itself: the other side knows what
+// arrived, so sending the same files again goes on where the last try stopped.
 package send
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"burrow/internal/awake"
 	"burrow/internal/channel"
 	"burrow/internal/receive"
 )
 
 const (
-	streams   = 8
-	packFiles = 1000
-	aim       = 8 * time.Second // how long one request should take
-	maxUnits  = receive.MaxBody/receive.Unit - 1
-	fileTries = 6 // how often one file may be refused before it is given up
+	streamsMin = 8
+	streamsMax = 32
+	packFiles  = 1000
+	openFiles  = 64              // large files opened with one request
+	aim        = 8 * time.Second // how long one request should take
+	maxUnits   = receive.MaxBody/receive.Unit - 1
+	fileTries  = 6 // how often one file may be refused before it is given up
+	rounds     = 4 // how often files that changed meanwhile are sent again
+	beatEvery  = 2 * time.Second
 )
 
 // Phase is what the sender is doing.
-type Phase int
+type Phase string
 
 const (
-	Connecting Phase = iota
-	Looking          // listing the files and asking what is there already
-	Sending
-	Done
-	Stopped
+	Connecting Phase = "connecting"
+	Looking    Phase = "looking" // listing the files and asking what is there already
+	Sending    Phase = "sending"
+	Done       Phase = "done"
+	Stopped    Phase = "stopped"
 )
 
 // Progress is a moment of a transfer.
 type Progress struct {
-	Phase       Phase
-	To          string // the link's name
-	Note        string
-	Files       int
-	Bytes       int64
-	FilesDone   int
-	BytesDone   int64
-	Before      int64         // bytes that were there from an earlier try
-	Speed       float64       // bytes a second, lately
-	Left        time.Duration // 0 while it can't be told
-	Waiting     string        // why nothing moves right now
-	Failed      []Failure
-	FailedCount int
-	Err         error // why it Stopped
+	Phase       Phase         `json:"phase"`
+	To          string        `json:"to"` // what the other side called it
+	Note        string        `json:"note"`
+	Files       int           `json:"files"`
+	Bytes       int64         `json:"bytes"`
+	FilesDone   int           `json:"files_done"`
+	BytesDone   int64         `json:"bytes_done"`
+	Before      int64         `json:"before"`  // bytes that were there from an earlier try
+	Speed       float64       `json:"speed"`   // bytes a second, lately
+	Left        time.Duration `json:"-"`       // 0 while it can't be told
+	Link        string        `json:"link"`    // Home, Direct or Relay
+	Paused      string        `json:"paused"`  // "here" or "there"
+	Waiting     string        `json:"waiting"` // why nothing moves right now
+	Failed      []Failure     `json:"failed"`
+	FailedCount int           `json:"failed_count"`
+	Err         error         `json:"-"` // why it Stopped
 }
 
 const failuresKept = 200
@@ -63,20 +69,30 @@ const failuresKept = 200
 // Sender is one transfer.
 type Sender struct {
 	c     *client
+	id    string
+	who   string
 	paths []string
 
-	mu     sync.Mutex
-	p      Progress
-	works  int // streams that have something to do
-	stuck  int // those of them that wait to try again
-	why    string
+	mu      sync.Mutex
+	p       Progress
+	works   int // streams that have something to do
+	stuck   int // those of them that wait to try again
+	why     string
+	here    bool // paused by the person who sends
+	there   bool // or the one who receives
+	halt    context.CancelFunc
+	open    context.Context // of the requests under way; ends when paused
+	marks   []mark
+	changed []item
+
 	sent   atomic.Int64 // bytes on their way or there
 	rate   atomic.Int64 // bytes a second of one stream
 	big    atomic.Int64 // units in one request at most
+	limit  atomic.Int64 // streams in use at most
 	stop   context.CancelCauseFunc
-	marks  []mark
 	jobs   chan job
 	active sync.WaitGroup
+	todo   sync.WaitGroup
 }
 
 type mark struct {
@@ -84,9 +100,25 @@ type mark struct {
 	n  int64
 }
 
-func New(code receive.Code, paths []string) *Sender {
-	s := &Sender{c: newClient(code, streams+2), paths: paths}
+// New prepares a transfer. The code names its server; who is what the other side sees.
+func New(code receive.Code, paths []string, who string) *Sender {
+	s := &Sender{c: newClient(code, streamsMax+2), who: who}
+	h := sha256.New()
+	host, _ := os.Hostname()
+	fmt.Fprintf(h, "%s\n%s\n", code.Handle(), host)
+	for _, p := range paths {
+		if a, err := filepath.Abs(p); err == nil {
+			p = a
+		}
+		s.paths = append(s.paths, p)
+	}
+	for _, p := range slices.Sorted(slices.Values(s.paths)) {
+		fmt.Fprintf(h, "%s\n", p)
+	}
+	s.id = hex.EncodeToString(h.Sum(nil)[:8]) // the same when it is started again
 	s.big.Store(maxUnits)
+	s.limit.Store(streamsMin)
+	s.p.Phase = Connecting
 	return s
 }
 
@@ -97,14 +129,26 @@ func (s *Sender) Progress() Progress {
 	p := s.p
 	p.Failed = slices.Clone(p.Failed)
 	p.BytesDone = min(s.sent.Load(), p.Bytes)
+	p.Link = s.c.link()
 	if p.Phase != Sending {
+		return p
+	}
+	if s.here {
+		p.Paused = "here"
+	} else if s.there {
+		p.Paused = "there"
+	}
+	if p.Paused != "" {
+		s.marks = nil
 		return p
 	}
 	if s.stuck > 0 && s.stuck >= s.works {
 		p.Waiting = s.why
 	}
 	t := time.Now()
-	s.marks = append(s.marks, mark{t, p.BytesDone})
+	if len(s.marks) == 0 || t.Sub(s.marks[len(s.marks)-1].at) > 200*time.Millisecond { // several may be asking
+		s.marks = append(s.marks, mark{t, p.BytesDone})
+	}
 	for len(s.marks) > 2 && t.Sub(s.marks[0].at) > 12*time.Second {
 		s.marks = s.marks[1:]
 	}
@@ -132,37 +176,106 @@ func (s *Sender) fail(path, why string) {
 	})
 }
 
+// ErrStopped is what Run returns after Stop.
+var ErrStopped = errors.New("stopped")
+
 // Run sends everything and returns once it is there. A lost connection is waited out;
-// it ends early only when ctx does or the link can't take any more.
+// it ends early only when ctx does, after Stop, or when the code can't take any more.
 func (s *Sender) Run(ctx context.Context) error {
-	ctx, s.stop = context.WithCancelCause(ctx)
+	defer awake.Keep("Files are being sent")()
+	ctx, stop := context.WithCancelCause(ctx)
+	s.mu.Lock()
+	s.stop = stop
+	s.open, s.halt = context.WithCancel(ctx)
+	s.mu.Unlock()
 	err := s.run(ctx)
 	if c := context.Cause(ctx); err != nil && c != nil {
 		err = c
 	}
-	s.stop(nil)
+	stop(nil)
 	s.set(func(p *Progress) {
 		p.Phase = Done
 		if err != nil {
 			p.Phase, p.Err = Stopped, err
 		}
 	})
-	s.c.hc.CloseIdleConnections()
+	s.last()
+	s.c.close()
 	return err
 }
 
+// Stop ends the transfer. What arrived stays there, and the same files go on from it.
+func (s *Sender) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stop != nil {
+		s.stop(ErrStopped)
+	}
+}
+
+// Pause holds the transfer, or lets it go on.
+func (s *Sender) Pause(on bool) { s.hold(func() { s.here = on }) }
+
+func (s *Sender) hold(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.here || s.there
+	f()
+	if is := s.here || s.there; is && !was && s.halt != nil {
+		s.halt()
+	}
+}
+
+// pass waits while the transfer is paused, and returns a context that ends with the
+// next pause.
+func (s *Sender) pass(ctx context.Context) (context.Context, error) {
+	for {
+		s.mu.Lock()
+		if !s.here && !s.there {
+			if s.open.Err() != nil {
+				s.open, s.halt = context.WithCancel(ctx)
+			}
+			o := s.open
+			s.mu.Unlock()
+			return o, ctx.Err()
+		}
+		s.mu.Unlock()
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx, ctx.Err()
+		}
+	}
+}
+
 // keep repeats f until it works, the transfer ends, or f says it is final.
-func (s *Sender) keep(ctx context.Context, f func() error) error {
+func (s *Sender) keep(ctx context.Context, f func(ctx context.Context) error) error {
 	for try := 0; ; try++ {
-		err := f()
+		c, err := s.pass(ctx)
+		if err != nil {
+			return err
+		}
+		err = f(c)
 		var fa *Fatal
 		if err == nil || errors.As(err, &fa) || ctx.Err() != nil {
 			return err
+		}
+		if s.heldBack(err, c) {
+			continue
 		}
 		s.set(func(p *Progress) { p.Waiting = whyNot(err) })
 		wait(ctx, try)
 		s.set(func(p *Progress) { p.Waiting = "" })
 	}
+}
+
+// heldBack: a request ended because of a pause, on this side or the other.
+func (s *Sender) heldBack(err error, c context.Context) bool {
+	if errors.Is(err, errPaused) {
+		s.hold(func() { s.there = true })
+		return true
+	}
+	return c.Err() != nil
 }
 
 func wait(ctx context.Context, try int) {
@@ -177,6 +290,8 @@ func whyNot(err error) string {
 	var r *refused
 	var h *httpError
 	switch {
+	case errors.Is(err, errNobody):
+		return "The other computer is off, asleep or offline, or the code was turned off."
 	case errors.As(err, &r) && r.Msg != "":
 		return "The other side says: " + r.Msg + "."
 	case errors.As(err, &h):
@@ -186,10 +301,18 @@ func whyNot(err error) string {
 }
 
 func (s *Sender) run(ctx context.Context) error {
-	if err := s.keep(ctx, func() error { _, err := s.c.session(ctx); return err }); err != nil {
+	if err := s.keep(ctx, func(ctx context.Context) error { _, err := s.c.session(ctx); return err }); err != nil {
 		return err
 	}
 	s.set(func(p *Progress) { p.Phase, p.To, p.Note = Looking, s.c.info.Name, s.c.info.Note })
+	var side sync.WaitGroup
+	sctx, end := context.WithCancel(ctx)
+	defer side.Wait()
+	defer end()
+	for _, f := range []func(context.Context){s.beats, s.c.shorten} {
+		side.Add(1)
+		go func() { defer side.Done(); f(sctx) }()
+	}
 	var all []item
 	if err := scan(ctx, s.paths, func(it item) {
 		all = append(all, it)
@@ -202,23 +325,43 @@ func (s *Sender) run(ctx context.Context) error {
 		return err
 	}
 	s.set(func(p *Progress) { p.Before, p.Phase = s.sent.Load(), Sending })
+	side.Add(1)
+	go func() { defer side.Done(); s.tune(sctx) }()
 
 	s.jobs = make(chan job)
-	for range streams {
+	fed := make(chan struct{})
+	for i := range int64(streamsMax) {
 		s.active.Add(1)
 		go func() {
 			defer s.active.Done()
-			for j := range s.jobs {
+			for {
+				for i >= s.limit.Load() {
+					select {
+					case <-time.After(250 * time.Millisecond):
+					case <-fed:
+						return
+					}
+				}
+				j, ok := <-s.jobs
+				if !ok {
+					return
+				}
 				s.busy(1)
 				if err := j.run(ctx, s); err != nil {
 					s.stop(err)
 				}
 				s.busy(-1)
+				s.todo.Done()
 			}
 		}()
 	}
-	err = s.feed(ctx, todo)
+	for round := 0; len(todo) > 0 && err == nil; round++ {
+		err = s.feed(ctx, todo)
+		s.todo.Wait()
+		todo = s.changedNow(round)
+	}
 	close(s.jobs)
+	close(fed)
 	s.active.Wait()
 	if err == nil {
 		err = context.Cause(ctx)
@@ -226,15 +369,63 @@ func (s *Sender) run(ctx context.Context) error {
 	return err
 }
 
-// check asks which of the files are there already and returns the others.
-func (s *Sender) check(ctx context.Context, all []item) ([]item, error) {
-	var todo []item
-	for part := range slices.Chunk(all, receive.MaxCheck) {
-		var sts []receive.Status
-		if err := s.keep(ctx, func() (err error) { sts, err = s.ask(ctx, part); return }); err != nil {
-			return nil, err
+// moved is called for a file that changed while it was being sent.
+func (s *Sender) moved(it item) {
+	s.mu.Lock()
+	s.changed = append(s.changed, it)
+	s.p.Files--
+	s.p.Bytes -= it.Size
+	s.mu.Unlock()
+}
+
+// changedNow lists the files that changed, as they are now, to send them once more.
+func (s *Sender) changedNow(round int) (todo []item) {
+	s.mu.Lock()
+	ch := s.changed
+	s.changed = nil
+	s.mu.Unlock()
+	for _, it := range ch {
+		fi, err := os.Stat(it.src)
+		switch {
+		case err != nil:
+			s.fail(it.Path, reason(err))
+		case round+1 >= rounds:
+			s.fail(it.Path, "it kept changing while it was being sent")
+		default:
+			it.Size, it.Mtime = fi.Size(), fi.ModTime().UnixMilli()
+			todo = append(todo, it)
+			s.set(func(p *Progress) { p.Files++; p.Bytes += it.Size })
 		}
-		for i, st := range sts {
+	}
+	return
+}
+
+// check asks which of the files are there already and returns the others, in order.
+func (s *Sender) check(ctx context.Context, all []item) ([]item, error) {
+	parts := slices.Collect(slices.Chunk(all, receive.MaxCheck))
+	got := make([][]receive.Status, len(parts))
+	errs := make(chan error, len(parts))
+	sem := make(chan struct{}, 6)
+	for i, part := range parts {
+		go func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			errs <- s.keep(ctx, func(ctx context.Context) (err error) { got[i], err = s.ask(ctx, part); return })
+		}()
+	}
+	var err error
+	for range parts {
+		if e := <-errs; e != nil && err == nil {
+			err = e
+			s.stop(e)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	var todo []item
+	for k, part := range parts {
+		for i, st := range got[k] {
 			switch {
 			case st.Err != "":
 				s.lost(part[i], st.Err)
@@ -249,14 +440,30 @@ func (s *Sender) check(ctx context.Context, all []item) ([]item, error) {
 	return todo, nil
 }
 
-func (s *Sender) ask(ctx context.Context, files []item) ([]receive.Status, error) {
-	var in receive.CheckIn
-	for _, it := range files {
+func (s *Sender) call(ctx context.Context, what string, in, out any) error {
+	return s.c.json(ctx, what+"?t="+s.id, in, out)
+}
+
+func files(its []item) (in receive.CheckIn) {
+	for _, it := range its {
 		in.Files = append(in.Files, it.File)
 	}
+	return
+}
+
+func (s *Sender) ask(ctx context.Context, its []item) ([]receive.Status, error) {
 	var out receive.CheckOut
-	err := s.c.json(ctx, "check", in, &out)
-	if err == nil && len(out.Files) != len(files) {
+	err := s.call(ctx, "check", files(its), &out)
+	if err == nil && len(out.Files) != len(its) {
+		err = channel.ErrFrame
+	}
+	return out.Files, err
+}
+
+func (s *Sender) openAll(ctx context.Context, its []item) ([]receive.Opened, error) {
+	var out receive.OpenOut
+	err := s.call(ctx, "open", files(its), &out)
+	if err == nil && len(out.Files) != len(its) {
 		err = channel.ErrFrame
 	}
 	return out.Files, err
@@ -268,438 +475,107 @@ func (s *Sender) lost(it item, why string) {
 	s.set(func(p *Progress) { p.Files--; p.Bytes -= it.Size })
 }
 
-// ---- cutting the work into requests ----
+// ---- telling the other side ----
 
-type job interface {
-	run(ctx context.Context, s *Sender) error
-}
-
-// room is how much one request should carry, from how fast they have been.
-func (s *Sender) room() int64 {
-	n := int64(aim.Seconds()) * s.rate.Load()
-	return min(max(n, 2*receive.Unit), s.big.Load()*receive.Unit)
-}
-
-func (s *Sender) took(n int64, d time.Duration) {
-	if n < receive.Unit/4 || d <= 0 {
-		return
+func (s *Sender) beat(ctx context.Context) error {
+	p := s.Progress()
+	in := receive.BeatIn{Who: s.who, State: string(p.Phase), Files: p.Files, Bytes: p.Bytes, FilesDone: p.FilesDone, BytesDone: p.BytesDone, Failed: p.FailedCount, Speed: int64(p.Speed)}
+	var out receive.BeatOut
+	err := s.call(ctx, "beat", in, &out)
+	if err == nil {
+		s.hold(func() { s.there = out.Paused })
 	}
-	now := int64(float64(n) / d.Seconds())
-	if old := s.rate.Load(); old > 0 {
-		now = (3*old + now) / 4
-	}
-	s.rate.Store(now)
+	return err
 }
 
-func (s *Sender) feed(ctx context.Context, todo []item) error {
-	give := func(j job) error {
+func (s *Sender) beats(ctx context.Context) {
+	t := time.NewTicker(beatEvery)
+	defer t.Stop()
+	for {
+		c, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := s.beat(c)
+		cancel()
+		var fa *Fatal
+		if errors.As(err, &fa) {
+			s.stop(err)
+			return
+		}
 		select {
-		case s.jobs <- j:
-			return nil
+		case <-t.C:
 		case <-ctx.Done():
-			return ctx.Err()
+			return
 		}
 	}
-	var pk pack
-	var size int64
-	flush := func() error {
-		if len(pk) == 0 {
-			return nil
-		}
-		j := pk
-		pk, size = nil, 0
-		return give(j)
+}
+
+// last says how it ended. A finished transfer tries for a while, since the person at the
+// other end is waiting for that.
+func (s *Sender) last() {
+	try := 1
+	if s.Progress().Phase == Done {
+		try = 6
 	}
-	for _, it := range todo {
-		if it.Size <= receive.Unit {
-			if pk = append(pk, it); len(pk) >= packFiles || size+it.Size >= s.room() {
-				if err := flush(); err != nil {
-					return err
-				}
-				continue
+	if s.c.sess == nil {
+		return
+	}
+	for i := range try {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := s.beat(ctx)
+		cancel()
+		var fa *Fatal
+		if err == nil || errors.As(err, &fa) {
+			return
+		}
+		if i+1 < try {
+			wait(context.Background(), i)
+		}
+	}
+}
+
+// ---- how many streams ----
+
+// tune adds streams for as long as that makes it faster: a long or lossy line needs
+// many, a short one doesn't.
+func (s *Sender) tune(ctx context.Context) {
+	const every = 4 * time.Second
+	var best float64
+	link, last, rest, grew := s.c.cur.Load(), s.sent.Load(), 0, false
+	for {
+		select {
+		case <-time.After(every):
+		case <-ctx.Done():
+			return
+		}
+		n := s.sent.Load()
+		r := float64(n-last) / every.Seconds()
+		last = n
+		s.mu.Lock()
+		quiet := s.stuck > 0 || s.here || s.there
+		s.mu.Unlock()
+		if w := s.c.cur.Load(); w != link || quiet {
+			link, best, rest, grew = w, 0, 0, false
+			if !quiet {
+				s.limit.Store(streamsMin)
 			}
-			size += it.Size
 			continue
 		}
-		f := &large{item: it}
-		s.busy(1)
-		have, err := f.open(ctx, s)
-		s.busy(-1)
-		if err != nil {
-			return err
-		}
-		if f.over.Load() {
-			continue
-		}
-		for _, gap := range gaps(have.Have, 0, it.Units()) {
-			for from := gap[0]; from < gap[1] && !f.over.Load(); {
-				to := min(from+max(s.room()/receive.Unit, 1), gap[1])
-				if err := give(&run{f, have.ID, from, to}); err != nil {
-					return err
-				}
-				from = to
+		switch l := s.limit.Load(); {
+		case rest > 0:
+			rest--
+		case best == 0, r > best*1.08:
+			best = max(r, 1)
+			if grew = l < streamsMax; grew {
+				s.limit.Store(min(l+6, streamsMax))
 			}
-		}
-	}
-	return flush()
-}
-
-// gaps is what is missing between from and to.
-func gaps(have [][2]int64, from, to int64) (out [][2]int64) {
-	for _, h := range have {
-		if h[0] >= to {
-			break
-		}
-		if h[0] > from {
-			out = append(out, [2]int64{from, h[0]})
-		}
-		from = max(from, h[1])
-	}
-	if from < to {
-		out = append(out, [2]int64{from, to})
-	}
-	return out
-}
-
-func (s *Sender) busy(d int) {
-	s.mu.Lock()
-	s.works += d
-	s.mu.Unlock()
-}
-
-func (s *Sender) stall(err error, d int) {
-	s.mu.Lock()
-	s.stuck, s.why = s.stuck+d, whyNot(err)
-	s.mu.Unlock()
-}
-
-// again decides what to do about a request that didn't work: end everything, give up
-// on this file, or wait and repeat it.
-func (s *Sender) again(ctx context.Context, err error, try int, refusals *int) (giveUp bool, fatal error) {
-	var fa *Fatal
-	var r *refused
-	switch {
-	case ctx.Err() != nil:
-		return false, ctx.Err()
-	case errors.As(err, &fa):
-		return false, err
-	case errors.Is(err, errSession):
-		return false, nil
-	case errors.Is(err, errTooBig):
-		if s.big.Load() <= 1 {
-			return false, &Fatal{"A proxy in front of that server doesn't let uploads of 4 MB through. Its owner can raise the limit (in nginx: client_max_body_size 100m)."}
-		}
-		s.big.Store(max(s.big.Load()/4, 1))
-		return false, nil
-	case errors.As(err, &r):
-		switch r.Code {
-		case 413:
-			return false, &Fatal{"This link has taken as much as it may. Ask the person who sent it to raise the limit."}
-		case 507:
-			return false, &Fatal{"The other side is out of space. Start this again once there is room; it goes on where it stopped."}
-		case 503, 409, 422:
+		case grew: // that was no use
+			s.limit.Store(max(l-6, streamsMin))
+			grew, rest = false, 10
+			best = 0
 		default:
-			if *refusals++; *refusals >= fileTries {
-				return true, nil
-			}
+			rest, best = 10, 0
 		}
-	}
-	s.stall(err, 1)
-	wait(ctx, try)
-	s.stall(err, -1)
-	return false, ctx.Err()
-}
-
-// ---- large files ----
-
-type large struct {
-	item
-	mu   sync.Mutex
-	n    int64       // bytes counted for it
-	over atomic.Bool // it is there, or given up
-	bad  bool
-}
-
-func (f *large) count(s *Sender, n int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !f.bad {
-		f.n += n
-		s.sent.Add(n)
 	}
 }
 
-// end is called when the file is there, or can't be sent: then why says so.
-func (f *large) end(s *Sender, why string) {
-	if f.over.Swap(true) {
-		return
-	}
-	if why != "" {
-		f.mu.Lock()
-		f.bad = true
-		s.sent.Add(-f.n)
-		f.mu.Unlock()
-		s.lost(f.item, why)
-		return
-	}
-	if fi, err := os.Stat(f.src); err != nil || fi.Size() != f.Size || fi.ModTime().UnixMilli() != f.Mtime {
-		s.fail(f.Path, "it changed while it was being sent; send it again")
-	}
-	s.set(func(p *Progress) { p.FilesDone++ })
-}
-
-func (f *large) open(ctx context.Context, s *Sender) (out receive.OpenOut, err error) {
-	refusals := 0
-	for try := 0; ; try++ {
-		out = receive.OpenOut{}
-		if err = s.c.json(ctx, "open", f.File, &out); err == nil {
-			break
-		}
-		giveUp, fatal := s.again(ctx, err, try, &refusals)
-		if fatal != nil {
-			return out, fatal
-		}
-		if giveUp {
-			f.end(s, "the other side can't take it")
-			return out, nil
-		}
-	}
-	switch {
-	case out.Err != "":
-		f.end(s, out.Err)
-	case out.Done:
-		f.count(s, f.Size)
-		f.end(s, "")
-	default:
-		f.count(s, out.Got)
-	}
-	return out, nil
-}
-
-// run is some units of a large file.
-type run struct {
-	f        *large
-	id       int64
-	from, to int64
-}
-
-func (r *run) size(g [2]int64) int64 { return min(g[1]*receive.Unit, r.f.Size) - g[0]*receive.Unit }
-
-func (r *run) run(ctx context.Context, s *Sender) error {
-	todo := [][2]int64{{r.from, r.to}}
-	refusals, try := 0, 0
-	for len(todo) > 0 && !r.f.over.Load() {
-		g := [2]int64{todo[0][0], min(todo[0][1], todo[0][0]+s.big.Load())}
-		done, counted, bad, err := r.put(ctx, s, g)
-		switch {
-		case bad != nil:
-			r.f.end(s, "it can't be read, or changed while it was being sent")
-			return nil
-		case err == nil && done:
-			r.f.end(s, "")
-			return nil
-		case err == nil:
-			if todo[0][0] = g[1]; g[1] == todo[0][1] {
-				todo = todo[1:]
-			}
-			try = 0
-			continue
-		}
-		r.f.count(s, -counted)
-		giveUp, fatal := s.again(ctx, err, try, &refusals)
-		if fatal != nil {
-			return fatal
-		}
-		if giveUp {
-			r.f.end(s, "the other side can't write it")
-			return nil
-		}
-		try++
-		var out receive.OpenOut // some of it may have arrived
-		if s.c.json(ctx, "open", r.f.File, &out) != nil {
-			continue
-		}
-		var left [][2]int64
-		for _, g := range todo {
-			r.f.count(s, r.size(g))
-			if !out.Done {
-				for _, m := range gaps(out.Have, g[0], g[1]) {
-					left = append(left, m)
-					r.f.count(s, -r.size(m))
-				}
-			}
-		}
-		if out.Done {
-			r.f.end(s, "")
-			return nil
-		}
-		todo, r.id = left, out.ID
-	}
-	return nil
-}
-
-func (r *run) put(ctx context.Context, s *Sender, g [2]int64) (done bool, counted int64, bad, err error) {
-	f, bad := os.Open(r.f.src)
-	if bad != nil {
-		return false, 0, bad, nil
-	}
-	defer f.Close()
-	bp := bufs.Get().(*[]byte)
-	defer bufs.Put(bp)
-	began := time.Now()
-	var out receive.PutOut
-	err = s.c.do(ctx, "PUT", fmt.Sprintf("put?f=%d&n=%d", r.id, g[0]), r.size(g)+(g[1]-g[0])*sha256.Size, func(w io.Writer) error {
-		for n := g[0]; n < g[1]; n++ {
-			b := (*bp)[:r.size([2]int64{n, n + 1})]
-			if k, err := f.ReadAt(b, n*receive.Unit); k < len(b) {
-				bad = err
-				return err
-			}
-			sum := sha256.Sum256(b)
-			if _, err := w.Write(sum[:]); err != nil {
-				return err
-			}
-			for len(b) > 0 {
-				k, err := w.Write(b[:min(len(b), channel.SegMax)])
-				if err != nil {
-					return err
-				}
-				b = b[k:]
-				counted += int64(k)
-				r.f.count(s, int64(k))
-			}
-		}
-		return nil
-	}, &out)
-	if err == nil {
-		s.took(counted, time.Since(began))
-	}
-	return out.Done, counted, bad, err
-}
-
-var bufs = sync.Pool{New: func() any { b := make([]byte, receive.Unit+1); return &b }}
-
-// ---- small files ----
-
-type pack []item
-
-func (pk pack) run(ctx context.Context, s *Sender) error {
-	refusals, try := 0, 0
-	for len(pk) > 0 {
-		n, size := 0, int64(0) // a proxy may have turned out to allow less than was planned
-		for n < len(pk) && (n == 0 || size+pk[n].Size <= s.big.Load()*receive.Unit) {
-			size += pk[n].Size
-			n++
-		}
-		part, rest := pk[:n], pk[n:]
-		counted, skipped, out, err := part.send(ctx, s)
-		var left pack
-		if err == nil && len(out.Files) != len(part) {
-			err = channel.ErrFrame
-		}
-		if err == nil {
-			for i, res := range out.Files {
-				switch it := part[i]; {
-				case skipped[i]:
-					s.lost(it, "it can't be read, or changed while it was being sent")
-				case res.Again:
-					s.sent.Add(-it.Size)
-					left = append(left, it)
-				case res.Err != "":
-					s.sent.Add(-it.Size)
-					s.lost(it, res.Err)
-				default:
-					s.set(func(p *Progress) { p.FilesDone++ })
-				}
-			}
-			try = 0
-			if len(left) > 0 {
-				wait(ctx, 3)
-			}
-			pk = append(left, rest...)
-			continue
-		}
-		s.sent.Add(-counted)
-		giveUp, fatal := s.again(ctx, err, try, &refusals)
-		if fatal != nil {
-			return fatal
-		}
-		if giveUp {
-			for _, it := range part {
-				s.lost(it, "the other side can't save it")
-			}
-			pk, refusals = rest, 0
-			continue
-		}
-		try++
-		if sts, err := s.ask(ctx, part); err == nil { // some of it may have arrived
-			for i, st := range sts {
-				if st.Done {
-					s.sent.Add(part[i].Size)
-					s.set(func(p *Progress) { p.FilesDone++ })
-				} else {
-					left = append(left, part[i])
-				}
-			}
-			pk = append(left, rest...)
-		}
-	}
-	return nil
-}
-
-func (pk pack) send(ctx context.Context, s *Sender) (counted int64, skipped map[int]bool, out receive.PackOut, err error) {
-	skipped = map[int]bool{}
-	var length int64
-	for _, it := range pk {
-		h, err := json.Marshal(receive.PackHead{File: it.File, Sum: receive.Skip})
-		if err != nil {
-			return 0, nil, out, err
-		}
-		length += 4 + int64(len(h)) + it.Size
-	}
-	bp := bufs.Get().(*[]byte)
-	defer bufs.Put(bp)
-	began := time.Now()
-	err = s.c.do(ctx, "POST", "pack", length, func(w io.Writer) error {
-		for i, it := range pk {
-			h := receive.PackHead{File: it.File, Sum: receive.Skip}
-			b := (*bp)[:it.Size]
-			if whole(it, *bp) {
-				sum := sha256.Sum256(b)
-				h.Sum = hex.EncodeToString(sum[:])
-			} else {
-				skipped[i] = true
-			}
-			hb, err := json.Marshal(h)
-			if err != nil {
-				return err
-			}
-			if err := channel.WriteFrame(w, hb); err != nil {
-				return err
-			}
-			if _, err := w.Write(b); err != nil {
-				return err
-			}
-			if !skipped[i] {
-				counted += it.Size
-				s.sent.Add(it.Size)
-			}
-		}
-		return nil
-	}, &out)
-	if err == nil {
-		s.took(counted, time.Since(began))
-	}
-	return
-}
-
-// whole reads a file into b, which has room for one byte more than it should have.
-func whole(it item, b []byte) bool {
-	f, err := os.Open(it.src)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	n, err := io.ReadFull(f, b[:it.Size+1])
-	return int64(n) == it.Size && (err == io.EOF || err == io.ErrUnexpectedEOF)
-}
+// Paths are what it sends, as absolute paths.
+func (s *Sender) Paths() []string { return slices.Clone(s.paths) }
