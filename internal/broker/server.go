@@ -634,10 +634,22 @@ func (s *Server) identify(c *call, h account.AuthHeader, stream bool) error {
 	if err := s.checkSigned(h, d.Public, c.r, c.body, stream); err != nil {
 		return err
 	}
+	if err := s.active(d.Account); err != nil {
+		return err
+	}
 	c.dev = d
 	s.touch(d.ID)
 	c.roster, err = s.roster(d.Account)
 	return err
+}
+
+// stillOn looks again, for a stream that was just registered. Whoever cuts off a removed
+// or turned off device may have looked just before.
+func (s *Server) stillOn(acct, id string) error {
+	if r, err := s.roster(acct); err != nil || r == nil || !r.Has(id) {
+		return errRemoved
+	}
+	return s.active(acct)
 }
 
 func (c *call) require(need level) error {
@@ -674,7 +686,7 @@ func (s *Server) providerIDs() []string {
 	for _, p := range s.cfg.Providers {
 		ids = append(ids, p.ID)
 	}
-	if s.cfg.Passwords {
+	if s.cfg.Passwords || s.cfg.People != nil {
 		ids = append(ids, byPassword)
 	}
 	if s.cfg.Dev {

@@ -22,7 +22,7 @@
 
 {{define "foot"}}<footer>
 <nav aria-label="Legal">
-<a href="/">{{.Name}}</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a>{{if .SourceURL}}<a href="{{.SourceURL}}">Source code</a>{{end}}<a href="/account#delete">Delete account</a>{{if .Contact}}<a href="mailto:{{.Contact}}">Email us</a>{{end}}
+<a href="/">{{.Name}}</a>{{if not .Hosted}}<a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a>{{if .SourceURL}}<a href="{{.SourceURL}}">Source code</a>{{end}}<a href="/account#delete">Delete account</a>{{if .Contact}}<a href="mailto:{{.Contact}}">Email us</a>{{end}}{{end}}
 </nav>
 </footer>
 </body>

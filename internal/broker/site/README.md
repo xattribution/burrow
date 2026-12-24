@@ -27,7 +27,7 @@ in the templates as text. It comes from `Site.Name`.
 | `GET /signin`, `GET /account` when signed out | `signin.html` | `SignIn{Site, DeviceKind, Providers []Provider{ID, URL}, Password, Setup, Others, CSRF, Username, Error}` |
 | `GET /setup` | `setup.html` | `Setup{Site, DeviceKind, First, CSRF, Action, Key, Username, Error, Field}` |
 | `GET /reset` | `reset.html` | `Reset{Site, CSRF, Key, Username, Error}` |
-| after the provider, before a device is bound | `consent.html` | `Consent{Site, DeviceKind, Email, CSRF, Action, Cancel}` |
+| after the provider, before a device is bound | `consent.html` | `Consent{Site, DeviceKind, Email, CSRF, Action, Again, Cancel}` |
 | `GET /device` | `device.html` | `Device{Site, CSRF, Action, Code, Error}` |
 | `GET /l` | `link.html` | `Site` (uses `LinksDomain`) |
 | `GET /account` | `account.html` | `Account{Site, Email, Provider, Plan, Relay, Devices, CSRF, …}` |
@@ -42,7 +42,7 @@ What the pages send back:
 | signin | plain links (`GET Provider.URL`), not forms, because the next stop is another site. With `Password`: `POST Password` with `csrf`, `username`, `password` |
 | setup | `POST Action` with `csrf`, `key`, `username`, `password` |
 | reset | `POST /reset` with `csrf`, `key`, then the same again with `password` |
-| consent | `POST Action` with `csrf`. **Cancel** is a link to `Cancel` |
+| consent | `POST Action` with `csrf`. **Cancel** is a link to `Cancel`. With `Again` (a server inside Burrow): a link to sign in as someone else |
 | device | `POST Action` with `csrf`, `user_code` (as typed: ignore case, spaces and dashes) |
 | link | `GET /l/status?host=<host>` → `{"online":bool,"last_seen":unix seconds or 0,"kind":"windows"}`. Any other status than 200 reads as "couldn't check". 404 reads as "this link's device isn't known here" |
 | account | `POST /account/checkout` `csrf`, `period=month\|year`; `POST /account/portal` `csrf`; `POST /account/signout` `csrf`; `POST /account/delete` `csrf`, `confirm` (the account's email, or the username of someone who signs in with one, compare without case); `POST /account/password` `csrf`, `current`, `password`; `POST /account/login` `csrf`, `username`, `password` |

@@ -36,6 +36,11 @@ type Config struct {
 	Passwords bool // usernames and passwords kept here, for a server of one's own
 	Dev       bool // a sign-in without a password, for tests and local work. Loopback only
 
+	// Instead of all of the above, for a server inside a program that has users. host.go
+	People    People
+	LoginPage string // where to send a browser nobody is signed in to; gets ?next=<path>
+	ApproveAt string // told to a new device: where the owner can approve it
+
 	Stripe *Stripe // nil: self-hosted, no plans and no limits by plan
 
 	Quiet time.Duration // how long no listed device may have been around before a sign-in alone can start the list over
@@ -161,7 +166,14 @@ func (c *Config) check() (*url.URL, error) {
 	if c.Dev && !loopbackName(u.Hostname()) {
 		return nil, errors.New("the developer sign-in has no password, so it only runs with a public address on 127.0.0.1")
 	}
-	if len(c.Providers) == 0 && !c.Dev && !c.Passwords {
+	if c.People != nil {
+		if len(c.Providers) > 0 || c.Dev || c.Passwords || c.Stripe != nil {
+			return nil, errors.New("a server that uses another program's users has no other way to sign in and no payments")
+		}
+		if c.LoginPage == "" {
+			c.LoginPage = "/"
+		}
+	} else if len(c.Providers) == 0 && !c.Dev && !c.Passwords {
 		return nil, errors.New("set up at least one way to sign in: a username and password, Google or Apple")
 	}
 	if c.Passwords && c.Stripe != nil {
@@ -246,6 +258,7 @@ func (c *Config) check() (*url.URL, error) {
 		c.Site = site.Default()
 	}
 	c.Site.Origin, c.Site.LinksDomain, c.Site.SelfHosted = c.URL, c.LinksDomain, c.Stripe == nil
+	c.Site.Hosted = c.People != nil
 	c.Site.Passwords, c.Site.OnlyPasswords = c.Passwords, c.Passwords && len(c.Providers) == 0
 	c.Site.Price.TrialDays = int(c.Trial / (24 * time.Hour))
 	c.Site.Price.RelayGB, c.Site.Price.RelaySlowMbit = 0, 0

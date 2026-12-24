@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -127,6 +128,9 @@ func (s *Server) getInvite(w http.ResponseWriter, r *http.Request) error {
 	if ro == nil {
 		return gone
 	}
+	if err := s.active(id); err != nil {
+		return err
+	}
 	inv, ok := ro.Invites[h.ID]
 	if !ok || inv.Expires < s.unix() {
 		return gone
@@ -212,6 +216,21 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 	// Everyone else acts on the account they signed in to.
 	if !viaInvite && (dev == nil || dev.Account != in.Account) {
 		return fail(403, "other_account", "This device isn't signed in to that account.")
+	}
+	if err := s.active(in.Account); err != nil {
+		return err
+	}
+	if s.cfg.People != nil && (cur == nil || f.Op == account.OpRemove) {
+		own, err := s.hostDevice(in.Account)
+		if err != nil {
+			return err
+		}
+		if cur == nil && h.ID != own { // it would be a list without the one device that can always let others in
+			return fail(503, "not_ready", "The NAS is still setting up this account. Try again in a minute.")
+		}
+		if cur != nil && slices.Contains(f.Targets, own) {
+			return fail(403, "own_device", "This NAS runs the account, so it stays on it.")
+		}
 	}
 	on := cur != nil && cur.Has(h.ID)
 	if !on && !introduces && !(f.Op == account.OpStart && f.By == h.ID) {
@@ -342,6 +361,9 @@ func (s *Server) cutOff(acct, id string) {
 }
 
 func (s *Server) resetRoster(c *call) error {
+	if s.cfg.People != nil { // it is always there to approve, also after it was off for a while
+		return fail(409, "still_used", "Approve this device on your NAS.")
+	}
 	if !s.recent(c.dev) {
 		return errAgain
 	}

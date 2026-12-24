@@ -10,10 +10,12 @@
 </dl>
 </div>
 <p class="fine">Continue only if you just started this yourself, on your own device. If someone sent you here or gave you a code, cancel.</p>
-<form method="post" action="{{.Action}}" class="act">
+{{if .Hosted}}<p class="fine">This server is a NAS. Whoever runs it can reach the folders you share on this device.</p>
+{{end}}<form method="post" action="{{.Action}}" class="act">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn main" type="submit">Sign in this device</button>
 <a class="btn" href="{{.Cancel}}">Cancel</a>
 </form>
-</main>
+{{if .Again}}<p class="act"><a href="{{.Again}}">Use another username</a></p>
+{{end}}</main>
 {{template "foot" .}}
