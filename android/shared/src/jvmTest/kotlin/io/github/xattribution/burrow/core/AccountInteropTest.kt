@@ -120,10 +120,12 @@ class AccountInteropTest {
         for ((typed, url) in mapOf(
             "https://a.test/" to "https://a.test", "HTTPS://A.Test:08443/" to "https://a.test:8443", "a.test:0443" to "https://a.test", "192.168.1.5:8443" to "https://192.168.1.5:8443",
             "http://127.0.0.1:8080" to "http://127.0.0.1:8080", "http://localhost:80/" to "http://localhost", "http://[::1]:81" to "http://[::1]:81", " a.test\n" to "https://a.test", "[fd00::5]" to "https://[fd00::5]",
+            // spelled as it goes over the wire, or no signature would fit
+            "http://[0:0:0:0:0:0:0:1]:81" to "http://[::1]:81", "[FD00:0:0:1:0:0:0:05]" to "https://[fd00:0:0:1::5]", "[1:0:2:3:4:5:6:7]" to "https://[1:0:2:3:4:5:6:7]", "[::]" to "https://[::]",
         )) assertEquals(url, serverUrl(typed), typed)
         for (bad in listOf(
             "http://evil.test", "http://192.168.1.5", "http://localhost.evil.test", "http://127.0.0.1.evil.test", "http://127.0.0.1@evil.test", "ftp://x", "a b", "a.test/path", "a.test?x", "a.test#x",
-            "me@a.test", "me:pw@a.test", "a.test:", "a.test:0", "a.test:65536", "a..test", ".", "https://", "https:a.test", "a.\ntest", "a.test.", "",
+            "me@a.test", "me:pw@a.test", "a.test:", "a.test:0", "a.test:65536", "a..test", ".", "https://", "https:a.test", "a.\ntest", "a.test.", "[::::]", "[1:2]", "[1::2::3]", "[12345::]", "[1:2:3:4:5:6:7:8:9]", "[]", "[fe80::1%25eth0]", "b\u00fccher.test", "a\uff0etest", "",
         )) assertEquals(null, serverUrl(bad), bad)
     }
 

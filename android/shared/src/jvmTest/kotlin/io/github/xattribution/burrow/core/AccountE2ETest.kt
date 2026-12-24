@@ -1092,6 +1092,15 @@ class AccountE2ETest {
                 refused("https://$at", "not a Connect server") // nothing there speaks https
                 refused("http://127.0.0.1:1", "Can't reach http://127.0.0.1:1")
                 refused("https://127.0.0.1:${world.node("Own certificate").lanPort}", "isn't trusted")
+                // not for the web at all, and one that never says a word
+                java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { mail ->
+                    val t = kotlin.concurrent.thread { runCatching { mail.accept().use { it.getOutputStream().write("* OK IMAP4 ready\r\n".encodeToByteArray()); it.getInputStream().read(); Thread.sleep(200) } } }
+                    refused("http://127.0.0.1:${mail.localPort}", "not a Connect server")
+                    t.join()
+                    val began = System.currentTimeMillis()
+                    refused("http://127.0.0.1:${mail.localPort}", "Can't reach")
+                    assertTrue(System.currentTimeMillis() - began < 15_000)
+                }
                 refused("http://connect.example.com", "starts with https")
                 refused("connect.example.com/path", "isn't a server address")
                 refused("a server", "isn't a server address")

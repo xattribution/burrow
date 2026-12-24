@@ -19,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.ProtocolException
 import java.net.Socket
 import java.net.URI
 import java.security.SecureRandom
@@ -49,8 +50,8 @@ class OkHttpConnect(base: OkHttpClient = OkHttpClient()) : ConnectHttp {
     override suspend fun peek(url: String): ConnectReply = try {
         reply(client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build(), request("GET", url, emptyMap(), null), 64L shl 10)
     } catch (e: ConnectDownException) {
-        // a long page, or a server without https on that port: something is there, and it isn't what was asked for
-        if (e !is ConnectUntrustedException && (e.cause is TooLongException || e.cause is SSLException)) ConnectReply(0, ByteArray(0)) else throw e
+        // a long page, a server without https on that port, or one that isn't for the web, like a mail server: something is there, and it isn't what was asked for
+        if (e !is ConnectUntrustedException && (e.cause is TooLongException || e.cause is SSLException || e.cause is ProtocolException)) ConnectReply(0, ByteArray(0)) else throw e
     }
 
     private suspend fun reply(c: OkHttpClient, r: Request, most: Long): ConnectReply = try {
