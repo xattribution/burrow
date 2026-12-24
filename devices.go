@@ -520,7 +520,7 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	if err := a.st.db.QueryRow(`SELECT key,user_id,name FROM devices WHERE id=?`, devID).Scan(&dk, &uid, &name); err != nil {
 		dk = make([]byte, 32) // same work either way
 	}
-	if !hmac32Equal(chMac(chKey(dk, "burrow-v1 hello auth"), req[:len(req)-chMAC]), req[len(req)-chMAC:]) || uid == 0 {
+	if !hmac32Equal(chMac(chKey(dk, "burrow-v1 hello auth"), req[:len(req)-chMAC]), req[len(req)-chMAC:]) || uid == 0 || !a.stillListed(devID) {
 		httpErr(w, 401, "this device isn't paired")
 		return
 	}
@@ -672,6 +672,10 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 		} else {
 			httpErr(w, 400, "bad message")
 		}
+		return
+	}
+	if !a.stillListed(s.deviceID) { // removed while the request was on its way
+		httpErr(w, 401, "session")
 		return
 	}
 	switch ih.Method {

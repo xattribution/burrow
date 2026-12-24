@@ -146,6 +146,7 @@ main { max-width: 1240px; margin: 0 auto; }
 .row-label { display: flex; align-items: center; min-width: 0; }
 .row .note.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note.bad { color: var(--bad); display: flex; gap: 6px; align-items: center; }
+.row-label { overflow-wrap: break-word; }
 .value { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--ink-2); text-align: right; min-width: 0; }
 .row.danger { color: var(--bad); } .row.danger .lead { color: inherit; }
 .row.quiet .row-label { color: var(--ink-2); }
@@ -272,7 +273,7 @@ a.row[aria-current]:focus-visible, .twig[aria-current]:focus-visible { outline-c
 .split-detail { position: sticky; top: 20px; } .single .split-detail { display: none; }
 .split-detail .back { display: none; }
 .split-detail .section + .section, .split-detail p + .section, .split-detail .section + p { margin-top: 12px; }
-.split-detail .section + h2:not(.d-title) { margin-top: 28px; }
+.split-detail :is(.section, .fine) + h2:not(.d-title) { margin-top: 28px; }
 .d-title { font-size: var(--t-xl); padding: 0 16px; margin-bottom: 12px; line-height: 1.25; }
 .d-title + .fine { padding: 0 16px; } .split-detail .section + .fine { padding: 0 16px; } .split-list > .fine { padding: 0 16px; }
 
@@ -312,6 +313,7 @@ dialog { color: var(--ink); }
 .join-code { display: block; padding: 10px 12px; border-radius: var(--r-fill); background: var(--fill); font-size: var(--t-s); line-height: 1.5; user-select: all; -webkit-user-select: all; }
 .join > .fine { margin-top: 12px; } .join > pre { margin-top: 12px; }
 .code { margin: 0; max-height: 300px; overflow: auto; padding: 12px; border-radius: var(--r-fill); background: var(--fill); font: 13px/1.5 var(--mono); overflow-wrap: normal; }
+.add > div:last-child { margin-top: 16px; }
 .steps { padding-left: 20px; margin: 16px 0; display: grid; gap: 8px; } .steps li::marker { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .digits { font-family: var(--mono); font-size: 34px !important; letter-spacing: .24em; min-height: 64px !important; text-align: center; font-variant-numeric: tabular-nums; }
 .pick-bar { display: flex; align-items: center; gap: 4px; margin: 0 0 8px -8px; } .pick-where { font-weight: 600; }
@@ -330,7 +332,7 @@ dialog { color: var(--ink); }
 /* uploads */
 .tray { position: fixed; z-index: 15; right: 20px; bottom: calc(20px + var(--bottom)); width: min(380px, calc(100vw - 24px)); border-radius: var(--r-section); background: var(--surface); box-shadow: var(--shadow); }
 .tray header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; } .tray ul { max-height: 264px; overflow: auto; padding: 0 8px 8px 16px; }
-.tray li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 52px; } .tray li > .icon { margin-right: 8px; }
+.tray li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 56px; padding: 4px 0; } .tray li > .icon { margin-right: 8px; }
 .up-text { min-width: 0; display: grid; } .up-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .up-act { display: flex; align-items: center; } .tray progress { grid-row: 2; }
 progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 99px; overflow: hidden; background: var(--fill-2); } progress::-webkit-progress-bar { background: var(--fill-2); } progress::-webkit-progress-value { background: var(--accent); } progress::-moz-progress-bar { background: var(--accent); }
 
@@ -355,6 +357,7 @@ progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius:
 .gate-in { width: min(440px, 100%); display: grid; gap: 16px; text-align: center; } .gate-in > p { color: var(--ink-2); text-wrap: pretty; } .gate-in > .fine { margin-top: 8px; }
 .gate-in .left { text-align: left; } .gate-in .section + .section { margin-top: 0; } .gate-in .group { margin-bottom: 20px; } .gate-in .steps { text-align: left; justify-self: center; }
 .gate-in .err { justify-content: center; margin: 0; } .gate-in > .actions { margin-top: 0; } .gate .big { width: auto; min-width: 200px; } .gate .join .big { width: 100%; }
+.asks:empty { display: none; } .asks { display: grid; gap: 8px; text-align: left; } .asks .notice { margin: 0; } .asks .note { display: block; } .s-device .asks .btn { min-height: 48px; padding: 0 24px; }
 .s-folders, .s-device, .s-code { width: min(560px, 100%); }
 .brands { display: grid; gap: 12px; margin-top: 16px; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; border-radius: 99px; font-weight: 600; font-size: var(--t-l); position: relative; }
@@ -362,6 +365,9 @@ progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius:
 .g-r { fill: var(--g-red); } .g-b { fill: var(--g-blue); } .g-y { fill: var(--g-yellow); } .g-g { fill: var(--g-green); }
 .other { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .digits-out { font-family: var(--font); font-weight: 700; font-size: clamp(56px, 16vw, 88px); line-height: 1.1; font-variant-numeric: tabular-nums; display: flex; justify-content: center; gap: .08em; padding: 16px 0; } .digits-out .gap { margin-left: .3em; }
+.yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .gate .yesno .big { min-width: 0; min-height: 60px; }
+.approved { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 12px 0; } .approved > .icon { width: 48px; height: 48px; } .approved p + p { margin: 0; }
+.outbox h3 { font-size: var(--t-m); margin: 16px 0 8px; } .outbox h3:first-child { margin-top: 0; } .outbox ul { display: grid; gap: 8px; } .outbox li { display: grid; gap: 2px; padding: 12px 16px; border-radius: var(--r-fill); background: var(--fill); } .outbox .err { margin-top: 6px; } .outbox li .btn { background: var(--surface); } .outbox progress { margin-top: 8px; }
 .s-code .digits-out { font-size: var(--t-code); font-family: var(--mono); }
 
 /* ---- a phone, or a folded one ---- */

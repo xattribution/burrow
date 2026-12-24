@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"burrow/internal/account"
+	"burrow/internal/drive"
 )
 
 const appCSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
@@ -38,6 +39,8 @@ type driveCtl interface {
 	Status() driveStatus
 	Set(on bool) error
 	Stop()
+	Outbox() []drive.Outgoing
+	Settle(id, action, dir string) error
 }
 
 type driveStatus struct {
@@ -80,6 +83,7 @@ func (s *appServer) routes() http.Handler {
 		"POST /api/app/join":               s.join,
 		"POST /api/app/recover":            s.recover,
 		"POST /api/app/startover":          func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.startOver(r.Context())) },
+		"POST /api/app/approval":           s.approval,
 		"POST /api/app/joins/{id}/open":    func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.openJoin(r.Context(), r.PathValue("id"))) },
 		"POST /api/app/joins/{id}/approve": s.approve,
 		"DELETE /api/app/joins/{id}":       func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.deny(r.Context(), r.PathValue("id"))) },
@@ -94,6 +98,8 @@ func (s *appServer) routes() http.Handler {
 		"POST /api/app/folders":            s.addFolder,
 		"DELETE /api/app/folders/{name}":   s.removeFolder,
 		"POST /api/app/drive":              s.setDrive,
+		"GET /api/app/drive/outbox":        s.outbox,
+		"POST /api/app/drive/outbox/{id}":  s.settle,
 		"GET /api/app/autostart":           s.autostart,
 		"POST /api/app/autostart":          s.autostart,
 		"POST /api/app/open":               s.openLink,
@@ -220,6 +226,9 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	roster, me, ready := c.ready()
 	c.mu.Lock()
 	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": c.alert}
+	if c.alert == "" {
+		out["alert"] = c.s.Notice
+	}
 	dev := map[string]any{"name": c.s.Name, "kind": c.kind, "id": ""}
 	if c.me != nil {
 		dev["id"] = c.me.ID()
@@ -228,7 +237,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	if f := c.signin; f != nil {
 		out["signin"] = map[string]any{"url": f.URL, "user_code": f.UserCode, "error": f.Err}
 	}
-	out["approve"] = map[string]any{"code": c.digits, "opened": c.digits != "", "error": c.digitsErr}
+	out["approve"] = map[string]any{"code": c.digits, "opened": c.digits != "", "error": c.digitsErr, "ask": c.ask}
 	acc := map[string]any{"email": c.s.Email, "provider": c.s.Provider, "plan": c.me2.Plan, "relay": c.me2.Relay, "recovery_saved": c.s.Recovery, "manager": false, "url": ""}
 	if srv := c.serverLocked(); srv != "" {
 		acc["url"] = srv + "/account"
@@ -396,6 +405,17 @@ func (s *appServer) approve(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, s.c.approve(r.Context(), r.PathValue("id"), in.Code))
 }
 
+// approval is what the person answers on a new device: did the other one say yes, or
+// should this one ask again.
+func (s *appServer) approval(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Answer string }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	s.reply(w, s.c.answer(in.Answer))
+}
+
 func (s *appServer) invite(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Hours int }
 	_ = readJSON(r, &in)
@@ -427,7 +447,7 @@ func (s *appServer) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	s.c.mu.Lock()
 	s.c.s.Name = name
-	s.c.save()
+	_ = s.c.save()
 	s.c.mu.Unlock()
 	s.c.publishSoon()
 	s.c.changed()
@@ -445,8 +465,8 @@ func (s *appServer) recovery(w http.ResponseWriter, r *http.Request) {
 
 func (s *appServer) recoverySaved(w http.ResponseWriter, r *http.Request) {
 	s.c.mu.Lock()
-	s.c.s.Recovery = true
-	s.c.save()
+	s.c.s.Recovery, s.c.s.Notice = true, ""
+	_ = s.c.save()
 	s.c.mu.Unlock()
 	s.c.changed()
 	ok(w)
@@ -476,8 +496,38 @@ func (s *appServer) setDrive(w http.ResponseWriter, r *http.Request) {
 	err := s.drive.Set(in.On)
 	s.c.mu.Lock()
 	s.c.s.Drive = in.On && err == nil
-	s.c.save()
+	_ = s.c.save()
 	s.c.mu.Unlock()
+	s.c.changed()
+	s.reply(w, err)
+}
+
+// outbox lists edits made in the drive that their devices don't have yet.
+func (s *appServer) outbox(w http.ResponseWriter, r *http.Request) {
+	out := []drive.Outgoing{}
+	if s.drive != nil {
+		out = append(out, s.drive.Outbox()...)
+	}
+	writeJSON(w, out)
+}
+
+// settle does what the person chose for one that can't be sent: try again, save a copy
+// to Downloads, or throw it away.
+func (s *appServer) settle(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Action string }
+	if readJSON(r, &in) != nil || s.drive == nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	dir := ""
+	if in.Action == "save" {
+		var err error
+		if dir, err = downloadsDir(); err != nil {
+			httpErr(w, 500, "Burrow can't open your Downloads folder")
+			return
+		}
+	}
+	err := s.drive.Settle(r.PathValue("id"), in.Action, dir)
 	s.c.changed()
 	s.reply(w, err)
 }

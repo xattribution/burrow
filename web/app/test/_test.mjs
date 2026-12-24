@@ -75,6 +75,25 @@ await test('first run: sign in, choose folders, add a device, recovery code', { 
   await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
   assert.equal(w.recovery, true);
 });
+await test('a device that asks to join during setup is shown on every step', { scene: 'alone', before: w => { w.folderPaths = {}; w.ds[0].tree = new Map(); } }, async ({ p, w, btn, poke }) => {
+  const ask = id => { w.joins = [{ id, kind: 'mac', created: w.t, ip: '84.210.14.9' }]; poke(); }, note = p.getByText('A new device wants to join.');
+  await p.getByText('Suggested').waitFor();
+  assert.equal(await note.count(), 0);
+  ask('j1'); await note.waitFor();
+  w.joins = []; poke(); await until(async () => !await note.count(), 'it goes when the device stops asking');
+  await btn('Not now').click();
+  await btn('Show QR code').click(); await p.locator('.join-code').waitFor();
+  ask('j2'); await note.waitFor();
+  assert.ok(await p.evaluate(() => document.querySelector('.asks').getBoundingClientRect().bottom < document.querySelector('.join').getBoundingClientRect().top), 'above the code');
+  assert.ok(await p.locator('.join-code').isVisible(), 'the code on show stays');
+  await btn('Review').click();
+  await p.locator('.digits').fill('482913'); await btn('Approve').click();
+  await p.getByRole('heading', { name: 'Save your recovery code' }).waitFor(); // moved on by itself
+  await until(async () => !await p.locator('dialog').count(), 'the question closes');
+  await btn('I saved it').waitFor();
+  ask('j3'); await note.waitFor(); await btn('Review').waitFor();
+  assert.equal(w.log.filter(l => l === 'POST /api/app/recovery').length, 1);
+});
 await test('a join code that is not one is explained without asking the server', { scene: 'welcome' }, async ({ p, w, btn }) => {
   await btn('Use a join code').click();
   await p.getByRole('textbox', { name: 'Join code' }).fill('hello');
@@ -199,6 +218,10 @@ await test('viewer: pictures, text, sound, PDF, a broken file, next and previous
   await btn('Close').click();
   await go('#/files/d-desk/Documents?open=Interview.wav'); await p.locator('.viewer audio').waitFor();
   await go('#/files/d-desk/Documents?open=Rental%20agreement%202026.pdf'); await p.locator('.viewer').locator('iframe, .none').first().waitFor();
+  await go('#/files/d-desk/Documents?open=export.js');
+  await btn('Delete').click(); await p.getByText('Deleted export.js').waitFor();
+  await btn('Undo').click({ timeout: 2000 }); // reachable although the viewer is modal
+  await p.getByText('Put back', { exact: true }).waitFor();
   await go(norway + '?open=DSC_4103.jpg');
   await p.locator('.viewer img').waitFor();
   await btn('Next').click();
@@ -317,10 +340,36 @@ await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai
   await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click();
   await until(() => !w.tokens.includes(k), 'it is off');
 });
-await test('AI: a node that can\u2019t end keys is not claimed to', { hash: '#/ai', before: w => { w.tokenEnds = false; } }, async ({ p, btn }) => {
-  await btn('Make a key').first().click();
-  await p.getByLabel('Which AI is it for').fill('X'); await p.getByLabel('Documents').check(); await btn('Make key').click();
-  await p.getByText('can\u2019t end keys by itself').waitFor();
+await test('AI: one key for folders on other devices only', { hash: '#/ai' }, async ({ p, w, btn }) => {
+  await btn('Make a key').click();
+  const on = n => p.getByRole('group', { name: `Folders on ${n}`, exact: true });
+  await p.getByLabel('Which AI is it for').fill('Reader');
+  await p.getByText(/^Offline since .* can be picked when it can be reached/).waitFor();
+  assert.equal(await on('Kitchen laptop').getByRole('checkbox').count(), 0);
+  assert.equal(await on('Pixel 10 Pro Fold').count(), 0, 'phones have no files to read');
+  const change = p.getByRole('switch', { name: 'It may change files on Studio PC' });
+  assert.equal(await change.isDisabled(), true, 'nothing here to change yet');
+  await p.getByLabel('Documents').check(); await change.check(); await p.getByLabel('Documents').uncheck();
+  assert.equal(await change.isChecked(), false);
+  await on('Attic NAS').getByLabel('Films').check();
+  await btn('Make key').click();
+  await p.getByText('Keep Studio PC on.').waitFor();
+  const s = w.tokens[0].scope;
+  assert.deepEqual([s.folders, s.none_here, s.devices], [[], true, { 'd-nas': ['Films'] }]);
+  assert.ok(!('delete_item' in s.tools));
+  await btn('Done').click();
+  await p.getByRole('link', { name: /Reader/ }).click();
+  await p.locator('.split-detail').getByText('Attic NAS').waitFor();
+  assert.equal(await p.locator('.split-detail').getByText('Every folder').count(), 0);
+});
+await test('AI: a key across devices, and what it did where', { hash: '#/ai' }, async ({ p, w, btn }) => {
+  for (const x of ['Films, Music', 'Recipes', 'On Attic NAS: Films', 'On every device: budget', 'Looked at which devices it can read']) await p.getByText(x, { exact: true }).waitFor();
+  await btn('Make a key').click();
+  await p.getByLabel('Which AI is it for').fill('Both'); await p.getByLabel('Documents').check(); await p.getByLabel('Music').check();
+  await p.getByRole('switch', { name: 'It may change files on Studio PC' }).check();
+  await btn('Make key').click(); await p.locator('.made').waitFor();
+  const s = w.tokens[0].scope;
+  assert.deepEqual([s.folders, s.none_here, s.devices, s.tools.delete_item], [['Documents'], undefined, { 'd-nas': ['Music'] }, 'ask']);
 });
 await test('settings: drive, folders, appearance, recovery code, sign out', { hash: '#/settings', before: w => { w.shell = true; } }, async ({ p, w, btn }) => {
   await p.getByRole('switch', { name: 'Burrow drive' }).click();

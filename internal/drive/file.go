@@ -605,7 +605,7 @@ func (f *File) Close() error {
 		if it.writers--; it.writers == 0 {
 			err = it.file.Close()
 			it.file = nil
-			if !it.gone {
+			if !it.gone && !d.closed { // else it was parked as it is
 				d.queue(it)
 			}
 		}

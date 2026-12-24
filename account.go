@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -65,6 +66,11 @@ type acctSaved struct {
 	Removed  bool            `json:"removed"`
 	Owner    int64           `json:"owner"` // the local user account devices act as
 	Drive    bool            `json:"drive"`
+	// JoinBy is the invite this device's key was last used with: trying the same code
+	// again must not look like a second device.
+	JoinBy string            `json:"join_by,omitempty"`
+	Names  map[string]string `json:"names,omitempty"` // last known names of the other devices
+	Notice string            `json:"notice,omitempty"`
 }
 
 type plan struct {
@@ -112,6 +118,7 @@ type approving struct {
 	kind   string
 	digits string
 	tries  int
+	opened time.Time
 }
 
 // acct is this Burrow's membership of an account.
@@ -141,7 +148,9 @@ type acct struct {
 	signin    *signinFlow
 	digits    string // shown on this device while it waits to be approved
 	digitsErr string
-	alert     string // something about the device list is wrong
+	ask       string      // what the person has to answer: "", "confirm" or "again"
+	answers   chan string // yes, no or again
+	alert     string      // something about the device list is wrong
 	cancel    context.CancelFunc
 	subs      map[chan struct{}]bool
 	peers     map[string]*peer
@@ -201,7 +210,10 @@ func newAcct(a *App, kind string) (*acct, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.roster, c.phase = r, phaseReady
+		if r.Has(c.me.ID()) {
+			c.roster, c.phase = r, phaseReady
+			a.dropAcctDevices(r, false) // in case it stopped halfway through a removal
+		}
 	}
 	return c, nil
 }
@@ -248,14 +260,16 @@ func writePrivate(p string, b []byte) error {
 }
 
 // save runs with mu held.
-func (c *acct) save() {
+func (c *acct) save() error {
 	if c.roster != nil {
 		c.s.Entries = c.roster.Entries
 	}
 	b, _ := json.Marshal(c.s)
 	if err := writePrivate(filepath.Join(c.dir, "account.json"), b); err != nil {
 		log.Printf("account: could not save: %v", err)
+		return errors.New("Burrow couldn't save its settings; the disk may be full")
 	}
+	return nil
 }
 
 // newKey gives this device a fresh identity: a removed one can't come back.
@@ -465,6 +479,18 @@ func (c *acct) setAlert(s string) {
 func (c *acct) adopt(n *account.Roster) {
 	c.mu.Lock()
 	epochChanged := c.roster == nil || c.roster.Epoch != n.Epoch
+	if c.roster != nil && c.roster.Recovery.ID() != n.Recovery.ID() {
+		had := c.s.Recovery
+		c.s.Recovery = false // the code someone wrote down no longer works
+		switch {
+		case n.HasRecovery() && c.me != nil && n.RecoveryBy() != c.me.ID():
+			c.s.Notice = "The recovery code was replaced on " + c.nameLocked(n.RecoveryBy()) + ". If that wasn't you, remove that device now."
+		case !n.HasRecovery() && had:
+			c.s.Notice = "Your recovery code stopped working, because the device that made it was removed. Make a new one in Settings."
+		default:
+			c.s.Notice = ""
+		}
+	}
 	c.roster = n
 	gone := c.me != nil && !n.Has(c.me.ID())
 	if gone {
@@ -477,7 +503,7 @@ func (c *acct) adopt(n *account.Roster) {
 			delete(c.peers, id)
 		}
 	}
-	c.save()
+	_ = c.save()
 	cancel := c.cancel
 	c.mu.Unlock()
 	c.a.dropAcctDevices(n, gone)
@@ -492,8 +518,22 @@ func (c *acct) adopt(n *account.Roster) {
 	c.changed()
 }
 
-// dropAcctDevices ends the access of account devices that are no longer listed.
+// nameLocked is what to call a device in a message; mu is held.
+func (c *acct) nameLocked(id string) string {
+	if d := c.devices[id]; d != nil && d.P.Name != "" {
+		return d.P.Name
+	}
+	if n := c.s.Names[id]; n != "" {
+		return n
+	}
+	return "another device"
+}
+
+// dropAcctDevices ends the access of account devices that are no longer listed. It
+// takes turns with enrollments, so none can slip in behind it.
 func (a *App) dropAcctDevices(r *account.Roster, all bool) {
+	enrollMu.Lock()
+	defer enrollMu.Unlock()
 	rows, err := a.st.db.Query(`SELECT id,acct FROM devices WHERE acct<>''`)
 	if err != nil {
 		return
@@ -536,12 +576,31 @@ func (c *acct) change(ctx context.Context, make func(*account.Roster, *account.I
 		if isCode(err, "behind") && try < 5 {
 			continue
 		}
+		if errors.Is(err, errConnectDown) { // maybe only the answer got lost
+			if seq, hash := n.Head(); c.landed(ctx, seq, hash) {
+				return nil
+			}
+		}
 		if err != nil {
 			return err
 		}
 		c.adopt(n)
 		return nil
 	}
+}
+
+// landed looks for an entry this device sent without hearing back.
+func (c *acct) landed(ctx context.Context, seq int, hash string) bool {
+	for try := 0; try < 3; try++ {
+		if c.refreshLocked(ctx) == nil {
+			r, _, ok := c.ready()
+			return ok && r.Contains(seq, hash)
+		}
+		if !sleep(ctx, time.Second) {
+			break
+		}
+	}
+	return false
 }
 
 // ---- becoming part of an account ----
@@ -556,8 +615,13 @@ func (c *acct) enter(r *account.Roster, email, provider, server string) error {
 	c.roster = r
 	c.s.Account, c.s.Email, c.s.Provider, c.s.Owner, c.s.Removed = r.Account, email, provider, owner, false
 	c.s.Server = server
-	c.phase, c.alert, c.digits, c.digitsErr, c.signin = phaseReady, "", "", "", nil
-	c.save()
+	c.s.JoinBy, c.s.Notice, c.s.Recovery = "", "", false
+	if err := c.save(); err != nil {
+		c.roster = nil
+		c.mu.Unlock()
+		return err
+	}
+	c.phase, c.alert, c.digits, c.digitsErr, c.ask, c.signin = phaseReady, "", "", "", "", nil
 	c.mu.Unlock()
 	log.Printf("account: this device joined an account with %d device(s)", len(r.Devices))
 	c.start()
@@ -598,6 +662,9 @@ func (c *acct) startSignin(provider string) (string, error) {
 	srv := c.server()
 	if srv == "" {
 		return "", errors.New("this copy of Burrow has no Connect server set (BURROW_CONNECT_URL)")
+	}
+	if _, _, ok := c.ready(); ok {
+		return "", errOnAccount
 	}
 	c.cancelSignin()
 	if err := c.newKey(); err != nil {
@@ -658,14 +725,20 @@ func (c *acct) startSignin(provider string) (string, error) {
 	return f.URL, nil
 }
 
+var errOnAccount = errors.New("this device is already on an account")
+
 func (c *acct) cancelSignin() {
 	c.mu.Lock()
+	if c.phase == phaseReady {
+		c.mu.Unlock()
+		return
+	}
 	f := c.signin
 	c.signin = nil
 	if c.phase == phaseSignin || c.phase == phaseApprove {
 		c.phase = phaseWelcome
 	}
-	c.digits, c.digitsErr = "", ""
+	c.digits, c.digitsErr, c.ask = "", "", ""
 	c.mu.Unlock()
 	if f != nil {
 		f.cancel()
@@ -704,7 +777,8 @@ func (c *acct) signedIn(rd redeemed) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
 	c.mu.Lock()
 	c.s.Email, c.s.Provider = rd.Email, rd.Provider
-	c.phase, c.digits, c.digitsErr = phaseApprove, "", ""
+	c.phase, c.digits, c.digitsErr, c.ask = phaseApprove, "", "", ""
+	c.answers = make(chan string, 1)
 	if c.signin == nil {
 		c.signin = &signinFlow{}
 	}
@@ -749,6 +823,12 @@ func (c *acct) approveErr(msg string) {
 
 // askApproval runs one attempt of the six-digit approval (internal/account/join.go).
 // It reports whether to stop trying.
+//
+// Once this device has revealed its nonce the attempt is used up, whatever happens
+// next: the server knows the digits then, and could make this device try until they
+// suit it. So only the person starts another one. And only the person's word that the
+// other device said yes makes this device use the list: the server could show it one
+// of its own.
 func (c *acct) askApproval(ctx context.Context, rd redeemed, srv string) bool {
 	nonce := account.Random(account.NonceN)
 	var j joinReq
@@ -765,64 +845,129 @@ func (c *acct) askApproval(ctx context.Context, rd redeemed, srv string) bool {
 		_ = c.call(dctx, c.me, "DELETE", "/v1/joins/"+j.ID, nil, nil)
 	}()
 	c.approveErr("")
-	root := ""
+	var seen *account.Roster // the list the digits were made from
 	for sleep(ctx, 1500*time.Millisecond) {
+		if seen != nil {
+			if n := c.approvedList(ctx, rd, seen); n != nil {
+				return c.confirm(ctx, n, rd, srv)
+			}
+		}
 		var cur joinReq
 		if err := c.call(ctx, c.me, "GET", "/v1/joins/"+j.ID, nil, &cur); err != nil {
-			if isStatus(err, 404) { // expired, denied, or approved and cleaned up
-				if c.checkApproved(ctx, rd, root, srv) {
-					return true
-				}
-				c.approveErr("The other device said no, or the time ran out. Trying again.")
-				sleep(ctx, 3*time.Second)
-				return false
-			}
-			continue
-		}
-		if len(cur.Challenge) == account.NonceN && root == "" {
-			var rep rosterReply
-			if c.call(ctx, c.me, "GET", "/v1/roster?after=0", nil, &rep) != nil {
+			if !isStatus(err, 404) {
 				continue
 			}
-			r, err := account.Verify(rd.Account, rep.Entries)
-			if err != nil {
-				c.approveErr("Burrow Connect sent a device list that doesn't check out.")
-				return true
-			}
-			root = r.Root()
-			digits := account.SAS(rd.Account, root, c.me.Public, nonce, cur.Challenge)
-			if err := c.call(ctx, c.me, "POST", "/v1/joins/"+j.ID+"/reveal", map[string]any{"nonce": nonce}, nil); err != nil {
+			if seen == nil { // nobody opened it in time; asking again gives nothing away
 				return false
 			}
-			c.mu.Lock()
-			c.digits, c.digitsErr = digits, ""
-			c.mu.Unlock()
-			c.changed()
+			if n := c.approvedList(ctx, rd, seen); n != nil {
+				return c.confirm(ctx, n, rd, srv)
+			}
+			return !c.again(ctx, "The other device said no, or the time ran out.")
 		}
-		if root != "" && c.checkApproved(ctx, rd, root, srv) {
-			return true
+		if len(cur.Challenge) != account.NonceN || seen != nil {
+			continue
 		}
+		var rep rosterReply
+		if c.call(ctx, c.me, "GET", "/v1/roster?after=0", nil, &rep) != nil {
+			continue
+		}
+		r, err := account.Verify(rd.Account, rep.Entries)
+		if err != nil {
+			return !c.again(ctx, "Burrow Connect sent a device list that doesn't check out.")
+		}
+		seen = r
+		_, head := r.Head()
+		digits := account.SAS(rd.Account, head, c.me.Public, nonce, cur.Challenge)
+		if err := c.call(ctx, c.me, "POST", "/v1/joins/"+j.ID+"/reveal", map[string]any{"nonce": nonce}, nil); err != nil {
+			return !c.again(ctx, "The connection broke off. Nothing was approved.")
+		}
+		c.mu.Lock()
+		c.digits, c.digitsErr = digits, ""
+		c.mu.Unlock()
+		c.changed()
 	}
 	return true
 }
 
-// checkApproved: is this device on the list now, and is it the list whose digits it showed?
-func (c *acct) checkApproved(ctx context.Context, rd redeemed, root, srv string) bool {
-	if root == "" {
-		return false
+// await shows the person a question and waits for one of the answers it takes.
+func (c *acct) await(ctx context.Context, ask, msg string, take ...string) string {
+	c.mu.Lock()
+	c.ask, c.digitsErr = ask, msg
+	if ask == "again" {
+		c.digits = ""
 	}
+	ch := c.answers
+	c.mu.Unlock()
+	c.changed()
+	defer func() {
+		c.mu.Lock()
+		c.ask = ""
+		c.mu.Unlock()
+		c.changed()
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return ""
+		case a := <-ch:
+			if slices.Contains(take, a) {
+				return a
+			}
+		}
+	}
+}
+
+// again reports whether the person wants another attempt.
+func (c *acct) again(ctx context.Context, why string) bool {
+	return c.await(ctx, "again", why, "again") == "again"
+}
+
+// confirm asks whether the other device said yes, and only then uses the list. It
+// reports whether to stop trying.
+func (c *acct) confirm(ctx context.Context, n *account.Roster, rd redeemed, srv string) bool {
+	if c.await(ctx, "confirm", "", "yes", "no") != "yes" {
+		if ctx.Err() != nil {
+			return true
+		}
+		return !c.again(ctx, "Then this device was shown a device list that isn't yours, and it isn't using it. Someone may be interfering with the connection. Try again on another network, or use a join code from your other device.")
+	}
+	if err := c.enter(n, rd.Email, rd.Provider, srv); err != nil {
+		return !c.again(ctx, sentence(err))
+	}
+	return true
+}
+
+// answer passes on what the person tapped.
+func (c *acct) answer(a string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ok := (c.ask == "confirm" && (a == "yes" || a == "no")) || (c.ask == "again" && a == "again")
+	if !ok || c.phase != phaseApprove {
+		return errors.New("there is nothing to answer right now")
+	}
+	select {
+	case c.answers <- a:
+	default:
+	}
+	return nil
+}
+
+// approvedList is the account's list once it has this device on it, if it continues
+// exactly the list the digits were made from.
+func (c *acct) approvedList(ctx context.Context, rd redeemed, seen *account.Roster) *account.Roster {
 	var rep rosterReply
 	if c.call(ctx, c.me, "GET", "/v1/roster?after=0", nil, &rep) != nil {
-		return false
+		return nil
 	}
-	r, err := account.Verify(rd.Account, rep.Entries)
-	if err != nil || r.Root() != root || !r.Has(c.me.ID()) {
-		return false
+	r, err := seen.Update(rep.Entries)
+	if err != nil || r.Account != rd.Account || !r.Has(c.me.ID()) {
+		return nil
 	}
 	if _, err := r.Key(c.me, 0); err != nil {
-		return false
+		return nil
 	}
-	return c.enter(r, rd.Email, rd.Provider, srv) == nil
+	return r
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -884,13 +1029,31 @@ func isLoopbackHost(h string) bool {
 // addSelf signs this device onto the list with an invite or the recovery key.
 func (c *acct) addSelf(ctx context.Context, by *account.Identity, acctID, listURL, email, provider string) error {
 	if _, _, ok := c.ready(); ok {
-		return errors.New("this device is already on an account")
+		return errOnAccount
 	}
 	asker := by
 	if strings.HasPrefix(listURL, "/v1/roster") {
 		asker = c.me // signed in, so the server knows this device
-	} else if err := c.newKey(); err != nil {
-		return err
+	} else {
+		c.mu.Lock()
+		same := c.me != nil && c.s.JoinBy == by.ID()
+		c.mu.Unlock()
+		if same { // tried before with this code: maybe it worked and only the answer was lost
+			if r := c.listedOn(ctx, acctID, by); r != nil {
+				return c.enter(r, email, provider, c.server())
+			}
+		} else {
+			if err := c.newKey(); err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.s.JoinBy = by.ID()
+			err := c.save()
+			c.mu.Unlock()
+			if err != nil {
+				return err
+			}
+		}
 	}
 	for try := 0; ; try++ {
 		var rep rosterReply
@@ -913,11 +1076,30 @@ func (c *acct) addSelf(ctx context.Context, by *account.Identity, acctID, listUR
 		if isCode(err, "behind") && try < 5 {
 			continue
 		}
+		if errors.Is(err, errConnectDown) {
+			if r := c.listedOn(ctx, acctID, by); r != nil {
+				n, err = r, nil
+			}
+		}
 		if err != nil {
 			return err
 		}
 		return c.enter(n, email, provider, c.server())
 	}
+}
+
+// listedOn fetches the list and returns it if this device got on it through by, whose
+// proof shows the list is the real one.
+func (c *acct) listedOn(ctx context.Context, acctID string, by *account.Identity) *account.Roster {
+	var rep rosterReply
+	if c.call(ctx, c.me, "GET", "/v1/roster?after=0", nil, &rep) != nil {
+		return nil
+	}
+	r, err := account.Verify(acctID, rep.Entries)
+	if err != nil || !r.Has(c.me.ID()) || !r.AddedBy(c.me.ID(), by.ID()) {
+		return nil
+	}
+	return r
 }
 
 // recover adds this signed-in device with the recovery code.
@@ -939,6 +1121,11 @@ func (c *acct) recover(ctx context.Context, code string) error {
 	var rep rosterReply
 	if err := c.call(ctx, c.me, "GET", "/v1/roster?after=0", nil, &rep); err != nil {
 		return err
+	}
+	if r, err := account.Verify(rep.Account, rep.Entries); err != nil {
+		return err
+	} else if !r.HasRecovery() || r.Recovery.ID() != rec.ID() { // before giving up the approval that is waiting
+		return errors.New("that isn't this account's current recovery code")
 	}
 	c.stopFlow()
 	return c.addSelf(ctx, rec, rep.Account, "/v1/roster?after=0", email, provider)
@@ -1032,6 +1219,13 @@ func (c *acct) openJoin(ctx context.Context, id string) error {
 	if j.Device.Valid() != nil || len(j.Commit) != sha256.Size || len(j.Challenge) != 0 || len(j.Reveal) != 0 {
 		return errors.New("that request can't be used; start again on the new device")
 	}
+	if err := c.refresh(ctx); err != nil { // both sides must look at the same list
+		return err
+	}
+	if r, me, ok = c.ready(); !ok {
+		return account.ErrNotIn
+	}
+	_, head := r.Head()
 	mine := account.Random(account.NonceN)
 	if err := c.call(ctx, me, "POST", "/v1/joins/"+id+"/challenge", map[string]any{"nonce": mine}, nil); err != nil {
 		return err
@@ -1052,7 +1246,7 @@ func (c *acct) openJoin(ctx context.Context, id string) error {
 			return errors.New("the new device's answer doesn't match its request, so it wasn't approved")
 		}
 		c.mu.Lock()
-		c.approvals[id] = &approving{device: j.Device, kind: j.Kind, digits: account.SAS(r.Account, r.Root(), j.Device, cur.Reveal, mine)}
+		c.approvals[id] = &approving{device: j.Device, kind: j.Kind, digits: account.SAS(r.Account, head, j.Device, cur.Reveal, mine), opened: time.Now()}
 		c.mu.Unlock()
 		return nil
 	}
@@ -1070,6 +1264,10 @@ func (c *acct) approve(ctx context.Context, id, digits string) error {
 	}, digits)
 	c.mu.Lock()
 	p := c.approvals[id]
+	if p != nil && time.Since(p.opened) > 5*time.Minute {
+		delete(c.approvals, id)
+		p = nil
+	}
 	if p != nil && !account.SameSAS(digits, p.digits) {
 		p.tries++
 		if p.tries >= 3 {
@@ -1137,6 +1335,10 @@ func (c *acct) removeDevice(ctx context.Context, id string) error {
 }
 
 func (c *acct) newRecovery(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	c.s.Recovery = false // from here on the old code may be dead, whatever answer arrives
+	_ = c.save()
+	c.mu.Unlock()
 	var rec *account.Identity
 	err := c.change(ctx, func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
 		n, e, i, err := r.NewRecovery(me)
@@ -1217,7 +1419,25 @@ func (c *acct) catchUp(ctx context.Context, what string) {
 	if what == "" || what == "joins" {
 		c.loadJoins(ctx)
 	}
+	if what == "" {
+		c.voidExpired(ctx)
+	}
 	c.changed()
+}
+
+// voidExpired cancels join codes whose time is up (see Roster.Expired).
+func (c *acct) voidExpired(ctx context.Context) {
+	r, me, ok := c.ready()
+	if !ok || !r.Devices[me.ID()].Manager || len(r.Expired(time.Now().Add(-time.Minute))) == 0 {
+		return
+	}
+	_ = c.change(ctx, func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
+		ids := r.Expired(time.Now().Add(-time.Minute))
+		if len(ids) == 0 {
+			return nil, account.Entry{}, errors.New("another device did it")
+		}
+		return r.Void(me, ids...)
+	})
 }
 
 func (c *acct) loadDevices(ctx context.Context) {
@@ -1234,18 +1454,31 @@ func (c *acct) loadDevices(ctx context.Context) {
 		if !r.Has(d.ID) {
 			continue
 		}
-		if k, err := r.Key(me, d.Epoch); err == nil && len(d.Sealed) > 0 {
+		// only notes sealed with the current key: a removed device knows the older ones
+		if k, err := r.Key(me, 0); err == nil && d.Epoch == r.Epoch && len(d.Sealed) > 0 {
 			_ = account.OpenJSON(k, d.Sealed, "presence "+d.ID, &d.P)
 		}
 		got[d.ID] = d
 	}
 	c.mu.Lock()
-	for id, old := range c.devices { // keep the last known name of a device whose note we can't open yet
-		if d := got[id]; d != nil && d.P.Name == "" {
-			d.P = old.P
+	names := map[string]string{} // kept for devices that haven't sent a new note yet
+	for id, d := range got {
+		if d.P.Name == "" {
+			if old := c.devices[id]; old != nil && old.P.Name != "" {
+				d.P = old.P
+			} else {
+				d.P.Name = c.s.Names[id]
+			}
+		}
+		if d.P.Name != "" {
+			names[id] = d.P.Name
 		}
 	}
 	c.devices = got
+	if !maps.Equal(names, c.s.Names) {
+		c.s.Names = names
+		_ = c.save()
+	}
 	c.mu.Unlock()
 	addrs := map[string]string{}
 	for id, d := range got {
@@ -1361,7 +1594,10 @@ func (c *acct) presenceLoop(ctx context.Context) {
 		if p := c.myPresence(); p != nil {
 			b, _ := json.Marshal(p)
 			r, me, ok := c.ready()
-			key := fmt.Sprint(r.Epoch, string(b))
+			key := ""
+			if ok {
+				key = fmt.Sprint(r.Epoch, string(b))
+			}
 			if ok && key != last {
 				if k, err := r.Key(me, 0); err == nil {
 					pctx, cancel := context.WithTimeout(ctx, 30*time.Second)

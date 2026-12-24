@@ -10,6 +10,7 @@ concurrency:
   group: connect-${{ github.ref }}
   cancel-in-progress: true
 env:
+  BURROW_REQUIRE_DRIVE: '1' # a missing facility fails instead of being skipped
   VERSION: 0.1.${{ github.run_number }}
 jobs:
   linux:
@@ -22,7 +23,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
-        run: go test -race -run 'Account|Recovery|SignOut|Enrollment|App|Visitor|Shell|Folder' .
+        run: go test -race -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder' .
       - name: App
         run: |
           mkdir -p dist/linux
@@ -43,7 +44,7 @@ jobs:
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
-        run: go test ./internal/account ./internal/broker/... && go test -v -run 'Account|Recovery|SignOut|Enrollment|App|Visitor|Shell|Folder' . 2>&1 | grep -v '^20' | tail -200; exit ${PIPESTATUS[0]}
+        run: go test ./internal/account ./internal/broker/... && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder' . 2>&1 | grep -v '^20' | tail -200; exit ${PIPESTATUS[0]}
       - name: The drive in Explorer
         if: success() || failure()
         run: go test -v -timeout 10m ./internal/drive/... 2>&1 | tail -400; exit ${PIPESTATUS[0]}
@@ -88,7 +89,7 @@ jobs:
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
-        run: set -o pipefail; go test ./internal/account ./internal/broker/... && go test -v -run 'Account|Recovery|SignOut|Enrollment|App|Visitor|Shell|Folder' . 2>&1 | grep -v '^20' | tail -200
+        run: set -o pipefail; go test ./internal/account ./internal/broker/... && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder' . 2>&1 | grep -v '^20' | tail -200
       - name: The drive in Finder
         if: success() || failure()
         run: set -o pipefail; go test -v -timeout 10m ./internal/drive/... 2>&1 | tail -400

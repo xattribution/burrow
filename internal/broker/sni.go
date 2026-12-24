@@ -56,14 +56,23 @@ func (l *sniListener) acceptLoop() {
 			c.Close()
 			continue
 		}
-		go l.sort(&countedConn{Conn: c, drop: func() { l.s.conns.drop(""); l.s.conns.drop(key) }})
+		// those that haven't said a name yet get a small share, or a few machines that
+		// connect and stay silent could keep everyone else out
+		if !l.s.conns.take("silent "+key, silentConns) {
+			l.s.conns.drop(key)
+			l.s.conns.drop("")
+			c.Close()
+			continue
+		}
+		go l.sort(&countedConn{Conn: c, drop: func() { l.s.conns.drop(""); l.s.conns.drop(key) }}, func() { l.s.conns.drop("silent " + key) })
 	}
 }
 
 // sort runs per connection, so a slow client can't hold up accepting others.
-func (l *sniListener) sort(c net.Conn) {
+func (l *sniListener) sort(c net.Conn, spoke func()) {
 	_ = c.SetDeadline(time.Now().Add(helloTimeout))
 	name, hello, err := peekHello(c)
+	spoke()
 	if err != nil {
 		c.Close()
 		return
@@ -116,6 +125,9 @@ func (c *countedConn) CloseWrite() error {
 	}
 	return c.Close()
 }
+
+// silentConns is how many connections one address may have that sent no ClientHello yet.
+const silentConns = 32
 
 var errGotHello = errors.New("got it")
 

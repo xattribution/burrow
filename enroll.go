@@ -44,8 +44,15 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
+	// a request that trickles in must not outlive a removal
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Second))
 	req, okb := chBody(w, r, 4<<10)
 	if !okb {
+		return
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+	if roster, me, ok = a.acct.ready(); !ok {
+		httpErr(w, 404, "not found")
 		return
 	}
 	if len(req) != enrollLen || hex.EncodeToString(req[1+chIDLen:1+2*chIDLen]) != me.ID() {
@@ -106,6 +113,10 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 
 	enrollMu.Lock()
 	defer enrollMu.Unlock()
+	if now, _, ok := a.acct.ready(); !ok || !now.Has(from) { // removed while this was being worked out
+		httpErr(w, 401, "this device isn't on the account")
+		return
+	}
 	var last int64
 	_ = a.st.db.QueryRow(`SELECT coalesce(max(enrolled),0) FROM devices WHERE acct=?`, from).Scan(&last)
 	if ms <= last { // a recorded request sent again
@@ -134,6 +145,77 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	log.Printf("account: %s device %s connected", member.Kind, account.ShortID(from))
 	payload, _ := json.Marshal(a.serverInfo(u, hid, name, r))
 	chReply(w, concat(head, chSeal(chExpand(prk, "burrow-v1 pair payload"), payload, tr)))
+}
+
+// stillListed: a device made by enrollment counts only while the account lists it.
+func (a *App) stillListed(devID string) bool {
+	var dev string
+	if a.st.db.QueryRow(`SELECT acct FROM devices WHERE id=?`, devID).Scan(&dev) != nil {
+		return false
+	}
+	if dev == "" {
+		return true // paired with a QR code
+	}
+	r, _, ok := a.acct.ready()
+	return ok && r.Has(dev)
+}
+
+// apiDeviceRoster lets devices bring each other up to date. The signatures decide, so
+// it doesn't matter who an entry came from; a server that holds back a removal can't
+// keep it from devices that still talk to each other.
+func (a *App) apiDeviceRoster(w http.ResponseWriter, r *http.Request) {
+	var dev string
+	list, _, ok := a.acct.ready()
+	if ok {
+		_ = a.st.db.QueryRow(`SELECT acct FROM devices WHERE id=?`, authOf(r).deviceID).Scan(&dev)
+	}
+	if !ok || dev == "" || !list.Has(dev) {
+		httpErr(w, 404, "not found")
+		return
+	}
+	if r.Method == http.MethodGet {
+		after := atoiDef(r.URL.Query().Get("after"), 0)
+		out := []account.Entry{}
+		if after >= 0 && after < len(list.Entries) {
+			out = list.Entries[after:]
+		}
+		writeJSON(w, map[string]any{"entries": out})
+		return
+	}
+	var in struct {
+		After   int             `json:"after"`
+		Entries []account.Entry `json:"entries"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	if err := a.acct.takeIn(in.After, in.Entries); err != nil {
+		httpErr(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// takeIn extends the list with entries another device sent, which follow entry after.
+func (c *acct) takeIn(after int, es []account.Entry) error {
+	c.rosterMu.Lock()
+	defer c.rosterMu.Unlock()
+	r, _, ok := c.ready()
+	if !ok {
+		return account.ErrNotIn
+	}
+	n, _ := r.Head()
+	skip := n - after // what we have by now
+	if skip < 0 || skip >= len(es) {
+		return nil
+	}
+	longer, err := r.Extend(es[skip:])
+	if err != nil {
+		return err
+	}
+	c.adopt(longer)
+	return nil
 }
 
 // ---- the other end ----

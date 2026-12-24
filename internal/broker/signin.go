@@ -853,6 +853,14 @@ func (s *Server) deviceDeleteAccount(c *call) error {
 	if !s.recent(c.dev) {
 		return errAgain
 	}
+	// signing in is not enough: someone could be talked into signing in a stranger's device
+	list, err := s.roster(c.dev.Account)
+	if err != nil {
+		return err
+	}
+	if list != nil && !list.Has(c.id) {
+		return fail(403, "not_on_list", "Delete the account on the website, or from a device that is on it.")
+	}
 	if err := s.deleteAccount(c.r, c.dev.Account); err != nil {
 		return err
 	}

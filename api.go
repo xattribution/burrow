@@ -267,6 +267,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"POST /api/device/link-token", a.apiDeviceLinkToken},
 		{"POST /api/device/tether", a.apiDeviceTether},
 		{"POST /api/device/report", a.apiDeviceReport},
+		{"GET /api/device/roster", a.apiDeviceRoster},
+		{"POST /api/device/roster", a.apiDeviceRoster},
 		{"GET /api/remotes", deviceAdmin(a.apiRemotes)},
 		{"POST /api/remotes", deviceAdmin(a.apiAddRemote)},
 		{"POST /api/remotes/shares", deviceAdmin(a.apiRemoteShares)},

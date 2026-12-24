@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,9 @@ type peer struct {
 	since time.Time // when route was chosen
 	upgr  bool
 	dead  bool
+
+	theirs    int // length of the other device's list when it differs from ours, else 0
+	theirHead string
 }
 
 func (c *acct) peer(id string) (*peer, error) {
@@ -330,20 +334,60 @@ func (p *peer) failed(err error, code int) error {
 	return fmt.Errorf("that device answered with error %d", code)
 }
 
-// compare checks that the other device was shown the same list as this one.
+// compare checks that the other device was shown the same list as this one. If one of
+// the two has more of it, the next request brings the other up to date first.
 func (p *peer) compare(ctx context.Context, info peerInfo) error {
 	r, _, ok := p.c.ready()
-	if !ok || info.Roster.Seq == 0 {
+	seq, head := info.Roster.Seq, info.Roster.Head
+	if !ok || seq < 1 {
 		return nil
 	}
-	if n, _ := r.Head(); info.Roster.Seq > n {
+	n, _ := r.Head()
+	if seq > n {
 		_ = p.c.refresh(ctx)
-		if r, _, ok = p.c.ready(); !ok {
+		if r, _, ok = p.c.ready(); !ok || !r.Has(p.id) {
 			return errPeerGone
 		}
+		n, _ = r.Head()
 	}
-	if n, _ := r.Head(); info.Roster.Seq <= n && r.Entries[info.Roster.Seq-1].Hash() != info.Roster.Head {
+	if seq <= n && !r.Contains(seq, head) {
 		p.c.setAlert("One of your devices was given a different device list than this one. Burrow stopped connecting them. Remove devices you don't recognize, or sign out and in again.")
+		return errFork
+	}
+	p.mu.Lock()
+	p.theirs = 0
+	if seq != n {
+		p.theirs, p.theirHead = seq, head
+	}
+	p.mu.Unlock()
+	return nil
+}
+
+// evenOut exchanges what one of the two lists is missing, over the channel itself.
+func (p *peer) evenOut(ctx context.Context) error {
+	p.mu.Lock()
+	seq, head := p.theirs, p.theirHead
+	p.theirs = 0
+	p.mu.Unlock()
+	r, _, ok := p.c.ready()
+	if seq == 0 || !ok {
+		return nil
+	}
+	n, _ := r.Head()
+	if seq < n { // a courtesy to them; nothing here depends on it
+		_ = p.json(ctx, "POST", "/api/device/roster", map[string]any{"after": seq, "entries": r.Entries[seq:]}, nil)
+		return nil
+	}
+	var got struct{ Entries []account.Entry }
+	err := p.json(ctx, "GET", "/api/device/roster?after="+strconv.Itoa(n), nil, &got)
+	if err == nil {
+		err = p.c.takeIn(n, got.Entries)
+	}
+	if r, _, ok = p.c.ready(); !ok || !r.Has(p.id) {
+		return errPeerGone
+	}
+	if err != nil || !r.Contains(seq, head) {
+		p.c.setAlert("One of your devices has a newer device list, and it can't be brought over here. Burrow stopped connecting the two until that's settled.")
 		return errFork
 	}
 	return nil
@@ -421,6 +465,9 @@ func (e *errStatus) Error() string { return e.Msg }
 func (p *peer) do(ctx context.Context, method, uri string, hdr map[string]string, body io.Reader, length int64) (*peerResp, error) {
 	for try := 0; ; try++ {
 		rt, s, err := p.session(ctx)
+		if err == nil {
+			err = p.evenOut(ctx)
+		}
 		if err != nil {
 			return nil, err
 		}

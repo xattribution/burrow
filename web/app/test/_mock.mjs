@@ -58,8 +58,8 @@ export function world(scene = 'ready') {
   share(desk, 'k3vQm8ZtR2pA', 'Photos/Norway 2026', { downloads: 3, last_access: t - 7200, has_password: true, ev: [ev('zip', 2, '84.210.14.9'), ev('view', 2.1, '84.210.14.9'), ev('password-fail', 2.2, '84.210.14.9'), ev('download', 26, '2a02:2121:4a::17', 'DSC_4103.jpg'), ev('view', 26.1, '2a02:2121:4a::17'), ev('download', 27, '2a02:2121:4a::17', 'DSC_4106.jpg'), ev('view', 30, '193.90.1.77')] });
   share(nas, 'pW7bN4xYc1Lk', 'Films/The Long Winter (2019).mp4', { expires: 0, max_downloads: 5, downloads: 1, ev: [ev('download', 40, '51.174.2.8'), ev('view', 40.1, '51.174.2.8')] });
   share(desk, 'oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
-  const w = { scene, ds, t, joins: [], tokens: [], drive: { available: true, on: true, path: 'B:\\', error: '', pending: 0, failed: 0 }, online: true, phase: 'ready', recovery: false, email: 'mara.lindqvist@example.com', signin: {}, approve: {}, plan: { state: 'trial', until: t + 21 * DAY }, relay: { used: 38.4 * 2 ** 30, limit: 100 * 2 ** 30 }, name: 'Studio PC', subs: new Set(), log: [], failPut: 0, tokenEnds: true, folderPaths: { Photos: 'D:\\Photos', Documents: 'C:\\Users\\Mara\\Documents', Projects: 'C:\\Users\\Mara\\Projects' }, manager: true };
-  w.tokens.push({ id: 1, name: 'Claude on Studio PC', created: t - 6 * DAY, last_used: t - 5400, last_ip: '127.0.0.1', expires: t + 24 * DAY, scope: { tools: { search_files: 'on', read_text_file: 'on', list_directory: 'on' }, folders: ['Documents', 'Projects'], api: false }, act: [{ ts: t - 5400, tool: 'read_text_file', path: 'Projects/Lamp/README.md', ok: true }, { ts: t - 5460, tool: 'search_files', path: '', ok: true }, { ts: t - 9000, tool: 'read_text_file', path: 'Photos/Cover.jpg', ok: false }] });
+  const w = { scene, ds, t, joins: [], tokens: [], drive: { available: true, on: true, path: 'B:\\', error: '', pending: 0, failed: 0 }, online: true, phase: 'ready', recovery: false, email: 'mara.lindqvist@example.com', signin: {}, approve: {}, plan: { state: 'trial', until: t + 21 * DAY }, relay: { used: 38.4 * 2 ** 30, limit: 100 * 2 ** 30 }, name: 'Studio PC', subs: new Set(), log: [], failPut: 0, folderPaths: { Photos: 'D:\\Photos', Documents: 'C:\\Users\\Mara\\Documents', Projects: 'C:\\Users\\Mara\\Projects' }, manager: true };
+  w.tokens.push({ id: 1, name: 'Claude on Studio PC', created: t - 6 * DAY, last_used: t - 5400, last_ip: '127.0.0.1', expires: t + 24 * DAY, scope: { tools: { search_files: 'on', read_text_file: 'on', list_directory: 'on' }, folders: ['Documents', 'Projects'], devices: { 'd-nas': ['Films', 'Music'], 'd-lap': ['Recipes'] }, api: false }, act: [{ ts: t - 5200, tool: 'list_directory', device: 'Attic NAS', path: 'Films', ok: true }, { ts: t - 5300, tool: 'search_files', device: 'all', path: 'budget', ok: true }, { ts: t - 5350, tool: 'list_devices', path: '', ok: true }, { ts: t - 5400, tool: 'read_text_file', path: 'Projects/Lamp/README.md', ok: true }, { ts: t - 5460, tool: 'search_files', path: '', ok: true }, { ts: t - 9000, tool: 'read_text_file', path: 'Photos/Cover.jpg', ok: false }] });
   if (scene === 'welcome' || scene === 'approve' || scene === 'removed') { w.phase = scene; w.ds = [desk]; desk.tree = new Map(); desk.shares = []; desk.folders = 0; w.folderPaths = {}; w.tokens = []; }
   if (scene === 'approve') w.approve = { code: '482913', opened: true, error: '' };
   if (scene === 'ended') { w.plan = { state: 'ended', until: t - 22 * DAY }; for (const d of [mac, phone]) Object.assign(d, { link: 'offline' }); }
@@ -69,11 +69,14 @@ export function world(scene = 'ready') {
 }
 
 export function serve(w, port = 0) {
+  const count = () => { w.drive.failed = w.outbox.filter(o => o.state === 'failed').length; w.drive.pending = w.outbox.length - w.drive.failed; };
+  w.outbox ||= [];
+  count();
   const poke = () => w.subs.forEach(r => r.write('event: state\ndata: {}\n\n'));
   const entry = (d, p) => { const f = d.tree.get(p), name = p.split('/').pop(), ext = f.dir ? '' : extOf(name); return { path: p, name, dir: f.dir, size: f.size, mtime: f.mtime, kind: f.dir ? 'folder' : KIND[ext] || '', ext, shared: d.shares.filter(s => s.path === p && !s.revoked && (!s.expires || s.expires > now())).length || undefined }; };
   const inside = (p, dir) => p.startsWith(dir + '/');
   const kids = (d, dir) => [...d.tree.keys()].filter(p => (dir ? inside(p, dir) && !p.slice(dir.length + 1).includes('/') : !p.includes('/'))).map(p => entry(d, p)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
-  const state = () => ({ version: '2.0.0', platform: 'windows', online: w.online, phase: w.phase, alert: '', device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
+  const state = () => ({ version: '2.0.0', platform: 'windows', online: w.online, phase: w.phase, alert: w.alert || '', device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
     account: { email: w.email, provider: 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, manager: w.manager, url: 'https://connect.example/account' },
     shell: !!w.shell, saves: w.saves || [], devices: w.phase === 'ready' ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders }) => ({ id, name: me ? w.name : name, kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
     folders: Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
@@ -113,9 +116,9 @@ export function serve(w, port = 0) {
     }
     if (app === 'invites') return send(200, { code: 'BJ-7Q2M-XK9D-4TWA-HN5R-C8VE-30PZ-6JYB@a4f19c02d7e8', expires: now() + 3600 * (body.hours || 1), qr: 'data:image/png;base64,' + qr().toString('base64') });
     if (app === 'device') { w.name = body.name; send(200, { ok: true }); return poke(); }
-    if (app.startsWith('devices/')) { w.ds = w.ds.filter(d => d.id !== app.slice(8)); send(200, { ok: true }); return poke(); }
+    if (app.startsWith('devices/')) { w.ds = w.ds.filter(d => d.id !== app.slice(8)); if (app.slice(8) === w.codeBy) w.recovery = false; send(200, { ok: true }); return poke(); }
     if (app === 'recovery') { send(200, { code: 'BR-4N8T-Q2XV-9KDM-7HCR-W5PA-E3JZ-YB6S' }); return poke(); }
-    if (app === 'recovery/saved') { w.recovery = true; send(200, { ok: true }); return poke(); }
+    if (app === 'recovery/saved') { w.recovery = true; w.alert = ''; send(200, { ok: true }); return poke(); }
     if (app === 'browse') {
       const home = '/home/mara', at = u.searchParams.get('path') || home, places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
       const T = { '/': ['home', 'mnt'], '/home': ['mara'], [home]: ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Projects'], [home + '/Pictures']: ['Garden', 'Norway 2026', 'Scans from the old family albums, box three'] };
@@ -127,6 +130,9 @@ export function serve(w, port = 0) {
     if (app === 'open') { w.opened = body.url; return send(200, { ok: true }); }
     if (app === 'show') { w.shown = body; return send(200, { ok: true }); }
     if (app === 'save') { const s = { id: 1 + (w.saves ||= []).length, name: body.path.split('/').pop() + (body.zip ? '.zip' : ''), done: 1e6, total: 4e6, state: 'saving', error: '' }; w.saves.push(s); send(200, { id: s.id }); return poke(); }
+    if (app === 'approval') { const k = w.approve.ask; if (!(k === 'confirm' && /^(yes|no)$/.test(body.answer)) && !(k === 'again' && body.answer === 'again')) return err(400, 'There is nothing to answer right now'); w.answers = [...(w.answers || []), body.answer]; w.approve = { ...w.approve, ask: '' }; send(200, { ok: true }); return poke(); }
+    if (app === 'drive/outbox') return send(200, w.outbox);
+    if (app.startsWith('drive/outbox/')) { const o = w.outbox.find(x => x.id === app.slice(13)); if (!o) return err(400, 'that change is gone'); (w.settled ||= []).push(`${body.action} ${o.id}`); if (body.action === 'retry') Object.assign(o, { state: 'sending', error: '' }); else w.outbox = w.outbox.filter(x => x !== o); count(); send(200, { ok: true }); return poke(); }
     if (app === 'drive') { w.drive.on = body.on; send(200, { ok: true }); return poke(); }
     if (app === 'signout') { w.phase = 'welcome'; send(200, { ok: true }); return poke(); }
     if (app === 'search') {
@@ -136,8 +142,14 @@ export function serve(w, port = 0) {
     }
     if (p === '/api/tokens/tools') return send(200, TOOLS);
     if (p === '/api/tokens' && m === 'GET') return send(200, w.tokens.map(({ act, ...k }) => k));
-    if (p === '/api/tokens') { const k = { id: w.tokens.length + 5, name: body.name, created: now(), last_used: 0, last_ip: '', scope: body.scope, act: [] }; if (w.tokenEnds) k.expires = body.expires_hours > 0 ? now() + body.expires_hours * 3600 : 0; w.tokens.unshift(k); return send(200, { token: 'brw_q8Lr2vXzT6mNp4KsYd1cWbEa9HfJg3Uo', name: k.name, mcp_url: 'http://127.0.0.1:47825/mcp', scope: k.scope, expires: k.expires }); }
-    if (p.startsWith('/api/tokens/')) { const [id, what] = p.slice(12).split('/'), k = w.tokens.find(x => String(x.id) === id); if (!k) return err(404, 'no such token'); if (what === 'activity') return w.tokenEnds ? send(200, k.act) : err(404, 'not found'); w.tokens = w.tokens.filter(x => x !== k); return send(200, { ok: true }); }
+    if (p === '/api/tokens') {
+      // the node's own rules, so a scope that would mean too much fails here as well
+      const sc = body.scope, far = Object.entries(sc.devices || {}), knows = (d, f) => d.tree.get(f)?.dir;
+      if (far.some(([id, fs]) => { const d = w.ds.find(x => x.id === id); return !d || d.this || ['android', 'ios', 'web'].includes(d.kind) || !fs.length || !fs.every(f => knows(d, f)); })) return err(400, 'choose the folders on each device');
+      if (!sc.folders.every(f => knows(w.ds[0], f)) || (sc.none_here && (sc.folders.length || !far.length))) return err(400, 'choose at least one folder');
+      const k = { id: w.tokens.length + 5, name: body.name, created: now(), last_used: 0, last_ip: '', scope: body.scope, act: [] }; k.expires = body.expires_hours > 0 ? now() + body.expires_hours * 3600 : 0; w.tokens.unshift(k); return send(200, { token: 'brw_q8Lr2vXzT6mNp4KsYd1cWbEa9HfJg3Uo', name: k.name, mcp_url: 'http://127.0.0.1:47825/mcp', scope: k.scope, expires: k.expires });
+    }
+    if (p.startsWith('/api/tokens/')) { const [id, what] = p.slice(12).split('/'), k = w.tokens.find(x => String(x.id) === id); if (!k) return err(404, 'no such token'); if (what === 'activity') return send(200, k.act); w.tokens = w.tokens.filter(x => x !== k); return send(200, { ok: true }); }
 
     const pm = p.match(/^\/api\/peer\/([^/]+)\/api\/(.*)$/);
     if (!pm) return err(404, 'not found');
@@ -155,7 +167,7 @@ export function serve(w, port = 0) {
       if (!b && media?.length) { b = fs.readFileSync(path.join(MEDIA, media[n % media.length])); type = TYPE[extOf(media[0])]; }
       if (!b) b = KIND[x] === 'image' ? png(160, 120, n) : x === 'wav' ? wav() : x === 'pdf' ? pdf() : Buffer.from(x === 'js' ? "// Writes the lamp's parts list.\nimport { parts } from './lamp.js';\n\nfor (const p of parts) console.log(p.name, p.count);\n" : 'Day 1  Bergen to Flåm, 170 km\nDay 2  Flåm, rest day\nDay 3  Ferry at 09:40, be there half an hour early\n');
       if (KIND[x] === 'image') type = b[0] === 137 ? 'image/png' : 'image/jpeg';
-      const h = { 'Content-Type': type, 'Content-Disposition': u.searchParams.get('dl') ? `attachment; filename*=UTF-8''${encodeURIComponent(at.split('/').pop())}` : 'inline', 'Accept-Ranges': 'bytes' };
+      const h = { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Type': type, 'Content-Disposition': u.searchParams.get('dl') ? `attachment; filename*=UTF-8''${encodeURIComponent(at.split('/').pop())}` : 'inline', 'Accept-Ranges': 'bytes' };
       const rg = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '');
       if (rg) { const a = +rg[1], z = rg[2] ? +rg[2] : b.length - 1; r.writeHead(206, { ...h, 'Content-Range': `bytes ${a}-${z}/${b.length}`, 'Content-Length': z - a + 1 }); return r.end(b.subarray(a, z + 1)); }
       r.writeHead(200, { ...h, 'Content-Length': b.length }); return r.end(b);

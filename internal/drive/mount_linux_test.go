@@ -44,7 +44,7 @@ func leftBehind(path string) string {
 	return ""
 }
 
-func diagnose(t *testing.T) {
+func diagnose(t *testing.T, _ string) {
 	b, _ := exec.Command("sh", "-c", "grep fuse /proc/self/mountinfo; dmesg 2>/dev/null | tail -5").CombinedOutput()
 	t.Logf("%s", b)
 }

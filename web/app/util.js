@@ -275,6 +275,7 @@ export function dialog(title, body, { cls = '', onclose, label } = {}) {
     f?.focus();
   }
   return new Promise(done => d.addEventListener('close', () => {
+    keepToast(d);
     d.remove();
     onclose?.();
     if (back?.isConnected) back.focus({ preventScroll: true });
@@ -294,6 +295,9 @@ export function confirm({ title, text, action, danger = true, typed }) {
   }, { cls: 'narrow' });
 }
 
+// keepToast moves a message out of a dialog that is about to go away.
+export function keepToast(d) { const t = $('.toast', d); if (t) document.body.append(t); }
+
 export function say(text) { const l = $('#live'); l.textContent = ''; setTimeout(() => { l.textContent = text; }, 30); }
 
 // toast: one line at the bottom with at most one action. Errors stay longer.
@@ -304,8 +308,9 @@ export function toast(text, action, fn, ms) {
   const t = h('div', { class: 'toast' }, h('span', {}, text),
     action && h('button', { type: 'button', class: 'btn', onclick: () => { t.remove(); fn(); } }, action),
     iconBtn('x', 'Close', () => t.remove(), { cls: 'plain' }));
-  document.body.append(t);
-  say(text + (action ? ` ${action} is available.` : ''));
+  // a modal makes the page behind it untouchable, so the message goes on top of it
+  ($$('dialog[open]').pop() || document.body).append(t);
+  say(text + (action ? `. ${action} is available.` : ''));
   const arm = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), ms || (action ? 10000 : 6000)); };
   for (const ev of ['pointerenter', 'focusin']) t.addEventListener(ev, () => clearTimeout(toastTimer));
   for (const ev of ['pointerleave', 'focusout']) t.addEventListener(ev, arm);

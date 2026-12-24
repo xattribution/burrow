@@ -1,6 +1,6 @@
 // The first run: sign in, get approved, choose folders, add another device, keep the
 // recovery code. Also what a device shows after it was taken off the account.
-import { h, put, svg, icon, btn, busy, post, api, errorLine, fail, store, copy, dialog, loading, toast, when } from './util.js';
+import { h, put, svg, icon, kindOf, btn, busy, post, api, errorLine, fail, store, copy, say, dialog, loading, toast, when } from './util.js';
 import { S, refresh, devices, here } from './state.js';
 import { addFolder, addPath, folderRow, mine } from './folders.js';
 import { joinCode, reviewJoin } from './devices.js';
@@ -95,12 +95,33 @@ function waiting(s) {
     h('div', { class: 'actions mid' }, v.url && h('a', { class: 'btn', href: v.url, target: '_blank', rel: 'noopener' }, 'Open the page again'), btn('Cancel', cancel)));
 }
 
+// The one question that protects this device: a server could show it a false device list,
+// but it can't make the other device say "Approved". So it is never answered for the
+// person, neither answer is favored, and a tap meant for what was here before is ignored.
+let sent = '';
+const answer = (a, code, err, b) => busy(b, async () => { try { await post('/api/app/approval', { answer: a }); if (a === 'yes') sent = code; await refresh(); } catch (x) { sent = ''; fail(err, x); } });
+function confirmed(a) {
+  const err = errorLine(), since = performance.now();
+  const b = (label, v) => { const x = btn(label, () => performance.now() - since > 600 && answer(v, a.code, err, x), { cls: 'big' }); return x; };
+  if (screen(`confirm:${a.code}`, 'Does your other device say it was approved?', h('p', {}, 'Look at it now. It has to say \u201cApproved. Now tap Yes on the new device.\u201d If it says anything else, or nothing, tap No.'),
+    digits(a.code), h('div', { class: 'yesno' }, b('No', 'no'), b('Yes, it does', 'yes')), err)) say('Does your other device say it was approved?');
+}
+function again(a, others) {
+  const err = errorLine(), b = btn('Try again', () => answer('again', '', err, b), { cls: 'primary big' });
+  screen(`again:${a.error}`, 'This device wasn\u2019t added', h('p', { role: 'alert' }, a.error), h('div', { class: 'actions mid' }, b), err, others);
+}
+const digits = code => h('div', { class: 'digits-out', role: 'img', 'aria-label': `The digits are ${[...code].join(' ')}` }, [...code].map((d, i) => h('span', { class: i === 3 ? 'gap' : '' }, d)));
+
 function approve(s) {
   const a = s.approve || {};
   const others = h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), btn('I have no other device', lost, { cls: 'plain' }), btn('Cancel', cancel, { cls: 'plain' }));
+  if (a.ask) sent = '';
+  if (a.ask === 'confirm') { confirmed(a); return; }
+  if (a.ask === 'again') { again(a, others); return; }
+  if (sent && sent === a.code) { screen('joining', 'Joining your account', loading('One moment')); return; }
   const bad = a.error && h('p', { class: 'err' }, icon('warn'), h('span', {}, a.error));
   if (a.code) {
-    screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', h('div', { class: 'digits-out', role: 'img', 'aria-label': `The digits are ${[...a.code].join(' ')}` }, [...a.code].map((d, i) => h('span', { class: i === 3 ? 'gap' : '' }, d))), bad, loading('Waiting for your other device'), others);
+    screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', digits(a.code), bad, loading('Waiting for your other device'), others);
     return;
   }
   screen(`ask:${a.error}`, 'Approve this device on one you already use', h('ol', { class: 'steps' }, h('li', {}, 'Open Burrow on that device.'), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your other device'), others);
@@ -119,6 +140,19 @@ function steps(s) {
   if (!step) { step = setup().step || 'folders'; store('setup', { step }); }
   if (step === 'device' && devices().length > 1) next('device');
   ({ folders, device: another, code: codeStep })[step]?.(s);
+  asking(s);
+}
+// Setting up is exactly when the next device asks to join, so every step says so, above
+// its own content. It is redrawn only when who is asking changes.
+function asking(s) {
+  const joins = s.account?.manager === false ? [] : s.joins || [], intro = box.querySelector('.gate-in > h1 + p');
+  if (!intro) return;
+  let el = box.querySelector('.asks');
+  if (!el) { el = h('div', { class: 'asks', role: 'status', 'data-key': '' }); intro.after(el); }
+  const key = joins.map(j => j.id).join();
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  put(el, joins.map(j => h('div', { class: 'notice' }, icon('devices'), h('p', {}, h('b', {}, 'A new device wants to join.'), h('span', { class: 'note' }, `${kindOf(j.kind).word}, asked ${when(j.created)}`)), btn('Review', () => reviewJoin(j), { cls: 'primary' }))));
 }
 function next(from) {
   const s = S.state;
@@ -150,10 +184,8 @@ function folders() {
   box.draw();
   api('/api/app/browse?path=').then(v => { places = (v.places || []).slice(0, 6); box.draw(); }, () => {});
 }
-function another(s) {
-  if (at !== 'device') screen('device', 'Add your other devices', h('p', {}, `Then you can open ${here().name}\u2019s files there, and theirs here.`), h('div', { class: 'left section pad' }, joinCode()), h('div', { id: 'asks' }), h('div', { class: 'actions mid' }, btn('Later', () => next('device'), { cls: 'plain' })));
-  const asks = box.querySelector('#asks');
-  if (asks) put(asks, (s.joins || []).map(j => h('div', { class: 'notice' }, icon('devices'), h('p', {}, h('b', {}, 'A new device wants to join.'), ` Asked ${when(j.created)}`), btn('Review', () => reviewJoin(j), { cls: 'primary' }))));
+function another() {
+  if (at !== 'device') screen('device', 'Add your other devices', h('p', {}, `Then you can open ${here().name}\u2019s files there, and theirs here.`), h('div', { class: 'left section pad' }, joinCode()), h('div', { class: 'actions mid' }, btn('Later', () => next('device'), { cls: 'plain' })));
 }
 function codeStep() {
   if (at === 'code') return; // making the screen makes a code, and a new code ends the one on show

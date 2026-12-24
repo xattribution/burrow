@@ -37,6 +37,7 @@ type Config struct {
 
 	Stripe *Stripe // nil: self-hosted, no plans and no limits by plan
 
+	Quiet time.Duration // how long no listed device may have been around before a sign-in alone can start the list over
 	Trial time.Duration
 	Grace time.Duration // how long a failed payment changes nothing
 
@@ -170,6 +171,9 @@ func (c *Config) check() (*url.URL, error) {
 		if err := c.Stripe.check(); err != nil {
 			return nil, err
 		}
+	}
+	if c.Quiet == 0 {
+		c.Quiet = 24 * time.Hour
 	}
 	if c.Trial == 0 {
 		c.Trial = 30 * 24 * time.Hour

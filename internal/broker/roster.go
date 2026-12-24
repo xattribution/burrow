@@ -366,6 +366,17 @@ func (s *Server) resetRoster(c *call) error {
 	if devs[c.id] == nil {
 		return fail(401, "unknown_device", "This device isn't signed in.")
 	}
+	// Starting over is for someone who lost every device. While one is still around, a
+	// sign-in alone (which a person can be tricked into) must not cut it off.
+	if old, err := s.roster(id); err != nil {
+		return err
+	} else if old != nil && !old.Has(c.id) {
+		for other, d := range devs {
+			if s.cfg.Quiet > 0 && old.Has(other) && (s.online(other) || s.lastSeen(d) > now-int64(s.cfg.Quiet/time.Second)) {
+				return fail(409, "still_used", "Another of your devices was on in the last day. Approve this one there. If you no longer have it, delete the account on the website and sign up again; no files are lost.")
+			}
+		}
+	}
 	err = s.st.tx(func(t *sqlTx) error {
 		for _, q := range []struct {
 			sql  string

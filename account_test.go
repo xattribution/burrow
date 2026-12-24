@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"burrow/internal/account"
+	"burrow/internal/broker"
 	"burrow/internal/broker/brokertest"
 	"burrow/internal/drive"
 )
@@ -137,7 +138,7 @@ type appState struct {
 	Phase, Alert string
 	Online       bool
 	Device       struct{ ID, Name string }
-	Approve      struct{ Code, Error string }
+	Approve      struct{ Code, Error, Ask string }
 	Signin       struct{ Error string }
 	Account      struct {
 		Email   string
@@ -211,6 +212,11 @@ func (d *device) approveOn(srv *brokertest.Server, by *device, email string) {
 	}
 	by.do("POST", "/api/app/joins/"+j.ID+"/approve", map[string]string{"code": wrong}, 400, nil)
 	by.do("POST", "/api/app/joins/"+j.ID+"/approve", map[string]string{"code": digits[:3] + " " + digits[3:]}, 200, nil)
+	d.until("the question", func(s appState) bool { return s.Approve.Ask == "confirm" })
+	if s := d.state(); s.Phase != phaseApprove || len(s.Devices) != 0 {
+		d.t.Fatalf("on the list before the person said so: %+v", s)
+	}
+	d.do("POST", "/api/app/approval", map[string]string{"answer": "yes"}, 200, nil)
 	d.ready()
 }
 
@@ -472,7 +478,7 @@ func testDriveFS(t *testing.T, f driveFS, owner *device) {
 // Losing every device: the recovery code gets back in, and starting over works
 // without it. Neither touches a file.
 func TestRecoveryAndStartingOver(t *testing.T) {
-	srv := brokertest.NewTest(t)
+	srv := brokertest.NewTest(t, func(c *broker.Config) { c.Quiet = -1 })
 	const who = "bo@example.test"
 	old := newDevice(t, srv, "Old PC", "windows", true)
 	old.signIn(srv, who)
@@ -485,6 +491,9 @@ func TestRecoveryAndStartingOver(t *testing.T) {
 	fresh.signIn(srv, who)
 	fresh.until("asked for approval", func(s appState) bool { return s.Phase == phaseApprove })
 	fresh.do("POST", "/api/app/recover", map[string]string{"code": account.EncodeCode(account.RecoveryPrefix, account.Random(32))}, 400, nil)
+	if s := fresh.state(); s.Phase != phaseApprove || s.Approve.Ask != "" {
+		t.Fatalf("a wrong recovery code ended the approval: %+v", s)
+	}
 	fresh.do("POST", "/api/app/recover", map[string]string{"code": strings.ToLower(rec.Code)}, 200, nil)
 	s := fresh.ready()
 	if len(s.Devices) != 2 || !s.Account.Manager {

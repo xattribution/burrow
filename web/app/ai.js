@@ -1,17 +1,20 @@
-// AI access: one key per AI, for chosen folders on this device, reading only unless the
-// person says otherwise.
-import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, toast, info, cap, row, section } from './util.js';
-import { S, here, go, href } from './state.js';
+// AI access: one key per AI, for chosen folders on any of the devices. The device a key
+// is made on answers the AI and asks the others. Other devices are only ever read;
+// changing files is for this device alone, and only when the person turns it on.
+import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, info, cap, row, section } from './util.js';
+import { S, here, devices, device, reachable, linkWords, nameOf, go, href } from './state.js';
+import { load } from './cache.js';
 import { split } from './split.js';
 import { addFolder } from './folders.js';
 
 const ENDS = [[24, '1 day'], [168, '7 days'], [720, '30 days'], [0, 'Never']];
-const DID = { search_files: 'Searched', list_directory: 'Listed a folder', file_info: 'Looked at a file\u2019s details', read_text_file: 'Read a file', recent_changes: 'Looked at recent changes', create_share_link: 'Made a link', create_shared_folder: 'Made a shared folder', add_to_shared_folder: 'Added to a shared folder', remove_from_shared_folder: 'Took something out of a shared folder', list_share_links: 'Listed links', revoke_share_link: 'Turned off a link', create_folder: 'Made a folder', write_text_file: 'Wrote a file', move_item: 'Moved an item', delete_item: 'Deleted an item', index_status: 'Checked the index', create_file_drop: 'Made an upload link' };
+const DID = { search_files: 'Searched', list_directory: 'Listed a folder', file_info: 'Looked at a file\u2019s details', read_text_file: 'Read a file', recent_changes: 'Looked at recent changes', create_share_link: 'Made a link', create_shared_folder: 'Made a shared folder', add_to_shared_folder: 'Added to a shared folder', remove_from_shared_folder: 'Took something out of a shared folder', list_share_links: 'Listed links', revoke_share_link: 'Turned off a link', create_folder: 'Made a folder', write_text_file: 'Wrote a file', move_item: 'Moved an item', delete_item: 'Deleted an item', index_status: 'Checked the index', create_file_drop: 'Made an upload link', list_devices: 'Looked at which devices it can read' };
 let tools = null;
 const group = name => tools?.find(t => t.name === name)?.group;
 const does = sc => { const on = Object.entries(sc.tools || {}).filter(([, m]) => m === 'on' || m === 'ask').map(([n]) => group(n)); return { edit: on.includes('edit'), share: on.includes('share'), read: on.length > 0 }; };
 const over = k => k.expires > 0 && k.expires * 1000 < Date.now();
-const canText = k => { const d = does(k.scope); return d.edit ? 'Can read and change files' : d.read ? 'Can only read' : 'Can\u2019t do anything'; };
+const canText = k => { const d = does(k.scope), n = Object.keys(k.scope.devices || {}).length + (k.scope.none_here ? 0 : 1); return (d.edit ? 'Can read and change files' : d.read ? 'Can only read' : 'Can\u2019t do anything') + (n > 1 ? ` on ${plural(n, 'device')}` : ''); };
+const hasFiles = d => !['android', 'ios', 'web'].includes(d.kind);
 const truth = 'What an AI reads is sent to the company that runs it. Turning a key off stops it from reading more. It can\u2019t take back what was read.';
 
 export function aiScreen(main) {
@@ -30,7 +33,7 @@ export function aiScreen(main) {
   function draw() {
     const item = k => h('a', { class: 'row', href: href('ai', [k.id]), 'data-id': String(k.id) }, icon('key', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, k.name), h('span', { class: 'note' }, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${k.last_used ? `Last used ${when(k.last_used)}` : 'Not used yet'}`)), icon('chevron', 'go'));
     const live = keys.filter(k => !over(k)), old = keys.filter(over);
-    sp.list(live.length ? section(null, live.map(item)) : empty('No AI can read your files', 'A key lets one AI read the folders you pick on this device.', btn('Make a key', () => make(), { cls: 'primary' })),
+    sp.list(live.length ? section(null, live.map(item)) : empty('No AI can read your files', 'A key lets one AI read the folders you pick.'),
       old.length > 0 && section('Ended', old.map(item)), h('p', { class: 'fine' }, truth));
     pick();
   }
@@ -42,15 +45,19 @@ export function aiScreen(main) {
   }
   function detail(k) {
     const d = does(k.scope), folders = k.scope.folders || [];
+    const place = (name, list, can) => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, name), h('span', { class: 'note' }, can)), h('span', { class: 'value' }, list));
+    const can = d.edit ? `Read, change and delete${d.share ? ', make links' : ''}` : d.read ? (d.share ? 'Read, make links' : 'Read only') : 'No access';
     const act = h('div', { class: 'section' }, h('div', { class: 'row' }, h('span', { class: 'note' }, 'Loading')));
     api(`/api/tokens/${k.id}/activity?limit=100`).then(list => {
-      put(act, list.length ? list.map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, DID[e.tool] || cap(String(e.tool).replaceAll('_', ' ')), e.ok === false && h('span', { class: 'bad' }, '\u00a0(refused)')), e.path && h('span', { class: 'note path', title: e.path }, e.path)), h('span', { class: 'note num' }, when(e.ts))))
+      put(act, list.length ? list.map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, DID[e.tool] || cap(String(e.tool).replaceAll('_', ' ')), e.ok === false && h('span', { class: 'bad' }, '\u00a0(refused)')), (e.device || e.path) && h('span', { class: 'note path', title: e.path }, [e.device === 'all' ? 'On every device' : e.device && `On ${e.device}`, e.path].filter(Boolean).join(': '))), h('span', { class: 'note num' }, when(e.ts))))
         : h('div', { class: 'row' }, h('span', { class: 'note' }, 'It hasn\u2019t done anything yet.')));
-    }, x => put(act, h('div', { class: 'row' }, h('span', { class: 'note' }, x.status === 404 ? (k.last_used ? `Last used ${when(k.last_used)}${k.last_ip ? ` from ${k.last_ip}` : ''}. This version doesn\u2019t keep a list of what was read.` : 'Not used yet.') : x.message))));
+    }, x => put(act, h('div', { class: 'row' }, h('span', { class: 'note' }, x.message))));
     return h('div', {}, h('h2', { class: 'd-title', tabindex: -1 }, k.name),
-      h('div', { class: 'section' }, row('Folders', h('span', { class: 'value' }, folders.length ? folders.join(', ') : 'Every folder on this device')),
-        row('Files', h('span', { class: 'value' }, d.edit ? 'Read, change and delete' : d.read ? 'Read only' : 'No access')), d.share && row('Links', h('span', { class: 'value' }, 'Can make links')),
-        row('Ends', h('span', { class: 'value num' }, k.expires ? cap(when(k.expires)) : 'Never'))),
+      h('div', { class: 'section' }, row('Ends', h('span', { class: 'value num' }, k.expires ? cap(when(k.expires)) : 'Never'))),
+      h('h2', {}, 'Folders it can read'),
+      h('div', { class: 'section' }, !k.scope.none_here && place(here().name, folders.length ? folders.join(', ') : 'Every folder', can),
+        Object.entries(k.scope.devices || {}).map(([id, list]) => place(cap(nameOf(id)), list.join(', '), !device(id) ? 'Not on your account any more, so not read' : reachable(device(id)) ? 'Read only' : `Read only. ${linkWords(device(id))}`))),
+      Object.keys(k.scope.devices || {}).length > 0 && h('p', { class: 'fine' }, `The AI reaches the other devices through ${here().name}, so that one has to be on too.`),
       h('h2', {}, 'Activity'), act,
       h('div', { class: 'actions start' }, btn(over(k) ? 'Remove' : 'Turn off', () => off(k), { ic: 'stop', cls: 'danger' })));
   }
@@ -63,46 +70,79 @@ export function aiScreen(main) {
   async function make() {
     let v = null;
     await dialog('Make a key', close => {
-      const mine = S.state.folders || [];
-      if (!mine.length) return h('div', {}, h('p', {}, 'Choose a folder on this device first. A key only reaches folders on the device it was made on.'), h('div', { class: 'actions' }, btn('Choose a folder', async () => { close(); await addFolder(); }, { cls: 'primary' })));
-      const err = errorLine(), box = h('div', {});
+      const err = errorLine(), box = h('div', {}), me = here().name;
       const name = h('input', { type: 'text', autocomplete: 'off', placeholder: 'Claude on my laptop', required: true, maxlength: 80, autofocus: true });
-      let edit = false, share = false, end = 720;
-      const checks = mine.map(f => h('input', { type: 'checkbox', class: 'check', value: f.name, id: 'f-' + f.name }));
+      let edit = false, share = false, end = 720, ids = 0;
+      const groups = []; // [{ dev: '' for this one, checks }]
       const go1 = h('button', { type: 'submit', class: 'btn primary' }, h('span', {}, 'Make key'));
+      const picks = (dev, names) => {
+        const checks = names.map(n => h('input', { type: 'checkbox', class: 'check', value: n, id: `f-${ids++}`, onchange: fit }));
+        groups.push({ dev, checks });
+        return checks.map(c => row(c.value, c, { ic: 'folder', forId: c.id }));
+      };
+      const chosen = dev => (groups.find(g => g.dev === dev)?.checks || []).filter(c => c.checked).map(c => c.value);
+      const said = (text, control) => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'note' }, text)), control);
+      const part = (title, ...rows) => h('fieldset', {}, h('legend', {}, title), h('div', { class: 'opts' }, rows));
+
+      // This device's folders come with what may be done to them: that never applies elsewhere.
+      const only = `Only on ${me}. Other devices are always read-only.`;
+      const change = toggle(false, x => { edit = x; }, { 'aria-label': `It may change files on ${me}` }), links = toggle(false, x => { share = x; }, { 'aria-label': `It may make links on ${me}` });
+      function fit() { put(err); const none = !chosen('').length; for (const t of [change, links]) { t.disabled = none; if (none) t.checked = false; } if (none) edit = share = false; }
+      const mine = (S.state.folders || []).filter(f => f.ok).map(f => f.name);
+      const local = part(`Folders on ${me} it may read`, mine.length ? picks('', mine) : said('No folders are shared here yet', btn('Choose a folder', async () => { close(); await addFolder(); })));
+      const others = devices().filter(d => !d.this && hasFiles(d)).map(d => {
+        const rows = h('div', { class: 'opts' }), el = h('fieldset', {}, h('legend', {}, `Folders on ${d.name}`), rows);
+        const read = async () => {
+          if (!reachable(d)) { put(rows, said(`${linkWords(d)}. Its folders can be picked when it can be reached.`)); return; }
+          put(rows, said('Reading its folders'));
+          try {
+            const names = (await load(d.id, '')).entries.filter(e => e.dir).map(e => e.name);
+            put(rows, names.length ? picks(d.id, names) : said('No folders are shared on it'));
+          } catch (x) { put(rows, said(x.away ? `${d.name} didn\u2019t answer, so its folders can\u2019t be picked right now.` : x.message, btn('Try again', read))); }
+        };
+        read();
+        return el;
+      });
+      fit();
       put(box, h('form', { onsubmit: e => {
         e.preventDefault();
-        const folders = checks.filter(c => c.checked).map(c => c.value);
-        if (!folders.length) { fail(err, 'Pick at least one folder.'); checks[0].focus(); return; }
+        const folders = chosen(''), far = {};
+        for (const g of groups) if (g.dev && chosen(g.dev).length) far[g.dev] = chosen(g.dev);
+        const elsewhere = Object.keys(far).length > 0;
+        if (!folders.length && !elsewhere) { fail(err, 'Pick at least one folder.'); groups.find(g => g.checks.length)?.checks[0].focus(); return; }
         busy(go1, async () => {
           try {
             tools ||= await api('/api/tokens/tools');
             const on = {};
             for (const t of tools) if (t.group === 'read' || (edit && t.group === 'edit') || (share && t.group === 'share')) on[t.name] = t.group === 'read' ? 'on' : 'ask';
-            v = await post('/api/tokens', { name: name.value.trim(), scope: { tools: on, folders, api: false }, expires_hours: end });
-            put(box, result(v, end, close));
+            const scope = { tools: on, folders, api: false };
+            if (elsewhere) scope.devices = far;
+            if (!folders.length) scope.none_here = true; // an empty list alone would mean every folder here
+            v = await post('/api/tokens', { name: name.value.trim(), scope, expires_hours: end });
+            put(box, result(v, elsewhere, close));
             box.querySelector('.copy').focus();
           } catch (x) { fail(err, x); }
         });
       } },
-      h('label', { class: 'field' }, h('span', {}, 'Which AI is it for'), name),
-      h('fieldset', {}, h('legend', {}, `Folders on ${here().name} it may see`), h('div', { class: 'opts' }, mine.map((f, i) => row(f.name, checks[i], { ic: 'folder', forId: 'f-' + f.name })))),
-      h('div', { class: 'opts' }, row([`Change files`, info('change files', 'It can make, move and delete files too. AI apps that support it ask you before each change. Deleted files wait 30 days in Recently deleted.')], toggle(false, x => { edit = x; }, { 'aria-label': 'It may change files' })),
-        row(['Make links', info('make links', 'It can share files from these folders with anyone.')], toggle(false, x => { share = x; }, { 'aria-label': 'It may make links' })),
-        h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Ends after')), segmented('Ends after', ENDS, end, x => { end = x; }))),
+      h('label', { class: 'field' }, h('span', {}, 'Which AI is it for'), name), local,
+      mine.length > 0 && h('div', { class: 'opts' },
+        row(['Change files', info('change files', 'It can make, move and delete files too. AI apps that support it ask you before each change. Deleted files wait 30 days in Recently deleted.')], change, { note: only }),
+        row(['Make links', info('make links', 'It can share files from the folders picked here with anyone.')], links, { note: only })),
+      others,
+      h('div', { class: 'opts' }, h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Key ends after')), segmented('Key ends after', ENDS, end, x => { end = x; }))),
       h('p', { class: 'fine' }, truth), err, h('div', { class: 'actions' }, btn('Cancel', () => close()), go1)));
       return box;
     });
     if (v) read();
   }
   const local = u => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(u).hostname); } catch { return false; } };
-  function result(v, end, close) {
+  function result(v, elsewhere, close) {
     const c = btn('Copy key', () => copy(v.token, c), { ic: 'copy', cls: 'primary copy' }), c2 = btn('Copy address', () => copy(v.mcp_url, c2), { ic: 'copy' });
     return h('div', { class: 'made' }, h('p', {}, h('b', {}, 'Copy the key now. It isn\u2019t shown again.')),
       h('div', { class: 'field' }, h('span', {}, 'Key'), h('code', { class: 'join-code' }, v.token), h('div', { class: 'actions start' }, c)),
       h('div', { class: 'field' }, h('span', {}, 'Server address (MCP)'), h('code', { class: 'join-code' }, v.mcp_url), h('div', { class: 'actions start' }, c2)),
       local(v.mcp_url) && h('p', { class: 'fine' }, 'This address works for AI apps that run on this device.'),
-      end > 0 && !v.expires && h('p', { class: 'err' }, icon('warn'), h('span', {}, 'This version of Burrow can\u2019t end keys by itself. Turn this one off when you\u2019re done with it.')),
+      elsewhere && h('p', { class: 'fine' }, `Keep ${here().name} on. The AI reaches your other devices through it.`),
       h('div', { class: 'actions' }, btn('Done', () => close())));
   }
   return { show(r) { sel = r.parts[0]; if (keys) pick(); else read(); }, leave() { dead = true; sp.leave(); } };

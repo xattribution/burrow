@@ -3,6 +3,7 @@ import { h, put, btn, busy, api, post, confirm, dialog, segmented, toggle, store
 import { S, here, accountURL, refresh, devices } from './state.js';
 import { addFolder, folderRow, mine } from './folders.js';
 import { renameThis } from './devices.js';
+import { outbox, outboxWords } from './outbox.js';
 
 export function setTheme(v) {
   try { if (v === 'system') localStorage.removeItem('burrow.theme'); else localStorage.setItem('burrow.theme', v); } catch { /* applies to this window only */ }
@@ -31,14 +32,14 @@ export function settingsScreen(main) {
     put(body,
       section('Drive', dr.available
         ? [row('Burrow drive', [dr.on && s.shell && btn('Open', () => post('/api/app/show', { drive: true }).catch(x => toast(x.message)), { 'data-k': 'dopen' }), toggle(dr.on, (v, el) => drive(v, el), { 'aria-label': 'Burrow drive', 'data-k': 'drive' })], { note: dr.on && dr.path ? `All your devices, at ${dr.path}` : 'Shows all your devices next to your own disks' }),
-          dr.pending > 0 && row(`${dr.pending} ${dr.pending === 1 ? 'change' : 'changes'} still to send`, null, { note: 'They\u2019re kept on this device until the other one answers.' }),
-          dr.failed > 0 && h('p', { class: 'err in' }, icon('warn'), h('span', {}, `${dr.failed} ${dr.failed === 1 ? 'change' : 'changes'} couldn\u2019t be saved on the other device.`)),
+          dr.pending > 0 && row(outboxWords(dr).pending, btn('Show', outbox, { 'data-k': 'pend', 'aria-label': 'Show changes still to send' }), { note: 'They\u2019re kept on this device until the other one answers.' }),
+          dr.failed > 0 && h('div', { class: 'row' }, icon('warn', 'bad'), h('span', { class: 'row-text bad' }, outboxWords(dr).failed), btn('Show', outbox, { 'data-k': 'fail', 'aria-label': 'Show changes that couldn\u2019t be saved' })),
           dr.error && h('p', { class: 'err in' }, icon('warn'), h('span', {}, dr.error))]
         : row('Burrow drive', null, { note: dr.error || 'Not available on this device. Your files are all here in the app.' })),
       section('Folders on this device', mine().map(folderRow), row(mine().length ? 'Files stay where they are' : 'No folders are shared yet', btn('Add folder', () => addFolder(), { ic: 'plus', 'data-k': 'addf' }), { cls: 'quiet' })),
       section('Account',
         row(a.email || 'Signed in', null, { note: { google: 'Signed in with Google', apple: 'Signed in with Apple' }[a.provider] }),
-        row('Plan', h('span', { class: 'value num' }, PLAN(a), url && a.plan?.state !== 'self_hosted' && ext('Manage', url))),
+        row('Plan', url && a.plan?.state !== 'self_hosted' && ext('Manage', url), { note: PLAN(a) }),
         r.limit > 0 ? h('div', { class: 'row meter-row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Through Burrow Connect this month')), h('span', { class: 'value num' }, `${size(r.used)} of ${size(r.limit)}`),
           h('div', { class: 'meter' + (r.used >= r.limit ? ' full' : ''), role: 'meter', 'aria-label': 'Data through Burrow Connect this month', 'aria-valuemin': 0, 'aria-valuemax': r.limit, 'aria-valuenow': Math.min(r.used, r.limit), 'aria-valuetext': `${size(r.used)} of ${size(r.limit)}` }, h('span', { style: `width:${Math.min(100, 100 * r.used / r.limit).toFixed(1)}%` })),
           r.used >= r.limit && h('span', { class: 'note' }, 'Used up. Same-network and direct connections aren\u2019t limited.'))
@@ -88,7 +89,7 @@ export function recoveryCode(after, skip) {
   })();
   return box;
 }
-async function recovery() {
+export async function recovery() {
   if (S.state.account?.recovery_saved && !await confirm({ title: 'Make a new recovery code?', text: 'The one you saved stops working.', action: 'Make new code', danger: false })) return;
   await dialog('Your recovery code', close => recoveryCode(() => { close(); toast('Recovery code saved'); }), { cls: 'printable' });
 }

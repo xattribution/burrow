@@ -85,6 +85,12 @@ func appMain(args []string) error {
 	shell, open := false, false
 	for _, a := range args {
 		switch {
+		case a == "--remove-drive": // the uninstaller
+			state, err := appStateDir()
+			if err != nil {
+				return err
+			}
+			return removeDrive(state)
 		case a == "--shell":
 			shell = true
 		case a == "--open":

@@ -15,13 +15,19 @@ import (
 //	N -> server: N's keys, Commit(keys, rN)
 //	M -> N:      rM                         (only once M holds the commitment)
 //	N -> M:      rN                         (only once N holds rM)
-//	both:        SAS(account, root, N's keys, rN, rM) -> 6 digits
+//	both:        SAS(account, head, N's keys, rN, rM) -> 6 digits
+//	person:      types N's digits into M, then tells N that M said yes
 //
 // The person types N's digits into M. A server that swaps keys or the device list
 // in the middle must fix its own rN or rM before learning the other side's, so its
 // digits match with probability one in a million per attempt, and each attempt needs
-// the person to go through an approval. root is the first roster entry, so N also
-// learns which device list is really theirs.
+// the person to go through an approval, so N never repeats one by itself once it has
+// revealed rN.
+//
+// head is the hash of the last roster entry as each side sees it, so equal digits also
+// mean both look at the same device list. N can't see that the digits were equal: only
+// M can, and anything M sends passes through the server. That last bit has to come from
+// the person. Until they confirm it, N uses no list and shares nothing.
 
 func Commit(p Public, rN []byte) []byte {
 	h := sha256.New()
@@ -36,9 +42,9 @@ func CheckCommit(commit []byte, p Public, rN []byte) bool {
 }
 
 // SAS is the six digits both devices show.
-func SAS(account, root string, p Public, rN, rM []byte) string {
+func SAS(account, head string, p Public, rN, rM []byte) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "burrow-account-v1 sas\x00%s\x00%s\x00", account, root)
+	fmt.Fprintf(h, "burrow-account-v1 sas\x00%s\x00%s\x00", account, head)
 	h.Write(p.bytes())
 	h.Write(rN)
 	h.Write(rM)

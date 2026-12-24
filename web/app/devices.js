@@ -2,6 +2,7 @@
 import { h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info } from './util.js';
 import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
 import { split } from './split.js';
+import { recoveryCode } from './settings.js';
 import { treeLink } from './links-drawn.js';
 
 const HOW = {
@@ -82,7 +83,13 @@ export async function renameThis() {
 }
 async function removeDevice(d) {
   if (!await confirm({ title: `Remove ${d.name}?`, text: ['It can\u2019t open your other devices any more, and they can\u2019t open it. Its files stay on it.', 'Anything it has already copied stays there too.'], action: 'Remove device', typed: d.name })) return;
-  try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await refresh(); toast(`${d.name} was removed`); go(href('devices'), true); } catch (x) { toast(x.message); }
+  const had = S.state.account?.recovery_saved;
+  try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await refresh(); toast(`${d.name} was removed`); go(href('devices'), true); } catch (x) { toast(x.message); return; }
+  // removing a device can end the recovery code, when that device had made it
+  if (had && !S.state.account?.recovery_saved) await newCode();
+}
+async function newCode() {
+  await dialog('Save a new recovery code', close => h('div', {}, h('p', {}, 'Removing that device ended the code you had. Without a new one there\u2019s no way back if you lose every device.'), recoveryCode(() => { close(); toast('Recovery code saved'); }, () => close())), { cls: 'printable' });
 }
 
 // ---- adding a device ----
@@ -150,7 +157,10 @@ export async function addDevice() {
 // the digits appear there.
 export async function reviewJoin(j) {
   const k = kindOf(j.kind);
-  let stop;
+  let stop, approved = false;
+  // This stays until it is dismissed: the new device asks whether it was said here, and
+  // that question is what stops a false device list.
+  const done = close => { const b = btn('Done', () => close(), { cls: 'primary' }); setTimeout(() => b.focus()); return h('div', { class: 'approved' }, icon('check', 'ok'), h('h2', { tabindex: -1 }, 'Approved. Now tap Yes on the new device.'), h('p', {}, 'It asks whether this device said so. It isn\u2019t finished until you answer there.'), h('div', { class: 'actions mid' }, b)); };
   await dialog(`Let this ${k.word} join?`, close => {
     const err = errorLine();
     const f = h('input', { class: 'digits', type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 9, placeholder: '000000', 'aria-label': 'The six digits shown on the new device', disabled: true });
@@ -159,7 +169,7 @@ export async function reviewJoin(j) {
     const form = h('form', { onsubmit: e => {
       e.preventDefault();
       busy(yes, async () => {
-        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }); await refresh(); close(); toast(`The ${k.word} is on your account`); } catch (x) { fail(err, x); f.select(); f.focus(); }
+        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }); approved = true; put(yes.closest('.dialog-in'), done(close)); say('Approved. Now tap Yes on the new device.'); await refresh(); } catch (x) { fail(err, x); f.select(); f.focus(); }
       });
     } },
     h('p', {}, `It will be able to open, change and delete files in every shared folder on all your devices${j.kind === 'nas' ? '.' : ', and add or remove devices.'}`),
@@ -168,7 +178,7 @@ export async function reviewJoin(j) {
     h('p', { class: 'fine num' }, `Asked ${when(j.created)}${j.ip ? ` from ${j.ip}` : ''}`),
     h('div', { class: 'actions' }, btn('Don\u2019t allow', async () => { try { await api('/api/app/joins/' + j.id, { method: 'DELETE' }); await refresh(); close(); toast('The device wasn\u2019t added'); } catch (x) { fail(err, x); } }, { cls: 'danger' }), yes));
     post(`/api/app/joins/${j.id}/open`).then(() => { f.disabled = false; f.focus(); }, x => fail(err, x));
-    stop = onState(() => { if (!(S.state.joins || []).some(x => x.id === j.id) && !f.value) { close(); toast('That device stopped asking'); } });
+    stop = onState(() => { if (!(S.state.joins || []).some(x => x.id === j.id) && !approved && !f.value) { close(); toast('That device stopped asking'); } });
     return form;
   }, { cls: 'narrow' });
   stop?.();

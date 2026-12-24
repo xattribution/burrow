@@ -30,6 +30,7 @@ const (
 	OpRemove  Op = "remove"  // a manager (or the device itself) removes Targets; new account key
 	OpInvite  Op = "invite"  // a manager allows whoever holds a join code to add one device
 	OpRecover Op = "recover" // a manager replaces the recovery key
+	OpVoid    Op = "void"    // a manager cancels the invites in Targets (used by nobody, or expired)
 )
 
 const (
@@ -90,10 +91,12 @@ type Roster struct {
 	Entries  []Entry
 	Devices  map[string]Member
 	Invites  map[string]Invite // open ones
-	Recovery Public
+	Recovery Public            // empty: there is none (its maker was removed)
 	Epoch    int
 	head     string
 	anchor   string // id of the first device
+	ts       int64  // of the last entry
+	recBy    string // the device that made the recovery key
 	keys     map[int]map[string][]byte
 	removed  map[string]bool
 }
@@ -117,6 +120,15 @@ func (r *Roster) Root() string {
 	return r.Entries[0].Hash()
 }
 
+// HasRecovery: there is a recovery key. RecoveryBy is the device that made it.
+func (r *Roster) HasRecovery() bool  { return len(r.Recovery.Sign) > 0 }
+func (r *Roster) RecoveryBy() string { return r.recBy }
+
+// Contains reports whether entry seq of the list has this hash.
+func (r *Roster) Contains(seq int, hash string) bool {
+	return seq >= 1 && seq <= len(r.Entries) && r.Entries[seq-1].Hash() == hash
+}
+
 func (r *Roster) Has(id string) bool     { _, ok := r.Devices[id]; return ok }
 func (r *Roster) Removed(id string) bool { return r.removed[id] }
 
@@ -130,10 +142,13 @@ func (r *Roster) IDs() []string {
 }
 
 // anchorMsg is what a recovery key and an invite sign when they are made: which
-// account, and which first device its list starts from. Someone holding only a code
-// has never seen the real list, and the server knows the code's public key, so it
-// could show them a list of its own making. It can't make this signature.
-func anchorMsg(account, first string) []byte { return []byte(account + " " + first) }
+// account, and the exact place on its list. Someone holding only a code has never
+// seen the real list, and the server knows the code's public key, so it could show
+// them a list of its own making, or (with a removed device's help) one that leaves
+// out that device's removal. It can't make this signature for another place.
+func anchorMsg(account, first string, seq int, prev string) []byte {
+	return fmt.Appendf(nil, "%s %s %d %s", account, first, seq, prev)
+}
 
 const anchorLabel = "anchor"
 
@@ -215,6 +230,9 @@ func (r *Roster) apply(e Entry) error {
 	if b.V != 1 || b.Account != r.Account || b.Seq != seq || b.Prev != r.head {
 		return bad(seq, "doesn't follow the one before")
 	}
+	if b.TS < r.ts { // so an expired join code can't be used by dating the entry back
+		return bad(seq, "dated before the one it follows")
+	}
 	if b.Device != nil && (b.Device.Valid() != nil || !validKind(b.Device.Kind)) {
 		return bad(seq, "bad device")
 	}
@@ -224,7 +242,7 @@ func (r *Roster) apply(e Entry) error {
 	var isManager, viaInvite, viaRecovery bool
 	if b.Op == OpStart {
 		if seq != 1 || b.Device == nil || b.By != b.Device.ID() || !b.Device.Manager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != 1 ||
-			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, b.By), b.Proof) {
+			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, b.By, 1, ""), b.Proof) {
 			return bad(seq, "bad start")
 		}
 		signer = b.Device.Public
@@ -232,7 +250,7 @@ func (r *Roster) apply(e Entry) error {
 		signer, isManager = m.Public, m.Manager
 	} else if inv, ok := r.Invites[b.By]; ok {
 		signer, viaInvite = inv.Public, true
-	} else if seq > 1 && b.By == r.Recovery.ID() {
+	} else if r.HasRecovery() && b.By == r.Recovery.ID() {
 		signer, viaRecovery = r.Recovery, true
 	} else {
 		return bad(seq, "signed by nobody on the list")
@@ -242,7 +260,11 @@ func (r *Roster) apply(e Entry) error {
 	}
 
 	newKeys := func() error { // the entry must carry the account key for everyone who stays
-		if len(b.Keys) != len(r.Devices)+1 {
+		want := len(r.Devices)
+		if r.HasRecovery() {
+			want++
+		}
+		if len(b.Keys) != want {
 			return bad(seq, "account key not shared with everyone")
 		}
 		for id := range r.Devices {
@@ -250,7 +272,7 @@ func (r *Roster) apply(e Entry) error {
 				return bad(seq, "account key not shared with everyone")
 			}
 		}
-		if len(b.Keys[r.Recovery.ID()]) == 0 {
+		if r.HasRecovery() && len(b.Keys[r.Recovery.ID()]) == 0 {
 			return bad(seq, "account key not shared with everyone")
 		}
 		r.keys[b.Epoch] = b.Keys
@@ -260,7 +282,7 @@ func (r *Roster) apply(e Entry) error {
 
 	switch b.Op {
 	case OpStart:
-		r.anchor = b.By
+		r.anchor, r.recBy = b.By, b.By
 		r.Recovery = *b.Recover
 		r.Devices[b.By] = *b.Device
 		if err := newKeys(); err != nil {
@@ -296,7 +318,7 @@ func (r *Roster) apply(e Entry) error {
 		}
 		id := b.Invite.ID()
 		if _, dup := r.Invites[id]; dup || r.Has(id) || r.removed[id] || b.Invite.Expires > b.TS+int64(InviteMax/time.Second) || len(b.Keys[id]) == 0 || len(b.Keys) != 1 ||
-			!b.Invite.Verify(anchorLabel, anchorMsg(r.Account, r.anchor), b.Proof) {
+			!b.Invite.Verify(anchorLabel, anchorMsg(r.Account, r.anchor, seq, b.Prev), b.Proof) {
 			return bad(seq, "bad invite")
 		}
 		r.Invites[id] = *b.Invite
@@ -317,19 +339,35 @@ func (r *Roster) apply(e Entry) error {
 			delete(r.Invites, id)
 			r.removed[id] = true
 		}
+		if r.removed[r.recBy] { // whoever has the removed device may know its recovery code
+			r.Recovery, r.recBy = Public{}, ""
+		}
 		if err := newKeys(); err != nil {
 			return err
 		}
 	case OpRecover:
 		if !isManager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != r.Epoch || len(b.Keys) != 1 || len(b.Keys[b.Recover.ID()]) == 0 ||
-			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, r.anchor), b.Proof) {
+			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, r.anchor, seq, b.Prev), b.Proof) {
 			return bad(seq, "bad recovery key")
 		}
+		r.recBy = b.By
 		r.Recovery = *b.Recover
 		r.keys[r.Epoch][b.Recover.ID()] = b.Keys[b.Recover.ID()]
+	case OpVoid:
+		if !isManager || len(b.Targets) == 0 || b.Epoch != r.Epoch {
+			return bad(seq, "bad cancellation")
+		}
+		for _, t := range b.Targets {
+			if _, ok := r.Invites[t]; !ok {
+				return bad(seq, "no such join code")
+			}
+			delete(r.Invites, t)
+			r.removed[t] = true
+		}
 	default:
 		return bad(seq, "unknown kind")
 	}
+	r.ts = b.TS
 	r.Entries = append(r.Entries, e)
 	r.head = e.Hash()
 	return nil
@@ -365,10 +403,13 @@ func (r *Roster) Key(i *Identity, epoch int) ([]byte, error) {
 
 // ---- making entries ----
 
+// stamp is now, or the last entry's time if that device's clock was ahead.
+func (r *Roster) stamp() int64 { return max(time.Now().Unix(), r.ts) }
+
 func (r *Roster) sign(i *Identity, b body) (*Roster, Entry, error) {
 	b.V, b.Account, b.Seq, b.Prev, b.By = 1, r.Account, len(r.Entries)+1, r.head, i.ID()
 	if b.TS == 0 {
-		b.TS = time.Now().Unix()
+		b.TS = r.stamp()
 	}
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -386,7 +427,7 @@ func Start(account string, first *Identity, kind string) (*Roster, *Identity, er
 	key := Random(KeyLen)
 	r := &Roster{Account: account, Devices: map[string]Member{}, Invites: map[string]Invite{}, keys: map[int]map[string][]byte{}, removed: map[string]bool{}}
 	b := body{Op: OpStart, Device: &Member{Public: first.Public, Kind: kind, Manager: true}, Recover: &rec.Public,
-		Proof: rec.SignMsg(anchorLabel, anchorMsg(account, first.ID())), Epoch: 1, Keys: map[string][]byte{}}
+		Proof: rec.SignMsg(anchorLabel, anchorMsg(account, first.ID(), 1, "")), Epoch: 1, Keys: map[string][]byte{}}
 	for _, p := range []Public{first.Public, rec.Public} {
 		s, err := p.SealTo(key, keyCtx(account, 1))
 		if err != nil {
@@ -428,9 +469,9 @@ func (r *Roster) NewInvite(by *Identity, manager bool, ttl time.Duration) (*Rost
 	if err != nil {
 		return nil, Entry{}, nil, err
 	}
-	ts := time.Now().Unix()
+	ts := r.stamp()
 	n, e, err := r.sign(by, body{Op: OpInvite, TS: ts, Invite: &Invite{Public: inv.Public, Manager: manager, Expires: ts + int64(min(ttl, InviteMax)/time.Second)},
-		Proof: inv.SignMsg(anchorLabel, anchorMsg(r.Account, r.anchor)), Epoch: r.Epoch, Keys: map[string][]byte{inv.ID(): s}})
+		Proof: inv.SignMsg(anchorLabel, anchorMsg(r.Account, r.anchor, len(r.Entries)+1, r.head)), Epoch: r.Epoch, Keys: map[string][]byte{inv.ID(): s}})
 	return n, e, inv, err
 }
 
@@ -438,7 +479,10 @@ func (r *Roster) NewInvite(by *Identity, manager bool, ttl time.Duration) (*Rost
 func (r *Roster) Remove(by *Identity, ids ...string) (*Roster, Entry, error) {
 	key := Random(KeyLen)
 	b := body{Op: OpRemove, Targets: ids, Epoch: r.Epoch + 1, Keys: map[string][]byte{}}
-	to := map[string]Public{r.Recovery.ID(): r.Recovery}
+	to := map[string]Public{}
+	if r.HasRecovery() && !slices.Contains(ids, r.recBy) {
+		to[r.Recovery.ID()] = r.Recovery
+	}
 	for id, m := range r.Devices {
 		if !slices.Contains(ids, id) {
 			to[id] = m.Public
@@ -465,6 +509,35 @@ func (r *Roster) NewRecovery(by *Identity) (*Roster, Entry, *Identity, error) {
 	if err != nil {
 		return nil, Entry{}, nil, err
 	}
-	n, e, err := r.sign(by, body{Op: OpRecover, Recover: &rec.Public, Proof: rec.SignMsg(anchorLabel, anchorMsg(r.Account, r.anchor)), Epoch: r.Epoch, Keys: map[string][]byte{rec.ID(): s}})
+	n, e, err := r.sign(by, body{Op: OpRecover, Recover: &rec.Public, Proof: rec.SignMsg(anchorLabel, anchorMsg(r.Account, r.anchor, len(r.Entries)+1, r.head)), Epoch: r.Epoch, Keys: map[string][]byte{rec.ID(): s}})
 	return n, e, rec, err
+}
+
+// Void cancels open join codes.
+func (r *Roster) Void(by *Identity, ids ...string) (*Roster, Entry, error) {
+	return r.sign(by, body{Op: OpVoid, Targets: ids, Epoch: r.Epoch})
+}
+
+// Expired are open join codes whose time has passed at now. Their holders could still
+// try them with a dishonest server's help, so a manager voids them.
+func (r *Roster) Expired(now time.Time) []string {
+	var out []string
+	for id, i := range r.Invites {
+		if now.Unix() > i.Expires {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// AddedBy reports whether the entry that put device id on the list was signed by by.
+func (r *Roster) AddedBy(id, by string) bool {
+	for _, e := range r.Entries {
+		var b body
+		if json.Unmarshal(e.Body, &b) == nil && b.Op == OpAdd && b.Device != nil && b.Device.ID() == id {
+			return b.By == by
+		}
+	}
+	return false
 }

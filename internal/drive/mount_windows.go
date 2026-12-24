@@ -72,6 +72,20 @@ type cloudID struct {
 	Real  string `json:"n"`
 	Local string `json:"l"`
 	Version
+	// The file on this disk when it was last the same as that version. Windows' own
+	// mark for that can't be trusted alone: a program may save again in the moment
+	// between sending a file and marking it.
+	HereSize  int64 `json:"hs"`
+	HereMtime int64 `json:"hm"`
+}
+
+// edited reports whether the file at hand isn't what its owner has.
+func edited(fi os.FileInfo, st cloudfiles.State) bool {
+	if !st.Placeholder || !st.InSync {
+		return true
+	}
+	id, ok := parseID(st.Identity)
+	return ok && (fi.Size() != id.HereSize || fi.ModTime().UnixMilli() != id.HereMtime)
 }
 
 func newCloud() *cloudAdapter {
@@ -203,7 +217,7 @@ func (a *cloudAdapter) detach(ctx context.Context, keep bool) error {
 	if keep {
 		return nil
 	}
-	stay, err := cloudfiles.Release(a.root, junkName)
+	stay, err := cloudfiles.Release(a.root, junkName, edited)
 	if err != nil {
 		a.d.log("drive: %v", err)
 	}
@@ -315,13 +329,13 @@ func parseID(b []byte) (id cloudID, ok bool) {
 	return id, json.Unmarshal(b, &id) == nil && id.Real != ""
 }
 
-func identity(local string, i Info) []byte {
-	b, _ := json.Marshal(cloudID{Real: i.Name, Local: local, Version: i.Version()})
+func identity(local string, i Info, here Version) []byte {
+	b, _ := json.Marshal(cloudID{Real: i.Name, Local: local, Version: i.Version(), HereSize: here.Size, HereMtime: here.Mtime})
 	return b
 }
 
 func placeholder(local string, i Info) cloudfiles.Placeholder {
-	return cloudfiles.Placeholder{Name: local, Dir: i.Dir, Size: i.Size, Modified: i.ModTime(), Identity: identity(local, i), ReadOnly: i.ReadOnly && !i.Dir}
+	return cloudfiles.Placeholder{Name: local, Dir: i.Dir, Size: i.Size, Modified: i.ModTime(), Identity: identity(local, i, i.Version()), ReadOnly: i.ReadOnly && !i.Dir}
 }
 
 // ---------- our own changes, and others' ----------
@@ -429,8 +443,8 @@ func (a *cloudAdapter) FetchData(ctx context.Context, req *cloudfiles.Request, o
 }
 
 func (a *cloudAdapter) Delete(ctx context.Context, req *cloudfiles.Request, info cloudfiles.DeleteInfo) error {
-	if info.Undelete || a.ours(req.Path) {
-		return nil
+	if info.Undelete || a.ours(req.Path) || len(req.Identity) == 0 && a.inRoot(req.Path) && low(req.Path) != low(a.root) {
+		return nil // the last: a file that was never sent
 	}
 	a.pause(req.Path, 5*time.Second)
 	err := a.d.remove(ctx, a.remoteOf(req.Path), info.Dir)
@@ -447,8 +461,8 @@ func (a *cloudAdapter) Deleted(req *cloudfiles.Request, _ cloudfiles.DeleteInfo)
 }
 
 func (a *cloudAdapter) Rename(ctx context.Context, req *cloudfiles.Request, info cloudfiles.RenameInfo) error {
-	if a.ours(req.Path) || !info.SourceInScope {
-		return nil
+	if a.ours(req.Path) || !info.SourceInScope || len(req.Identity) == 0 {
+		return nil // the last: a file that was never sent
 	}
 	from := a.remoteOf(req.Path)
 	if depth(from) <= 2 {
@@ -523,6 +537,9 @@ func (a *cloudAdapter) allHere(p string, dir bool) error {
 }
 
 func (a *cloudAdapter) Renamed(req *cloudfiles.Request, source string, dir bool) {
+	if a.ours(source) {
+		return // sent has seen to it
+	}
 	a.mu.Lock()
 	from, to := low(source), low(req.Path)
 	next := map[string]cloudEntry{}
@@ -545,21 +562,21 @@ func (a *cloudAdapter) Renamed(req *cloudfiles.Request, source string, dir bool)
 		return
 	}
 	defer a.pause(req.Path, 0)
-	if !a.ours(source) {
-		name := filepath.Base(req.Path)
-		a.mu.Lock()
-		e := a.known[to]
-		e.real = name
-		a.known[to] = e
-		a.mu.Unlock()
-		if st, err := cloudfiles.GetState(req.Path); err == nil && st.Placeholder {
-			i := Info{Name: name, Dir: dir, Size: e.ver.Size, Mtime: e.ver.Mtime}
-			if id, ok := parseID(st.Identity); ok {
-				i.Size, i.Mtime = id.Size, id.Mtime
-			}
-			if err := cloudfiles.UpdatePlaceholder(req.Path, placeholder(name, i), cloudfiles.UpdateOptions{KeepMetadata: true, MarkInSync: st.InSync}); err != nil {
-				a.d.log("drive: %v", err)
-			}
+	name := filepath.Base(req.Path)
+	a.mu.Lock()
+	e := a.known[to]
+	e.real = name
+	a.known[to] = e
+	a.mu.Unlock()
+	if st, err := cloudfiles.GetState(req.Path); err == nil && st.Placeholder {
+		p := cloudfiles.Placeholder{Name: name, Dir: dir}
+		if id, ok := parseID(st.Identity); ok {
+			p.Identity = identity(name, Info{Name: name, Dir: dir, Size: id.Size, Mtime: id.Mtime}, Version{id.HereSize, id.HereMtime})
+		} else {
+			p.Identity = identity(name, Info{Name: name, Dir: dir, Size: e.ver.Size, Mtime: e.ver.Mtime}, e.ver)
+		}
+		if err := cloudfiles.UpdatePlaceholder(req.Path, p, cloudfiles.UpdateOptions{KeepMetadata: true, MarkInSync: st.InSync}); err != nil {
+			a.d.log("drive: %v", err)
 		}
 	}
 	a.job(jobLook, req.Path, 500*time.Millisecond)
@@ -637,12 +654,13 @@ func (a *cloudAdapter) scan(local, p string) {
 	for _, e := range es {
 		q := filepath.Join(local, e.Name())
 		st, err := cloudfiles.GetState(q)
-		switch {
-		case err != nil:
-		case !st.Placeholder, !st.InSync:
-			a.look(q)
-		case e.IsDir():
+		if err != nil {
+			continue
+		}
+		if e.IsDir() && st.Placeholder {
 			a.scan(q, a.remoteOf(q))
+		} else if fi, err := e.Info(); e.IsDir() || err == nil && edited(fi, st) {
+			a.look(q)
 		}
 	}
 }
@@ -686,38 +704,18 @@ func (a *cloudAdapter) look(local string) {
 		a.newFolder(local, p, fi)
 		return
 	}
-	id, _ := parseID(st.Identity)
-	switch {
-	case !st.Placeholder:
-		// New here, or saved by moving a new file over the old one. In that case it
-		// replaces the version that was seen here last.
-		var base *Version
-		a.mu.Lock()
-		e, ok := a.known[low(local)]
-		a.mu.Unlock()
-		if ok {
-			dir, name := split(p)
-			for _, i := range a.snapshot(dir) {
-				if i.Name == name && !i.Dir && i.Version() == e.ver {
-					v := e.ver
-					base = &v
-				}
-			}
-		}
-		if err := a.d.sendFile(p, local, base); err != nil {
-			a.d.log("drive: %v", err)
-			a.job(jobLook, local, 5*time.Second)
-		}
-	case !st.InSync:
-		if fi.Size() == id.Size && fi.ModTime().UnixMilli() == id.Mtime {
-			_ = cloudfiles.SetInSync(local, true) // only an attribute changed
+	if edited(fi, st) {
+		if !a.parentSent(local) {
+			a.job(jobLook, local, 3*time.Second)
 			return
 		}
-		v := id.Version
-		if err := a.d.sendFile(p, local, &v); err != nil {
+		if err := a.d.sendFile(p, local, func() *Version { return a.replaces(local, p) }); err != nil {
 			a.d.log("drive: %v", err)
 			a.job(jobLook, local, 5*time.Second)
 		}
+		return
+	}
+	switch {
 	case st.Pinned && st.Partial: // "Always keep on this device"
 		a.wg.Add(1)
 		go func() {
@@ -731,8 +729,62 @@ func (a *cloudAdapter) look(local string) {
 	}
 }
 
+// replaces is the version an edited file stands in for, or nil for a new file.
+func (a *cloudAdapter) replaces(local, p string) *Version {
+	st, err := cloudfiles.GetState(local)
+	if err == nil && st.Placeholder {
+		if id, ok := parseID(st.Identity); ok {
+			return &id.Version
+		}
+	}
+	// Saved by moving a new file over the old one: it replaces the version that was
+	// seen here last, if the owner still has that.
+	a.mu.Lock()
+	e, ok := a.known[low(local)]
+	a.mu.Unlock()
+	if ok {
+		dir, name := split(p)
+		for _, i := range a.snapshot(dir) {
+			if i.Name == name && !i.Dir && i.Version() == e.ver {
+				return &e.ver
+			}
+		}
+	}
+	return nil
+}
+
+// parentSent makes sure the folders above a new file are on its device first.
+func (a *cloudAdapter) parentSent(local string) bool {
+	dir := filepath.Dir(local)
+	if low(dir) == low(a.root) {
+		return true
+	}
+	st, err := cloudfiles.GetState(dir)
+	if err != nil {
+		return false
+	}
+	p := a.remoteOf(dir)
+	if st.Placeholder || depth(p) <= 2 {
+		return true
+	}
+	if !a.parentSent(dir) {
+		return false
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return false
+	}
+	a.newFolder(dir, p, fi)
+	st, err = cloudfiles.GetState(dir)
+	return err == nil && st.Placeholder
+}
+
 func (a *cloudAdapter) newFolder(local, p string, fi os.FileInfo) {
 	if depth(p) > 2 {
+		if !a.parentSent(local) {
+			a.job(jobLook, local, 3*time.Second)
+			return
+		}
 		err := a.d.mkdir(a.ctx, p)
 		if errors.Is(err, ErrExist) {
 			var i Info
@@ -752,7 +804,7 @@ func (a *cloudAdapter) newFolder(local, p string, fi os.FileInfo) {
 		name := filepath.Base(local)
 		_, real := split(p)
 		i := Info{Name: real, Dir: true, Mtime: fi.ModTime().UnixMilli()}
-		if err := cloudfiles.Convert(local, identity(name, i), true, false); err != nil {
+		if err := cloudfiles.Convert(local, identity(name, i, i.Version()), true, false); err != nil {
 			a.d.log("drive: %v", err)
 			a.job(jobLook, local, 5*time.Second)
 			return
@@ -805,8 +857,10 @@ func (a *cloudAdapter) refreshFolder(p string) {
 				continue
 			}
 			st, err := cloudfiles.GetState(q)
-			if err != nil || !st.Placeholder || !st.InSync {
-				continue // look takes care of it
+			fi, ferr := h.Info()
+			if err != nil || ferr != nil || !st.Placeholder || !h.IsDir() && edited(fi, st) {
+				a.job(jobLook, q, 0)
+				continue
 			}
 			if h.IsDir() == i.Dir {
 				id, _ := parseID(st.Identity)
@@ -842,7 +896,9 @@ func (a *cloudAdapter) refreshFolder(p string) {
 			continue
 		}
 		q := local + `\` + h.Name()
-		if st, err := cloudfiles.GetState(q); err == nil && st.Placeholder && (st.InSync || h.IsDir()) {
+		st, err := cloudfiles.GetState(q)
+		fi, ferr := h.Info()
+		if err == nil && ferr == nil && st.Placeholder && (h.IsDir() || !edited(fi, st)) {
 			if !a.removeLocal(q, h.IsDir()) {
 				a.job(jobRefresh, p, 5*time.Second)
 			}
@@ -862,7 +918,8 @@ func (a *cloudAdapter) removeLocal(q string, dir bool) bool {
 			for _, e := range es {
 				r := filepath.Join(q, e.Name())
 				st, err := cloudfiles.GetState(r)
-				if err == nil && (st.Placeholder && (st.InSync || e.IsDir()) || junkName(e.Name())) {
+				fi, ferr := e.Info()
+				if err == nil && ferr == nil && (st.Placeholder && (e.IsDir() || !edited(fi, st)) || junkName(e.Name())) {
 					all = a.removeLocal(r, e.IsDir()) && all
 				} else {
 					all = false
@@ -931,16 +988,15 @@ func (a *cloudAdapter) sent(o Outgoing, as string, i Info) {
 		return
 	}
 	same := fi.Size() == o.Size && fi.ModTime().UnixMilli() == o.Mtime
+	id := identity(name, i, Version{o.Size, o.Mtime})
 	if st.Placeholder {
-		err = cloudfiles.UpdatePlaceholder(local, placeholder(name, i), cloudfiles.UpdateOptions{KeepMetadata: true, MarkInSync: same})
+		err = cloudfiles.UpdatePlaceholder(local, cloudfiles.Placeholder{Name: name, Identity: id}, cloudfiles.UpdateOptions{KeepMetadata: true, MarkInSync: same})
 	} else {
-		err = cloudfiles.Convert(local, identity(name, i), same, false)
+		err = cloudfiles.Convert(local, id, same, false)
 	}
 	if err != nil {
 		a.d.log("drive: %v", err)
 	}
 	a.remember(local, cloudEntry{i.Name, i.Version()})
-	if !same || err != nil {
-		a.job(jobLook, local, time.Second)
-	}
+	a.job(jobLook, local, time.Second) // it may have changed again just now
 }

@@ -8,11 +8,12 @@ import (
 // Release empties the folder at root once it is no longer on demand: files their
 // owner has go, whether their bytes are here or not. What was made or changed here
 // and never sent stays, as an ordinary file. It returns the files that stay. root
-// itself is not touched. junk names files that nobody misses.
+// itself is not touched. junk names files that nobody misses, and edited tells
+// whether a file isn't what its owner has.
 //
 // No provider may be connected to root: with one connected, every deletion here
 // would be a deletion on the owner's side.
-func Release(root string, junk func(name string) bool) ([]string, error) {
+func Release(root string, junk func(name string) bool, edited func(os.FileInfo, State) bool) ([]string, error) {
 	// A root Windows never listed holds nothing, and reading it with no provider
 	// connected fails.
 	if st, err := GetState(root); err == nil && st.Partial {
@@ -20,10 +21,10 @@ func Release(root string, junk func(name string) bool) ([]string, error) {
 			return nil, nil
 		}
 	}
-	return release(root, junk)
+	return release(root, junk, edited)
 }
 
-func release(dir string, junk func(string) bool) ([]string, error) {
+func release(dir string, junk func(string) bool, edited func(os.FileInfo, State) bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -61,7 +62,7 @@ func release(dir string, junk func(string) bool) ([]string, error) {
 					continue
 				}
 			}
-			inside, err := release(p, junk)
+			inside, err := release(p, junk, edited)
 			if first == nil {
 				first = err
 			}
@@ -77,7 +78,12 @@ func release(dir string, junk func(string) bool) ([]string, error) {
 			keep(p, nil) // made here
 			continue
 		}
-		if st.InSync {
+		fi, err := e.Info()
+		if err != nil {
+			keep(p, err)
+			continue
+		}
+		if !edited(fi, st) {
 			_ = os.Chmod(p, 0o600) // Windows doesn't delete a read-only file
 			if err := os.Remove(p); err != nil {
 				keep(p, err)

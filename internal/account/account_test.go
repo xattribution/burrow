@@ -172,7 +172,7 @@ func TestRosterRefusesTampering(t *testing.T) {
 		t.Fatal("a swapped list was accepted", err)
 	}
 	// the server signs a device in with its own key
-	raw, _ := json.Marshal(body{V: 1, Account: acct, Seq: 3, Prev: r2.head, TS: 1, Op: OpAdd, By: evil.ID(), Device: &Member{Public: evil.Public, Kind: "linux"}, Epoch: 1, Keys: map[string][]byte{evil.ID(): {1}}})
+	raw, _ := json.Marshal(body{V: 1, Account: acct, Seq: 3, Prev: r2.head, TS: 1 << 40, Op: OpAdd, By: evil.ID(), Device: &Member{Public: evil.Public, Kind: "linux"}, Epoch: 1, Keys: map[string][]byte{evil.ID(): {1}}})
 	if _, err := r2.Extend([]Entry{{Body: raw, Sig: evil.SignMsg(signLabel, raw)}}); err == nil {
 		t.Fatal("the server added a device")
 	}
@@ -183,8 +183,8 @@ func TestRosterRefusesTampering(t *testing.T) {
 	}
 	// a list of the server's own making, for someone who holds only a join code
 	_, _, inv, _ := r2.NewInvite(pc, false, time.Hour)
-	fake := body{V: 1, Account: acct, Seq: 2, Prev: other.head, TS: 1, Op: OpInvite, By: evil.ID(), Epoch: 1, Invite: &Invite{Public: inv.Public, Expires: 2}, Keys: map[string][]byte{inv.ID(): {1}}}
-	for _, proof := range [][]byte{nil, inv.SignMsg(anchorLabel, anchorMsg(acct, pc.ID()))} { // the real proof names the real first device
+	fake := body{V: 1, Account: acct, Seq: 2, Prev: other.head, TS: 1 << 40, Op: OpInvite, By: evil.ID(), Epoch: 1, Invite: &Invite{Public: inv.Public, Expires: 2}, Keys: map[string][]byte{inv.ID(): {1}}}
+	for _, proof := range [][]byte{nil, inv.SignMsg(anchorLabel, anchorMsg(acct, pc.ID(), 3, r2.head))} { // the real proof names the real first device
 		fake.Proof = proof
 		raw, _ = json.Marshal(fake)
 		if _, err := other.Extend([]Entry{{Body: raw, Sig: evil.SignMsg(signLabel, raw)}}); err == nil {
@@ -197,7 +197,7 @@ func TestRosterRefusesTampering(t *testing.T) {
 		t.Fatal("unknown field accepted")
 	}
 	// a remove that keeps the new key from someone
-	b := body{V: 1, Account: acct, Seq: 3, Prev: r2.head, TS: 1, Op: OpRemove, By: pc.ID(), Targets: []string{phone.ID()}, Epoch: 2, Keys: map[string][]byte{pc.ID(): {1}}}
+	b := body{V: 1, Account: acct, Seq: 3, Prev: r2.head, TS: 1 << 40, Op: OpRemove, By: pc.ID(), Targets: []string{phone.ID()}, Epoch: 2, Keys: map[string][]byte{pc.ID(): {1}}}
 	raw, _ = json.Marshal(b)
 	if _, err := r2.Extend([]Entry{{Body: raw, Sig: pc.SignMsg(signLabel, raw)}}); err == nil {
 		t.Fatal("a remove without everyone's key was accepted")
@@ -260,4 +260,68 @@ func FuzzRoster(f *testing.F) {
 		_, _ = r.Extend([]Entry{{b, s}})
 		_, _ = r.Extend([]Entry{{b, pc.SignMsg(signLabel, b)}})
 	})
+}
+
+// What a removed device may still know must be worth nothing.
+func TestRemovedDeviceKnowsNothingUseful(t *testing.T) {
+	pc, laptop, nas := NewIdentity(), NewIdentity(), NewIdentity()
+	r1, _, _ := Start(acct, pc, "windows")
+	r2, _, _ := r1.Add(pc, laptop.Public, "mac", true)
+	// the thief makes a new recovery code before the laptop is removed
+	r3, _, thiefs, err := r2.NewRecovery(laptop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r4, _, err := r3.Remove(pc, laptop.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r4.HasRecovery() {
+		t.Fatal("the removed device's recovery key still counts")
+	}
+	if _, _, err := r4.Add(thiefs, NewIdentity().Public, "mac", true); err == nil {
+		t.Fatal("the thief came back with their recovery code")
+	}
+	if _, err := Verify(acct, r4.Entries); err != nil {
+		t.Fatal(err)
+	}
+	// a code made after the removal, copied by the removed laptop onto a list without it
+	r5, inviteEntry, inv, err := r4.NewInvite(pc, false, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b body
+	_ = json.Unmarshal(inviteEntry.Body, &b)
+	key, _ := r3.Key(laptop, 0)
+	s, _ := inv.SealTo(key, keyCtx(acct, r3.Epoch))
+	if _, _, err := r3.sign(laptop, body{Op: OpInvite, TS: b.TS, Invite: b.Invite, Proof: b.Proof, Epoch: r3.Epoch, Keys: map[string][]byte{inv.ID(): s}}); err == nil {
+		t.Fatal("a join code's proof was good for another list")
+	}
+	// an expired code, dated back by its holder
+	exp := b.Invite.Expires
+	r6, _, err := r5.sign(pc, body{Op: OpInvite, TS: exp + 10, Invite: func() *Invite { i := NewIdentity(); return &Invite{Public: i.Public, Expires: exp + 20} }(), Epoch: r5.Epoch})
+	if err == nil {
+		t.Fatal("an invite without keys was accepted", r6)
+	}
+	r7, _, rec, err := r5.NewRecovery(pc)
+	if err != nil || !r7.HasRecovery() || r7.RecoveryBy() != pc.ID() {
+		t.Fatal(err)
+	}
+	_ = rec
+	r7.ts = exp + 5 // something was signed after it ended
+	k, _ := r7.Key(inv, 0)
+	ks, _ := nas.SealTo(k, keyCtx(acct, r7.Epoch))
+	if _, _, err := r7.sign(inv, body{Op: OpAdd, TS: exp, Device: &Member{Public: nas.Public, Kind: "nas"}, Epoch: r7.Epoch, Keys: map[string][]byte{nas.ID(): ks}}); err == nil {
+		t.Fatal("an expired code worked with an old date")
+	}
+	if got := r5.Expired(time.Unix(exp+1, 0)); len(got) != 1 {
+		t.Fatal(got)
+	}
+	r8, _, err := r5.Void(pc, inv.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r8.Add(inv, nas.Public, "nas", false); err == nil {
+		t.Fatal("a canceled code worked")
+	}
 }

@@ -54,7 +54,8 @@ type item struct {
 	writers int
 	held    int // someone works on it: don't send
 	gone    bool
-	sending bool
+	sending bool // someone in send has it; first it is made safe on this disk
+	moving  bool // it is really on its way
 	cancel  context.CancelFunc
 	done    chan struct{} // closed when sending ends
 	sent    int64
@@ -90,7 +91,7 @@ func (it *item) public() Outgoing {
 		o.State = "failed"
 	case it.State == stDraft:
 		o.State = "writing"
-	case it.sending:
+	case it.moving:
 		o.State = "sending"
 	default:
 		o.State = "waiting"
@@ -379,8 +380,12 @@ func (d *Drive) send(ctx context.Context, it *item) {
 	dir, name := split(it.Path)
 
 	d.mu.Lock()
-	it.sending = false
 	defer close(it.done)
+	defer func() { // runs with d.mu free
+		d.mu.Lock()
+		it.sending, it.moving = false, false
+		d.mu.Unlock()
+	}()
 	if err == nil && as == "" { // only made safe; the device is away
 		d.mu.Unlock()
 		return
@@ -392,15 +397,17 @@ func (d *Drive) send(ctx context.Context, it *item) {
 		if l := d.known(dir); l != nil && as != it.Path {
 			l.stale = true
 		}
-		d.dropLocked(it)
 		out := it.public()
 		d.mu.Unlock()
 		if as != it.Path {
 			d.log("drive: %s changed in two places; the version from here was saved as %s", name, asName)
 		}
 		if d.hooks.sent != nil {
+			// Before the edit leaves the outbox: whoever holds it waits for this, and so
+			// sees the file as its owner now has it.
 			d.hooks.sent(out, as, info)
 		}
+		d.discard(it)
 		d.changed(dir)
 		return
 	}
@@ -512,7 +519,7 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 		}
 		v := Version{size, mtime}
 		d.mu.Lock()
-		it.Tried, it.sent = &v, 0
+		it.Tried, it.sent, it.moving = &v, 0, true
 		d.save(it, false)
 		d.mu.Unlock()
 		type result struct {
@@ -712,8 +719,9 @@ func (d *Drive) seed(it *item, as string, i Info) {
 }
 
 // sendFile queues a file that already lies on this computer: on Windows the folder
-// itself holds the edits.
-func (d *Drive) sendFile(p, source string, base *Version) error {
+// itself holds the edits. base says what the file replaces; it is asked once nothing
+// at p is on its way any more.
+func (d *Drive) sendFile(p, source string, base func() *Version) error {
 	fi, err := os.Stat(source)
 	if err != nil {
 		return err
@@ -727,21 +735,22 @@ func (d *Drive) sendFile(p, source string, base *Version) error {
 	}
 	if it := d.hold(p); it != nil {
 		defer d.release(it)
-		d.mu.Lock()
-		defer d.mu.Unlock()
 		if it.Source == source {
+			d.mu.Lock()
+			defer d.mu.Unlock()
 			it.Size, it.Mtime = fi.Size(), fi.ModTime().UnixMilli()
 			d.queue(it)
 			return nil
 		}
-		d.dropLocked(it)
+		d.discard(it)
 	}
+	replaces := base()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
 		return ErrClosed
 	}
-	it, err = d.newItem(p, base)
+	it, err = d.newItem(p, replaces)
 	if err != nil {
 		return err
 	}

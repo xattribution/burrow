@@ -5,8 +5,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"os"
+	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,6 +76,10 @@ func (d *driveMount) Set(on bool) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if !on && err != nil && !d.m.Status().On { // off, with files left behind that nobody has yet
+		d.on, d.p, d.err = false, "", sentence(err)
+		return nil
+	}
 	if err != nil {
 		d.err = sentence(err)
 		return err
@@ -89,4 +97,58 @@ func (d *driveMount) Stop() {
 	if err := d.m.Close(ctx); err != nil {
 		log.Printf("drive: %v", err)
 	}
+}
+
+func (d *driveMount) Outbox() []drive.Outgoing { return d.m.Outbox() }
+
+func (d *driveMount) Settle(id, action, dir string) error {
+	switch action {
+	case "retry":
+		return d.m.Retry(id)
+	case "discard":
+		return d.m.Discard(id)
+	case "save":
+		for _, o := range d.m.Outbox() {
+			if o.ID != id {
+				continue
+			}
+			name := path.Base(o.Path)
+			ext := path.Ext(name)
+			for i := 1; i < 1000; i++ {
+				as := name
+				if i > 1 {
+					as = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext)
+				}
+				if _, err := os.Lstat(filepath.Join(dir, as)); err == nil {
+					continue
+				}
+				return d.m.SaveTo(id, filepath.Join(dir, as))
+			}
+		}
+		return errors.New("that change is gone")
+	}
+	return errors.New("bad request")
+}
+
+// removeDrive takes the drive away while Burrow isn't running, for the uninstaller.
+// It is mounted once more, with every device offline, because only that takes back
+// everything the last time left. Edits that were never sent stay as files.
+func removeDrive(state string) error {
+	if _, err := os.Stat(filepath.Join(state, "drive")); err != nil {
+		return nil // there never was one
+	}
+	if _, ok := runningApp(state); ok {
+		return errors.New("quit Burrow first")
+	}
+	m := drive.NewMounter()
+	if m.Available() != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	nobody := &acct{subs: map[chan struct{}]bool{}, peers: map[string]*peer{}, devices: map[string]*acctDevice{}}
+	if _, err := m.Mount(ctx, driveFS{nobody}, drive.Options{Dir: filepath.Join(state, "drive"), Log: log.Printf}); err != nil {
+		return err
+	}
+	return m.Unmount(ctx)
 }

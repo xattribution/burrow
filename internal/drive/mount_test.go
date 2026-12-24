@@ -358,7 +358,7 @@ func mount(t *testing.T) *mounted {
 		}
 		x.fs.Close()
 		if t.Failed() {
-			diagnose(t)
+			diagnose(t, home)
 		}
 	})
 	x.user = newUser(t, x.path)
@@ -478,6 +478,22 @@ func TestMount(t *testing.T) {
 			t.Fatalf("read back %q", got)
 		}
 		x.settled()
+	})
+	step("edits in a row", func(t *testing.T) {
+		// Each save lands somewhere in the sending of the one before.
+		want := ""
+		x.do(order{Op: "write", Path: "PC/Docs/log.txt"})
+		for i := range 12 {
+			line := fmt.Sprintf("line %d\n", i)
+			x.do(order{Op: "append", Path: "PC/Docs/log.txt", Text: line})
+			want += line
+			time.Sleep(time.Duration(i%6) * 260 * time.Millisecond)
+		}
+		x.arrives("PC/Docs/log.txt", want)
+		x.settled()
+		if got := x.list("PC/Docs"); strings.Contains(got, "(from") {
+			t.Fatalf("our own edits were taken for someone else's: %q", got)
+		}
 	})
 	step("save by rename", func(t *testing.T) {
 		x.do(order{Op: "write", Path: "PC/Docs/b.txt.tmp", Text: "bee two"})

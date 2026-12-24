@@ -56,13 +56,16 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 ## 3. Trust (`internal/account`)
 
 - **Identity.** One 32-byte seed per device; Ed25519, ML-KEM-768 and X25519 keys derive from it. The id is a hash of the public keys.
-- **Device list (roster).** An append-only chain of signed entries: `start`, `add`, `remove`, `invite`, `recover`. Each names the hash of the one before. Every device verifies the whole chain and remembers its length and head, so the server can't roll it back, swap it or fork it for a device that has seen more. Devices compare heads whenever they talk.
+- **Device list (roster).** An append-only chain of signed entries: `start`, `add`, `remove`, `invite`, `recover`, `void`. Each names the hash of the one before. Every device verifies the whole chain and remembers its length and head, so the server can't roll it back, swap it or fork it for a device that has seen more.
 - **Managers.** Computers and phones can add and remove devices. A NAS can't.
 - **Account key.** Shared by current devices only, sealed to each. Encrypts device names and addresses on the server. Replaced on every removal.
 - **Approval by six digits.** Commit, challenge, reveal (`join.go`). A server in the middle has one chance in a million per attempt, and each attempt needs a person to go through an approval.
 - **Join code** (`BJ-…`). The seed of a one-use invite signed into the list. Whoever has it can add one device, so no approval is needed. For NAS boxes, QR codes and AI agents that set up a machine.
 - **Recovery code** (`BR-…`). The seed of the recovery key. Adds a device when all others are gone.
-- **Codes vouch for the list.** A recovery key and an invite each sign the id of the account's first device when they are made. Someone who holds only a code can tell the real list from one the server made up.
+- **The last word is the person's.** The digits are computed over the head of the list each side sees. Only the approving device can tell that they were equal, and anything it sends passes through the server. So the new device asks "Does your other device say it was approved?" and uses no list, and shares nothing, before the answer is yes. An attempt that broke off after the reveal is used up; only the person starts another.
+- **Codes vouch for the list.** A recovery key and an invite each sign the account, its first device and their own place in the list when they are made. Someone who holds only a code can tell the real list from one the server made up, or one that hides a removal.
+- **A removed device takes its secrets with it.** Its recovery key, if it made the current one, and all open join codes stop working. Devices are told when the recovery code changes. Entry times never go back, and a manager cancels expired join codes, so an old one can't be dated back.
+- **Devices tell each other.** When two lists differ in length, the shorter one is brought up to date over the devices' own channel (`/api/device/roster`), so a server can't hide a removal from devices that still talk to each other. If that fails they stop talking and say why.
 - **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop.
 - **Signatures are Ed25519.** Key exchange and sealing are hybrid post-quantum now, because recorded traffic can be attacked later. Signatures can't be attacked retroactively; the entry version (`v`) leaves room for ML-DSA.
 
@@ -82,7 +85,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `GET /v1/roster?after=<n>` (pending) | `{account, entries:[Entry]}` from entry n+1 |
 | `POST /v1/roster` `{account, entry}` (pending) | appends one entry. The server verifies the chain itself. `409 {"code":"behind"}` if someone else was first. An `add` signed by an invite may come from a device the server doesn't know yet: the entry itself names it |
 | `GET /v1/invite?account=<a>` (signed by the invite's identity) | roster for someone holding a join code |
-| `POST /v1/roster/reset` `{entry}` (pending, signed in within 10 minutes) | starts over with a new `start` entry |
+| `POST /v1/roster/reset` `{entry}` (pending, signed in within 10 minutes) | starts over with a new `start` entry. Refused (`still_used`) while a listed device was on in the last day |
 | `GET /v1/me` | `{account, email, provider, plan, relay:{used,limit}, host}` where `plan` is `{state:"trial\|active\|past_due\|ended\|self_hosted", until}` and `host` is this device's share hostname |
 | `GET /v1/devices` | `[{id, kind, online, last_seen, epoch, sealed}]` |
 | `PUT /v1/presence` `{epoch, sealed}` | this device's `Presence`, sealed with the account key |
@@ -96,7 +99,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `GET /v1/tunnel` (`Upgrade: burrow-tunnel/1`) | section 6 |
 | `ANY /r/{device}/api/d…` (signed as `stream`) | relays to that device of the same account |
 | `POST /v1/billing/checkout`, `/portal` | `{url}` for Stripe |
-| `DELETE /v1/account` (signed in within 10 minutes) | deletes everything |
+| `DELETE /v1/account` (listed, signed in within 10 minutes) | deletes everything |
 
 **Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server.
 
@@ -143,7 +146,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
   "phase":"welcome|signin|approve|ready|removed",
   "device":{"id":"","name":"","kind":""},
   "signin":{"url":"","user_code":"","error":""},
-  "approve":{"code":"482913","opened":true,"error":""},
+  "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again"},
   "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"manager":true},
   "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|direct|relay|offline","folders":3}],
   "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
@@ -156,13 +159,16 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 | `GET /api/app/events` | SSE; `state` when something changed |
 | `POST /api/app/signin` / `DELETE` | start or cancel; opens the system browser, state carries the URL too |
 | `POST /api/app/join` `{code}`, `/recover` `{code}`, `/startover` | the other ways in |
+| `POST /api/app/approval` `{answer:"yes\|no\|again"}` | on the new device: did the other one say yes; or ask once more |
 | `POST /api/app/joins/{id}/open`, `/approve` `{code}`, `DELETE /api/app/joins/{id}` | approve or deny a new device. Opening it makes the digits appear there |
 | `POST /api/app/invites` `{hours}` | `{code, expires, qr}` (`qr` is a data URL) |
 | `PATCH /api/app/device` `{name}`, `DELETE /api/app/devices/{id}` | |
 | `POST /api/app/recovery` | makes a new recovery code: `{code}`. `POST /api/app/recovery/saved` |
 | `GET /api/app/browse?path=` | `{path, parent, places:[{name,path}], dirs:[{name,path}]}` for choosing a folder |
 | `POST /api/app/folders` `{path}`, `DELETE /api/app/folders/{name}` | share or stop sharing a folder |
-| `POST /api/app/drive` `{on}` | |
+| `POST /api/app/drive` `{on}`, `GET /api/app/drive/outbox`, `POST /api/app/drive/outbox/{id}` `{action:"retry\|save\|discard"}` | the drive, and edits other devices don't have yet |
+| `/api/app/autostart`, `/open`, `/save`, `/show` | what a page in the desktop window can't do itself |
+| `/api/tokens…`, `/mcp` | AI keys: `scope.devices` names folders on other devices, `scope.none_here` means none on this one, `expires_hours`; `GET /api/tokens/{id}/activity` |
 | `GET /api/app/search?q=` | all devices at once: `{results:[{device, …Entry}], missing:[id]}` |
 | `POST /api/app/signout` | takes this device off the account |
 | `ANY /api/peer/{device}/api/…` | any phone-channel call (`deviceRoutes` in `api.go`: ls, raw, thumb, search, shares, uploads, fs, trash…) on any device, this one included |

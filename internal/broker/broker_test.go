@@ -550,8 +550,19 @@ func TestInviteAndRecovery(t *testing.T) {
 	}
 }
 
-func TestReset(t *testing.T) {
+// Being talked into signing in a stranger's device must cost nothing but that device.
+func TestSigninAloneCantDestroy(t *testing.T) {
 	s := brokertest.NewTest(t)
+	first(t, s, "ann@example.test")
+	n := newDev(t, s, "mac")
+	n.signIn("ann@example.test")
+	r, _, _ := account.Start(n.acct, n.Identity, "mac")
+	n.call("POST", "/v1/roster/reset", map[string]any{"entry": r.Entries[0]}).want(t, 409, "still_used")
+	n.call("DELETE", "/v1/account", nil).want(t, 403, "not_on_list")
+}
+
+func TestReset(t *testing.T) {
+	s := brokertest.NewTest(t, func(c *broker.Config) { c.Quiet = -1 })
 	old, _ := first(t, s, "ann@example.test")
 	ev, _ := old.events()
 	n := newDev(t, s, "mac")

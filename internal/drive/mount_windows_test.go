@@ -3,7 +3,6 @@ package drive_test
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,14 +31,13 @@ func leftBehind(path string) string {
 	return ""
 }
 
-func diagnose(t *testing.T) {
-	h, _ := os.UserHomeDir()
+func diagnose(t *testing.T, home string) {
 	for _, c := range [][]string{
 		{"cmd", "/c", "ver"},
 		{"reg", "query", rootKey, "/s"},
 		{"fltmc", "instances", "-f", "cldflt"},
 		{"sc", "query", "cldflt"},
-		{"cmd", "/c", "dir", "/s", "/a", filepath.Join(h, "burrow drive test *")},
+		{"cmd", "/c", "dir", "/s", "/a", home},
 	} {
 		out, err := exec.Command(c[0], c[1:]...).CombinedOutput()
 		t.Logf("%s: %v\n%s", strings.Join(c, " "), err, out)

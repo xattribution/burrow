@@ -1,5 +1,5 @@
 // Looking at one file in place, with the ones beside it one key, tap or swipe away.
-import { h, put, iconBtn, btn, peerURL, loading, size, when, say, icon } from './util.js';
+import { h, put, iconBtn, btn, peerURL, loading, size, when, say, icon, keepToast } from './util.js';
 import { go, nameOf } from './state.js';
 import { download, remove, fileMenu } from './actions.js';
 import { shareSheet } from './share.js';
@@ -80,12 +80,11 @@ export function openViewer(items, i, { canWrite, at, out, gone }) {
     else if (kind === 'text') text(e, src, token, swap);
     else swap(none(e, kind === 'pdf' ? 'This window can\u2019t show PDF files.' : ''));
   }
-  // a frame can't say why it stayed empty, so the first bytes are looked at before
+  // a frame can't say why it stayed empty, so the first bytes are asked for before
   async function pdf(e, src, signal, swap, bad) {
     try {
       const r = await fetch(src, { signal, headers: { Range: 'bytes=0-4' } });
       if (!r.ok) throw new Error();
-      if (/deny/i.test(r.headers.get('X-Frame-Options') || '')) { swap(none(e, 'PDF files can\u2019t be shown in this window. Download it to read it.')); return; }
       swap(h('iframe', { src: src + '#view=FitH', title: e.name }));
     } catch (x) { if (x.name !== 'AbortError' && !signal.aborted) bad(); }
   }
@@ -107,6 +106,7 @@ export function openViewer(items, i, { canWrite, at, out, gone }) {
     ctl?.abort();
     v = null;
     put(stage);
+    keepToast(d);
     if (d.open) d.close();
     d.remove();
     if (gone) gone(cur()); else if (back?.isConnected) back.focus({ preventScroll: true });

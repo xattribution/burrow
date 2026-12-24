@@ -418,6 +418,37 @@ func TestCrashWhileWriting(t *testing.T) {
 	if _, ok := w.has("PC/Docs/half.txt"); ok {
 		t.Fatal("half a file was sent")
 	}
+	f.Close()
+}
+
+// On Windows the edits are files of the folder itself.
+func TestFilesSentFromWhereTheyAre(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	src := filepath.Join(t.TempDir(), "a.txt")
+	must(t, os.WriteFile(src, []byte("version two"), 0o600))
+	i, err := w.d.Stat(bg, "PC/Docs/a.txt")
+	must(t, err)
+	v := i.Version()
+	must(t, w.d.SendFile("PC/Docs/a.txt", src, &v))
+	w.arrives("PC/Docs/a.txt", "version two")
+	eventually(t, 3*time.Second, "the outbox is empty", func() bool { return len(w.d.Outgoing()) == 0 })
+	if b, _ := os.ReadFile(src); string(b) != "version two" {
+		t.Fatal("the file itself was touched")
+	}
+	// one that changes while it is sent never arrives half and half
+	var once sync.Once
+	w.fs.Before(func(_ context.Context, op, p string, _ int64) (err error) {
+		if op == "create" {
+			once.Do(func() { err = os.WriteFile(src, []byte("version three"), 0o600) })
+			return err
+		}
+		return nil
+	})
+	must(t, w.d.SendFile("PC/Docs/new.txt", src, nil))
+	w.arrives("PC/Docs/new.txt", "version three")
+	must(t, w.d.SendFile("PC/loose.txt", src, nil)) // no shared folder: it stays and says so
+	eventually(t, 5*time.Second, "it failed", func() bool { o := w.d.Outgoing(); return len(o) == 1 && o[0].State == "failed" && o[0].Error != "" })
 }
 
 func TestFixedLevelsAndJunk(t *testing.T) {

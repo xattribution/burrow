@@ -29,7 +29,9 @@ func (d *Drive) Outgoing() []Outgoing                                   { return
 func (d *Drive) Retry(id string) error                                  { return d.retry(id) }
 func (d *Drive) SaveTo(id, f string) error                              { return d.saveTo(id, f) }
 func (d *Drive) Drain(c context.Context)                                { d.drain(c) }
-func (d *Drive) SendFile(p, src string, base *Version) error            { return d.sendFile(p, src, base) }
+func (d *Drive) SendFile(p, src string, base *Version) error {
+	return d.sendFile(p, src, func() *Version { return base })
+}
 
 // BlocksOnDisk counts blocks in the cache.
 func BlocksOnDisk(dir string) int {

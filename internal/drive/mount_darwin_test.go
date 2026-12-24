@@ -36,7 +36,7 @@ func leftBehind(path string) string {
 	return ""
 }
 
-func diagnose(t *testing.T) {
+func diagnose(t *testing.T, _ string) {
 	for _, c := range [][]string{{"sw_vers"}, {"/sbin/mount"}, {"nfsstat", "-m"}, {"nfsstat", "-c"}, {"sh", "-c", "log show --last 2m --style compact --predicate 'process == \"kernel\" AND eventMessage CONTAINS[c] \"nfs\"' | tail -40"}} {
 		out, err := exec.Command(c[0], c[1:]...).CombinedOutput()
 		t.Logf("%s: %v\n%s", strings.Join(c, " "), err, out)
