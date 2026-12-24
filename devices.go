@@ -787,6 +787,11 @@ func (w *innerWriter) Flush() {
 	_ = w.seg.Flush()
 }
 
+// SetReadDeadline is what http.ResponseController looks for.
+func (w *innerWriter) SetReadDeadline(t time.Time) error {
+	return http.NewResponseController(w.outer).SetReadDeadline(t)
+}
+
 func (w *innerWriter) finish() {
 	if !w.wrote {
 		w.WriteHeader(200)

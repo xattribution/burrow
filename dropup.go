@@ -51,10 +51,8 @@ func (a *App) loadDropUp(s Share, id string) (*dropUp, bool) {
 // takeDropUp waits for any request still writing to this upload. A phone that
 // changed networks leaves one hanging, so that one is told to stop first.
 func (a *App) takeDropUp(id string) func() {
-	if c, ok := a.dropConns.Load(id); ok {
-		c.(*idleReader).stop()
-	}
-	return a.uploadLock("drop:" + id)
+	_, unlock := a.takeUpload("drop:"+id, id)
+	return unlock
 }
 
 func (up *dropUp) reply(w http.ResponseWriter) {
@@ -185,6 +183,8 @@ func (a *App) dropPart(w http.ResponseWriter, r *http.Request, s Share, dir stri
 	if _, err := f.Seek(up.Off, io.SeekStart); err != nil {
 		return errors.New("could not write")
 	}
+	a.storing.Add(1)
+	defer a.storing.Add(-1)
 	body := &idleReader{r: r.Body, rc: http.NewResponseController(w)}
 	a.dropConns.Store(up.ID, body)
 	bp := copyBufs.Get().(*[]byte)
@@ -270,6 +270,7 @@ func (a *App) purgeDropUps() {
 type idleReader struct {
 	r       io.Reader
 	rc      *http.ResponseController
+	turn    int64 // of takeUpload
 	stopped atomic.Bool
 }
 

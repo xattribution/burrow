@@ -43,7 +43,8 @@ type App struct {
 	dev       devState     // pairing codes and device sessions
 	devMux    http.Handler // what a paired device may call, inside the channel
 	upLocks   sync.Map     // upload id -> *sync.Mutex
-	dropConns sync.Map     // drop upload id -> *idleReader of the request sending it
+	dropConns sync.Map     // upload id -> *idleReader of the request sending it
+	storing   atomic.Int64 // requests that store file data right now
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
 	tether    *tether      // reach from anywhere, over tethersys

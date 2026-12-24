@@ -12,6 +12,7 @@ package main
 // libraries for now.
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -173,6 +174,21 @@ func (l *remoteLib) do(fn func(remoteFS) error) error {
 	}
 }
 
+// put makes a new file of src. Another Burrow goes on where an earlier try stopped, and
+// is waited for as long as patience says.
+func (l *remoteLib) put(ctx context.Context, p string, src *upSource, mtime time.Time, patience time.Duration) error {
+	return l.do(func(c remoteFS) error {
+		if b, ok := c.(*burrowFS); ok {
+			return b.send(ctx, p, src, patience)
+		}
+		r, err := src.open(0)
+		if err != nil {
+			return err
+		}
+		return c.Put(p, r, src.mark.Size, mtime)
+	})
+}
+
 func (l *remoteLib) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -187,7 +203,8 @@ var errRemoteDown = errors.New("the connected NAS isn't answering")
 // fileErr: the error is about the file (missing, exists, refused), not the connection.
 func fileErr(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrPermission) ||
-		errors.Is(err, errNotAllowed) || errors.Is(err, errNoWrite) || errors.Is(err, errBadName) || errors.Is(err, errExists)
+		errors.Is(err, errNotAllowed) || errors.Is(err, errNoWrite) || errors.Is(err, errBadName) || errors.Is(err, errExists) ||
+		errors.Is(err, errCopyChanged) || errors.Is(err, context.Canceled)
 }
 
 type remoteSet struct {
@@ -645,9 +662,18 @@ func dialBurrow(c remoteConfig) (remoteFS, error) {
 func (b *burrowFS) full(p string) string { return strings.Trim(path.Join(b.folder, p), "/") }
 
 func (b *burrowFS) call(method, u string, body io.Reader, hdr map[string]string) (*http.Response, error) {
-	req, err := http.NewRequest(method, b.base+u, body)
+	resp, err := b.do(context.Background(), method, u, body, -1, hdr)
+	return resp, burrowErr(err)
+}
+
+// do sends one request. An answer that isn't a success comes as an *errStatus.
+func (b *burrowFS) do(ctx context.Context, method, u string, body io.Reader, n int64, hdr map[string]string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, b.base+u, body)
 	if err != nil {
 		return nil, err
+	}
+	if n >= 0 {
+		req.ContentLength = n
 	}
 	req.Header.Set("Authorization", "Bearer "+b.token)
 	req.Header.Set("X-Burrow", "1")
@@ -664,20 +690,28 @@ func (b *burrowFS) call(method, u string, body io.Reader, hdr map[string]string)
 	defer resp.Body.Close()
 	var e struct{ Error string }
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
-	switch resp.StatusCode {
-	case 401:
-		return nil, errors.New("that Burrow didn't accept the token; make a new one there")
-	case 403:
-		return nil, fmt.Errorf("%w: %s", errNoWrite, e.Error)
-	case 404:
-		return nil, fs.ErrNotExist
-	case 409:
-		return nil, fs.ErrExist
-	}
 	if e.Error == "" {
 		e.Error = resp.Status
 	}
-	return nil, errors.New(e.Error)
+	return nil, &errStatus{resp.StatusCode, e.Error}
+}
+
+func burrowErr(err error) error {
+	var es *errStatus
+	if !errors.As(err, &es) {
+		return err
+	}
+	switch es.Status {
+	case 401:
+		return errors.New("that Burrow didn't accept the token; make a new one there")
+	case 403:
+		return fmt.Errorf("%w: %s", errNoWrite, es.Msg)
+	case 404:
+		return fs.ErrNotExist
+	case 409:
+		return fs.ErrExist
+	}
+	return errors.New(es.Msg)
 }
 
 func (b *burrowFS) json(method, u string, in, out any) error {
@@ -756,29 +790,74 @@ type httpSeeker struct {
 	size int64
 	pos  int64
 	body io.ReadCloser
+	date string // the file's, from the first answer
 }
 
 func (h *httpSeeker) Read(p []byte) (int, error) {
 	if h.pos >= h.size {
 		return 0, io.EOF
 	}
-	if h.body == nil {
-		hdr := map[string]string{}
-		if h.pos > 0 {
-			hdr["Range"] = fmt.Sprintf("bytes=%d-", h.pos)
+	for start, wait := time.Now(), 500*time.Millisecond; ; wait = min(2*wait, 10*time.Second) {
+		var n int
+		err := h.connect()
+		if err == nil {
+			if n, err = h.body.Read(p); n > 0 {
+				h.pos += int64(n)
+				return n, nil // an error with it comes again
+			}
 		}
-		resp, err := h.b.call("GET", "/api/raw?path="+urlQ(h.path), nil, hdr)
-		if err != nil {
+		if err == nil {
+			continue
+		}
+		h.Close()
+		if err != io.EOF && !errors.Is(err, errRemoteDown) && !errors.Is(err, errCut) || time.Since(start) > remotePatience {
 			return 0, err
 		}
-		if h.pos > 0 && resp.StatusCode != http.StatusPartialContent {
-			resp.Body.Close()
-			return 0, errors.New("the other Burrow didn't answer a range request")
-		}
-		h.body = resp.Body
+		time.Sleep(wait) // the line broke: go on from here when it is back
 	}
-	n, err := h.body.Read(p)
-	h.pos += int64(n)
+}
+
+var (
+	remotePatience = 2 * time.Minute // while reading
+	errCut         = errors.New("the connection to the other Burrow broke")
+)
+
+func (h *httpSeeker) connect() error {
+	if h.body != nil {
+		return nil
+	}
+	hdr := map[string]string{}
+	if h.pos > 0 {
+		hdr["Range"] = fmt.Sprintf("bytes=%d-", h.pos)
+	}
+	resp, err := h.b.call("GET", "/api/raw?path="+urlQ(h.path), nil, hdr)
+	if err != nil {
+		return err
+	}
+	date, from := resp.Header.Get("Last-Modified"), fmt.Sprintf("bytes %d-", h.pos)
+	switch {
+	case h.pos > 0 && (resp.StatusCode != http.StatusPartialContent || !strings.HasPrefix(resp.Header.Get("Content-Range"), from)):
+		err = errors.New("the other Burrow didn't answer a range request")
+	case h.date != "" && date != h.date, h.pos == 0 && resp.ContentLength >= 0 && resp.ContentLength != h.size,
+		h.pos > 0 && !strings.HasSuffix(resp.Header.Get("Content-Range"), fmt.Sprintf("/%d", h.size)):
+		err = errCopyChanged
+	}
+	if err != nil {
+		resp.Body.Close()
+		return err
+	}
+	h.body, h.date = cutReader{resp.Body}, date
+	return nil
+}
+
+// cutReader tells a broken line from an answer that says no.
+type cutReader struct{ io.ReadCloser }
+
+func (c cutReader) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		err = fmt.Errorf("%w: %v", errCut, err)
+	}
 	return n, err
 }
 
@@ -793,43 +872,100 @@ func (h *httpSeeker) Seek(off int64, whence int) (int64, error) {
 		return 0, errors.New("negative position")
 	}
 	if off != h.pos && h.body != nil {
-		h.body.Close()
-		h.body = nil
+		h.Close()
 	}
 	h.pos = off
 	return off, nil
 }
 
 func (h *httpSeeker) Close() error {
-	if h.body != nil {
-		return h.body.Close()
+	if h.body == nil {
+		return nil
 	}
-	return nil
+	err := h.body.Close()
+	h.body = nil
+	return err
 }
 
-// Put uploads through the other Burrow's resumable uploads, in one chunk at a
-// time, so it checks the file end to end like any upload.
+// Put uploads through the other Burrow's resumable uploads, which check the file end to
+// end. Within the call it goes on after a broken line if r can go back.
 func (b *burrowFS) Put(p string, r io.Reader, size int64, mtime time.Time) error {
+	src := &upSource{mark: upMark{Size: size, Mtime: mtime.UnixMilli()}, open: func(off int64) (io.Reader, error) {
+		if s, ok := r.(io.Seeker); ok {
+			_, err := s.Seek(off, io.SeekStart)
+			return r, err
+		} else if off > 0 {
+			return nil, errUploadGone
+		}
+		return r, nil
+	}}
+	return b.send(context.Background(), p, src, time.Minute)
+}
+
+func (b *burrowFS) send(ctx context.Context, p string, src *upSource, patience time.Duration) error {
 	dir, name := path.Split(b.full(p))
-	var up struct {
-		ID      string `json:"id"`
-		Skipped bool   `json:"skipped"`
+	to := upTo{Dir: strings.TrimSuffix(dir, "/"), Name: name, Conflict: "fail", ExpectSize: -1, ExpectMtime: -1}
+	w := &burrowWire{b: b, patience: patience, heard: time.Now()}
+	began := src.mark.ID == ""
+	_, err := sendUp(ctx, w, src, to)
+	if errors.Is(err, errUploadGone) && !began {
+		_, err = sendUp(ctx, w, src, to) // cleared away over there
 	}
-	if err := b.json("POST", "/api/uploads", map[string]any{"dir": strings.TrimSuffix(dir, "/"), "name": name, "size": size, "mtime": mtime.UnixMilli(), "conflict": "fail"}, &up); err != nil {
-		return err
+	return burrowErr(err)
+}
+
+type burrowWire struct {
+	b        *burrowFS
+	patience time.Duration
+	heard    time.Time
+}
+
+func (w *burrowWire) ask(ctx context.Context, method, uri string, in, out any) error {
+	var j []byte
+	hdr := map[string]string{}
+	if in != nil {
+		j, _ = json.Marshal(in)
+		hdr["Content-Type"] = "application/json"
 	}
-	var off int64
-	for off < size {
-		n := min(size-off, uploadChunkMax)
-		resp, err := b.call("PUT", fmt.Sprintf("/api/uploads/%s?offset=%d", up.ID, off), io.LimitReader(r, n), map[string]string{"Content-Type": "application/octet-stream"})
-		if err != nil {
-			_ = b.json("DELETE", "/api/uploads/"+up.ID, nil, nil)
+	for try := 0; ; try++ {
+		resp, err := w.b.do(ctx, method, uri, bytes.NewReader(j), int64(len(j)), hdr)
+		if err == nil {
+			w.heard = time.Now()
+			if out != nil {
+				err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
+			}
+			resp.Body.Close()
 			return err
 		}
-		resp.Body.Close()
-		off += n
+		if err = w.again(ctx, err, try); err != nil {
+			return err
+		}
 	}
-	return b.json("POST", "/api/uploads/"+up.ID+"/finish", map[string]any{"conflict": "fail"}, nil)
+}
+
+func (w *burrowWire) put(ctx context.Context, uri string, body io.Reader, n int64) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch := time.AfterFunc(copyStall, cancel)
+	defer watch.Stop()
+	resp, err := w.b.do(ctx, "PUT", uri, &progressReader{r: body, add: func(int) { watch.Reset(copyStall) }}, n, map[string]string{"Content-Type": "application/octet-stream"})
+	if err == nil {
+		w.heard = time.Now()
+		resp.Body.Close()
+	}
+	return err
+}
+
+// again waits after a broken line, or a proxy that says the other Burrow is away.
+func (w *burrowWire) again(ctx context.Context, err error, try int) error {
+	var es *errStatus
+	if errors.As(err, &es) && es.Status != 502 && es.Status != 503 && es.Status != 504 || !errors.As(err, &es) && !errors.Is(err, errRemoteDown) {
+		return err
+	}
+	if time.Since(w.heard) > w.patience || !sleep(ctx, min(500*time.Millisecond<<min(try, 5), 10*time.Second)) {
+		return err
+	}
+	return nil
 }
 
 func (b *burrowFS) Mkdir(p string) error {

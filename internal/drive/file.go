@@ -446,10 +446,12 @@ func (f *File) edit(ctx context.Context, keep, excl bool) error {
 				}
 				it.Size, it.Mtime = 0, time.Now().UnixMilli()
 			}
+			sent := it.Note != nil // then this has to be on the disk before the first change is
+			d.unsent(it)
 			it.State, it.Error, it.Synced = stDraft, "", false
 			it.writers++
 			f.it = it
-			d.save(it, false)
+			d.save(it, sent)
 			return nil
 		}()
 		if err != nil {

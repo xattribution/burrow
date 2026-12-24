@@ -7,6 +7,7 @@ package main
 // at the destination stops the move before it starts.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -163,7 +164,8 @@ type side interface {
 	stat(rel string) (fs.FileInfo, error)
 	list(rel string) ([]fs.FileInfo, error)
 	open(rel string) (io.ReadCloser, error)
-	put(rel string, r io.Reader, size int64, mtime time.Time) error
+	// put makes a new file of src, never over anything. It goes on where src.mark says.
+	put(ctx context.Context, rel string, src *upSource, mtime time.Time) error
 	mkdir(rel string) error
 }
 
@@ -214,39 +216,82 @@ func (s localSide) open(rel string) (io.ReadCloser, error) {
 }
 
 // put writes under a hidden name, flushes it and renames it in, never over anything.
-func (s localSide) put(rel string, r io.Reader, size int64, mtime time.Time) error {
+func (s localSide) put(ctx context.Context, rel string, src *upSource, mtime time.Time) error {
 	dir, name := path.Split(rel)
 	dabs, _, err := s.a.resolve(strings.TrimSuffix(dir, "/"))
 	if err != nil {
 		return err
 	}
-	if err := s.a.checkSpaceAt(dabs, size); err != nil {
+	var f *os.File
+	if src.mark.ID != "" { // begun before a restart
+		if f, err = openPart(dabs, src.mark.ID); err == nil {
+			if fi, serr := f.Stat(); serr != nil || fi.Size() < src.mark.Off || f.Truncate(src.mark.Off) != nil {
+				f.Close()
+				_ = os.Remove(filepath.Join(dabs, partName(src.mark.ID)))
+				f = nil
+			}
+		}
+		if f == nil {
+			src.forget()
+		}
+	}
+	if err := s.a.checkSpaceAt(dabs, src.mark.Size-src.mark.Off); err != nil {
+		if f != nil {
+			f.Close()
+			_ = os.Remove(filepath.Join(dabs, partName(src.mark.ID)))
+		}
 		return err
 	}
-	tmp := filepath.Join(dabs, partName("cp-"+randSlug(12)))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o664)
-	if err != nil {
-		return errors.New("could not write into " + strings.TrimSuffix(dir, "/"))
+	if f == nil {
+		src.mark.ID = "cp-" + randSlug(12)
+		if f, err = os.OpenFile(filepath.Join(dabs, partName(src.mark.ID)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o664); err != nil {
+			return errors.New("could not write into " + strings.TrimSuffix(dir, "/"))
+		}
 	}
-	bp := copyBufs.Get().(*[]byte)
-	n, err := io.CopyBuffer(f, r, *bp)
-	copyBufs.Put(bp)
-	if err == nil && n != size {
-		err = io.ErrUnexpectedEOF
+	tmp := filepath.Join(dabs, partName(src.mark.ID))
+	defer func() {
+		f.Close()
+		if err != nil && !putOff(ctx) {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err = src.arrived(src.mark.Off); err != nil {
+		return err
 	}
-	if err == nil {
-		err = f.Sync()
+	src.save()
+	if _, err = f.Seek(src.mark.Off, io.SeekStart); err != nil {
+		return err
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	synced, at := src.mark.Off, time.Now()
+	for first := true; first || src.mark.Off < src.mark.Size; first = false {
+		var b []byte
+		if b, err = src.next(copyPiece); err == nil {
+			if _, err = f.Write(b); err == nil {
+				err = src.arrived(src.mark.Off + int64(len(b)))
+			}
+		}
+		if diskFull(err) {
+			err = errNoSpace
+		}
+		if last := src.mark.Off == src.mark.Size; err == nil && !last && src.mark.Off-synced < 64<<20 && time.Since(at) < 10*time.Second {
+			continue
+		}
+		// what is written down as arrived is on the disk
+		if serr := f.Sync(); serr == nil {
+			src.save()
+		} else if err == nil {
+			err = serr
+		}
+		if err != nil {
+			return err
+		}
+		synced, at = src.mark.Off, time.Now()
 	}
-	if err == nil {
-		_ = os.Chtimes(tmp, mtime, mtime)
-		err = renameNoReplace(tmp, filepath.Join(dabs, name))
+	if err = f.Close(); err != nil {
+		return err
 	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = os.Chtimes(tmp, mtime, mtime)
+	err = renameNoReplace(tmp, filepath.Join(dabs, name))
 	return err
 }
 
@@ -299,19 +344,12 @@ func (s remoteSide) open(rel string) (rc io.ReadCloser, err error) {
 	return rc, err
 }
 
-func (s remoteSide) put(rel string, r io.Reader, size int64, mtime time.Time) error {
+func (s remoteSide) put(ctx context.Context, rel string, src *upSource, mtime time.Time) error {
 	in, err := s.inner(rel)
 	if err != nil {
 		return err
 	}
-	// no retry here: half the stream may already be gone
-	s.l.mu.Lock()
-	c := s.l.conn
-	s.l.mu.Unlock()
-	if c == nil {
-		return s.l.do(func(c remoteFS) error { return c.Put(in, r, size, mtime) })
-	}
-	return c.Put(in, r, size, mtime)
+	return s.l.put(ctx, in, src, mtime, 30*time.Minute)
 }
 
 func (s remoteSide) mkdir(rel string) error {
@@ -458,12 +496,10 @@ func (a *App) runCopy(u *User, j *job, src, dst side, top fs.FileInfo) {
 			a.jobs.update(j, func(j *job) { j.Skipped++ })
 			return nil
 		}
-		rc, err := src.open(from)
-		if err != nil {
-			return fmt.Errorf("couldn't open %s: %w", from, err)
-		}
-		defer rc.Close()
-		err = dst.put(to, &progressReader{r: rc, add: func(n int) { a.jobs.update(j, func(j *job) { j.Done += int64(n) }) }}, fi.Size(), fi.ModTime())
+		rd := &rereader{open: func(off int64) (io.ReadCloser, error) { return openAt(src, from, off) },
+			add: func(n int) { a.jobs.update(j, func(j *job) { j.Done += int64(n) }) }}
+		defer rd.Close()
+		err := dst.put(context.Background(), to, &upSource{mark: upMark{Size: fi.Size(), Mtime: fi.ModTime().UnixMilli()}, open: rd.from}, fi.ModTime())
 		if err != nil {
 			return fmt.Errorf("couldn't copy %s: %w", path.Base(from), err)
 		}
@@ -510,4 +546,55 @@ func (p *progressReader) Read(b []byte) (int, error) {
 		p.add(n)
 	}
 	return n, err
+}
+
+func openAt(s side, rel string, off int64) (io.ReadCloser, error) {
+	rc, err := s.open(rel)
+	if err != nil || off == 0 {
+		return rc, err
+	}
+	sk, ok := rc.(io.Seeker)
+	if ok {
+		_, err = sk.Seek(off, io.SeekStart)
+	}
+	if !ok || err != nil {
+		rc.Close()
+		return nil, fmt.Errorf("couldn't read %s from the middle", path.Base(rel))
+	}
+	return rc, nil
+}
+
+// rereader opens a file again wherever a copy has to go on, and counts each byte once.
+type rereader struct {
+	open func(off int64) (io.ReadCloser, error)
+	add  func(int)
+	rc   io.ReadCloser
+	at   int64
+}
+
+func (r *rereader) from(off int64) (io.Reader, error) {
+	r.Close()
+	rc, err := r.open(off)
+	if err != nil {
+		return nil, err
+	}
+	r.add(int(off - r.at))
+	r.rc, r.at = rc, off
+	return r, nil
+}
+
+func (r *rereader) Read(b []byte) (int, error) {
+	n, err := r.rc.Read(b)
+	if n > 0 {
+		r.at += int64(n)
+		r.add(n)
+	}
+	return n, err
+}
+
+func (r *rereader) Close() {
+	if r.rc != nil {
+		_ = r.rc.Close()
+		r.rc = nil
+	}
 }

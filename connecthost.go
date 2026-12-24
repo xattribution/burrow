@@ -308,6 +308,7 @@ func (h *hosting) open(ctx context.Context, u *User) (_ *acct, err error) {
 			c.stuck = "The device list on this NAS is damaged, so devices can't be added or removed. To begin a new one, an admin resets your password. Then sign in again on each device."
 		}
 		c.start()
+		c.goOnCopies()
 		return c, nil
 	}
 	for try := 0; ; try++ {
@@ -349,6 +350,7 @@ func (h *hosting) off(u *User, deleted bool) {
 	h.a.dropDeviceSessions("", u.ID)
 	h.srv.Suspend(personID(u))
 	if deleted {
+		_, _ = h.a.st.exec(`DELETE FROM copies WHERE user_id=?`, u.ID)
 		h.forget(personID(u))
 		_, _ = h.a.st.exec(`DELETE FROM settings WHERE k=?`, expelKey(u.ID))
 	}
