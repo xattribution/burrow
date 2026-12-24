@@ -124,6 +124,17 @@ func (js *jobSet) end(id string) bool {
 	return true
 }
 
+// endAll cancels everything under way.
+func (js *jobSet) endAll() {
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	for _, j := range js.m {
+		if j.Ended == 0 {
+			j.cancel()
+		}
+	}
+}
+
 func (js *jobSet) update(j *job, fn func(*job)) {
 	js.mu.Lock()
 	fn(j)

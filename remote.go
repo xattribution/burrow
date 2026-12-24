@@ -928,15 +928,18 @@ func (w *burrowWire) ask(ctx context.Context, method, uri string, in, out any) e
 		hdr["Content-Type"] = "application/json"
 	}
 	for try := 0; ; try++ {
-		resp, err := w.b.do(ctx, method, uri, bytes.NewReader(j), int64(len(j)), hdr)
+		actx, cancel := context.WithTimeout(ctx, askLimit(uri))
+		resp, err := w.b.do(actx, method, uri, bytes.NewReader(j), int64(len(j)), hdr)
 		if err == nil {
 			w.heard = time.Now()
 			if out != nil {
 				err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
 			}
 			resp.Body.Close()
+			cancel()
 			return err
 		}
+		cancel()
 		if err = w.again(ctx, err, try); err != nil {
 			return err
 		}

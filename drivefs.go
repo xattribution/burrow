@@ -310,7 +310,12 @@ type driveWire struct {
 func (w driveWire) ask(ctx context.Context, method, uri string, in, out any) error {
 	pe, err := w.c.peer(w.id)
 	if err == nil {
-		err = pe.json(ctx, method, uri, in, out)
+		actx, cancel := context.WithTimeout(ctx, askLimit(uri))
+		err = pe.json(actx, method, uri, in, out)
+		cancel()
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			err = errPeerOffline
+		}
 	}
 	if err == nil {
 		drive.Progress(ctx)

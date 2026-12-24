@@ -345,12 +345,13 @@ func (h *hosting) off(u *User, deleted bool) {
 	}
 	defer h.lock(u.ID)()
 	if c := h.a.hosted.drop(u.ID); c != nil {
+		c.copies.endAll() // these don't go on when they are back
 		c.retire()
 	}
 	h.a.dropDeviceSessions("", u.ID)
 	h.srv.Suspend(personID(u))
+	_, _ = h.a.st.exec(`DELETE FROM copies WHERE user_id=?`, u.ID)
 	if deleted {
-		_, _ = h.a.st.exec(`DELETE FROM copies WHERE user_id=?`, u.ID)
 		h.forget(personID(u))
 		_, _ = h.a.st.exec(`DELETE FROM settings WHERE k=?`, expelKey(u.ID))
 	}

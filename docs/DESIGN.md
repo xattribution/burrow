@@ -46,6 +46,7 @@ tls.go           TLS 1.3 on every port, certificates, plain-HTTP handling
 verify.go        `burrow verify-public`: checks a deployment from outside
 devchan.go       the phone channel's cryptography: handshakes, sealed segments
 devices.go       pairing, paired devices, the channel endpoints and the tunnel
+sendup.go        sending a file to another Burrow: resume and checksum
 writes.go        new folders, moves, delete to trash, resumable uploads, sync listings
 tether.go        Reach from anywhere: runs burrow-tether, invites phones, the bridged listener
 tether/          burrow-tether (Rust): the tethersys bridge, and `connect` for a computer
@@ -110,7 +111,7 @@ Settings keys: `public_url` (must be https), `lan_url` (the home address phones 
 | `favs(user_id, path, created)` | sidebar pins, per user. Replaced the single-user `favorites` table, which the upgrade copies and drops |
 | `devices(id, user_id, name, platform, model, app_version, key, created, last_seen, last_ip, last_via)` | paired phones. `key` is the 32-byte device key the channel is built on (the database file is mode 0600) |
 | `trash(id, user_id, path, stored, is_dir, size, deleted)` | what was deleted, where it waits (`<mount>/.burrow-trash/<id>/<name>`), kept 30 days |
-| `uploads(id, user_id, dir, name, size, mtime, sha256, conflict, expect_size, expect_mtime, off, state, created, updated)` | resumable uploads in progress. `state` is the SHA-256 state at `off`, so a resumed upload is still checked end to end. Dropped after 7 days untouched |
+| `uploads(id, user_id, dir, name, size, mtime, sha256, conflict, expect_size, expect_mtime, off, state, fwd, done, created, updated)` | resumable uploads in progress. `done` is the answer to finish, for a sender that missed it, and `fwd` how far the file got on a connected Burrow. `state` is the SHA-256 state at `off`, so a resumed upload is still checked end to end. Dropped after 7 days untouched |
 | `file_hashes(path, size, mtime, sha256)` | SHA-256 cache, valid while size and mtime (ms) match |
 
 Migrations are idempotent `ALTER TABLE … ADD COLUMN` statements whose "duplicate column" errors are ignored.
@@ -456,6 +457,7 @@ The QR code carries the home address (`lan_url`, or the address the browser used
 - **Moves** use `renameat2(RENAME_NOREPLACE)` and rewrite grants, favorites, link paths, shared-folder items and cached hashes in one transaction, so permissions and links follow the folder. Moves across mounts are refused.
 - **Trash:** a delete is a rename into `.burrow-trash/<id>/` at the top of the item's mount (found in `/proc/self/mountinfo`) or of its library folder, so it is instant and on the same filesystem. Restore puts it back (as "name (restored 2)" if the name was taken). The daily maintenance pass removes entries after 30 days. Names starting with `.burrow-` are always hidden.
 - **Uploads:** `POST /api/uploads` reserves a hidden partial file next to the target; `PUT /api/uploads/{id}?offset=N` appends one chunk (up to 64 MB) after truncating to the recorded offset, fsyncs it, and saves the SHA-256 state with the offset; `POST …/finish` checks the hash and puts the file in place. Name conflicts: rename (default), overwrite (the old version goes to the trash through a hard link, then an atomic rename), skip or fail. `expect_size`/`expect_mtime` make an overwrite conditional on the version the app last saw. The file's mtime is set to the phone's.
+- **When a line breaks (`writes.go`, `sendup.go`):** of a chunk that is cut off, the bytes that arrived count. The newest request for an upload wins: it ends an older one that hangs, and gets a 409 with the offset if that one still brought something. A sender silent for 60 seconds is cut off. A server that stops writes down what it has first. `finish` can be asked again and gives the same answer for a week. It also takes `name`, `conflict`, `expect_size` and `expect_mtime`, so a conflict doesn't cost sending the file again; `final: true` in the status says so. Every chunk checks that the rest of the file fits. The drive, a connected Burrow and copies between devices all send with `sendUp`: pieces of 4 to 16 MB by the speed of the line, half as large after a 413.
 - **Index:** every write rescans the folders it touched right away (`Indexer.Refresh`), so browsing, search and the change log reflect it.
 
 ### Sync

@@ -292,8 +292,11 @@ func (s *peerSide) ask(ctx context.Context, method, uri string, in, out any) (ag
 	for try := 0; ; try++ {
 		pe, err := s.c.peer(s.id)
 		if err == nil {
-			// putting a file in place can take a while, on a NAS that is connected there
-			actx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			limit := 3 * time.Minute
+			if strings.HasPrefix(uri, "/api/uploads") {
+				limit = askLimit(uri)
+			}
+			actx, cancel := context.WithTimeout(ctx, limit)
 			err = pe.json(actx, method, uri, in, out)
 			cancel()
 		}

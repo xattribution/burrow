@@ -160,6 +160,16 @@ type upWire interface {
 	again(ctx context.Context, err error, try int) error
 }
 
+// askLimit is how long an answer may take. One that is lost, on a line that went silent, is
+// asked for again. Only putting a file in place can take a while, on a NAS that is
+// connected over there.
+func askLimit(uri string) time.Duration {
+	if strings.HasSuffix(uri, "/finish") {
+		return 3 * time.Minute
+	}
+	return copyStall / 2
+}
+
 type upTo struct {
 	Dir, Name, Conflict     string
 	ExpectSize, ExpectMtime int64 // -1 without one
@@ -228,7 +238,7 @@ func sendUp(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone,
 	src.mark.Req = where
 	src.save()
 
-	size, piece := src.mark.Size, int64(pieceFirst)
+	size, piece, most := src.mark.Size, int64(pieceFirst), int64(pieceMax)
 	for try := 0; src.mark.Off < size; {
 		off := src.mark.Off
 		b, err := src.next(piece)
@@ -246,7 +256,7 @@ func sendUp(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone,
 			// as large as goes in a few seconds: fewer waits on a fast line, little to lose on a slow one
 			switch took := time.Since(began); {
 			case took < 2*time.Second && int64(len(b)) == piece:
-				piece = min(piece*2, pieceMax)
+				piece = min(piece*2, most)
 			case took > 15*time.Second:
 				piece = max(piece/2, pieceMin)
 			}
@@ -258,6 +268,7 @@ func sendUp(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone,
 			return done, errUploadGone
 		case answered(err, http.StatusRequestEntityTooLarge) && piece > pieceMin:
 			piece = max(min(piece, int64(len(b)))/2, pieceMin)
+			most = piece
 			continue
 		case answered(err, http.StatusConflict):
 			if try >= 8 {

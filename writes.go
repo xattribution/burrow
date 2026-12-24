@@ -995,9 +995,8 @@ func (a *App) apiUploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := min(up.Size-off, uploadChunkMax)
-	const tooLong = "chunk goes past the end of the file, or is over 64 MB"
 	if r.ContentLength > limit {
-		httpErr(w, 400, tooLong)
+		httpErr(w, 400, "chunk goes past the end of the file, or is over 64 MB")
 		return
 	}
 	dabs, err := a.partDir(u, up.Dir)
@@ -1043,7 +1042,7 @@ func (a *App) apiUploadChunk(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		_ = body.rc.SetReadDeadline(time.Time{})
 		if n > limit {
-			httpErr(w, 400, tooLong)
+			httpErr(w, 400, "chunk goes past the end of the file, or is over 64 MB")
 			return
 		}
 	}
