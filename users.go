@@ -148,6 +148,10 @@ type User struct {
 	pending  string
 	recovery []string
 	lim      *tokenLimit // set when the request came through a scoped API token
+
+	// only for the list of users, and only when hosting
+	Ways    []string `json:"ways,omitempty"`    // what they can sign in with: password, google, apple
+	Invited bool     `json:"invited,omitempty"` // hasn't chosen their Google or Apple account yet
 }
 
 type perm int
@@ -223,7 +227,7 @@ var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("burrow-timing-equalizer")
 
 func (a *App) checkPassword(name, pass string) (*User, bool) {
 	u, err := a.userByName(name)
-	if err != nil || u.Disabled {
+	if err != nil || u.Disabled || u.pwHash == "" {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pass))
 		return nil, false
 	}
@@ -253,9 +257,9 @@ func (a *App) setPassword(id int64, pass string) error {
 }
 
 func (a *App) createUser(name, pass string, admin bool) (*User, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 64 || strings.ContainsAny(name, "/\\:@ \t\r\n") {
-		return nil, errors.New("username: 1-64 characters, no spaces, slashes, colons or @")
+	name, err := cleanUsername(name)
+	if err != nil {
+		return nil, err
 	}
 	if err := checkNewPassword(pass); err != nil {
 		return nil, err
@@ -264,7 +268,20 @@ func (a *App) createUser(name, pass string, admin bool) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := a.st.exec(`INSERT INTO users(username,pw_hash,admin,created) VALUES(?,?,?,?)`, name, string(h), admin, now())
+	return a.insertUser(name, string(h), admin)
+}
+
+func cleanUsername(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 || strings.ContainsAny(name, "/\\:@ \t\r\n") {
+		return "", errors.New("username: 1-64 characters, no spaces, slashes, colons or @")
+	}
+	return name, nil
+}
+
+// insertUser: an empty hash is a user no password signs in, not under an older version either.
+func (a *App) insertUser(name, hash string, admin bool) (*User, error) {
+	res, err := a.st.exec(`INSERT INTO users(username,pw_hash,admin,created) VALUES(?,?,?,?)`, name, hash, admin, now())
 	if err != nil {
 		return nil, errors.New("that username is taken")
 	}
@@ -452,6 +469,10 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 	out := []*User{}
 	for _, id := range ids {
 		if u, err := a.loadUser(id); err == nil {
+			if a.with != nil {
+				u.Ways = a.waysIn(u, "")
+				u.Invited = u.pwHash == "" && len(a.linksOf(u)) == 0
+			}
 			out = append(out, u)
 		}
 	}
@@ -463,6 +484,7 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		Username, Password string
 		Admin              bool
 		Grants             []Grant
+		Invite             bool // no password: they sign in with Google or Apple
 	}
 	if err := readJSON(r, &in); err != nil {
 		httpErr(w, 400, "bad request")
@@ -473,10 +495,22 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err.Error())
 		return
 	}
+	if in.Invite && len(a.with.on()) == 0 {
+		httpErr(w, 400, noProvider)
+		return
+	}
 	if !a.sure(w, r) {
 		return
 	}
-	u, err := a.createUser(in.Username, in.Password, in.Admin)
+	var u *User
+	if in.Invite {
+		var name string
+		if name, err = cleanUsername(in.Username); err == nil {
+			u, err = a.insertUser(name, "", in.Admin)
+		}
+	} else {
+		u, err = a.createUser(in.Username, in.Password, in.Admin)
+	}
 	if err != nil {
 		httpErr(w, 400, err.Error())
 		return
@@ -487,6 +521,18 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	a.host.follow(r.Context(), u.ID)
 	u, _ = a.loadUser(u.ID)
+	if in.Invite {
+		inv, err := a.invite(u.ID)
+		if err != nil {
+			httpErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, struct {
+			*User
+			Invitation *invitation `json:"invitation"`
+		}{u, inv})
+		return
+	}
 	writeJSON(w, u)
 }
 
@@ -532,8 +578,8 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	losingAdmin := u.Admin && !u.Disabled && ((in.Admin != nil && !*in.Admin) || (in.Disabled != nil && *in.Disabled))
-	if losingAdmin && a.adminCount() <= 1 {
+	losingAdmin := (in.Admin != nil && !*in.Admin) || (in.Disabled != nil && *in.Disabled)
+	if losingAdmin && a.lastAdmin(u) {
 		httpErr(w, 400, "keep at least one active admin")
 		return
 	}
@@ -551,6 +597,7 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.dropSessions(id)
+		a.dropLinks(id)
 		_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
 		a.revokeDevices(id)
 		a.markExpel(id)
@@ -585,6 +632,7 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiDeleteUser(w http.ResponseWriter, r *http.Request) {
 	// after deleteUser has let go of the database, which ending the account needs too
 	if u := a.deleteUser(w, r); u != nil {
+		a.dropLinks(u.ID)
 		a.host.off(u, true)
 		writeJSON(w, map[string]bool{"ok": true})
 	}
@@ -604,7 +652,7 @@ func (a *App) deleteUser(w http.ResponseWriter, r *http.Request) *User {
 		httpErr(w, 400, "you can't delete yourself")
 		return nil
 	}
-	if u.Admin && !u.Disabled && a.adminCount() <= 1 {
+	if a.lastAdmin(u) {
 		httpErr(w, 400, "keep at least one active admin")
 		return nil
 	}

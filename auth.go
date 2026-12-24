@@ -200,9 +200,14 @@ func (a *App) newSession(w http.ResponseWriter, r *http.Request, uid int64) {
 }
 
 func (a *App) newSessionMode(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite) {
+	a.newSessionFrom(w, r, uid, mode, now())
+}
+
+// newSessionFrom takes when the person last proved who they are, which passwordAgain asks.
+func (a *App) newSessionFrom(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite, created int64) {
 	tok := randToken(32)
 	exp := time.Now().Add(sessionTTL)
-	_, _ = a.st.exec(`INSERT INTO sessions(id,created,expires,ip,ua,user_id) VALUES(?,?,?,?,?,?)`, sha(tok), now(), exp.Unix(), a.clientIP(r), trunc(r.UserAgent(), 200), uid)
+	_, _ = a.st.exec(`INSERT INTO sessions(id,created,expires,ip,ua,user_id) VALUES(?,?,?,?,?,?)`, sha(tok), created, exp.Unix(), a.clientIP(r), trunc(r.UserAgent(), 200), uid)
 	_, _ = a.st.exec(`DELETE FROM sessions WHERE expires < ?`, now())
 	http.SetCookie(w, &http.Cookie{Name: loginCookie(r), Value: tok, Path: "/", Expires: exp, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: mode})
 }
@@ -358,31 +363,51 @@ func (a *App) passwordAgain(w http.ResponseWriter, r *http.Request, pass string)
 	if now()-created <= int64(freshSession/time.Second) {
 		return true
 	}
+	// Someone without a password shows the authenticator's code, or signs in again with Google
+	// or Apple.
+	need, ask, wrong := "", "Enter your password to go on. You signed in a while ago.", "That password is wrong."
+	if u.pwHash == "" && a.with != nil {
+		if u.TwoFA {
+			need, ask, wrong = "code", "Enter the code from your authenticator app to go on. You signed in a while ago.", "That code is wrong or was already used."
+		} else if ways := a.waysIn(u, ""); len(ways) > 0 {
+			need, pass = ways[0], ""
+			ask = "Sign in with " + providerName[need] + " again to go on. You signed in a while ago."
+		}
+	}
 	refuse := func(msg string) bool {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusForbidden)
-		_ = jsonEncode(w, map[string]string{"error": msg, "code": "password"})
+		out := map[string]string{"error": msg, "code": "password"}
+		if need != "" {
+			out["need"] = need
+		}
+		_ = jsonEncode(w, out)
 		return false
 	}
 	if pass == "" {
-		return refuse("Enter your password to go on. You signed in a while ago.")
+		return refuse(ask)
 	}
 	key := "pw:" + strconv.FormatInt(u.ID, 10) // the same tries as for changing the password
 	if !a.limiter.take(key, 8, 15*time.Minute) {
 		httpErr(w, 429, "Too many attempts. Wait 15 minutes.")
 		return false
 	}
-	done := a.hashTurn(r, u.Name)
-	if done == nil {
-		a.limiter.refund(key)
-		httpErr(w, 503, sentence(errors.New(errBusy)))
-		return false
+	ok := false
+	if need == "code" {
+		ok = a.checkSecondFactor(u, pass)
+	} else {
+		done := a.hashTurn(r, u.Name)
+		if done == nil {
+			a.limiter.refund(key)
+			httpErr(w, 503, sentence(errors.New(errBusy)))
+			return false
+		}
+		_, ok = a.checkPassword(u.Name, pass)
+		done()
 	}
-	_, ok := a.checkPassword(u.Name, pass)
-	done()
 	if !ok {
-		return refuse("That password is wrong.")
+		return refuse(wrong)
 	}
 	a.limiter.refund(key)
 	_, _ = a.st.exec(`UPDATE sessions SET created=? WHERE id=?`, now(), sha(c.Value)) // the next one doesn't ask
