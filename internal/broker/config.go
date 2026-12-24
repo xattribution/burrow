@@ -29,6 +29,7 @@ type Config struct {
 	Hosts       []string // more Host values to accept in signed requests, besides URL's
 	LinksDomain string   // share hostnames are <random>.<LinksDomain>; "" turns them off
 	DBPath      string
+	Relays      []string // iroh relays that help devices find a direct path; none: same network or /r/
 	Version     string
 
 	Providers []Provider

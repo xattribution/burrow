@@ -13,7 +13,7 @@
 <div class="box prose">
 <ul>
 <li><strong>Your email address</strong>, and the ID that Google or Apple uses for you, to know which account is yours.</li>
-<li><strong>Your list of devices</strong>: what kind each one is, its public keys, its internet address, and when it was last online. Your devices use this to find each other.</li>
+<li><strong>Your list of devices</strong>: what kind each one is, its public keys, and when it was last online. While a device is connected the server knows its internet address, as any server does. It isn't kept, except for up to an hour with a new device's request to join, so you can see where it came from.</li>
 <li><strong>Device names and home addresses</strong>, sealed with a key that only your devices have.</li>
 <li><strong>How much data passed through our server</strong> this month, as a total.</li>
 {{if not .SelfHosted}}<li><strong>Your plan</strong> and your customer number at Stripe, which handles the payment. We never receive your card number.</li>{{end}}

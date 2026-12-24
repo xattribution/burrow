@@ -92,6 +92,13 @@ func load(env func(string) string) (*settings, error) {
 	s.Version = version
 	s.URL = strings.TrimRight(get("URL"), "/")
 	s.LinksDomain = get("LINKS_DOMAIN")
+	for _, r := range strings.FieldsFunc(get("RELAYS"), func(c rune) bool { return c == ',' || c == ' ' }) {
+		if u, err := url.Parse(r); err != nil || u.Scheme != "https" || u.Host == "" {
+			bad = append(bad, "BURROW_CONNECT_RELAYS must be https addresses, separated by commas")
+			break
+		}
+		s.Relays = append(s.Relays, r)
+	}
 	switch v := get("DEV"); v {
 	case "", "0":
 	case "1":

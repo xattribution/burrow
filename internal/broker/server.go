@@ -643,7 +643,7 @@ func (s *Server) touch(id string) {
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, map[string]any{
 		"name": s.cfg.Site.Name, "version": s.cfg.Version, "links_domain": s.cfg.LinksDomain,
-		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil,
+		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...),
 	})
 	return nil
 }
