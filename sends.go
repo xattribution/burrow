@@ -231,6 +231,7 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request, d *sendDest, ac
 		"piece":  {http.MethodPut, a.sendPiece},
 		"bundle": {http.MethodPost, a.sendBundle},
 		"check":  {http.MethodPost, a.sendCheck},
+		"cancel": {http.MethodPost, a.sendCancel},
 		"probe":  {http.MethodPost, a.sendProbe},
 	}[action]
 	if !ok {
@@ -1037,6 +1038,33 @@ func (a *App) sendCheck(w http.ResponseWriter, r *http.Request, d *sendDest) err
 	}
 	_, _ = a.st.exec(`UPDATE sends SET note=?, updated=? WHERE id=?`, string(b), now(), in.Send)
 	writeJSON(w, t)
+	return nil
+}
+
+// sendCancel lets go of what is unfinished. What arrived stays.
+func (a *App) sendCancel(w http.ResponseWriter, r *http.Request, d *sendDest) error {
+	var in struct {
+		Send string `json:"send"`
+	}
+	if readJSON(r, &in) != nil {
+		return errSendBody
+	}
+	rows, err := a.st.db.Query(`SELECT id FROM send_files WHERE send=? AND scope=? AND done=0 AND got>0`, in.Send, d.scope)
+	if err != nil {
+		return errSendWrite
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		_ = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		a.dropSendFile(d, id)
+	}
+	_, _ = a.st.exec(`UPDATE sends SET done=1 WHERE id=? AND scope=?`, in.Send, d.scope) // it holds no room any more
+	writeJSON(w, map[string]bool{"ok": true})
 	return nil
 }
 

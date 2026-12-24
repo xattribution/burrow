@@ -85,7 +85,7 @@ async function test(name, { link = {}, size = [1100, 900], ...opt } = {}, fn) {
     assert.deepEqual(errors, []);
     console.log('ok   ' + name);
   } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e.stack || e).split('\n').slice(0, 9).join('\n     ')); }
-  await cx?.close(); await b.stop('SIGKILL');
+  await cx?.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await cx?.close(); await b.stop('SIGKILL');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -271,6 +271,38 @@ await test('Choose folder: with its empty folders, and pause and resume', {}, as
   await btn('Send').click(); await btn('Pause').click(); await btn('Resume').waitFor();
   await btn('Resume').click(); await sentAll(p);
   assert.deepEqual(Object.keys(tree(t.in)).sort(), ['Picked/', 'Picked/empty/', 'Picked/in/', 'Picked/in/a.bin']);
+});
+
+// ---- the web UI, signed in ----
+const signIn = async (b, cx) => {
+  await cx.addCookies(b.cookie.split('; ').map(c => { const i = c.indexOf('='); return { name: c.slice(0, i), value: c.slice(i + 1), url: b.url }; }));
+  const p = await cx.newPage(); p.setDefaultTimeout(20000); return p;
+};
+await test('web UI: a dropped folder, twice, and one that can\u2019t be read', {}, async ({ put, src, b, cx }) => {
+  put('F/sub/a.txt', 'a'); put('F/big.bin', rnd(20 * M)); put('F/gone.bin', rnd(2 * M)); fs.mkdirSync(src + '/F/empty');
+  const p = await signIn(b, cx), dir = path.join(b.dir, 'data', 'DOCS'), tray = p.locator('.tray');
+  await p.goto(b.url + '/?path=DOCS'); await p.getByText('This folder is empty.').waitFor();
+  await cx.route(/api\/send\/list/, async r => { fs.rmSync(src + '/F/gone.bin', { force: true }); await r.continue(); });
+  await drop(p, '#content', [src + '/F']);
+  await tray.getByRole('button', { name: 'Retry' }).waitFor();
+  assert.match(await tray.innerText(), /F\/gone.bin: can.t be read/);
+  assert.deepEqual(tree(dir), tree(src));
+  await p.locator('.files .label', { hasText: 'F' }).waitFor(); // the list shows it without a reload
+  await p.reload(); await p.locator('.files').waitFor();
+  await drop(p, '#content', [src + '/F']);
+  await tray.getByText('Already there').waitFor();
+  assert.deepEqual(tree(dir), tree(src));
+});
+await test('web UI: Add files in a shared folder, and what is arriving through a link', { link: { mode: 'collection', label: 'Box', allow_upload: true } }, async ({ put, src, b, s, cx }) => {
+  put('one.bin', rnd(20 * M)); put('two.txt', 'two');
+  const p = await signIn(b, cx), into = path.join(b.dir, 'drop', s.path);
+  await p.goto(`${b.url}/?view=shares&share=${s.id}`);
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'Upload files' }).click()]);
+  await fc.setFiles([src + '/one.bin', src + '/two.txt']);
+  await p.locator('.tray').getByText('Done').waitFor();
+  await p.locator('.panel').getByText('two.txt').first().waitFor();
+  assert.deepEqual(tree(into), tree(src));
+  await p.getByText('Complete: 2 files').waitFor();
 });
 
 await browser?.close();

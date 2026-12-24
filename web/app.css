@@ -141,6 +141,13 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 .tray ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .tray li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; font-size: 13px; }
 .tray li .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray li .note { color: var(--ink-2); grid-column: 1; }
+.tray li .btn { justify-self: end; }
+.up-bad { grid-column: 1 / -1; color: var(--bad); max-block-size: 140px; overflow: auto; overflow-wrap: anywhere; }
+.tray .up-bad li { display: block; }
+.sends { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-size: 13px; }
+.sends li { display: grid; gap: 4px; }
+.sends progress { inline-size: 100%; block-size: 6px; accent-color: var(--accent); }
 .tray progress { grid-column: 1 / -1; inline-size: 100%; block-size: 6px; accent-color: var(--accent); }
 
 [hidden] { display: none !important; } /* .field and .checks set a display of their own */

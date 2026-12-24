@@ -187,6 +187,7 @@ function folder(head, body, d, path, first) {
         data.entries.length > 0 && segmented('Layout', [['list', 'List', 'list'], ['grid', 'Grid', 'grid']], prefs.grid ? 'grid' : 'list', v => { prefs.grid = v === 'grid'; store('grid', prefs.grid); redraw(); }),
         data.entries.length > 0 && matchMedia('(pointer: coarse)').matches && iconBtn('check', 'Select', () => { list.picking = true; list.changed(); }, { 'data-k': 'pick' }),
         w && btn('New folder', () => newFolder(dev, path), { ic: 'newfolder', 'data-k': 'new', cls: 'shrink' }),
+        w && btn('Upload folder', () => chooseFiles(dev, path, true), { ic: 'folder', 'data-k': 'upf', cls: 'shrink' }),
         w && btn('Upload', () => chooseFiles(dev, path), { ic: 'upload', cls: 'primary', 'data-k': 'up' }));
     }
     if (focus) (bar.querySelector(`[data-k="${focus}"]`) || bar.querySelector('button'))?.focus({ preventScroll: true });

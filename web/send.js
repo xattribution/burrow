@@ -118,12 +118,20 @@ export class Sha256 {
 class Gone extends Error {}
 class Paused extends Error {}
 class Old extends Error {}
+const PIECE = 4 * MB; // for devices that take one file at a time
+
+// Unfinished uploads to such a device are remembered here, by what the file is; the
+// device forgets them after a week, and so does this.
+const LIST = 'burrow.uploads';
+const kept = () => { try { return (JSON.parse(localStorage.getItem(LIST)) || []).filter(m => Date.now() - m.at < 6.5 * 864e5); } catch { return []; } };
 
 export class Send {
   // url(action, query) makes an address; changed() is called whenever there is something
-  // to draw; who marks this browser, so a file that changed replaces what it had begun
-  constructor({ url, headers = {}, who = '', changed = () => {}, old = () => '' }) {
-    Object.assign(this, { url, headers, who, changed, old });
+  // to draw; who marks this browser, so a file that changed replaces what it had begun.
+  // single({ dev, dir, url }) is where a device takes files one at a time (uploads in
+  // writes.go), for those that don't know more yet, and for folders on a connected NAS.
+  constructor({ url, headers = {}, who = '', changed = () => {}, old = () => '', single = null }) {
+    Object.assign(this, { url, headers, who, changed, old, single });
     this.items = []; this.dirs = []; this.lost = [];
     this.state = 'idle'; // idle | listing | sending | paused | done | failed
     this.id = '';
@@ -184,8 +192,9 @@ export class Send {
       let t;
       const alive = ms => { clearTimeout(t); t = setTimeout(() => x.abort(), ms); };
       this.live.add(x);
-      x.open(method, this.url(action, q));
+      x.open(method, action[0] === '/' ? this.single.url(action, q) : this.url(action, q));
       x.setRequestHeader('Accept', 'application/json');
+      if (typeof body === 'string') x.setRequestHeader('Content-Type', 'application/json');
       for (const [k, v] of Object.entries(this.headers)) x.setRequestHeader(k, v);
       x.upload.onprogress = e => { alive(STALL); moved?.(e.loaded); };
       x.upload.onload = () => alive(ANSWER);
@@ -211,16 +220,16 @@ export class Send {
       if ((status === 200 && d) || (d && (status === 409 || status === 422 || status === 400 || status === 403))) {
         if (status !== 400 || d.error !== 'upload interrupted') { this.trouble = null; return { status, d }; }
       }
-      if (action === 'list' && (status === 501 || (status === 404 && !d && this.headers['X-Burrow']))) throw new Old(); // knows only single uploads
+      if (action === 'list' && (status === 501 || (status === 404 && this.headers['X-Burrow']))) throw new Old(); // knows only single uploads
       if (status === 404 && d && action === 'list') return { status, d };
-      if (status === 404 && d) { this.trouble = null; throw new Gone(); }
+      if ((status === 404 && d) || (status === 410 && this.headers['X-Burrow'])) { this.trouble = null; throw new Gone(); }
       if (status === 413 && !d && body && this.most > MB / 2) { this.most = Math.max(MB / 2, Math.min(this.most, body.size ?? body.byteLength) / 2); this.piece = Math.min(this.piece, this.most); return { status: 413 }; }
       const [text, ms] = status === 507 ? ['The receiver\u2019s disk is full. Sending goes on when there is room.', 20000]
-        : status === 401 ? ['The password is needed again.', 60000]
+        : status === 401 ? [this.headers['X-Burrow'] ? 'You were signed out. Sign in again, and sending goes on.' : 'The password is needed again.', this.headers['X-Burrow'] ? 10000 : 60000]
           : status === 404 || status === 410 ? ['This link was turned off or has ended. Sending goes on when it works again.', 60000]
             : ['The connection was lost. Trying again.', Math.min(500 * 2 ** tries, 15000)];
       tries++; this.retries++;
-      this.problem = status === 507 ? 'the receiver\u2019s disk is full' : status === 401 ? 'the password was needed again' : status === 404 || status === 410 ? 'the link was turned off' : status ? `the server answered with error ${status}` : 'the connection was lost';
+      this.problem = status === 507 ? 'the receiver\u2019s disk is full' : status === 401 ? 'signing in was needed again' : status === 404 || status === 410 ? 'the link was turned off' : status ? `the server answered with error ${status}` : 'the connection was lost';
       this.trouble = { text, auth: status === 401 };
       if (!status || status >= 500) this.piece = Math.max(MB / 4, this.piece / 2);
       this.changed();
@@ -245,7 +254,8 @@ export class Send {
     const beat = setInterval(() => this.report(), 15000);
     try {
       for (let round = 0; ; round++) {
-        await this.list();
+        try { if (!this.alone) await this.list(); } catch (e) { if (!(e instanceof Old) || !this.single) throw e; this.alone = true; }
+        if (this.alone) { this.state = 'sending'; await this.oneByOne(); break; }
         if (this.state !== 'paused') this.state = 'sending';
         await this.work();
         this.mark();
@@ -260,8 +270,7 @@ export class Send {
       this.fail = '';
     } catch (e) {
       this.live.forEach(x => x.abort());
-      if (e instanceof Old) { this.state = 'idle'; throw e; }
-      if (!(e instanceof Paused)) { this.state = 'failed'; this.fail = e.message; }
+      if (!(e instanceof Paused)) { this.state = 'failed'; this.fail = e instanceof Old ? 'This folder can\u2019t take files any more.' : e.message; }
     } finally {
       clearInterval(tick); clearInterval(beat);
       this.items.forEach(i => { i.fly = 0; });
@@ -272,7 +281,7 @@ export class Send {
 
   // tells the receiver how it goes; it has no other way to know
   note(ended) { return JSON.stringify({ send: this.id, rate: Math.round(this.rate), retries: this.retries, waited: Math.round(this.waited), problem: this.problem, skipped: this.failed.length, ended }); }
-  report() { if (this.state === 'sending') this.request('POST', 'check', {}, this.note(false)); }
+  report() { if (this.state === 'sending' && !this.alone) this.request('POST', 'check', {}, this.note(false)); }
   async check() {
     try { return (await this.ask('POST', 'check', {}, this.note(true))).d; } catch (e) { if (e instanceof Gone) { this.id = ''; return {}; } throw e; }
   }
@@ -449,6 +458,86 @@ export class Send {
   fresh(i, file) {
     i.file = file; i.got = 0; i.fly = 0; i.blocks = null; i.changed = true;
     if ((i.fresher = (i.fresher || 0) + 1) > 5) this.drop(i, 'keeps changing while it is being sent'); else i.state = 'new';
+  }
+
+  // ---- one file at a time, for devices that know only that ----
+
+  async oneByOne() {
+    this.block = PIECE;
+    const all = new Set(this.dirs);
+    for (const i of this.items) for (let d = i.path; (d = d.slice(0, Math.max(0, d.lastIndexOf('/'))));) all.add(d);
+    for (const d of [...all].sort()) {
+      const { status, d: a } = await this.ask('POST', '/fs/mkdir', undefined, JSON.stringify({ path: this.single.dir + '/' + d, parents: true }));
+      if (status !== 200 && !this.lost.some(l => l.path === d)) this.lost.push({ path: d, error: a.error });
+    }
+    const todo = this.items.filter(i => i.state === 'new' || i.state === 'listed');
+    let stop = null;
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      while (todo.length && !stop) await this.one(todo.shift()).catch(e => { stop ||= e; this.live.forEach(x => x.abort()); this.hurry(); });
+    }));
+    if (stop) throw stop;
+    if (this.items.some(i => i.state === 'new')) await this.oneByOne();
+  }
+  own(i) { return m => m.dev === this.single.dev && m.dir + '/' + m.name === this.single.dir + '/' + i.path && m.size === i.file.size && m.mtime === i.file.lastModified; }
+  keep(i, id) {
+    const p = this.single.dir + '/' + i.path, cut = p.lastIndexOf('/'), rest = kept().filter(m => !this.own(i)(m));
+    if (id) rest.push({ id, dev: this.single.dev, dir: p.slice(0, cut), name: p.slice(cut + 1), size: i.file.size, mtime: i.file.lastModified, at: Date.now() });
+    try { localStorage.setItem(LIST, JSON.stringify(rest.slice(-200))); } catch { /* storage can be off */ }
+  }
+  async one(i) {
+    const cut = i.path.lastIndexOf('/'), dir = this.single.dir + (cut < 0 ? '' : '/' + i.path.slice(0, cut)), name = i.path.slice(cut + 1), size = i.file.size;
+    i.state = 'listed';
+    let id = kept().find(this.own(i))?.id, at = 0, sum = null, bad = 0;
+    const restart = () => { this.keep(i, null); id = null; at = 0; };
+    while (i.state === 'listed') {
+      try {
+        if (id && !sum) { const { d } = await this.ask('GET', '/uploads/' + id); at = d.offset; }
+        if (!id) {
+          const start = conflict => this.ask('POST', '/uploads', undefined, JSON.stringify({ dir, name, size, mtime: i.file.lastModified, conflict }));
+          let { status, d } = await start('skip');
+          if (d.skipped && d.size === size && Math.abs(d.mtime - i.file.lastModified) < 2000) { i.skipped = true; this.landed(i); return; }
+          if (d.skipped) ({ status, d } = await start('rename'));
+          if (status !== 200) { this.drop(i, d.error || 'was refused'); return; }
+          id = d.id; at = 0; this.keep(i, id);
+        }
+        // the checksum runs over the whole file, so what was sent before is read again
+        if (!sum || sum.n > at) sum = new Sha256();
+        while (sum.n < at) { const b = await this.read(i, sum.n, Math.min(PIECE, at - sum.n)); if (!b) return; sum.add(new Uint8Array(b)); }
+        i.got = at;
+        if (at < size) {
+          const n = Math.min(PIECE, this.most, size - at), buf = await this.read(i, at, n);
+          if (!buf) return;
+          const moved = x => { i.fly = Math.min(x, n); this.changed(); };
+          let { status, d } = await this.ask('PUT', '/uploads/' + id, { offset: at }, new Blob([buf]), { moved, resync: true });
+          i.fly = 0;
+          if (status === 0) { ({ status, d } = await this.ask('GET', '/uploads/' + id)); }
+          if (status === 413) continue;
+          if (d.offset == null) { this.drop(i, d.error || 'was refused'); return; }
+          at = i.got = d.offset;
+          if (at === sum.n + n) sum.add(new Uint8Array(buf));
+          continue;
+        }
+        if (i.again) { const x = await i.again().catch(() => null); if (x && !same(x, i.file)) { restart(); this.fresh(i, x); return; } }
+        const hash = sum.hex();
+        const { status, d } = await this.ask('POST', `/uploads/${id}/finish`, undefined, JSON.stringify({ sha256: hash, conflict: 'rename' }));
+        if (status === 200) { this.keep(i, null); this.landed(i, d.name && d.name !== name ? d.name : ''); return; }
+        if (status === 409 && d.offset != null) { sum = null; continue; }
+        if (status !== 422 || ++bad > 2) { this.keep(i, null); this.drop(i, status === 422 ? 'keeps arriving damaged' : d.error || 'was refused'); return; }
+        restart(); sum = null;
+      } catch (e) {
+        if (!(e instanceof Gone)) throw e;
+        if (++bad > 3) { this.drop(i, 'could not be sent'); return; }
+        restart(); sum = null; // the device let go of it
+      }
+    }
+  }
+
+  // lets go of what is unfinished, here and there
+  async cancel() {
+    this.pause();
+    await this.over;
+    if (this.id) await this.request('POST', 'cancel', undefined, JSON.stringify({ send: this.id }));
+    if (this.alone) for (const i of this.items) { const m = kept().find(this.own(i)); if (m) { this.keep(i, null); await this.request('DELETE', '/uploads/' + m.id); } }
   }
 
   mark() { const t = performance.now(); this.marks.push({ t, n: this.sent }); while (this.marks.length > 2 && t - this.marks[0].t > 30000) this.marks.shift(); }

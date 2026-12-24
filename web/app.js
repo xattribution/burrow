@@ -703,17 +703,7 @@ async function viewShares(s, seq) {
 
 async function collectionEditor(x, changed) {
   const v = await api(`/api/shares/${x.id}/items`);
-  const fileIn = h('input', { type: 'file', multiple: true, hidden: true });
-  const status = h('span', { class: 'muted' });
-  fileIn.addEventListener('change', async () => {
-    if (!fileIn.files.length) return;
-    const fd = new FormData();
-    for (const f of fileIn.files) fd.append('files', f, f.name);
-    status.textContent = `Uploading ${fileIn.files.length} file${fileIn.files.length === 1 ? '' : 's'}…`;
-    const r = await fetch(`/api/shares/${x.id}/upload`, { method: 'POST', headers: { 'X-Burrow': '1' }, body: fd });
-    status.textContent = r.ok ? '' : 'Upload failed';
-    changed();
-  });
+  const take = read => upload(read, { share: x.id }).then(changed), fileIn = fileInput(take), folderIn = fileInput(take, true);
   const row = (e, actions, missing) => h('tr', {},
     h('td', { class: 'name' }, h('span', {}, kindIcon(e), h('span', { class: 'label' }, e.name)), e.path !== e.name ? h('span', { class: 'where' }, missing ? 'Missing or no longer shared: ' + e.path : parentOf(e.path)) : null),
     h('td', { class: 'r num muted' }, e.dir ? '' : fmtSize(e.size)),
@@ -727,7 +717,7 @@ async function collectionEditor(x, changed) {
   return h('div', {},
     h('h3', {}, 'Contents'),
     items.length || ups.length ? h('table', { class: 'files' }, h('tbody', {}, items, ups)) : h('p', { class: 'muted' }, 'Empty.'),
-    h('div', { class: 'row', style: 'margin-top:8px' }, ME.admin ? [h('button', { class: 'btn', onclick: () => fileIn.click() }, icon('up'), 'Upload files'), fileIn, status] : null,
+    h('div', { class: 'row', style: 'margin-top:8px' }, ME.admin ? [h('button', { class: 'btn', onclick: () => fileIn.click() }, icon('up'), 'Upload files'), fileIn, h('button', { class: 'btn', onclick: () => pickFolder(take, folderIn) }, icon('folder'), 'Upload folder')] : null,
       info(ME.admin ? `Add files from any folder with Add to shared folder, or upload new ones here. Uploads are saved to ${v.upload_folder}, which is created with the first upload. Library items are linked, not copied, so changes to them show up for recipients right away.`
         : 'Add files from any folder you can share with Add to shared folder. Items are linked, not copied, so changes to them show up for recipients right away.')));
 }
@@ -801,6 +791,7 @@ async function openSharePanel(id) {
       h('dt', {}, 'Created'), h('dd', {}, fullDate(x.created)),
       h('dt', {}, 'Link id'), h('dd', { class: 'mono' }, x.id)),
     contents,
+    x.mode === 'drop' || x.mode === 'collection' ? sendsList(x) : null,
     h('h3', {}, 'Edit'), f,
     h('div', { class: 'row' },
       x.state !== 'active' && x.state !== 'missing' ? h('button', { class: 'btn', onclick: async () => { await api('/api/shares/' + id, { method: 'PATCH', body: { revoked: false, reset_count: x.state === 'used-up' } }); changed(); } }, x.state === 'used-up' ? 'Reset download count' : 'Turn back on') : null,
@@ -816,7 +807,25 @@ async function openSharePanel(id) {
       h('td', {}, EVENT_TEXT[ev.kind] || ev.kind, ev.detail ? h('span', { class: 'where' }, ev.detail) : null),
       h('td', { class: 'r mono muted', title: ev.ua }, ev.ip))))) : h('p', { class: 'muted' }, 'Nobody has opened this link yet.'));
 }
-const EVENT_TEXT = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded .zip', upload: 'Uploaded', 'password-fail': 'Wrong password' };
+// what others are sending through a link, or have sent: looked at again while it is on screen
+function sendsList(x) {
+  const box = h('div', {});
+  const look = async first => {
+    if (!first && !box.isConnected) return;
+    let l;
+    try { l = await api(`/api/shares/${x.id}/sends`); } catch { l = null; }
+    if (l?.length) put(box, h('h3', {}, 'Received'), h('ul', { class: 'sends' }, l.map(s => {
+      const of = `${s.got_files.toLocaleString('en-US')} of ${s.files.toLocaleString('en-US')} files, ${fmtSize(s.got_bytes)} of ${fmtSize(s.bytes)}`;
+      return h('li', {}, h('b', { class: s.state === 'stopped' ? 'err' : '' }, s.state === 'done' ? `Complete: ${s.files.toLocaleString('en-US')} file${s.files === 1 ? '' : 's'}, ${fmtSize(s.bytes)}` : (s.state === 'sending' ? 'Arriving: ' : 'Incomplete: ') + of),
+        s.state === 'done' ? null : h('progress', { max: s.bytes || 1, value: s.got_bytes }),
+        h('span', { class: 'muted' }, [s.state === 'sending' && s.rate && `${fmtSize(s.rate)} a second`, s.skipped && `${s.skipped} that the sender\u2019s browser couldn\u2019t send`, s.retries && `${s.retries} request${s.retries === 1 ? '' : 's'} repeated${s.waited > 60 ? `, ${Math.round(s.waited / 60)} min spent waiting` : ''}`, s.problem && s.state !== 'done' && `last problem: ${s.problem}`, `last heard from ${fmtDate(s.updated)}`].filter(Boolean).join(', ')));
+    })));
+    setTimeout(look, l?.some(s => s.state === 'sending') ? 3000 : 15000);
+  };
+  look(true);
+  return box;
+}
+const EVENT_TEXT = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded .zip', upload: 'Uploaded', incomplete: 'Upload incomplete', 'password-fail': 'Wrong password' };
 
 async function openDropPanel() {
   const st = await settings();
@@ -1388,10 +1397,22 @@ function pairPhone(onPaired) {
 }
 
 // ---------- changing files ----------
-const CHUNK = 8 << 20;
+// Files and folders go up through send.js, as on the pages behind links.
+const sending = () => import('/assets/send.js');
+function fileInput(take, folder) {
+  const i = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { const l = [...i.files]; i.value = ''; if (l.length) take(m => m.readFiles(l)); } });
+  if (folder) i.webkitdirectory = true;
+  return i;
+}
+// Only the browser's folder picker knows about empty folders; the other way is for the rest.
+function pickFolder(take, input) {
+  if (!window.showDirectoryPicker) { input.click(); return; }
+  window.showDirectoryPicker().then(d => take(m => m.readFolder(d)), e => { if (e.name !== 'AbortError') input.click(); });
+}
 function uploadButton(dir, dev = '') {
-  const input = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { if (input.files.length) uploadFiles(dir, [...input.files], dev); input.value = ''; } });
-  return h('span', {}, input, h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, icon('upload'), 'Upload'));
+  const take = read => upload(read, { dir, dev }), input = fileInput(take), folder = fileInput(take, true);
+  return [input, h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, icon('upload'), 'Upload'),
+    h('button', { class: 'btn', type: 'button', onclick: () => pickFolder(take, folder) }, icon('folder'), 'Upload folder')];
 }
 
 function uploadTray() {
@@ -1405,46 +1426,59 @@ function uploadTray() {
   return $('ul', t);
 }
 
-// files are File objects for dir itself, or { f, dir } for files inside dropped folders
-async function uploadFiles(dir, files, dev = '') {
-  const chunk = dev ? CHUNK / 2 : CHUNK; // the size the app sends to other devices
-  const list = uploadTray();
-  const rows = files.map(x => {
-    const f = x instanceof File ? x : x.f;
-    const d = x instanceof File ? dir : x.dir;
-    const bar = h('progress', { max: f.size || 1, value: 0 });
-    const st = h('span', { class: 'muted' }, 'Waiting');
-    list.append(h('li', {}, h('span', { class: 'label' }, d === dir ? f.name : d.slice(dir.length + 1) + '/' + f.name), bar, st));
-    return { f, dir: d, bar, st };
-  });
-  for (const { f, dir, bar, st } of rows) {
-    try {
-      st.textContent = 'Sending';
-      const up = await api(at(dev, '/api/uploads'), { method: 'POST', body: { dir, name: f.name, size: f.size, mtime: f.lastModified } });
-      let off = 0, tries = 0;
-      while (off < f.size) {
-        try {
-          const r = await fetch(at(dev, `/api/uploads/${up.id}?offset=${off}`), { method: 'PUT', headers: { 'X-Burrow': '1' }, body: f.slice(off, Math.min(off + chunk, f.size)) });
-          const d = await r.json().catch(() => ({}));
-          if (r.status === 409 && d.offset != null) { off = d.offset; continue; }
-          if (!r.ok) throw Object.assign(new Error(d.error || `Upload failed (${r.status})`), { final: !(dev && r.status === 503) }); // 503: the device is gone, maybe for a moment
-          if (tries) st.textContent = 'Sending';
-          off = d.offset; bar.value = off; tries = 0;
-        } catch (x) {
-          // a dropped connection: ask where the upload got to and carry on
-          if (x.final || ++tries > 5) throw x;
-          if (dev) st.textContent = 'Reconnecting';
-          await new Promise(r => setTimeout(r, 1500 * tries));
-          off = (await api(at(dev, '/api/uploads/' + up.id)).catch(e => { if (dev && e.status === 503) return { offset: off }; throw e; })).offset;
-        }
-      }
-      const done = await api(at(dev, `/api/uploads/${up.id}/finish`), { method: 'POST', body: {} });
-      bar.value = f.size || 1;
-      st.textContent = done.name !== f.name ? `Saved as ${done.name}` : 'Done';
-    } catch (x) { st.textContent = x.message; st.className = 'err'; }
+// upload sends what read(send.js) gives to a folder, here or on another device, or into a
+// shared folder. It goes on after a break for as long as the page is open, and what is
+// there already isn't sent again.
+const uploads = new Map(); // where to -> the last upload there; the next one waits for it
+async function upload(read, { dir = '', dev = '', share = '' }) {
+  const label = h('span', { class: 'label' }), st = h('span', { class: 'muted' }, 'Reading'), bar = h('progress', { max: 1, value: 0 }), note = h('span', { class: 'note' }), bad = h('ul', { class: 'up-bad', hidden: true }), stop = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Pause');
+  const li = h('li', {}, label, st, bar, note, bad, stop);
+  uploadTray().append(li);
+  let m, list;
+  try { m = await sending(); list = await read(m); } catch (x) { label.textContent = 'Couldn’t read the files'; st.textContent = x.message; st.className = 'err'; return; }
+  let who = localStorage.getItem('burrow-who');
+  if (!who) localStorage.setItem('burrow-who', who = Math.random().toString(36).slice(2));
+  const q = x => { const p = new URLSearchParams(x); return p.size ? '?' + p : ''; };
+  const s = new m.Send({ who, headers: { 'X-Burrow': '1' }, changed: () => { raf ||= setTimeout(paint, 100); },
+    url: (a, x) => (share ? `/api/shares/${share}/send/${a}${q(x)}` : at(dev, `/api/send/${a}${q({ dir, ...x })}`)),
+    single: share ? null : { dev: dev || 'here', dir, url: (p, x) => at(dev, '/api' + p + q(x)) } });
+  s.add(list);
+  const tops = [...new Set([...s.items.map(i => i.path), ...s.dirs, ...s.lost.map(l => l.path)].map(p => p.split('/')[0]))];
+  label.textContent = tops.length === 1 ? tops[0] : m.count(s.items.length, 'file');
+  st.textContent = 'Waiting';
+  let raf = 0;
+  function paint() {
+    raf = 0;
+    const n = s.items.length, failed = s.failed, named = s.items.filter(i => i.state === 'done' && i.saved), there = s.items.filter(i => i.skipped).length;
+    bar.max = s.bytes || 1; bar.value = s.state === 'done' ? bar.max : s.sent;
+    st.className = s.state === 'failed' ? 'err' : 'muted';
+    st.textContent = s.running ? (s.trouble ? (s.trouble.text.startsWith('The connection') ? 'Reconnecting' : 'Waiting') : 'Sending')
+      : s.state === 'done' ? (named.length === 1 ? `Saved as ${named[0].saved}` : there && there === n ? 'Already there' : 'Done') : s.state === 'paused' ? 'Paused' : s.fail || `${s.arrived} of ${m.count(n + s.lost.length, 'file')} sent`;
+    note.textContent = s.running ? (s.trouble && !s.trouble.text.startsWith('The connection') ? s.trouble.text : [`${m.size(s.sent)} of ${m.size(s.bytes)}`, n > 1 && `${s.arrived} of ${n} files`, s.rate && `${m.size(s.rate)} a second, ${m.time(s.left)} left`].filter(Boolean).join(', '))
+      : [there && there < n && `${m.count(there, 'file')} ${there === 1 ? 'was' : 'were'} there already.`, named.length > 1 && `${named.length} files got a number, because the name was taken.`].filter(Boolean).join(' ');
+    bad.hidden = !failed.length || s.running;
+    if (!bad.hidden) put(bad, failed.slice(0, 50).map(f => h('li', {}, `${f.path}: ${f.error}`)), failed.length > 50 ? h('li', {}, `and ${failed.length - 50} more`) : null);
+    stop.hidden = s.state === 'done';
+    stop.textContent = s.running ? 'Pause' : s.state === 'paused' ? 'Resume' : 'Retry';
   }
-  route();
+  const go = async () => { await s.run(); paint(); route(); };
+  stop.onclick = () => (s.running ? s.pause() : go());
+  const key = share || dev + '|', before = uploads.get(key);
+  const turn = (async () => { await before; running.add(s); const end = go(); await end; })();
+  uploads.set(key, turn.catch(() => {}));
+  return turn.finally(() => { if (!s.running && s.state === 'done') running.delete(s); });
 }
+const running = new Set();
+addEventListener('beforeunload', e => { if ([...running].some(s => s.running)) e.preventDefault(); });
+addEventListener('online', () => running.forEach(s => s.hurry()));
+let wake = null; // a computer that sleeps stops sending
+setInterval(async () => {
+  const on = [...running].some(s => s.running);
+  try {
+    if (on && !wake && !document.hidden) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => { wake = null; }); }
+    if (!on && wake) await wake.release();
+  } catch { wake = null; }
+}, 5000);
 
 // ---------- drag and drop ----------
 // Anything with data-drop="<folder>" takes drops: the folder you're in, folder
@@ -1520,32 +1554,10 @@ document.addEventListener('drop', ev => {
     if (src && canMove(src, dest) && ev.dataTransfer.getData(FROM_TYPE) === dev) moveInto(src, dest, dev); // between devices nothing is moved
     return;
   }
-  // folder entries have to be taken before this handler returns
-  const items = [...ev.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile());
-  uploadDropped(dest, items, dev);
+  // the entries have to be taken before this handler returns, and send.js may not be here yet
+  const taken = [...ev.dataTransfer.items].filter(i => i.kind === 'file').map(i => { const en = i.webkitGetAsEntry?.(), f = i.getAsFile(); return { kind: 'file', webkitGetAsEntry: () => en, getAsFile: () => f }; });
+  upload(m => m.readDrop({ items: taken }), { dir: dest, dev });
 });
-
-async function uploadDropped(dest, items, dev) {
-  const files = [], dirs = [];
-  const read = r => new Promise((res, rej) => r.readEntries(res, rej));
-  const walk = async (entry, dir) => {
-    if (entry instanceof File) { files.push({ f: entry, dir }); return; }
-    if (entry.isFile) { files.push({ f: await new Promise((res, rej) => entry.file(res, rej)), dir }); return; }
-    if (!entry.isDirectory) return;
-    const sub = dir + '/' + entry.name;
-    dirs.push(sub);
-    const r = entry.createReader();
-    for (let batch; (batch = await read(r)).length;) for (const c of batch) await walk(c, sub);
-  };
-  try {
-    for (const it of items) if (it) await walk(it, dest);
-    for (const d of dirs) await api(at(dev, '/api/fs/mkdir'), { method: 'POST', body: { path: d, parents: true } });
-  } catch (x) {
-    uploadTray().append(h('li', {}, h('span', { class: 'label' }, 'Couldn’t read the dropped folders'), h('span', { class: 'err' }, x.message)));
-    return;
-  }
-  if (files.length) uploadFiles(dest, files, dev); else route();
-}
 
 async function moveInto(src, dest, dev) {
   const name = src.split('/').pop();

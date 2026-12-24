@@ -297,7 +297,11 @@ func (s *appServer) asset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *appServer) file(w http.ResponseWriter, r *http.Request, f string) {
-	b, err := fs.ReadFile(webFS, "web/app/"+f)
+	at := "web/app/" + f
+	if f == "send.js" { // the same one that share pages use
+		at = "web/send.js"
+	}
+	b, err := fs.ReadFile(webFS, at)
 	if err != nil {
 		http.NotFound(w, r)
 		return
