@@ -9,9 +9,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,7 +32,8 @@ const (
 	aim        = 8 * time.Second // how long one request should take
 	maxUnits   = receive.MaxBody/receive.Unit - 1
 	fileTries  = 6 // how often one file may be refused before it is given up
-	rounds     = 4 // how often files that changed meanwhile are sent again
+	rounds     = 4 // how often a file that changed meanwhile is sent again
+	touchesMax = 5 // after so many the system's own change time is no use for this file
 	beatEvery  = 2 * time.Second
 )
 
@@ -70,6 +74,7 @@ const failuresKept = 200
 type Sender struct {
 	c     *client
 	id    string
+	me    string // this computer and the code, in the files' keys
 	who   string
 	paths []string
 
@@ -85,6 +90,7 @@ type Sender struct {
 	open    context.Context // of the requests under way; ends when paused
 	marks   []mark
 	changed []item
+	items   map[string]item // what is to be there in the end
 
 	sent   atomic.Int64 // bytes on their way or there
 	rate   atomic.Int64 // bytes a second of one stream
@@ -105,8 +111,8 @@ type mark struct {
 func New(code receive.Code, paths []string, who string) *Sender {
 	s := &Sender{c: newClient(code, streamsMax+2), who: who}
 	h := sha256.New()
-	host, _ := os.Hostname()
-	fmt.Fprintf(h, "%s\n%s\n", code.Handle(), host)
+	s.me = code.Handle() + "\n" + computer() + "\n"
+	_, _ = io.WriteString(h, s.me)
 	for _, p := range paths {
 		if a, err := filepath.Abs(p); err == nil {
 			p = a
@@ -321,8 +327,11 @@ func (s *Sender) run(ctx context.Context) error {
 		go func() { defer side.Done(); f(sctx) }()
 	}
 	var all []item
+	s.items = map[string]item{}
 	if err := scan(ctx, s.paths, func(it item) {
+		it.Key = s.key(it)
 		all = append(all, it)
+		s.items[it.at()] = it
 		s.set(func(p *Progress) { p.Files++; p.Bytes += it.Size })
 	}, func(f Failure) { s.fail(f.Path, f.Why) }); err != nil {
 		return err
@@ -362,10 +371,23 @@ func (s *Sender) run(ctx context.Context) error {
 			}
 		}()
 	}
-	for round := 0; len(todo) > 0 && err == nil; round++ {
-		err = s.feed(ctx, todo)
-		s.todo.Wait()
-		todo = s.changedNow(round)
+	for looks := 0; err == nil; {
+		if len(todo) > 0 {
+			err = s.feed(ctx, todo)
+			s.todo.Wait()
+			todo = s.changedNow()
+			continue
+		}
+		// The other side has the last word on what is there.
+		if todo, err = s.missing(ctx); err != nil || len(todo) == 0 {
+			break
+		}
+		if looks++; looks > rounds {
+			for _, it := range todo {
+				s.lost(it, "it didn't arrive")
+			}
+			break
+		}
 	}
 	close(s.jobs)
 	close(fed)
@@ -376,9 +398,25 @@ func (s *Sender) run(ctx context.Context) error {
 	return err
 }
 
+// key is what only this computer knows about a file: with it nobody else's file of the
+// same name can be taken for this one.
+func (s *Sender) key(it item) string {
+	h := sha256.Sum256([]byte(s.me + it.src))
+	return hex.EncodeToString(h[:16])
+}
+
+// missing asks once more about everything and lists what isn't there.
+func (s *Sender) missing(ctx context.Context) ([]item, error) {
+	s.mu.Lock()
+	all := slices.SortedFunc(maps.Values(s.items), func(a, b item) int { return strings.Compare(a.at(), b.at()) })
+	s.mu.Unlock()
+	return s.check(ctx, all)
+}
+
 // moved is called for a file that changed while it was being sent.
 func (s *Sender) moved(it item) {
 	s.mu.Lock()
+	delete(s.items, it.at())
 	s.changed = append(s.changed, it)
 	s.p.Files--
 	s.p.Bytes -= it.Size
@@ -386,28 +424,34 @@ func (s *Sender) moved(it item) {
 }
 
 // changedNow lists the files that changed, as they are now, to send them once more.
-func (s *Sender) changedNow(round int) (todo []item) {
+func (s *Sender) changedNow() (todo []item) {
 	s.mu.Lock()
 	ch := s.changed
 	s.changed = nil
 	s.mu.Unlock()
 	for _, it := range ch {
 		fi, err := os.Stat(it.src)
-		switch {
-		case err != nil:
+		if err != nil {
 			s.fail(it.Path, reason(err))
-		case round+1 >= rounds:
-			s.fail(it.Path, "it kept changing while it was being sent")
-		default:
-			it.Size, it.Mtime = fi.Size(), fi.ModTime().UnixMilli()
-			todo = append(todo, it)
-			s.set(func(p *Progress) { p.Files++; p.Bytes += it.Size })
+			continue
 		}
+		if size, mtime := fi.Size(), fi.ModTime().UnixMilli(); size == it.Size && mtime == it.Mtime {
+			it.touches++
+		} else {
+			it.Size, it.Mtime = size, mtime
+			it.changes++
+		}
+		if it.changes >= rounds {
+			s.fail(it.Path, "it kept changing while it was being sent")
+			continue
+		}
+		todo = append(todo, it)
+		s.set(func(p *Progress) { p.Files++; p.Bytes += it.Size; s.items[it.at()] = it })
 	}
 	return
 }
 
-// check asks which of the files are there already and returns the others, in order.
+// check asks which of the files are there, counts those, and returns the others in order.
 func (s *Sender) check(ctx context.Context, all []item) ([]item, error) {
 	parts := slices.Collect(slices.Chunk(all, receive.MaxCheck))
 	got := make([][]receive.Status, len(parts))
@@ -431,19 +475,22 @@ func (s *Sender) check(ctx context.Context, all []item) ([]item, error) {
 		return nil, err
 	}
 	var todo []item
+	files, bytes := 0, int64(0)
 	for k, part := range parts {
 		for i, st := range got[k] {
 			switch {
 			case st.Err != "":
 				s.lost(part[i], st.Err)
 			case st.Done:
-				s.sent.Add(part[i].Size)
-				s.set(func(p *Progress) { p.FilesDone++ })
+				bytes += part[i].Size
+				files++
 			default:
 				todo = append(todo, part[i])
 			}
 		}
 	}
+	s.sent.Store(bytes)
+	s.set(func(p *Progress) { p.FilesDone = files })
 	return todo, nil
 }
 
@@ -479,7 +526,7 @@ func (s *Sender) openAll(ctx context.Context, its []item) ([]receive.Opened, err
 // lost gives up on a file that was counted.
 func (s *Sender) lost(it item, why string) {
 	s.fail(it.Path, why)
-	s.set(func(p *Progress) { p.Files--; p.Bytes -= it.Size })
+	s.set(func(p *Progress) { p.Files--; p.Bytes -= it.Size; delete(s.items, it.at()) })
 }
 
 // ---- telling the other side ----

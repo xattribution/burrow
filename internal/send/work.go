@@ -1,6 +1,7 @@
 package send
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,6 +71,23 @@ func (s *Sender) feed(ctx context.Context, todo []item) error {
 		if len(its) == 0 {
 			return nil
 		}
+		// from now on any change is noticed
+		readable := its[:0]
+		for _, it := range its {
+			state, err := "", error(nil)
+			if it.touches < touchesMax {
+				state, err = stateOf(it.src)
+			}
+			if err != nil {
+				s.lost(it, reason(err))
+				continue
+			}
+			it.State = state
+			readable = append(readable, it)
+		}
+		if its = readable; len(its) == 0 {
+			return nil
+		}
 		s.busy(1)
 		var have []receive.Opened
 		err := s.stubborn(ctx, func(ctx context.Context) (err error) { have, err = s.openAll(ctx, its); return })
@@ -81,7 +100,16 @@ func (s *Sender) feed(ctx context.Context, todo []item) error {
 			if f.opened(s, have[i]) {
 				continue
 			}
-			for _, gap := range gaps(have[i].Have, 0, it.Units()) {
+			for _, u := range have[i].Unsure {
+				for from := u[0]; from < u[1] && !f.over.Load(); from += proveUnits {
+					if err := give(&prove{f, have[i].ID, from, min(from+proveUnits, u[1])}); err != nil {
+						return err
+					}
+				}
+			}
+			known := slices.Concat(have[i].Have, have[i].Unsure)
+			slices.SortFunc(known, func(a, b [2]int64) int { return cmp.Compare(a[0], b[0]) })
+			for _, gap := range gaps(known, 0, it.Units()) {
 				for from := gap[0]; from < gap[1] && !f.over.Load(); {
 					to := min(from+max(s.room()/receive.Unit, 1), gap[1])
 					if err := give(&run{f, have[i].ID, from, to}); err != nil {
@@ -189,7 +217,7 @@ func (s *Sender) again(ctx, c context.Context, err error, try int, refusals *int
 			return false, &Fatal{"This code has taken as much as it may. Ask the person who gave it to you to raise the limit."}
 		case 507:
 			return false, &Fatal{"The other side is out of space. Start this again once there is room; it goes on where it stopped."}
-		case 503, 409, 422:
+		case 503, 409, 422, 428:
 		default:
 			if *refusals++; *refusals >= fileTries {
 				return true, nil
@@ -275,7 +303,10 @@ type run struct {
 func (r *run) size(g [2]int64) int64 { return min(g[1]*receive.Unit, r.f.Size) - g[0]*receive.Unit }
 
 func (r *run) run(ctx context.Context, s *Sender) error {
-	todo := [][2]int64{{r.from, r.to}}
+	return r.send(ctx, s, [][2]int64{{r.from, r.to}})
+}
+
+func (r *run) send(ctx context.Context, s *Sender, todo [][2]int64) error {
 	refusals, try := 0, 0
 	for len(todo) > 0 && !r.f.over.Load() {
 		c, err := s.pass(ctx)
@@ -338,12 +369,96 @@ func (r *run) run(ctx context.Context, s *Sender) error {
 	return nil
 }
 
+// prove is units that were sent before the file was touched. They are read again, and
+// only those that aren't the same any more are sent again.
+type prove run
+
+const proveUnits = 64
+
+func (pr *prove) run(ctx context.Context, s *Sender) error {
+	p := (*run)(pr)
+	in := receive.ProveIn{ID: p.id, Key: p.f.Key, From: p.from}
+	bad := func() error {
+		f, err := os.Open(p.f.src)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		bp := bufs.Get().(*[]byte)
+		defer bufs.Put(bp)
+		for n := p.from; n < p.to && ctx.Err() == nil; n++ {
+			b := (*bp)[:p.size([2]int64{n, n + 1})]
+			k, err := f.ReadAt(b, n*receive.Unit)
+			if !same(f, p.f.item) {
+				return errMoved
+			}
+			if k < len(b) {
+				return err
+			}
+			sum := sha256.Sum256(b)
+			in.Sums = append(in.Sums, sum[:])
+		}
+		return ctx.Err()
+	}()
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(bad, errMoved):
+		p.f.moved(s)
+		return nil
+	case bad != nil:
+		p.f.lost(s, reason(bad))
+		return nil
+	}
+	var out receive.Opened
+	for try := 0; ; try++ {
+		c, err := s.pass(ctx)
+		if err != nil {
+			return err
+		}
+		if err = s.call(c, "prove", in, &out); err == nil {
+			break
+		}
+		var r *refused
+		if errors.As(err, &r) && r.Code != 503 && r.Code != 428 { // the look at the end finds what is missing then
+			return nil
+		}
+		if _, fatal := s.again(ctx, c, err, try, new(int)); fatal != nil {
+			return fatal
+		}
+	}
+	if out.Done {
+		p.f.there(s)
+		return nil
+	}
+	p.f.count(s, p.size([2]int64{p.from, p.to}))
+	todo := gaps(out.Have, p.from, p.to)
+	for _, g := range todo {
+		p.f.count(s, -p.size(g))
+	}
+	return p.send(ctx, s, todo)
+}
+
 var errMoved = errors.New("the file changed")
 
 // same reports whether the open file f is still the one that was looked at.
 func same(f *os.File, it item) bool {
 	fi, err := f.Stat()
-	return err == nil && fi.Size() == it.Size && fi.ModTime().UnixMilli() == it.Mtime
+	return err == nil && fi.Size() == it.Size && fi.ModTime().UnixMilli() == it.Mtime && (it.State == "" || it.State == state(f, fi))
+}
+
+// stateOf is what changes whenever the file is touched, "" where that can't be told.
+func stateOf(p string) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	return state(f, fi), nil
 }
 
 func (r *run) put(ctx context.Context, s *Sender, g [2]int64) (done bool, counted int64, bad, err error) {
@@ -356,7 +471,7 @@ func (r *run) put(ctx context.Context, s *Sender, g [2]int64) (done bool, counte
 	defer bufs.Put(bp)
 	began := time.Now()
 	var out receive.PutOut
-	err = s.c.do(ctx, "PUT", fmt.Sprintf("put?t=%s&f=%d&n=%d", s.id, r.id, g[0]), r.size(g)+(g[1]-g[0])*sha256.Size, func(w io.Writer) error {
+	err = s.c.do(ctx, "PUT", fmt.Sprintf("put?t=%s&f=%d&k=%s&n=%d", s.id, r.id, r.f.Key, g[0]), r.size(g)+(g[1]-g[0])*sha256.Size, func(w io.Writer) error {
 		for n := g[0]; n < g[1]; n++ {
 			b := (*bp)[:r.size([2]int64{n, n + 1})]
 			k, err := f.ReadAt(b, n*receive.Unit)
@@ -525,6 +640,9 @@ func whole(it item, b []byte) error {
 		return err
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err == nil && it.touches < touchesMax {
+		it.State = state(f, fi) // for same, after it was read
+	}
 	n, err := io.ReadFull(f, b[:it.Size+1])
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return err

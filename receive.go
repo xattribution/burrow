@@ -6,8 +6,9 @@ package main
 // and the page behind the link can make them from a browser.
 //
 // Whoever has the code can add files and learn whether files they already have
-// arrived. They can't list, read, change or overwrite anything: a name that is taken
-// gets a number, and a folder they send never merges into one that was there before.
+// arrived. They can't list, read, change or overwrite anything, nor what someone else
+// sends with the same code: a name that is taken gets a number, and a folder they send
+// never merges into one that was there before.
 //
 // The program's requests come through the same end-to-end encrypted channel as a
 // phone's (devchan.go), with the key from the code. They get here in three ways: to
@@ -20,6 +21,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -37,6 +39,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"burrow/internal/product"
 	"burrow/internal/receive"
@@ -44,7 +48,8 @@ import (
 )
 
 const receiveSchema = `
-CREATE TABLE IF NOT EXISTS receives (share_id TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, secret BLOB NOT NULL, max_bytes INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS receives (share_id TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, secret BLOB NOT NULL, private BLOB NOT NULL, max_bytes INTEGER NOT NULL DEFAULT 0,
+  files INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0); -- kept by the triggers below
 CREATE TABLE IF NOT EXISTS receive_transfers (
   share_id TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -63,17 +68,25 @@ CREATE TABLE IF NOT EXISTS receive_transfers (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS receive_tops (share_id TEXT NOT NULL, name TEXT NOT NULL, actual TEXT NOT NULL, PRIMARY KEY(share_id, name)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS receive_files (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, -- never used twice: a late request must not find another file
   share_id TEXT NOT NULL,
   path TEXT NOT NULL,
+  key TEXT NOT NULL,
   size INTEGER NOT NULL,
   mtime INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT '',
   target TEXT NOT NULL DEFAULT '',
   done INTEGER NOT NULL DEFAULT 0,
   updated INTEGER NOT NULL,
-  UNIQUE(share_id, path, size, mtime)
+  UNIQUE(share_id, path, key, size, mtime)
 );
-CREATE TABLE IF NOT EXISTS receive_units (file INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(file, n)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS receive_units (file INTEGER NOT NULL, n INTEGER NOT NULL, sum BLOB NOT NULL, sure INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(file, n)) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS receive_files_in AFTER INSERT ON receive_files BEGIN
+  UPDATE receives SET files=files+1, used=used+max(new.size,4096) WHERE share_id=new.share_id;
+END;
+CREATE TRIGGER IF NOT EXISTS receive_files_out AFTER DELETE ON receive_files BEGIN
+  UPDATE receives SET files=files-1, used=used-max(old.size,4096) WHERE share_id=old.share_id;
+END;
 `
 
 const (
@@ -82,6 +95,9 @@ const (
 	receiveGroup   = 64         // small files flushed to disk and written down together
 	receiveDepth   = 64
 	receivePathMax = 4096
+	receiveKeyMax  = 64
+	receiveSizeMax = 1 << 50 // of one file; far more than any disk has, and sums of it don't overflow
+	receiveFiles   = 2_000_000
 )
 
 var (
@@ -91,6 +107,7 @@ var (
 	errRxPaused  = errors.New("paused")
 	errRxDone    = errors.New("the file is there already")
 	errRxStopped = errors.New("this transfer was stopped")
+	errRxWho     = errors.New("say first who is sending")
 )
 
 // receiveStats is what a code shows its owner.
@@ -116,6 +133,7 @@ type rxFile struct {
 	refs int
 	mu   sync.RWMutex // read: writing a unit; write: putting the file in place
 	done bool
+	gone bool // it goes on under another id
 }
 
 // claim takes a small file for the request by. A request that has been silent for a while
@@ -212,8 +230,9 @@ func (a *App) newReceive(u *User, dir string) (string, error) {
 }
 
 func (a *App) saveReceive(id string, maxBytes int64) error {
-	c := receive.Code{Secret: receive.NewSecret()}
-	_, err := a.st.exec(`INSERT INTO receives(share_id,handle,secret,max_bytes) VALUES(?,?,?,?)`, id, c.Handle(), c.Secret, max(maxBytes, 0))
+	secret, private := receive.NewKey()
+	c := receive.Code{Secret: secret}
+	_, err := a.st.exec(`INSERT INTO receives(share_id,handle,secret,private,max_bytes) VALUES(?,?,?,?,?)`, id, c.Handle(), c.Secret, []byte(private), max(maxBytes, 0))
 	if err == nil {
 		a.acct.announce()
 	}
@@ -240,14 +259,14 @@ func (a *App) fillReceive(s *Share, base string) {
 	s.URL, s.Code, s.Reach = c.Link(), c.For(buildServer()), a.reach()
 	_ = a.st.db.QueryRow(`SELECT count(*), coalesce(sum(size),0) FROM receive_files WHERE share_id=? AND done=1`, s.ID).Scan(&s.Received, &s.ReceivedBytes)
 	var part int64
-	_ = a.st.db.QueryRow(`SELECT count(*) FROM receive_units u JOIN receive_files f ON f.id=u.file WHERE f.share_id=?`, s.ID).Scan(&part)
+	_ = a.st.db.QueryRow(`SELECT count(*) FROM receive_units u JOIN receive_files f ON f.id=u.file WHERE f.share_id=? AND u.sure=1`, s.ID).Scan(&part)
 	s.ReceivedBytes += part * receive.Unit
 }
 
 // dropReceive forgets a link and removes what it left unfinished.
 func (a *App) dropReceive(s Share) {
 	if abs, _, err := a.resolve(s.Path); err == nil {
-		removeRxParts(abs, s.ID, time.Now().Add(time.Hour), nil)
+		removeRxParts(abs, s.ID, func(string, time.Time) bool { return true })
 	}
 	_, _ = a.st.exec(`DELETE FROM receive_units WHERE file IN (SELECT id FROM receive_files WHERE share_id=?)`, s.ID)
 	a.rx.live.forget(s.ID, "")
@@ -257,7 +276,7 @@ func (a *App) dropReceive(s Share) {
 	a.acct.announce()
 }
 
-func removeRxParts(dir, share string, before time.Time, keep map[string]bool) {
+func removeRxParts(dir, share string, drop func(name string, written time.Time) bool) {
 	d, err := os.Open(dir)
 	if err != nil {
 		return
@@ -266,10 +285,10 @@ func removeRxParts(dir, share string, before time.Time, keep map[string]bool) {
 	for {
 		names, err := d.Readdirnames(1000)
 		for _, n := range names {
-			if !strings.HasPrefix(n, partPrefix+"rx-"+share+"-") || keep[n] {
+			if !strings.HasPrefix(n, partPrefix+"rx-"+share+"-") {
 				continue
 			}
-			if fi, err := os.Lstat(filepath.Join(dir, n)); err == nil && fi.Mode().IsRegular() && fi.ModTime().Before(before) {
+			if fi, err := os.Lstat(filepath.Join(dir, n)); err == nil && fi.Mode().IsRegular() && drop(n, fi.ModTime()) {
 				_ = os.Remove(filepath.Join(dir, n))
 			}
 		}
@@ -298,21 +317,27 @@ func (a *App) cleanReceives() {
 		if err != nil {
 			continue
 		}
-		_, _ = a.st.exec(`DELETE FROM receive_units WHERE file IN (SELECT id FROM receive_files WHERE share_id=? AND done=0 AND updated<?)`, id, cut.Unix())
-		_, _ = a.st.exec(`DELETE FROM receive_files WHERE share_id=? AND done=0 AND updated<?`, id, cut.Unix())
 		keep := map[string]bool{}
-		rows, err := a.st.db.Query(`SELECT path,size,mtime FROM receive_files WHERE share_id=? AND done=0`, id)
+		rows, err := a.st.db.Query(`SELECT path,key,size,mtime,updated FROM receive_files WHERE share_id=? AND done=0`, id)
 		if err != nil {
 			continue
 		}
 		for rows.Next() {
 			var f receive.File
-			_ = rows.Scan(&f.Path, &f.Size, &f.Mtime)
-			keep[rxPart(id, f)] = true
+			var updated int64
+			_ = rows.Scan(&f.Path, &f.Key, &f.Size, &f.Mtime, &updated)
+			keep[rxPart(id, f)] = updated >= cut.Unix()
 		}
-		rows.Close()
+		if rows.Close(); rows.Err() != nil {
+			continue
+		}
+		_, _ = a.st.exec(`DELETE FROM receive_units WHERE file IN (SELECT id FROM receive_files WHERE share_id=? AND done=0 AND updated<?)`, id, cut.Unix())
+		_, _ = a.st.exec(`DELETE FROM receive_files WHERE share_id=? AND done=0 AND updated<?`, id, cut.Unix())
 		if abs, _, err := a.resolve(s.Path); err == nil {
-			removeRxParts(abs, id, cut, keep)
+			removeRxParts(abs, id, func(n string, written time.Time) bool {
+				k, known := keep[n]
+				return known && !k || !known && written.Before(cut)
+			})
 		}
 	}
 }
@@ -342,7 +367,8 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 	var id string
 	rx := &rxLink{a: a, t: r.URL.Query().Get("t")}
 	var c receive.Code
-	err := a.st.db.QueryRow(`SELECT share_id,secret,max_bytes FROM receives WHERE handle=?`, r.PathValue("handle")).Scan(&id, &c.Secret, &rx.max)
+	var private []byte
+	err := a.st.db.QueryRow(`SELECT share_id,secret,private,max_bytes FROM receives WHERE handle=?`, r.PathValue("handle")).Scan(&id, &c.Secret, &private, &rx.max)
 	if err == nil {
 		rx.s, err = a.getShare(id)
 	}
@@ -350,7 +376,10 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "nobody receives files with this code")
 		return
 	}
-	a.limiter.refund(enumKey) // only misses count
+	action, paged := r.PathValue("action"), hmacEqual(r.Header.Get("X-Burrow-Code"), c.PageKey())
+	if paged || action == "" || action == "hello" || action == "x" { // only misses count
+		a.limiter.refund(enumKey)
+	}
 	rx.u = a.shareOwner(rx.s)
 	if st := a.shareStateFor(&rx.s, rx.u); st != "active" {
 		w.Header().Set(receive.StateHeader, st)
@@ -360,16 +389,20 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 	rx.body = &rxBody{ReadCloser: r.Body, rc: http.NewResponseController(w)}
 	rx.body.last.Store(time.Now().UnixNano())
 	r.Body = rx.body
-	switch action := r.PathValue("action"); action {
+	switch action {
 	case "": // the page asks where it can send from: here
 		out := map[string]any{"online": true, "page": ""}
-		if hmacEqual(r.Header.Get("X-Burrow-Code"), c.PageKey()) { // it has the whole code, so it may know what the program is told
+		if paged { // it has the whole code, so it may know what the program is told
 			out["name"], out["note"], out["left"], out["ends"] = rx.s.Label, rx.s.Note, rx.left(), rx.s.Expires
 		}
 		writeJSON(w, out)
 	case "hello":
-		a.receiveHello(w, r, rx, c)
+		a.receiveHello(w, r, rx, c, private)
 	case "x":
+		if s := r.Header.Get(receive.SessionHeader); s != "" && viaConnect(r) && !a.dev.has(s) {
+			httpErr(w, 401, "session") // before any of the body is read, so the server doesn't pass it on
+			return
+		}
 		a.tunnel(w, r, func(ds *devSession) (int, string) {
 			if !strings.HasPrefix(ds.deviceID, receivePrefix+id+" ") {
 				return 401, "session"
@@ -380,7 +413,7 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 			rx.serve(w, r, strings.TrimPrefix(r.URL.Path, "/api/"))
 		}, func(string) bool { return true })
 	default: // from the page
-		if !hmacEqual(r.Header.Get("X-Burrow-Code"), c.PageKey()) {
+		if !paged {
 			httpErr(w, 401, "wrong code")
 			return
 		}
@@ -388,14 +421,14 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c receive.Code) {
+func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c receive.Code, private ed25519.PrivateKey) {
 	ip := limitIP(a.clientIP(r))
 	ipKey := "hello:" + ip
 	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	req, ok := chBody(w, r, 4<<10)
+	req, ok := chBody(w, r, receive.HelloMax)
 	if !ok {
 		return
 	}
@@ -405,9 +438,10 @@ func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c
 		return
 	}
 	a.limiter.refund(ipKey)
-	reply, err := a.openSession(receivePrefix+rx.s.ID+" "+ip, rx.u.ID, key, req, func() any {
+	reply, err := a.openSession(receivePrefix+rx.s.ID+" "+ip, rx.u.ID, key, req, func(transcript []byte) any {
 		in := receive.Info{Name: rx.s.Label, Note: rx.s.Note, Left: rx.left(), Ends: rx.s.Expires}
 		in.Direct, in.Pins, in.Stun = a.directAddrs(), a.certPins(), a.acct.stunServers()
+		in.Prove(private, transcript)
 		return in
 	})
 	if err != nil {
@@ -422,10 +456,11 @@ func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c
 type rxLink struct {
 	a       *App
 	s       Share
-	t       string // the transfer, or "" from a sender that names none
+	t       string // the transfer
 	u       *User
 	body    *rxBody
 	max     int64
+	writes  bool   // this request adds something
 	abs     string // its folder
 	folders map[string]string
 }
@@ -438,6 +473,10 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 	}
 	x.abs, x.folders = abs, map[string]string{}
 	var out any
+	switch what {
+	case "open", "prove", "put", "pack":
+		x.writes = true
+	}
 	if err := x.may(); err != nil && what != "beat" {
 		x.refuse(w, err)
 		return
@@ -451,6 +490,8 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 		out, err = x.check(w, r)
 	case "POST open":
 		out, err = x.open(w, r)
+	case "POST prove":
+		out, err = x.prove(w, r)
 	case "PUT put":
 		out, err = x.put(w, r)
 	case "POST pack":
@@ -475,6 +516,8 @@ func (x *rxLink) refuse(w http.ResponseWriter, err error) {
 		httpErr(w, 410, err.Error())
 	case errors.Is(err, errRxBusy):
 		httpErr(w, 429, err.Error())
+	case errors.Is(err, errRxWho):
+		httpErr(w, 428, err.Error())
 	case errors.Is(err, errLinkFull):
 		httpErr(w, 413, err.Error())
 	case errors.Is(err, errNoSpace), diskFull(err):
@@ -490,10 +533,11 @@ func (x *rxLink) refuse(w http.ResponseWriter, err error) {
 	}
 }
 
-func (x *rxLink) used() int64 {
-	var n int64
-	_ = x.a.st.db.QueryRow(`SELECT coalesce(sum(size),0) FROM receive_files WHERE share_id=?`, x.s.ID).Scan(&n)
-	return n
+// used is what the code has taken. A file counts as at least 4 KB, about what it costs
+// the disk, so there is a limit to empty ones too.
+func (x *rxLink) used() (files, bytes int64, err error) {
+	err = x.a.st.db.QueryRow(`SELECT files,used FROM receives WHERE share_id=?`, x.s.ID).Scan(&files, &bytes)
+	return
 }
 
 // left is how many bytes the code still takes, -1 for no limit.
@@ -501,12 +545,16 @@ func (x *rxLink) left() int64 {
 	if x.max <= 0 {
 		return -1
 	}
-	return max(x.max-x.used(), 0)
+	_, used, err := x.used()
+	if err != nil {
+		return 0
+	}
+	return max(x.max-used, 0)
 }
 
 // rxPart is the hidden name of a file that isn't complete yet.
 func rxPart(share string, f receive.File) string {
-	h := sha256.Sum256(fmt.Appendf(nil, "%d %d %s", f.Size, f.Mtime, f.Path))
+	h := sha256.Sum256(fmt.Appendf(nil, "%d %d %q %s", f.Size, f.Mtime, f.Key, f.Path))
 	return partPrefix + "rx-" + share + "-" + hex.EncodeToString(h[:12])
 }
 
@@ -514,8 +562,11 @@ func (x *rxLink) part(f receive.File) string { return filepath.Join(x.abs, rxPar
 
 // names turns the sender's path into names this server can have.
 func (x *rxLink) names(f receive.File) ([]string, error) {
-	if len(f.Path) > receivePathMax || f.Size < 0 {
+	if len(f.Path) > receivePathMax || f.Size < 0 || len(f.Key) > receiveKeyMax || len(f.State) > receiveKeyMax {
 		return nil, errBadName
+	}
+	if f.Size > receiveSizeMax {
+		return nil, errors.New("it is too large")
 	}
 	segs := strings.Split(f.Path, "/")
 	if len(segs) > receiveDepth {
@@ -527,6 +578,16 @@ func (x *rxLink) names(f receive.File) ([]string, error) {
 		}
 		if len(n) > 255 {
 			return nil, errors.New("its name is too long")
+		}
+		// what would hide which kind of file it is, or make this computer do something
+		n = strings.Map(func(r rune) rune {
+			if r == utf8.RuneError || unicode.Is(unicode.Bidi_Control, r) {
+				return '_'
+			}
+			return r
+		}, n)
+		if l := strings.ToLower(n); l == "autorun.inf" || l == "desktop.ini" || i == 0 && n[0] == '.' { // .bashrc, .ssh/
+			n = "_" + n
 		}
 		err := x.a.validName(n)
 		if errors.Is(err, errReserved) {
@@ -622,12 +683,13 @@ func (x *rxLink) top(name string) (string, error) {
 type rxRow struct {
 	id     int64
 	target string
+	state  string
 	done   bool
 }
 
 func (x *rxLink) row(f receive.File) (r rxRow, ok bool) {
-	ok = x.a.st.db.QueryRow(`SELECT id,target,done FROM receive_files WHERE share_id=? AND path=? AND size=? AND mtime=?`, x.s.ID, f.Path, f.Size, f.Mtime).
-		Scan(&r.id, &r.target, &r.done) == nil
+	ok = x.a.st.db.QueryRow(`SELECT id,target,state,done FROM receive_files WHERE share_id=? AND path=? AND key=? AND size=? AND mtime=?`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime).
+		Scan(&r.id, &r.target, &r.state, &r.done) == nil
 	if ok && !r.done && r.target != "" { // stopped between writing the target down and saying it is done
 		if _, err := os.Lstat(x.part(f)); errors.Is(err, fs.ErrNotExist) {
 			if fi, err := os.Lstat(filepath.Join(x.abs, filepath.FromSlash(r.target))); err == nil && fi.Mode().IsRegular() && fi.Size() == f.Size {
@@ -669,7 +731,7 @@ func (x *rxLink) check(w http.ResponseWriter, r *http.Request) (any, error) {
 			continue
 		}
 		if st.Done = row.done; !st.Done && f.Size > receive.Unit {
-			st.Got = min(int64(rangesLen(x.have(row.id)))*receive.Unit, f.Size)
+			st.Got = min(rangesLen(x.have(row.id, true))*receive.Unit, f.Size)
 		}
 	}
 	return out, nil
@@ -682,10 +744,10 @@ func rangesLen(rs [][2]int64) (n int64) {
 	return
 }
 
-// have lists the units of a file that are on disk.
-func (x *rxLink) have(id int64) [][2]int64 {
+// have lists the units of a file that are on disk, and right or not sure to be.
+func (x *rxLink) have(id int64, sure bool) [][2]int64 {
 	out := [][2]int64{}
-	rows, err := x.a.st.db.Query(`SELECT n FROM receive_units WHERE file=? ORDER BY n`, id)
+	rows, err := x.a.st.db.Query(`SELECT n FROM receive_units WHERE file=? AND sure=? ORDER BY n`, id, sure)
 	if err != nil {
 		return out
 	}
@@ -702,9 +764,13 @@ func (x *rxLink) have(id int64) [][2]int64 {
 	return out
 }
 
-// room checks that this much more fits the link's own limit. The caller holds rx.fill until they are recorded.
-func (x *rxLink) room(size int64) error {
-	if x.max > 0 && x.used()+size > x.max {
+// room checks that this much more fits the code's own limit. The caller holds rx.fill until they are recorded.
+func (x *rxLink) room(files, size int64) error {
+	have, used, err := x.used()
+	if err != nil {
+		return err
+	}
+	if have+files > receiveFiles || x.max > 0 && size > x.max-used {
 		return errLinkFull
 	}
 	return nil
@@ -745,14 +811,21 @@ func (x *rxLink) openOne(out *receive.Opened, f receive.File, r *http.Request) e
 		if err := x.replaced(f); err != nil {
 			return err
 		}
-		if err := x.room(f.Size); err != nil {
+		if err := x.room(1, f.Size); err != nil {
 			return err
 		}
-		res, err := x.a.st.exec(`INSERT INTO receive_files(share_id,path,size,mtime,updated) VALUES(?,?,?,?,?)`, x.s.ID, f.Path, f.Size, f.Mtime, now())
+		if err := x.a.checkSpaceAt(x.abs, f.Size); err != nil {
+			return err
+		}
+		res, err := x.a.st.exec(`INSERT INTO receive_files(share_id,path,key,size,mtime,state,updated) VALUES(?,?,?,?,?,?,?)`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.State, now())
 		if err != nil {
 			return err
 		}
 		row.id, _ = res.LastInsertId()
+	} else if row.state != f.State {
+		if err := x.touched(&row, f); err != nil {
+			return err
+		}
 	}
 	p, err := os.OpenFile(x.part(f), os.O_WRONLY|os.O_CREATE|oNoFollow, 0o664)
 	if err != nil {
@@ -768,7 +841,7 @@ func (x *rxLink) openOne(out *receive.Opened, f receive.File, r *http.Request) e
 			return err
 		}
 	}
-	out.ID, out.Have = row.id, x.have(row.id)
+	out.ID, out.Have, out.Unsure = row.id, x.have(row.id, true), x.have(row.id, false)
 	out.Got = min(rangesLen(out.Have)*receive.Unit, f.Size)
 	if err := x.a.checkSpaceAt(x.abs, f.Size-out.Got); err != nil {
 		return err
@@ -787,16 +860,114 @@ func (x *rxLink) openOne(out *receive.Opened, f receive.File, r *http.Request) e
 	return nil
 }
 
-// replaced drops unfinished files at the same path with another size or time.
+// touched: something was done to the file since its units came, though it has the same
+// size and time. They aren't sure any more, and requests from before don't count.
+func (x *rxLink) touched(row *rxRow, f receive.File) error {
+	st, release := x.a.rx.file(row.id)
+	defer release()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.done {
+		return fs.ErrNotExist
+	}
+	old := row.id
+	err := x.a.st.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM receive_files WHERE id=?`, old); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,key,size,mtime,state,updated) VALUES(?,?,?,?,?,?,?) RETURNING id`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.State, now()).Scan(&row.id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE receive_units SET file=?, sure=0 WHERE file=?`, row.id, old)
+		return err
+	})
+	st.gone = err == nil
+	return err
+}
+
+// prove takes the sums of units as the sender has them now. Those that are the same count
+// again; the others have to be sent.
+func (x *rxLink) prove(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in receive.ProveIn
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in) != nil || in.From < 0 {
+		return nil, errChFrame
+	}
+	st, release := x.a.rx.file(in.ID)
+	defer release()
+	f, done, err := x.byID(in.ID, in.Key)
+	if err != nil {
+		return nil, err
+	}
+	out := receive.Opened{ID: in.ID, Have: [][2]int64{}}
+	if out.Done = done; done {
+		return out, nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if out.Done = st.done; st.done {
+		return out, nil
+	}
+	err = x.a.st.tx(func(tx *sql.Tx) error {
+		for i, sum := range in.Sums {
+			n := in.From + int64(i)
+			res, err := tx.Exec(`UPDATE receive_units SET sure=1 WHERE file=? AND n=? AND sum=?`, in.ID, n, sum)
+			if err != nil {
+				return err
+			}
+			if same, _ := res.RowsAffected(); same > 0 {
+				out.Have = append(out.Have, [2]int64{n, n + 1})
+			}
+			if _, err := tx.Exec(`DELETE FROM receive_units WHERE file=? AND n=? AND sure=0`, in.ID, n); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`UPDATE receive_files SET updated=? WHERE id=?`, now(), in.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.Done, err = x.whole(st, in.ID, f, r)
+	return out, err
+}
+
+// byID finds an unfinished or finished file for a request about its units. Only its own
+// sender knows the key.
+func (x *rxLink) byID(id int64, key string) (f receive.File, done bool, err error) {
+	f.Key = key
+	if x.a.st.db.QueryRow(`SELECT path,size,mtime,done FROM receive_files WHERE id=? AND share_id=? AND key=?`, id, x.s.ID, key).Scan(&f.Path, &f.Size, &f.Mtime, &done) != nil {
+		err = fs.ErrNotExist
+	}
+	return
+}
+
+// whole puts a file in place if all of its units are there. The caller holds st.mu.
+func (x *rxLink) whole(st *rxFile, id int64, f receive.File, r *http.Request) (bool, error) {
+	if st.done {
+		return true, nil
+	}
+	var have int64
+	if err := x.a.st.db.QueryRow(`SELECT count(*) FROM receive_units WHERE file=? AND sure=1`, id).Scan(&have); err != nil || have < f.Units() {
+		return false, err
+	}
+	if err := x.place(id, f, r); err != nil {
+		return false, err
+	}
+	st.done = true
+	return true, nil
+}
+
+// replaced drops what came of an earlier version of the same file: its sender says that
+// it has another size or time now.
 func (x *rxLink) replaced(f receive.File) error {
-	rows, err := x.a.st.db.Query(`SELECT id,size,mtime FROM receive_files WHERE share_id=? AND path=? AND done=0`, x.s.ID, f.Path)
+	rows, err := x.a.st.db.Query(`SELECT id,size,mtime FROM receive_files WHERE share_id=? AND path=? AND key=? AND done=0`, x.s.ID, f.Path, f.Key)
 	if err != nil {
 		return err
 	}
 	var ids []int64
 	var old []receive.File
 	for rows.Next() {
-		o := receive.File{Path: f.Path}
+		o := receive.File{Path: f.Path, Key: f.Key}
 		var id int64
 		_ = rows.Scan(&id, &o.Size, &o.Mtime)
 		ids, old = append(ids, id), append(old, o)
@@ -814,6 +985,8 @@ func (x *rxLink) replaced(f receive.File) error {
 	return nil
 }
 
+var markStranger = fromStranger // to see in tests that it is called
+
 var rxBufs = sync.Pool{New: func() any { b := make([]byte, receive.Unit); return &b }}
 
 // put writes units of a large file. What arrived whole before the connection was cut
@@ -826,10 +999,9 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	st, release := x.a.rx.file(id)
 	defer release()
-	var f receive.File
-	var done bool
-	if err := x.a.st.db.QueryRow(`SELECT path,size,mtime,done FROM receive_files WHERE id=? AND share_id=?`, id, x.s.ID).Scan(&f.Path, &f.Size, &f.Mtime, &done); err != nil {
-		return nil, fs.ErrNotExist
+	f, done, err := x.byID(id, r.URL.Query().Get("k"))
+	if err != nil {
+		return nil, err
 	}
 	if done {
 		return receive.PutOut{Done: true}, nil
@@ -841,6 +1013,9 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 		defer st.mu.RUnlock()
 		if st.done {
 			return errRxDone
+		}
+		if st.gone {
+			return fs.ErrNotExist
 		}
 		p, err := os.OpenFile(x.part(f), os.O_WRONLY|oNoFollow, 0)
 		if err != nil {
@@ -854,7 +1029,11 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 	bp := rxBufs.Get().(*[]byte)
 	defer rxBufs.Put(bp)
 	body := http.MaxBytesReader(w, r.Body, receive.MaxBody+4096)
-	var fresh []int64
+	type unit struct {
+		n   int64
+		sum [32]byte
+	}
+	var fresh []unit
 	commit := func() error {
 		if len(fresh) == 0 {
 			return nil
@@ -863,8 +1042,8 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 			return err
 		}
 		err := x.a.st.tx(func(tx *sql.Tx) error {
-			for _, n := range fresh {
-				if _, err := tx.Exec(`INSERT OR IGNORE INTO receive_units(file,n) SELECT id,? FROM receive_files WHERE id=? AND done=0`, n, id); err != nil {
+			for _, u := range fresh {
+				if _, err := tx.Exec(`INSERT OR REPLACE INTO receive_units(file,n,sum) SELECT id,?,? FROM receive_files WHERE id=? AND done=0`, u.n, u.sum[:], id); err != nil {
 					return err
 				}
 			}
@@ -898,7 +1077,7 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 		if fail != nil {
 			break
 		}
-		if fresh = append(fresh, n); len(fresh)*receive.Unit >= receiveCommit {
+		if fresh = append(fresh, unit{n, sum}); len(fresh)*receive.Unit >= receiveCommit {
 			if fail = commit(); fail != nil {
 				break
 			}
@@ -915,18 +1094,11 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.done {
-		return receive.PutOut{Done: true}, nil
+	if st.gone {
+		return nil, fs.ErrNotExist
 	}
-	var have int64
-	if err := x.a.st.db.QueryRow(`SELECT count(*) FROM receive_units WHERE file=?`, id).Scan(&have); err != nil || have < f.Units() {
-		return receive.PutOut{}, err
-	}
-	if err := x.place(id, f, r); err != nil {
-		return nil, err
-	}
-	st.done = true
-	return receive.PutOut{Done: true}, nil
+	done, err = x.whole(st, id, f, r)
+	return receive.PutOut{Done: done}, err
 }
 
 // place gives a complete large file its name.
@@ -939,8 +1111,6 @@ func (x *rxLink) place(id int64, f receive.File, r *http.Request) error {
 		_, _ = x.a.st.exec(`DELETE FROM receive_units WHERE file=?`, id)
 		return fs.ErrNotExist
 	}
-	t := time.UnixMilli(f.Mtime)
-	_ = os.Chtimes(x.part(f), t, t)
 	done, errs := x.placeAll([]receive.File{f}, []int64{id})
 	if errs[0] != nil {
 		return errs[0]
@@ -998,6 +1168,11 @@ func (x *rxLink) placeAll(fsm []receive.File, ids []int64) (done []int64, errs [
 	for i, f := range fsm {
 		if err != nil && errs[i] == nil {
 			errs[i] = err
+		}
+		if errs[i] == nil {
+			markStranger(x.part(f))
+			t := time.UnixMilli(f.Mtime) // last: until here the time says when it was written
+			_ = os.Chtimes(x.part(f), t, t)
 		}
 		for errs[i] == nil {
 			errs[i] = renameNoReplace(x.part(f), abs(target(i, tries[i])))
@@ -1126,8 +1301,6 @@ func (g *rxGroup) add(h receive.PackHead, body io.Reader) error {
 		return err
 	}
 	g.files, g.open, g.at = append(g.files, h.File), append(g.open, f), append(g.at, i)
-	t := time.UnixMilli(h.Mtime)
-	_ = os.Chtimes(f.Name(), t, t)
 	return nil
 }
 
@@ -1162,11 +1335,15 @@ func (g *rxGroup) commit() (files, bytes int64, err error) {
 	x := g.x
 	x.a.rx.fill.Lock()
 	ids := make([]int64, len(g.files))
-	if err = x.room(bytes); err == nil {
+	var counted int64
+	for _, f := range g.files {
+		counted += max(f.Size, 4096)
+	}
+	if err = x.room(int64(len(g.files)), counted); err == nil {
 		err = x.a.st.tx(func(tx *sql.Tx) error {
 			for i, f := range g.files {
-				if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,size,mtime,updated) VALUES(?,?,?,?,?)
-					ON CONFLICT(share_id,path,size,mtime) DO UPDATE SET updated=excluded.updated RETURNING id`, x.s.ID, f.Path, f.Size, f.Mtime, now()).Scan(&ids[i]); err != nil {
+				if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,key,size,mtime,updated) VALUES(?,?,?,?,?,?)
+					ON CONFLICT(share_id,path,key,size,mtime) DO UPDATE SET updated=excluded.updated RETURNING id`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, now()).Scan(&ids[i]); err != nil {
 					return err
 				}
 			}
@@ -1186,6 +1363,8 @@ func (g *rxGroup) commit() (files, bytes int64, err error) {
 	for i, e := range errs {
 		if e != nil {
 			g.out.Files[g.at[i]].Err = "this server couldn't save it"
+			_ = os.Remove(x.part(g.files[i]))
+			_, _ = x.a.st.exec(`DELETE FROM receive_files WHERE id=? AND done=0`, ids[i])
 		}
 	}
 	return int64(len(done)), bytes, x.finished(done)

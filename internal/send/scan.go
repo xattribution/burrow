@@ -15,8 +15,13 @@ import (
 // item is one file to send.
 type item struct {
 	receive.File
-	src string
+	src     string
+	changes int // how often it was found changed
+	touches int // or only touched: its size and time are the same
 }
+
+// at is what tells one item of a transfer from another.
+func (it item) at() string { return it.Path + "\x00" + it.src }
 
 // Failure is a file that couldn't be sent, and why.
 type Failure struct {
@@ -30,16 +35,24 @@ var junk = map[string]bool{".ds_store": true, "thumbs.db": true, "desktop.ini": 
 // scan lists the files at paths, folders with everything in them. Each keeps its name
 // and, below a folder that was picked, its place in it.
 func scan(ctx context.Context, paths []string, found func(item), failed func(Failure)) error {
-	seen := map[receive.File]int{} // two folders with the same name, picked in different places
+	seen := map[string]string{} // files of the same name, picked in different places, and where each was
 	add := func(rel, src string, fi fs.FileInfo) {
 		f := receive.File{Path: rel, Size: fi.Size(), Mtime: fi.ModTime().UnixMilli()}
 		if len(paths) > 1 {
-			if seen[f]++; seen[f] > 1 {
-				ext := path.Ext(rel)
-				f.Path = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(rel, ext), seen[f], ext)
+			ext := path.Ext(rel)
+			for n := 2; ; n++ {
+				was, taken := seen[f.Path]
+				if taken && was == src { // picked twice
+					return
+				}
+				if !taken {
+					break
+				}
+				f.Path = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(rel, ext), n, ext)
 			}
+			seen[f.Path] = src
 		}
-		found(item{f, src})
+		found(item{File: f, src: src})
 	}
 	for _, p := range paths {
 		p, err := filepath.Abs(p)

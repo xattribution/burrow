@@ -318,6 +318,13 @@ func (s *Socket) Addrs(ctx context.Context, servers []string) (out []string, ok 
 
 // HostAddrs are this computer's own addresses that someone else could use.
 func HostAddrs() (out []netip.Addr) {
+	for _, n := range hostNets() {
+		out = append(out, n.Addr())
+	}
+	return out
+}
+
+func hostNets() (out []netip.Prefix) {
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || strings.HasPrefix(i.Name, "docker") || strings.HasPrefix(i.Name, "br-") || strings.HasPrefix(i.Name, "veth") {
@@ -327,12 +334,40 @@ func HostAddrs() (out []netip.Addr) {
 		for _, x := range as {
 			if n, ok := x.(*net.IPNet); ok {
 				if a, ok := netip.AddrFromSlice(n.IP); ok && a.Unmap().IsGlobalUnicast() {
-					out = append(out, a.Unmap())
+					bits, _ := n.Mask.Size()
+					out = append(out, netip.PrefixFrom(a.Unmap(), bits))
 				}
 			}
 		}
 	}
 	return out
+}
+
+var shared = netip.MustParsePrefix("100.64.0.0/10") // behind a provider's own router, or in a private network over the internet
+
+// Askable leaves the addresses a stranger may have packets sent to: public ones, and
+// private ones in a network this computer is in itself. Each counts once.
+func Askable(addrs []string) (out []string) {
+	nets := hostNets()
+	for _, s := range addrs {
+		ap, err := netip.ParseAddrPort(s)
+		if ap = unmap(ap); err != nil || !usable(ap) || ap.Addr().IsLoopback() || ap.Addr().Zone() != "" || slices.Contains(out, ap.String()) {
+			continue
+		}
+		if a := ap.Addr(); !(a.IsPrivate() || shared.Contains(a)) || slices.ContainsFunc(nets, func(n netip.Prefix) bool { return n.Contains(a) && !broadcast(n, a) }) {
+			out = append(out, ap.String())
+		}
+	}
+	return out
+}
+
+func broadcast(n netip.Prefix, a netip.Addr) bool {
+	if !a.Is4() || n.Bits() >= 31 {
+		return false
+	}
+	b := a.As4()
+	host := uint32(1)<<(32-n.Bits()) - 1
+	return binary.BigEndian.Uint32(b[:])&host == host
 }
 
 func usable(a netip.AddrPort) bool {
@@ -382,7 +417,7 @@ func (s *Socket) Expect(token string, addrs []string, ttl time.Duration) error {
 			delete(s.tokens, x)
 		}
 	}
-	if len(s.tokens) >= 256 {
+	if len(s.tokens) >= 1024 {
 		s.mu.Unlock()
 		return errors.New("too many at once")
 	}

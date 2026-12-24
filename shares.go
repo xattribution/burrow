@@ -420,6 +420,9 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 		}
 	}
 	set := func(col string, v any) { _, _ = a.st.exec(`UPDATE shares SET `+col+`=? WHERE id=?`, v, id) }
+	if s.Mode == "receive" {
+		defer func() { go a.acct.announce() }() // the Connect server may have been told it ended
+	}
 	if p.Label != nil {
 		set("label", trunc(*p.Label, 200))
 	}

@@ -227,6 +227,7 @@ type raw struct {
 	base string
 	s    *channel.Session
 	n    uint64
+	as   string // its transfer
 }
 
 func dialRaw(t *testing.T, c receive.Code) *raw {
@@ -237,7 +238,25 @@ func dialRaw(t *testing.T, c receive.Code) *raw {
 		t.Fatal(code, err)
 	}
 	x.s = s
+	x.start(send16())
 	return x
+}
+
+func send16() string { b := make([]byte, 8); _, _ = rand.Read(b); return fmt.Sprintf("%x", b) }
+
+// start says who is sending, which has to come first.
+func (x *raw) start(as string) {
+	x.t.Helper()
+	x.as = as
+	if code, out := x.json("beat", receive.BeatIn{Who: "raw", State: receive.Sending}); code != 200 {
+		x.t.Fatal(code, out)
+	}
+}
+
+func (x *raw) json(what string, in any) (int, string) {
+	x.t.Helper()
+	b, _ := json.Marshal(in)
+	return x.do("POST", what, b)
 }
 
 func (x *raw) post(path string, b []byte) (int, []byte, error) {
@@ -253,6 +272,9 @@ func (x *raw) post(path string, b []byte) (int, []byte, error) {
 func (x *raw) do(method, what string, body []byte) (int, string) {
 	x.t.Helper()
 	x.n++
+	if x.as != "" {
+		what += map[bool]string{true: "&t=", false: "?t="}[strings.Contains(what, "?")] + x.as
+	}
 	var b bytes.Buffer
 	_ = x.s.Request(&b, x.n, map[string]any{"m": method, "u": "/api/" + what, "l": len(body)}, func(w io.Writer) error { _, err := w.Write(body); return err })
 	code, out, err := x.post("/x", b.Bytes())
@@ -611,6 +633,10 @@ func TestAppSendsAndReceives(t *testing.T) {
 		t.Fatalf("%+v", x)
 	}
 	sameTree(t, src, filepath.Join(a.dir, "In", "Trip"))
+	if kept := b.n.a.st.get("sends"); strings.Contains(kept, "BS-") || !strings.Contains(kept, "Trip") {
+		t.Fatal("the code is kept: " + kept)
+	}
+	b.do("POST", "/api/app/sends/"+v.ID, map[string]string{"action": "retry"}, 409, nil)
 	var l struct {
 		Receives []struct {
 			Device string
@@ -629,7 +655,7 @@ func TestAppSendsAndReceives(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.s.sends.mu.Lock()
-	b.s.sends.all[0].Ended = 0
+	b.s.sends.all[0].Ended, b.s.sends.all[0].Code = 0, sh.Code // it is forgotten when all is sent
 	b.s.saveSendsLocked()
 	b.s.sends.mu.Unlock()
 	b.s.sends.all, b.s.sends.seen = nil, false

@@ -4,9 +4,10 @@
 //
 // A code is a 112-bit secret and the address of the server that knows the way to the
 // device. Two things follow from the secret: a handle, which is all that server ever
-// learns, and a key, which both ends prove to each other. So the sender knows it
-// reached the device the code was made on, whatever lies between, and nothing between
-// can read along or change anything.
+// learns, and a key, which both ends prove to each other, so nothing between can read
+// along or change anything. The secret itself is made from a public key whose private
+// half never leaves the device. With it the device signs each session, so not even
+// someone else who was given the same code can receive in its place.
 //
 // Requests go to https://server/send/<handle>/: "hello" opens a session and "x" carries
 // one sealed request (internal/channel). Inside:
@@ -14,15 +15,20 @@
 //	POST beat   BeatIn, BeatOut     every two seconds: how far the sender is; may it go on
 //	POST check  CheckIn, CheckOut   which files are there already
 //	POST open   CheckIn, OpenOut    files larger than one unit: which units are missing
-//	PUT  put    ?f=<id>&n=<first unit>, then units one after another, each after its SHA-256
+//	POST prove  ProveIn, OpenOut    units that came before the file was touched: are they still right
+//	PUT  put    ?f=<id>&k=<file's key>&n=<first unit>, then units one after another, each after its SHA-256
 //	POST pack   small files one after another, each after its PackHead; PackOut
 //	POST punch  PunchIn, PunchOut   a direct connection through both routers
 //
-// All but punch take ?t=<transfer>. A file is known by its path, size and time, so a
-// sender that starts over goes on where it stopped without keeping anything itself.
+// All but punch take ?t=<transfer>, and what writes only works once a beat has said who
+// that is. A file is known by its path, size and time and by a key only its sender knows,
+// so a sender that starts over goes on where it stopped, and two files of the same name
+// never get in each other's way.
 package receive
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
@@ -49,6 +55,10 @@ type File struct {
 	Path  string `json:"p"`
 	Size  int64  `json:"s"`
 	Mtime int64  `json:"m"` // milliseconds
+	Key   string `json:"k"` // stands for the sender's computer and the file's place on it
+	// State changes whenever the system says the file was touched, also when its time was put
+	// back. Only for files larger than one unit, and "" where it can't be told.
+	State string `json:"v,omitempty"`
 }
 
 // Units is how many pieces a file has.
@@ -100,6 +110,18 @@ type Opened struct {
 	Status
 	ID   int64      `json:"id"`
 	Have [][2]int64 `json:"have"` // units that are there, as [from, to)
+	// Unsure came while the file had another State. They count once the sender has proved
+	// that it would send the same again.
+	Unsure [][2]int64 `json:"unsure,omitempty"`
+}
+
+// ProveIn has the SHA-256 of the units from From on, as they are now. The answer is one
+// Opened: Have among those units, and Done.
+type ProveIn struct {
+	ID   int64    `json:"id"`
+	Key  string   `json:"k"`
+	From int64    `json:"from"`
+	Sums [][]byte `json:"sums"`
 }
 
 type PutOut struct {
@@ -147,6 +169,9 @@ type Info struct {
 	Direct []string `json:"direct,omitempty"` // https addresses of the device itself
 	Pins   []string `json:"pins,omitempty"`   // of its certificate there
 	Stun   []string `json:"stun,omitempty"`   // who can tell a socket its public address; none: no punching
+
+	Public []byte `json:"public"` // the key the code was made from
+	Proof  []byte `json:"proof"`  // it signs the handshake: see Prove
 }
 
 // StateHeader says why a code doesn't work any more: expired, revoked, missing.
@@ -154,6 +179,13 @@ const StateHeader = "X-Burrow-Code-State"
 
 // RelayHeader is on every answer that came through a Connect server.
 const RelayHeader = "X-Burrow-Relay"
+
+// SessionHeader is how a Connect server asks the device whether it knows a session,
+// before it passes the rest of a request on. HelloMax is more than any hello has.
+const (
+	SessionHeader = "X-Burrow-Session"
+	HelloMax      = 4 << 10
+)
 
 // Code is what one person gives another.
 type Code struct {
@@ -167,10 +199,29 @@ var ErrCode = errors.New("that isn't a code for sending files. Copy the whole co
 // Crockford's alphabet: no I, L, O or U. Typing i, l or o is read as 1, 1 and 0.
 var crockford = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
 
-func NewSecret() []byte {
-	b := make([]byte, SecretLen)
-	_, _ = rand.Read(b)
-	return b
+// NewKey makes a code's secret, and the private key that stays on the device.
+func NewKey() (secret []byte, private ed25519.PrivateKey) {
+	pub, private, _ := ed25519.GenerateKey(rand.Reader)
+	return secretOf(pub), private
+}
+
+func NewSecret() []byte { s, _ := NewKey(); return s }
+
+func secretOf(pub []byte) []byte {
+	s := sha256.Sum256(append([]byte("burrow-v1 receive secret"), pub...))
+	return s[:SecretLen]
+}
+
+func proof(transcript []byte) []byte { return append([]byte("burrow-v1 receive proof"), transcript...) }
+
+// Prove signs a handshake as the device the code was made on.
+func (in *Info) Prove(private ed25519.PrivateKey, transcript []byte) {
+	in.Public, in.Proof = private.Public().(ed25519.PublicKey), ed25519.Sign(private, proof(transcript))
+}
+
+// Proved reports whether the device c was made on signed this handshake.
+func (in Info) Proved(c Code, transcript []byte) bool {
+	return len(in.Public) == ed25519.PublicKeySize && bytes.Equal(secretOf(in.Public), c.Secret) && ed25519.Verify(in.Public, proof(transcript), in.Proof)
 }
 
 func check(secret []byte) byte {

@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func fromStranger(string) {} // no such mark here
+
 const maxWatches = 0 // inotify has its own limit, which addWatch reports
 
 // openBeneath uses openat2 (Linux 5.6+); where that is unavailable it at least

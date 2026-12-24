@@ -180,6 +180,7 @@ type acct struct {
 	poke      chan struct{} // publish presence now
 	stun      []string      // the Connect server's, for direct connections of senders
 	told      string        // how announce went last
+	telling   sync.Mutex    // one announce at a time
 	tunneled  bool
 
 	leftMu   sync.Mutex         // one tellLeft at a time

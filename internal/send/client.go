@@ -134,6 +134,8 @@ func (c *client) close() {
 	c.first.close()
 }
 
+var errStranger = &Fatal{"What answered isn't the device this code is for, so nothing was sent."}
+
 var codeStates = map[string]string{
 	"expired":     "This code has ended. Ask for a new one.",
 	"revoked":     "This code was turned off. Ask for a new one.",
@@ -384,14 +386,19 @@ func (c *client) session(ctx context.Context) (*channel.Session, error) {
 		return 200, out, err
 	})
 	if errors.Is(err, channel.ErrAuth) || errors.Is(err, channel.ErrFrame) {
-		return nil, &Fatal{"What answered isn't the device this code is for, so nothing was sent."}
+		return nil, errStranger
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(s.Payload, &c.info); err != nil {
+	var in receive.Info
+	if err := json.Unmarshal(s.Payload, &in); err != nil {
 		return nil, err
 	}
+	if !in.Proved(c.code, s.Transcript) {
+		return nil, errStranger
+	}
+	c.info = in
 	c.sess, c.ends = s, time.Now().Add(50*time.Minute) // it lasts an hour
 	return s, nil
 }

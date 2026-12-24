@@ -118,6 +118,9 @@ func (s *appServer) runLocked(o *outgoing) {
 			if err != nil && !errors.Is(err, send.ErrStopped) {
 				o.Error = err.Error()
 			}
+			if err == nil && p.FailedCount == 0 {
+				o.Code = "" // it opens a folder of someone else's, and has done what it was for
+			}
 			s.saveSendsLocked()
 		}
 		s.sends.mu.Unlock()
@@ -233,7 +236,7 @@ func (s *appServer) changeSend(w http.ResponseWriter, r *http.Request) {
 		o.s.Pause(o.Paused)
 	case in.Action == "stop" && o.s != nil:
 		o.s.Stop()
-	case in.Action == "retry" && o.s == nil: // goes on where it stopped
+	case in.Action == "retry" && o.s == nil && o.Code != "": // goes on where it stopped
 		o.Paused = false
 		s.runLocked(o)
 	case in.Action == "forget" && o.s == nil:

@@ -110,6 +110,14 @@ func (d *devState) init() {
 	}
 }
 
+// has reports whether there is such a session, by its id in hex.
+func (d *devState) has(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.sessions[id]
+	return s != nil && time.Now().Before(s.expires)
+}
+
 func (d *devState) sweep() {
 	t := time.Now()
 	for id, c := range d.codes {
@@ -528,7 +536,7 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.limiter.refund(ipKey)
-	reply, err := a.openSession(devID, uid, dk, req, func() any {
+	reply, err := a.openSession(devID, uid, dk, req, func([]byte) any {
 		_, _ = a.st.exec(`UPDATE devices SET last_seen=?, last_ip=?, last_via=? WHERE id=?`, now(), a.clientIP(r), a.via(r), devID)
 		return a.serverInfo(u, devID, name, r)
 	})
@@ -543,7 +551,7 @@ const chHelloLen = 1 + chIDLen + chNonce + chEK + chX + chMAC
 
 // openSession starts a session for whoever sent the hello req, which the caller has
 // checked against dk, and returns the reply with info sealed in it.
-func (a *App) openSession(id string, uid int64, dk, req []byte, info func() any) ([]byte, error) {
+func (a *App) openSession(id string, uid int64, dk, req []byte, info func(transcript []byte) any) ([]byte, error) {
 	ek := req[1+chIDLen+chNonce : 1+chIDLen+chNonce+chEK]
 	cx := req[1+chIDLen+chNonce+chEK : len(req)-chMAC]
 	ct, sx, ss, err := kemReply(ek, cx)
@@ -582,7 +590,7 @@ func (a *App) openSession(id string, uid int64, dk, req []byte, info func() any)
 	}
 	a.dev.sessions[hex.EncodeToString(sid)] = s
 	a.dev.mu.Unlock()
-	payload, _ := json.Marshal(info())
+	payload, _ := json.Marshal(info(th))
 	return concat(replyHead, chSeal(chExpand(prk, "burrow-v1 hello payload"), payload, th)), nil
 }
 

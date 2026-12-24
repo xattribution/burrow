@@ -51,6 +51,8 @@ type Session struct {
 	ID, Key []byte
 	Expires time.Time // by the other side's clock
 	Payload []byte
+	// Transcript is the hash of the whole handshake, the same at both ends and nowhere else.
+	Transcript []byte
 }
 
 // Hello proves to the other side that we hold the key known there as id, and checks
@@ -83,7 +85,7 @@ func Hello(id, key []byte, post func(body []byte) (int, []byte, error)) (*Sessio
 		return nil, code, err
 	}
 	return &Session{ID: reply[1 : 1+IDLen], Key: Expand(prk, "burrow-v1 session"),
-		Expires: time.Unix(int64(binary.BigEndian.Uint64(reply[rh-8:rh])), 0), Payload: payload}, code, nil
+		Expires: time.Unix(int64(binary.BigEndian.Uint64(reply[rh-8:rh])), 0), Payload: payload, Transcript: th}, code, nil
 }
 
 func head(id []byte, n uint64) []byte {

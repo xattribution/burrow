@@ -30,7 +30,7 @@ const (
 	rxTransfers = 200              // remembered per code
 	rxNames     = 50               // of what arrived, to show in the folder
 	directIdle  = 10 * time.Minute
-	directTTL   = 24 * time.Hour // how long one sender may make connections; after that it asks again
+	directTTL   = 6 * time.Hour // how long one sender may make connections; after that it asks again
 	stopped     = "stop"
 	paused      = "pause"
 )
@@ -156,18 +156,22 @@ func (x *rxLink) may() error {
 	if err := x.a.st.db.QueryRow(`SELECT revoked,expires FROM shares WHERE id=?`, x.s.ID).Scan(&revoked, &expires); err != nil || revoked || expires > 0 && now() >= expires {
 		return errRxEnded
 	}
-	if x.t == "" {
+	if !validTransfer(x.t) {
+		if x.writes {
+			return errRxWho
+		}
 		return nil
 	}
 	x.a.rx.live.mu.Lock()
 	defer x.a.rx.live.mu.Unlock()
-	if t := x.a.transfer(x.s.ID, x.t); t != nil {
-		switch t.hold {
-		case paused:
-			return errRxPaused
-		case stopped:
-			return errRxStopped
-		}
+	switch t := x.a.transfer(x.s.ID, x.t); {
+	case t == nil && x.writes: // everything that comes in is shown to the owner
+		return errRxWho
+	case t == nil:
+	case t.hold == paused:
+		return errRxPaused
+	case t.hold == stopped:
+		return errRxStopped
 	}
 	return nil
 }
@@ -240,7 +244,7 @@ func (x *rxLink) beat(r *http.Request) (any, error) {
 // away what is there already, and it shouldn't come a second time.
 func (x *rxLink) lookAgain() {
 	var open int
-	if x.a.st.db.QueryRow(`SELECT count(*) FROM receive_transfers WHERE share_id=? AND id<>? AND state<>?`, x.s.ID, x.t, receive.Done).Scan(&open) != nil || open > 0 {
+	if x.a.st.db.QueryRow(`SELECT count(*) FROM receive_transfers WHERE share_id=? AND id<>? AND state<>? AND updated>?`, x.s.ID, x.t, receive.Done, now()-int64(uploadKeep/time.Second)).Scan(&open) != nil || open > 0 {
 		return
 	}
 	abs, _, err := x.a.writableDir(x.u, x.s.Path)
@@ -387,7 +391,7 @@ func (x *rxLink) punch(r *http.Request) (any, error) {
 	if readJSON(r, &in) != nil || len(in.Addrs) == 0 {
 		return nil, errChFrame
 	}
-	if !x.a.limiter.take("punch:"+x.s.ID, 120, 15*time.Minute) {
+	if !x.a.limiter.take("punch:"+x.s.ID, 20, 15*time.Minute) {
 		return nil, errRxBusy
 	}
 	stun := x.a.acct.stunServers()
@@ -399,7 +403,7 @@ func (x *rxLink) punch(r *http.Request) (any, error) {
 	if !ok && len(addrs) == 0 {
 		return nil, errRxBusy
 	}
-	if err := s.Expect(in.Token, in.Addrs, directTTL); err != nil {
+	if err := s.Expect(in.Token, direct.Askable(in.Addrs), directTTL); err != nil {
 		return nil, errChFrame
 	}
 	return receive.PunchOut{Addrs: addrs, Pin: s.Pin()}, nil
@@ -520,12 +524,15 @@ func (c *acct) said() {
 const maxHandles = 200
 
 // announce tells the Connect server the handles of this device's codes, so it knows
-// where to send whoever has one. It keeps them only while this device is connected.
-// Codes that ended are told too: the device answers for them, and says why.
+// where to send whoever has one. It leads there only while this device is connected, but
+// remembers whose they are. Codes that ended are told too: the device answers for them,
+// and says why.
 func (c *acct) announce() {
 	if c == nil {
 		return
 	}
+	c.telling.Lock() // what is told last is how it is
+	defer c.telling.Unlock()
 	_, me, ok := c.ready()
 	if !ok {
 		return
