@@ -65,6 +65,7 @@ burrow-connect: the settings need work:
 | Stripe needs a key, a webhook secret and a monthly price | Fill in all three, or none |
 | BURROW_CONNECT_RELAY_GB must be a number, not "lots" | Write only digits |
 | BURROW_CONNECT_RELAY_SLOW_MBIT is too low to be usable | Use 1 or more |
+| BURROW_CONNECT_STUN must be host:port, separated by commas | Such as `stun.example.com:3478` |
 | BURROW_CONNECT_RELAYS must be https addresses, separated by commas | Check each address |
 | BURROW_CONNECT_TRUSTED_PROXIES: "proxy" isn't an address or network | Use an address such as `172.18.0.2` or a network such as `172.18.0.0/16`, not a name |
 | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY | As it says |

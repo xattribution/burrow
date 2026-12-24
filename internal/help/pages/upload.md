@@ -43,7 +43,6 @@ Large files go in pieces, several at a time, and small ones go many at once. The
 
 - Keep {app} open until the panel says that the files are uploaded.
 - You can't upload into a read-only folder. The button isn't there then.
-- Folders can only be dropped, not picked with the button.
 
 ## If something goes wrong
 

@@ -90,12 +90,16 @@ The numbers at the bottom left say how many files there are and when they were l
 - Not every kind of file has a preview. HEIC and RAW pictures and Office files have to be downloaded.
 - Search looks at names, not into files.
 - Phones open files and share none, so their folders aren't here.
-- A restart of the NAS ends the copies under way. Finished files stay. Start the copy again into another folder or under another name.
+- Copies go on by themselves after a restart of the NAS.
 
 ## If something goes wrong
 
 | What you see | What to do |
 |---|---|
+| the connection keeps breaking off | The device goes on and off all the time. Start the copy again when it stays on, with **Copy what's missing** |
+| the connection to the other Burrow broke | The connected NAS went away. Try again when it's back |
+| the file arrived damaged; it is sent again | Nothing to do. If it keeps happening, check that device's disk and memory |
+| the other device gave an answer that makes no sense | Update {app} on that device |
 | Your devices can't be shown right now. | The NAS works, this part doesn't answer. Choose **Try again**. If it stays, look under **Settings**, **Connect** |
 | It says that a device is off | Wake it, or start {app} there |
 | It says that a device is out of reach | It's on, but nothing gets through. Check its internet connection |

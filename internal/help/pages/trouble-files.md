@@ -53,6 +53,7 @@ Most messages name the reason in one sentence. Look for a few of its words here,
 | couldn't make the folder Photos: … | The same |
 | couldn't read Photos: … | {app} may not read it, or the device went away |
 | couldn't open report.docx: … | The same |
+| couldn't read report.docx from the middle | The other device can't go on in the middle of a file. The copy starts it again |
 | could not write into Photos | It's read-only, or the disk is full |
 | could not create the folder | The same |
 | could not delete it | It's locked by a program, or read-only |

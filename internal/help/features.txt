@@ -30,6 +30,7 @@ trouble-signin | Signing in
 start-computer | Signing in didn't work
 remove-device | This device was removed from your account
 approve-device | This device wasn't added
+transfers | Transfers
 approve-device | Type these digits on your other device
 burrow-devices | Type these digits where you approve this device
 start-computer | Your devices' files, on all your devices
@@ -44,12 +45,16 @@ ai-access | Make a key
 recovery-code | Make a new recovery code?
 change-files | New folder
 lost-devices | No other device?
+transfers | On which device?
+transfers | Receive files
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
 remove-device | Rename this device
 recovery-code | Save a new recovery code
+transfers | Send files
 make-link | Share …
+transfers | Share … with your devices?
 share-folder | Stop sharing …?
 ai-access | Turn off …?
 approve-device | Use a join code
@@ -63,6 +68,7 @@ open-files | Details
 open-files | Download
 change-files | Move
 open-files | Open
+transfers | Receive files here
 change-files | Rename
 make-link | Share link
 open-files | Show in folder
@@ -136,17 +142,21 @@ open-files | Open the folder above
 upload | Pause
 recovery-code | Print
 recently-deleted | Put back
+transfers | Receive files
 never: an everyday word that says what it does | Remove
+transfers | Remove from list
 never: an everyday word that says what it does | Rename
 upload | Resume
 approve-device | Review
 change-files | Select all
 manage-links | Send
+transfers | Send files
 manage-links | Share
 never: an everyday word that says what it does | Show
 start-computer | Show QR code
 open-files | Show all files
 open-files | Show files
+transfers | Show in folder
 never: an everyday word that says what it does | Show …
 sign-out | Sign out
 sign-out | Sign out anyway
@@ -155,6 +165,7 @@ share-folder | Stop sharing
 approve-device | Try again
 make-link | Turn off
 make-link | Turn on again
+transfers | Turn on for 7 days
 upload | Upload
 upload | Upload folder
 join-code | Use a join code
@@ -172,6 +183,7 @@ trouble-links | Check your links.
 recovery-code | Check your recovery code.
 change-files | Deleted …
 share-folder | Folder added
+transfers | Get files from anyone, whatever the size
 change-files | It couldn't be moved.
 manage-links | Link turned off
 recovery-code | Make a new recovery code.
@@ -187,6 +199,8 @@ ai-access | Pick at least one folder.
 recently-deleted | Put back
 recovery-code | Recovery code saved
 search | Search didn't work
+transfers | Sending stopped.
+transfers | Sent, except ….
 remove-device | Something is wrong with your device list.
 remove-device | That device isn't on your account any more
 approve-device | That device stopped asking
@@ -199,26 +213,32 @@ join-code | This device is already on an account. The code is for another device
 open-files | This folder couldn't be opened
 open-files | This folder is empty
 open-files | This folder isn't here any more
+transfers | This isn't here any more
 ai-access | This key isn't here any more
 manage-links | This link isn't here any more
 make-link | This link only opens on your own network.
 make-link | This link only opens on … itself. It has no address other people can reach right now.
 recently-deleted | This list couldn't be opened
+transfers | Transfers couldn't be read
 plan | Your plan ended ….
 plan | Your plan ended.
 trouble-reach | {app} stopped.
 trouble-reach | {connect} can't be reached.
 trouble-reach | … can't be reached right now
 manage-links | … didn't answer, so that wasn't saved.
+transfers | … didn't answer.
 make-link | … didn't answer. Links are made on the device that has the file.
 change-files | … didn't answer. Nothing was deleted.
 manage-links | … didn't answer. The link is still on.
+transfers | … didn't answer. Turn it on and try again.
 recently-deleted | … is back
 share-folder | … is no longer shared
 ai-access | … is off
 open-files | … isn't in this folder any more
+transfers | … sent ….
 join-code | … was added
 remove-device | … was removed
+transfers | … … sent.
 
 == tool: what an AI can call
 ai-tools | add_to_shared_folder
@@ -445,27 +465,27 @@ burrow-users | An admin deletes this user on the NAS.
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
 trouble-signin | Another device changed the device list first.
 trouble-signin | Another device is already approving this one.
-never: sent again by itself | arrived damaged
 burrow-devices | Approve this device on your NAS.
 trouble-server | BURROW_CONNECT_DEV is 1 or empty
 trouble-server#the-server-doesnt-start | BURROW_CONNECT_PASSWORDS is 1, 0 or empty
 trouble-server | BURROW_CONNECT_RELAYS must be https addresses, separated by commas
 trouble-server | BURROW_CONNECT_RELAY_SLOW_MBIT is too low to be usable
+trouble-server | BURROW_CONNECT_STUN must be host:port, separated by commas
 trouble-server | BURROW_CONNECT_TRUSTED_PROXIES: … isn't an address or network
 trouble-server | BURROW_CONNECT_… must be a number, not …
 burrow-settings | BURROW_LAN_URL must look like https://192.168.1.20:47823
 burrow-connect | BURROW_SERVE_CONNECT must look like https://connect.example.com, not …
 burrow-settings | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.
-trouble-files | could not make the folder …
 burrow-users | Change your own password and two-factor sign-in under Settings.
+transfers | Choose files or folders to send
 burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
 trouble-server | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY
 never: programs tell each other this, people see something else | No device has opened this request yet.
 never: programs tell each other this, people see something else | No device has that address.
+transfers | Nobody is receiving with this code right now. The other computer is off, asleep or offline, or the code was turned off.
 trouble-signin | None of the devices on this account can approve another one. Use the recovery code, or start over.
 trouble-drive | Not a folder
-never: the page lists it again | not on the list; list it again
 burrow-devices | Only an admin can rename this NAS.
 settings | Only the desktop app can start with the computer
 never: programs tell each other this, people see something else | Only the device that asked can answer.
@@ -478,15 +498,16 @@ trouble-signin | Signing in was canceled.
 trouble-signin | Signing in was canceled. You can close this page.
 trouble-signin | Something went wrong on the server. Try again in a minute.
 trouble-server | Stripe needs a key, a webhook secret and a monthly price
+transfers | That can't be done now
 burrow-web | That copy isn't there any more.
 trouble-signin | That device hasn't signed in to this account.
 trouble-reach | That device is busy. Try again in a moment.
 trouble-reach | That device is offline.
 trouble-files | That folder isn't shared
 trouble-signin | That form came from another website.
-trouble-files | that is more files than Burrow keeps track of; send them as a .zip
 never: only a broken or foreign program gets to see it | That is too large.
 trouble-signin | That isn't a web address
+transfers | That isn't here any more
 account-page | That isn't this account's …. Nothing was deleted.
 trouble-signin | That join code was already used, has expired or belongs to another server.
 password#if-something-goes-wrong | That key isn't right, was already used or has expired.
@@ -522,24 +543,27 @@ trouble-signin | There is no such device on this account.
 account-page | There is no yearly plan.
 trouble-signin | There is nothing here.
 account-page | There is nothing to pay on this server.
+transfers | These files are being sent already
 burrow-devices | This NAS runs the account, so it stays on it.
 account-page | This account already has a plan. Change it under Manage billing.
 password#if-something-goes-wrong | This account already has a username.
 account-page | This account has no billing yet.
 trouble-signin | This account has no devices yet, so there is nobody to approve this one.
 never: programs tell each other this, people see something else | This address only opens tunnels, over HTTP/1.1.
+transfers | This code doesn't say which server it is for. Ask for the link instead
+transfers | This code doesn't work any more.
 trouble-drive | This device can't show the drive
 never: programs tell each other this, people see something else | This device has too many event streams open.
 trouble-signin | This device is already on the account.
 trouble-signin | This device is still on another account. Sign it out there first.
 trouble-signin | This device isn't allowed to manage devices.
+never: programs tell each other this, people see something else | This device isn't connected.
 trouble-signin | This device isn't on the account's device list yet.
 trouble-signin | This device isn't signed in to that account.
 trouble-signin | This device isn't signed in.
 trouble-signin | This device was removed from the account.
 trouble-signin | This device was removed from the account. It has to join again as a new device.
 trouble-signin | This device's clock is wrong. Set the time and try again.
-never: the page sends them one at a time then | this folder takes files one at a time
 trouble-signin | This isn't the kind of device that was approved.
 trouble-signin | This page is out of date. Go back, reload it and try again.
 never: programs tell each other this, people see something else | This request was already answered.
@@ -548,16 +572,19 @@ never: programs tell each other this, people see something else | This request w
 start-computer | This sign-in has expired. Start again from the app.
 trouble-signin | This sign-in link isn't complete. Start again from the app.
 burrow-users | This username is turned off on the NAS.
+never: programs tell each other this, people see something else | Those are too many codes.
 burrow-devices | Too many attempts. Wait 15 minutes.
 trouble-signin | Too many requests. Wait a moment and try again.
 password#if-something-goes-wrong | Too many tries. Wait a minute and try again.
 trouble-drive | Windows didn't take the drive: …
 account-page | You don't have a … account yet. Install the app and sign in there first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
+never: only a broken or foreign program gets to see it | a code for receiving files is its own password
 burrow-nas | a connection can't be renamed; remove it and add it again
 burrow-web | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
 burrow-nas | a folder on this NAS already has that name
+never: programs tell each other this, people see something else | a piece arrived damaged
 never: only a broken or foreign program gets to see it | a placeholder without an identity
 burrow-connect | a proxy in between doesn't pass the WebSocket on
 never: only the program itself can cause it | a server that uses another program's users has no other way to sign in and no payments
@@ -571,6 +598,7 @@ trouble-server | another burrow-connect seems to be running: …
 burrow-nas | another connection already has that name
 trouble-drive | another copy of the app is already running this drive
 never: programs tell each other this, people see something else | another device did it
+never: sent again by itself | arrived damaged
 never: only a broken or foreign program gets to see it | bad body
 never: only a broken or foreign program gets to see it | bad id …
 never: only a broken or foreign program gets to see it | bad message
@@ -582,6 +610,7 @@ trouble-files | can't open this folder
 start-computer | can't reach {connect}; check the internet connection
 trouble-server | can't reach …. Check the address, and that the server is running
 ai-access | can't reach …: …
+transfers | can't receive files in …: …
 share-folder | can't share …: …
 trouble-server | cancel signing in first, then change the server
 trouble-signin | check the devices on your account first
@@ -606,6 +635,7 @@ trouble-files | could not keep the old version in the trash
 never: only a broken or foreign program gets to see it | could not keep the report
 trouble-files | could not make room for the file
 trouble-files | could not make room in the trash
+trouble-files | could not make the folder …
 trouble-files | could not move it to the trash
 burrow-links | could not pick a drop folder name
 burrow-links | could not pick an upload folder name
@@ -653,23 +683,22 @@ ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
+transfers | it is still going on; stop it first
+transfers | it is too large
 never: only between two servers, which ask again by themselves | it isn't done yet
 burrow-connect | it needs the public port, which BURROW_PUBLIC_ADDR turns off
 trouble-files | it was changed in the meantime
 burrow-web | it was changed while it was being copied
+transfers | its name is too long
 burrow-users | keep at least one active admin
 never: only a broken or foreign program gets to see it | kind must be smb or burrow
 trouble-files | library folders can't be moved or deleted from here
 burrow-links | links to a connected NAS aren't available yet; move or copy the files here first
 trouble-drive | macOS didn't mount the drive: …
-never: only a broken or foreign program gets to see it | malformed message
-never: only a broken or foreign program gets to see it | message already received
-never: only a broken or foreign program gets to see it | message ended early
-never: only a broken or foreign program gets to see it | message failed authentication
 never: only a broken or foreign program gets to see it | method not allowed
 never: only a broken or foreign program gets to see it | missing UI
 never: only a broken or foreign program gets to see it | missing X-Burrow header
-never: only a broken or foreign program gets to see it | mode must be link, drop or collection
+never: only a broken or foreign program gets to see it | mode must be link, drop, collection or receive
 ai-tools | modified_after must be YYYY-MM-DD
 trouble-files | names like that are hidden (Settings > Hidden names), so it can't be created here
 trouble-files | names starting with .burrow- are reserved
@@ -688,6 +717,7 @@ ai-tools | no such token
 trouble-files | no such upload
 never: only a broken or foreign program gets to see it | no usable keys
 own-logins#if-something-goes-wrong | nobody has the username … here
+transfers | nobody receives files with this code
 trouble-drive | not a folder
 burrow-users | not a library folder: …
 never: only a broken or foreign program gets to see it | not a signed token
@@ -696,6 +726,8 @@ burrow-settings | not available from this network
 trouble-files | not found
 recently-deleted | not in the trash
 never: only a broken or foreign program gets to see it | not known here
+never: programs tell each other this, people see something else | not now
+never: the page lists it again | not on the list; list it again
 never: only a broken or foreign program gets to see it | not the device we're looking for
 never: only a broken or foreign program gets to see it | not this device's name
 burrow-connect | nothing comes through the tunnel
@@ -706,6 +738,7 @@ ai-tools | one of those devices isn't on the account any more
 burrow-settings | only admins can do that
 burrow-links | only admins can let recipients upload
 burrow-users | only an admin can do this
+never: only a broken or foreign program gets to see it | outside of the file
 share-folder | part of that folder is already shared as …; stop sharing that one first
 trouble-reach | part of … is missing. Install it again.
 burrow-users | password is wrong
@@ -721,6 +754,7 @@ trouble-reach | quit {app} first
 burrow-settings | reach from anywhere is off on this Burrow
 never: only a broken or foreign program gets to see it | replayed message
 never: only a broken or foreign program gets to see it | request signature missing or wrong
+never: programs tell each other this, people see something else | say first who is sending
 never: only a broken or foreign program gets to see it | sealed config is too short
 trouble-files | search has too many words (12 at most)
 trouble-files | search is too long (256 characters at most)
@@ -763,6 +797,7 @@ trouble-reach | that device is asleep, off or not connected
 trouble-reach | that device isn't on this account
 trouble-files | that file can't be opened
 trouble-files | that file can't be opened any more
+never: programs tell each other this, people see something else | that file has to be opened again
 burrow-links | that file is over the … limit
 trouble-server | that file isn't a backup of this server, or it is damaged. Nothing was changed
 burrow-web | that file or folder isn't there any more, or you can't open it
@@ -771,6 +806,7 @@ share-folder | that folder holds {app}'s own keys, so it can't be shared; choose
 share-folder | that folder is already shared as part of …
 trouble-files | that folder isn't there any more
 trouble-files | that is a folder
+trouble-files | that is more files than Burrow keeps track of; send them as a .zip
 trouble-files | that isn't a folder
 trouble-signin | that isn't a valid device key
 trouble-files | that isn't a valid name
@@ -782,6 +818,7 @@ share-folder | that name can't be used for a shared folder
 burrow-nas | that port isn't valid
 trouble-signin | that request can't be used; start again on the new device
 approve-device | that request is gone; start again on the new device
+transfers | that transfer isn't here any more
 burrow-users | that username is taken
 never: programs tell each other this, people see something else | the ID token answers a different sign-in
 never: programs tell each other this, people see something else | the ID token has no subject
@@ -798,6 +835,8 @@ burrow-nas | the connected NAS isn't answering
 burrow-nas | the connected NAS it was on is gone
 open-files | the connection broke off before the whole file arrived
 burrow-connect | the connection can't be upgraded
+burrow-web | the connection keeps breaking off
+burrow-web | the connection to the other Burrow broke
 burrow-web | the connection to … keeps breaking off
 trouble-server | the developer sign-in has no password, so it only runs with a public address on 127.0.0.1
 trouble-server | the developer sign-in has no password, so the server must listen on 127.0.0.1
@@ -818,10 +857,12 @@ trouble-drive | the drive works on Windows, macOS and Linux
 trouble-drive | the drive's cache can't be opened: …
 trouble-drive | the drive's cache folder can't be used: …
 trouble-files | the file arrived damaged (checksum mismatch); send it again
+burrow-web | the file arrived damaged; it is sent again
 trouble-drive | the file changed on its device
 trouble-files | the file couldn't be written; the disk may be full
 trouble-drive | the file in the outbox is damaged
 trouble-drive | the file is still being written
+never: programs tell each other this, people see something else | the file is there already
 trouble-drive | the file isn't here any more
 trouble-drive | the folder for the drive can't be made: …
 trouble-drive | the folder for the drive can't be used: …
@@ -829,6 +870,7 @@ trouble-drive | the folder has files that aren't on this computer yet
 trouble-drive | the folder isn't empty
 trouble-drive | the folder isn't on this computer yet
 recently-deleted | the folder it was in is gone or out of reach; restore or recreate that first
+transfers | the folder these files go to can't be reached right now
 burrow-connect | the folder with this NAS's keys was lost
 trouble-server | the folder … doesn't exist
 trouble-drive | the home folder can't be found: …
@@ -837,12 +879,8 @@ burrow-devices | the name comes from BURROW_NAME in the container's settings; ch
 approve-device | the new device didn't answer; check that {app} is open there
 trouble-signin | the new device's answer doesn't match its request, so it wasn't approved
 burrow-nas | the other Burrow didn't answer a range request
-burrow-web | the other device no longer has the part that was sent
-burrow-web | the connection keeps breaking off
-burrow-web | the connection to the other Burrow broke
-burrow-web | the file arrived damaged; it is sent again
 burrow-web | the other device gave an answer that makes no sense
-never: only a broken or foreign program gets to see it | outside of the file
+burrow-web | the other device no longer has the part that was sent
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
 trouble-server | the server answered …
@@ -865,6 +903,7 @@ burrow-links | the unfinished file is gone; start again
 trouble-files | the upload's partial file is gone; start again
 trouble-reach | the {app} window didn't answer
 drive | there are already files in …. Move or rename that folder, then turn the drive on again
+transfers | there are too many folders inside each other
 trouble-drive | there is already something with this name
 trouble-server | there is no command …
 trouble-drive | there is no such file or folder
@@ -879,6 +918,9 @@ trouble-drive | this Mac can't mount network folders, which the drive needs
 burrow-connect | this NAS is still setting up your account; try again in a minute
 burrow-users | this account is turned off
 trouble-drive | this can only be copied, not moved
+transfers | this code doesn't work any more
+transfers | this code has taken as much as it may
+transfers | this code was turned off
 trouble-server | this copy of the app has no server of its own
 trouble-server | this copy of the app has no server yet. Choose Use my own server, or set BURROW_CONNECT_URL for a container
 trouble-signin | this device approved it already
@@ -894,6 +936,7 @@ trouble-files | this folder holds something you can't change, so it can't be mov
 trouble-files | this folder is a separate mount; it can't be moved or deleted from here
 trouble-drive | this folder is mounted read-only
 trouble-drive | this folder is read-only
+never: the page sends them one at a time then | this folder takes files one at a time
 trouble-drive | this is a file, not a folder
 trouble-drive | this is a folder, not a file
 ai-tools | this key can't read a device called …; list_devices shows the ones it can
@@ -901,10 +944,12 @@ burrow-links | this link has expired or was turned off
 burrow-links | this link's owner is no longer active
 trouble-drive | this name can't be used
 phone-pair | this pairing code is wrong, expired or already used
+transfers | this server doesn't keep files with that name
 own-logins#if-something-goes-wrong | this server doesn't take passwords. BURROW_CONNECT_PASSWORDS=1 turns them on
 drive | this system has no FUSE, which the drive needs
 ai-tools | this token doesn't offer … (Settings > MCP and API tokens)
 ai-tools | this token is for MCP only (Settings > MCP and API tokens)
+transfers | this transfer was stopped
 trouble-drive | this user isn't allowed to use FUSE, which the drive needs
 burrow-users | this username is turned off
 approve-device | those digits don't match either, so the request was turned down; start again on the new device
@@ -919,6 +964,7 @@ burrow-web | too many copies are under way; let some finish first
 trouble-files | too many files with that name
 burrow-users | too many folder grants (200 max)
 phone-pair | too many pairing codes open; close one or wait ten minutes
+transfers | too many tries; wait 15 minutes
 burrow-links | too many unfinished uploads on this link; try again later
 trouble-files | too many unfinished uploads; finish or cancel some first
 burrow-users | two-factor sign-in is already on
@@ -934,6 +980,7 @@ burrow-users | username: 1-64 characters, no spaces, slashes, colons or @
 trouble-reach | what answered isn't that device, so nothing was sent
 trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments
+transfers | wrong code
 burrow-users | wrong username or password
 trouble-files | you can't change this folder
 burrow-users | you can't delete yourself
@@ -948,6 +995,7 @@ trouble-reach | {app} stopped
 trouble-server | … already exists
 trouble-server | … also needs …
 trouble-server | … answered … … to the code
+transfers | … can't be opened
 ai-tools | … isn't a folder you can see
 burrow-web | … isn't on your account any more
 never: only the program itself can cause it | … isn't the server in this process
@@ -981,6 +1029,7 @@ own-connect-settings | BURROW_CONNECT_OPERATOR
 own-connect-settings#signing-in | BURROW_CONNECT_PASSWORDS
 own-connect-settings | BURROW_CONNECT_PRICE_MONTHLY_TEXT
 own-connect-settings | BURROW_CONNECT_PRICE_YEARLY_TEXT
+own-connect-settings | BURROW_CONNECT_PROGRAMS
 own-connect-settings | BURROW_CONNECT_RELAYS
 own-connect-settings | BURROW_CONNECT_RELAY_GB
 own-connect-settings | BURROW_CONNECT_RELAY_SLOW_MBIT
@@ -990,6 +1039,8 @@ own-connect-settings | BURROW_CONNECT_STRIPE_PRICE_MONTHLY
 own-connect-settings | BURROW_CONNECT_STRIPE_PRICE_YEARLY
 own-connect-settings | BURROW_CONNECT_STRIPE_TAX
 own-connect-settings | BURROW_CONNECT_STRIPE_WEBHOOK_SECRET
+own-connect-settings | BURROW_CONNECT_STUN
+own-connect-settings | BURROW_CONNECT_STUN_ADDR
 own-connect-settings | BURROW_CONNECT_TLS_CERT
 own-connect-settings | BURROW_CONNECT_TLS_KEY
 own-connect-settings | BURROW_CONNECT_TRUSTED_PROXIES
@@ -1002,6 +1053,7 @@ burrow-settings | BURROW_LAN_URL
 burrow-settings | BURROW_NAME
 burrow-settings | BURROW_PUBLIC_ADDR
 burrow-settings | BURROW_SCAN_HOURS
+burrow-settings | BURROW_SEND_PROGRAMS
 burrow-connect | BURROW_SERVE_CONNECT
 burrow-settings | BURROW_STATE
 burrow-settings | BURROW_TETHER_BIN
@@ -1058,7 +1110,9 @@ api | GET /api/app/autostart
 api | GET /api/app/browse
 api | GET /api/app/drive/outbox
 api | GET /api/app/events
+api | GET /api/app/receives
 api | GET /api/app/search
+api | GET /api/app/sends
 api | GET /api/app/state
 api | GET /api/changes
 never: programs talk to it, not people | GET /api/device/me
@@ -1072,6 +1126,7 @@ api | GET /api/jobs
 api | GET /api/jobs/{id}
 api | GET /api/ls
 api | GET /api/raw
+api | GET /api/receives
 burrow-nas | GET /api/remotes
 burrow-settings | GET /api/roots/available
 api | GET /api/search
@@ -1126,6 +1181,8 @@ api | POST /api/app/recover
 api | POST /api/app/recovery
 api | POST /api/app/recovery/saved
 api | POST /api/app/save
+api | POST /api/app/sends
+api | POST /api/app/sends/{id}
 api | POST /api/app/show
 api | POST /api/app/signin
 api | POST /api/app/signout
@@ -1146,6 +1203,7 @@ api | POST /api/fs/move
 burrow-users | POST /api/login
 burrow-users | POST /api/logout
 burrow-users | POST /api/password
+api | POST /api/receives/{id}/transfers/{t}
 burrow-nas | POST /api/remotes
 burrow-nas | POST /api/remotes/shares
 burrow-settings | POST /api/rescan
