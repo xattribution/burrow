@@ -449,6 +449,17 @@ class AccountClient(
     /** What the server signing in goes to says about itself. */
     suspend fun config(): ConnectConfig = api(s.value.home).config()
 
+    /** Asks the server signing in goes to which ways it has now. What a chosen one says is kept: its owner may have just added one. */
+    suspend fun ways(): List<String> {
+        val was = s.value
+        if (was.providers == null) return config().providers
+        val now = askServer(http, was.home)
+        if (now != was.providers) alone {
+            if (s.value.home == was.home && s.value.providers != null) keep(ChosenServer(was.home, now))
+        }
+        return now
+    }
+
     /**
      * Signs in to the server at [address] from now on, which the person typed, once a
      * Connect server answers there. A server gets no trust by being chosen: like any

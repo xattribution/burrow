@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -190,6 +191,41 @@ class FirstScreenTest {
                 runBlocking { app.graph.account.useDefaultServer() }
                 gone("Signing in to")
             }
+        }
+    }
+
+    /** What went wrong before belongs to the server before, and a way in added on the chosen one shows up by itself. */
+    @Test
+    fun theScreenFollowsTheServer() {
+        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        val app = ApplicationProvider.getApplicationContext<TestApp>()
+        fun says(ways: String) = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            waitFor("Continue with Google")
+            shadowOf(app).checkActivities(true) // no browser
+            tap("Continue with Google")
+            waitFor("no browser to sign in with")
+            shadowOf(app).checkActivities(false)
+            runBlocking { app.graph.account.cancelSignin() }
+            waitFor("Use my own server")
+            waitFor("no browser to sign in with")
+
+            app.chosen = says("")
+            tap("Use my own server")
+            compose.onNode(hasSetTextAction()).performTextInput("connect.example.com")
+            compose.onNodeWithText("Use this server").performClick()
+            waitFor("Signing in to connect.example.com")
+            gone("no browser to sign in with")
+            waitFor("no way to sign in yet")
+
+            // they add one on the server and come back
+            app.chosen = says("\"apple\"")
+            screen.moveToState(Lifecycle.State.CREATED)
+            screen.moveToState(Lifecycle.State.RESUMED)
+            waitFor("Continue with Apple")
+            gone("no way to sign in yet")
+            runBlocking { app.graph.account.useDefaultServer() }
+            waitFor("Continue with Google")
         }
     }
 }

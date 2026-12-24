@@ -87,6 +87,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.R
 import io.github.xattribution.burrow.core.AccountPhase
@@ -179,16 +182,22 @@ fun WelcomeScreen(
             run { g.account.recover(r) }
         }
     }
-    // which ways in this server offers; until the usual one answers both are shown, and for a chosen one what it said then
-    var providers by remember(s.server) { mutableStateOf(s.providers) }
-    LaunchedEffect(s.server) {
-        while (true) {
-            try {
-                providers = g.account.config().providers
-                break
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                delay(4000) // no connection yet
+    // which ways in this server offers; until the usual one answers both are shown, and for a chosen one what it said last
+    var usual by remember { mutableStateOf<List<String>?>(null) }
+    val own = s.server != g.account.defaultServer
+    val providers = if (own) s.providers else usual
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(s.server, owner) {
+        val server = s.server
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (own || usual == null) {
+                try {
+                    g.account.ways().let { if (!own && g.account.state.value.server == server) usual = it }
+                    if (own) delay(30_000) // whoever runs it may be adding a way in right now
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    delay(4000) // no connection yet
+                }
             }
         }
     }
@@ -236,7 +245,7 @@ fun WelcomeScreen(
                 }
                 else -> Start(
                     s, providers, error, working, recovering = recovery != null, onSignIn = signIn, onScan = scan, onCode = { error = null; step = Step.CODE },
-                    onServer = if (onClose == null) ({ step = Step.SERVER }) else null, onDefaultServer = { run { g.account.useDefaultServer() } }, onClose = onClose,
+                    onServer = if (onClose == null) ({ step = Step.SERVER }) else null, onDefaultServer = { run { g.account.useDefaultServer() } }, onChosen = { error = null }, onClose = onClose,
                 )
             }
         }
@@ -246,12 +255,12 @@ fun WelcomeScreen(
 @Composable
 private fun Start(
     s: AccountState, providers: List<String>?, error: String?, working: Boolean, recovering: Boolean,
-    onSignIn: (String?) -> Unit, onScan: () -> Unit, onCode: () -> Unit, onServer: (() -> Unit)?, onDefaultServer: () -> Unit, onClose: (() -> Unit)?,
+    onSignIn: (String?) -> Unit, onScan: () -> Unit, onCode: () -> Unit, onServer: (() -> Unit)?, onDefaultServer: () -> Unit, onChosen: () -> Unit, onClose: (() -> Unit)?,
 ) {
     val g = LocalContext.current.graph
     val own = s.server != g.account.defaultServer
     var choosing by rememberSaveable { mutableStateOf(false) }
-    if (choosing) ServerDialog { choosing = false }
+    if (choosing) ServerDialog(onChosen) { choosing = false }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // unfolded or on a tablet the two groups stay together instead of at the far ends
         val tall = if (maxWidth > 600.dp) minOf(maxHeight, 720.dp) else maxHeight
@@ -316,7 +325,7 @@ private fun Start(
 
 /** The address of someone's own Connect server. It is always typed here, never taken from a link. */
 @Composable
-private fun ServerDialog(onClose: () -> Unit) {
+private fun ServerDialog(onChosen: () -> Unit, onClose: () -> Unit) {
     val g = LocalContext.current.graph
     val scope = rememberCoroutineScope() // closing the dialog calls off the asking
     var address by rememberSaveable { mutableStateOf("") }
@@ -329,6 +338,7 @@ private fun ServerDialog(onClose: () -> Unit) {
         scope.launch {
             try {
                 g.account.useServer(address)
+                onChosen()
                 onClose()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

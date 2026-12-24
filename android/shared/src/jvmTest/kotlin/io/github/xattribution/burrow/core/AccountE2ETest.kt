@@ -1246,4 +1246,34 @@ class AccountE2ETest {
             assertEquals(w.url, p.ready().server)
         }
     }
+
+    /** Whoever runs a server may add a way in after choosing it here. Something else in its place changes nothing. */
+    @Test
+    fun theWaysInAreAskedAgain() {
+        var body = ""
+        val web = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        web.createContext("/") { x ->
+            x.sendResponseHeaders(200, 0)
+            x.responseBody.use { it.write(body.encodeToByteArray()) }
+        }
+        web.start()
+        fun says(ways: String) { body = """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""" }
+        val store = Memory()
+        try {
+            Phone(store, server = nowhere).use { p ->
+                says("")
+                runBlocking { p.client.useServer("http://127.0.0.1:${web.address.port}") }
+                assertEquals(emptyList(), p.client.state.value.providers)
+                says("\"google\"")
+                runBlocking { p.client.ways() }
+                assertEquals(listOf("google"), p.client.state.value.providers)
+                body = "{}"
+                runBlocking { assertFailsWith<AccountException> { p.client.ways() } }
+                assertEquals(listOf("google"), p.client.state.value.providers)
+            }
+        } finally {
+            web.stop(0)
+        }
+        Phone(store, server = nowhere).use { assertEquals(listOf("google"), it.client.state.value.providers) }
+    }
 }
