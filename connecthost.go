@@ -721,6 +721,9 @@ func (a *App) connectState(u *User) map[string]any {
 			ds = append(ds, map[string]string{"platform": d.Platform, "version": d.Version, "url": d.URL, "size": d.Size, "sha256": d.SHA256})
 		}
 		out["downloads"] = ds
+		if u.pwHash == "" {
+			out["no_password"] = true // the page leaves out the fields for it
+		}
 	}
 	if admin {
 		if out["home"] = a.st.get("lan_url"); out["home"] == "" {

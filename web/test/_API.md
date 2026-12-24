@@ -87,6 +87,30 @@ DELETE /api/app/devices/{id}          as is; the NAS itself: 403 with the reason
 PATCH  /api/app/device                {"name": "…"}   admins only: the NAS's name on every account
 ```
 
+## Google and Apple (`signinwith.go`)
+
+```
+/api/state: "connect": {…, "no_password"?: true,          signed in without a password: leave out the fields for it
+  "signin"?: {"providers": [{"id": "google", "name": "Google"}], "note"?: "A sentence.", "code_for"?: "ben"}}
+             only under the Connect name. note: how the last try ended. code_for: ask for the authenticator code
+POST   /api/signin/start      {"provider", "for": "login"|"link"|"confirm"|"invite", "next"?, "invite"?}  {"url"}: go there
+POST   /api/signin/code       {"code"}   {"next"}: go there. 401 wrong, 410 begin again
+POST   /api/signin/invited    {"invite"} {"username"}, or 410. The link is /#invite=…
+GET    /api/signin            {"providers", "linked": [{"id", "name", "email", "created", "used", "trusted", "on"}],
+                               "password", "two_factor", "here", "url", "note"}   here: false at home, where linking can't work
+PATCH  /api/signin/linked/{id}      {"trusted", "code"}: that provider is enough without the code
+DELETE /api/signin/linked/{id}      409 when it is the last way in
+GET    /api/signin/providers        admins: [{"id", "name", "on", "from": "env"|"settings"|"", "redirect", "client_id", "team_id"?, "key_id"?, "has_secret", "error"?}]
+PUT    /api/signin/providers/{id}   {"client_id", "secret"} or {"client_id", "team_id", "key_id", "key"}; an empty secret stays as it was
+DELETE /api/signin/providers/{id}
+POST   /api/users             {…, "invite": true} instead of a password: the user and "invitation": {"url", "expires"}
+POST   /api/users/{id}/invite {"url", "expires"}: a new link, the earlier one ends
+GET    /api/users             also "ways": ["password", "google"] and "invited": true
+```
+
+`403 {"code": "password"}` may carry `need`: `code` (send the authenticator code as `password`), or `google` / `apple`
+(start with `for: "confirm"`). They are for people without a password.
+
 ## /api/peer/{device}/api/…
 
 The other device's own answers (`peerProxy`, as is), for: `ls`, `search`, `info`, `raw`, `thumb`, `zip`,

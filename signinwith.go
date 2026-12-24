@@ -498,7 +498,10 @@ var nextOK = regexp.MustCompile(`^/((signin|device)?(\?|$))`)
 
 func flowCookie(provider string) string { return "__Host-burrow_with_" + provider }
 
-const haltCookie = "__Host-burrow_halted"
+const (
+	haltCookie   = "__Host-burrow_halted"
+	settingsPage = "/?view=settings"
+)
 
 func setShort(w http.ResponseWriter, name, value string, mode http.SameSite) {
 	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: mode, MaxAge: int(flowTTL / time.Second)}
@@ -596,7 +599,7 @@ func (a *App) apiSigninStart(w http.ResponseWriter, r *http.Request) {
 		c, _ := r.Cookie(loginCookie(r))
 		f.uid, f.session = u.ID, sha(c.Value)
 		if in.For == "link" {
-			f.next = "/?view=settings"
+			f.next = settingsPage
 			if !a.passwordAgain(w, r, "") {
 				return
 			}
@@ -712,6 +715,9 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stop := func(note string) { a.halt(w, r, &halted{note: note, next: f.next}) }
+	if f.what == "confirm" {
+		stop = func(note string) { a.halt(w, r, &halted{note: note, next: settingsPage}) }
+	}
 	if q.Get("error") != "" || q.Get("code") == "" { // they changed their mind
 		stop("")
 		return
@@ -833,7 +839,7 @@ func (a *App) confirmWith(w http.ResponseWriter, r *http.Request, f *signinFlowW
 		http.Redirect(w, r, f.next, http.StatusSeeOther)
 		return
 	}
-	a.halt(w, r, &halted{note: note, next: f.next})
+	a.halt(w, r, &halted{note: note, next: settingsPage}) // where the page shows it
 }
 
 // apiSigninCode is the authenticator code after Google or Apple. The tries are the same as

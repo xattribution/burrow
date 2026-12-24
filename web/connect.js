@@ -590,12 +590,18 @@ function renameNAS(d) {
 // whether e was that; the caller sends again with the value of field().
 function passwordAgain() {
   const input = h('input', { type: 'password', name: 'again', autocomplete: 'current-password' });
-  const el = h('label', { class: 'field', hidden: true }, h('span', {}, `Password for ${ME.user}`, info('Asked because you signed in a while ago. Adding a device lasts longer than this sign-in.')), input);
+  const label = h('span', {}, `Password for ${ME.user}`, info('Asked because you signed in a while ago. Adding a device lasts longer than this sign-in.'));
+  const el = h('label', { class: 'field', hidden: true }, label, input);
   return {
     el,
     value: () => (el.hidden || !input.value ? {} : { password: input.value }),
     asked: e => {
       if (e.code !== 'password') return false;
+      if (providerName(e.need)) { // they have no password; the caller shows why
+        if (!el.nextElementSibling?.matches('.providers')) el.after(providerButtons([{ id: e.need, name: providerName(e.need) }], { for: 'confirm', next: '/' + location.search }));
+        return false;
+      }
+      if (e.need === 'code') { label.textContent = 'Authenticator code'; input.type = 'text'; input.autocomplete = 'one-time-code'; }
       const first = el.hidden;
       el.hidden = false; input.required = true; input.value = ''; input.focus();
       return first;
@@ -606,14 +612,18 @@ function passwordAgain() {
 // confirmPassword is the same for calls without such a field, in a dialog. api() makes the
 // call again when it says true.
 let confirming = null;
-function confirmPassword() {
+function confirmPassword(need) {
   return (confirming ||= new Promise(done => {
     let ok = false;
-    dialog('Enter your password', close => {
-      const err = h('p', { class: 'err', role: 'alert' }), input = h('input', { type: 'password', name: 'again', autocomplete: 'current-password', required: true, autofocus: true });
+    dialog(providerName(need) ? `Sign in with ${providerName(need)} again` : need === 'code' ? 'Enter your code' : 'Enter your password', close => {
+      if (providerName(need)) {
+        const no = h('p', { class: 'err', role: 'alert' });
+        return h('div', { class: 'dstack' }, h('p', {}, 'You signed in a while ago, and this lasts longer than your sign-in. Come back here and do it again afterwards.'), providerButtons([{ id: need, name: providerName(need) }], { for: 'confirm', next: '/' + location.search }, no), no);
+      }
+      const err = h('p', { class: 'err', role: 'alert' }), input = h('input', { type: need === 'code' ? 'text' : 'password', name: 'again', autocomplete: need === 'code' ? 'one-time-code' : 'current-password', required: true, autofocus: true });
       const f = h('form', { class: 'dstack' },
         h('p', {}, 'You signed in a while ago, and this lasts longer than your sign-in.'),
-        h('label', { class: 'field' }, h('span', {}, `Password for ${ME.user}`), input), err,
+        h('label', { class: 'field' }, h('span', {}, need === 'code' ? 'Authenticator code' : `Password for ${ME.user}`), input), err,
         h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Go on'), h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
       f.addEventListener('submit', async ev => {
         ev.preventDefault();
@@ -740,6 +750,97 @@ function reviewJoin(j) {
   api(`/api/app/joins/${encodeURIComponent(j.id)}/open`, { method: 'POST', body: {} }).then(() => { digits.disabled = false; digits.focus(); }, x => { err.textContent = x.message; });
   watch = () => { if (!sent && C.state && !(C.state.joins || []).some(x => x.id === j.id)) d.close(); };
   addEventListener('connect-state', watch);
+}
+
+// ---------- signing in with Google or Apple ----------
+const providerName = id => ({ google: 'Google', apple: 'Apple' })[id];
+async function toProvider(body, err) {
+  try { location.assign((await api('/api/signin/start', { method: 'POST', body, quiet: true })).url); } catch (x) { if (err) err.textContent = x.message; }
+}
+// body says what for (signinwith.go): login, link, confirm or invite
+function providerButtons(list, body, err) {
+  return h('div', { class: 'providers row' }, list.map(p => h('button', { class: 'btn', type: 'button', onclick: () => toProvider({ ...body, provider: p.id }, err) }, 'Continue with ' + p.name)));
+}
+const gateHead = text => [h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()), h('p', { class: 'where-to' }, h('b', {}, hostOf(ME.connect.url)), h('span', { class: 'muted' }, text))];
+
+// After Google or Apple, for someone with two-factor sign-in.
+function codeScreen(next, user) {
+  const err = h('p', { class: 'err', role: 'alert' });
+  const f = h('form', {}, gateHead('Signing in as ' + user),
+    h('label', { class: 'field' }, h('span', {}, 'Authenticator code'), h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', required: true, autofocus: true }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.')),
+    err, h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Sign in'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { delete ME.connect.signin.code_for; loginScreen(next); } }, 'Back')));
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    err.textContent = '';
+    try { location.replace((await api('/api/signin/code', { method: 'POST', body: { code: f.code.value }, quiet: true })).next); } catch (x) { err.textContent = x.message; f.code.select(); }
+  });
+  gate(f);
+}
+
+async function inviteScreen(invite) {
+  const err = h('p', { class: 'err', role: 'alert' });
+  try {
+    const { username } = await api('/api/signin/invited', { method: 'POST', body: { invite }, quiet: true });
+    gate(h('form', {}, gateHead('You’re invited as ' + username), h('p', {}, 'Choose the account you’ll sign in with here.'), err, providerButtons(ME.connect.signin?.providers || [], { for: 'invite', invite }, err)));
+  } catch (x) {
+    gate(h('form', {}, gateHead('Invitation'), h('p', { role: 'alert' }, x.message), h('button', { class: 'btn', type: 'button', onclick: () => { history.replaceState(null, '', '/'); $('#app').replaceChildren(); boot(); } }, 'Go to sign-in')));
+  }
+}
+addEventListener('hashchange', () => { if (hosting() && location.hash.startsWith('#invite=')) boot(); });
+
+const invitationBox = v => h('div', { class: 'dstack' }, h('p', {}, 'Send this link to them. Whoever opens it first gets the account.'), h('div', { class: 'secret' }, v.url),
+  h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: e => copy(v.url, e.currentTarget) }, 'Copy link'), h('span', { class: 'muted num' }, 'Works once, until ' + fullDate(v.expires))));
+
+// A person's own accounts at Google and Apple.
+function linkedSection() {
+  const box = h('div', { class: 'stack' }), err = h('p', { class: 'err', role: 'alert' });
+  const act = (path, opts) => async () => { err.textContent = ''; try { draw(await api('/api/signin/linked/' + path, opts)); } catch (x) { err.textContent = x.message; } };
+  const trust = l => {
+    if (l.trusted) return h('button', { class: 'btn', type: 'button', onclick: act(l.id, { method: 'PATCH', body: { trusted: false } }) }, 'Ask for the code again');
+    const code = h('input', { name: 'trust', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', placeholder: 'Code', 'aria-label': 'Authenticator code' });
+    return h('div', { class: 'row' }, code, h('button', { class: 'btn', type: 'button', onclick: () => act(l.id, { method: 'PATCH', body: { trusted: true, code: code.value } })() }, 'Skip the code with ' + l.name));
+  };
+  const draw = s => {
+    err.textContent = s.note || '';
+    const more = s.providers.filter(p => !s.linked.some(l => l.id === p.id));
+    if (!s.linked.length && !more.length && !s.note) { box.closest('.signin-linked').hidden = true; return; }
+    put(box, s.linked.map(l => h('div', { class: 'stack' },
+      h('div', { class: 'row' }, h('b', {}, l.name), h('span', {}, l.email), l.on ? null : h('span', { class: 'muted' }, 'Off on this server'),
+        h('button', { class: 'btn', type: 'button', onclick: act(l.id, { method: 'DELETE' }) }, 'Unlink')),
+      s.two_factor ? trust(l) : null)),
+      s.here ? h('div', { class: 'row' }, more.map(p => h('button', { class: 'btn', type: 'button', onclick: () => { err.textContent = ''; toProvider({ provider: p.id, for: 'link' }, err); } }, 'Link ' + p.name)))
+        : more.length ? h('p', {}, 'Link ' + more.map(p => p.name).join(' or ') + ' at ', h('a', { href: s.url + '/?view=settings' }, hostOf(s.url)), '.') : null,
+      err);
+  };
+  const el = h('div', { class: 'signin-linked' }, h('h2', {}, 'Google and Apple'), box);
+  api('/api/signin').then(draw, x => { err.textContent = x.message; put(box, err); });
+  return el;
+}
+
+// The server's own registration with them, for admins.
+function providersSection() {
+  const box = h('div', { class: 'stack' });
+  const form = p => {
+    const err = h('span', { class: 'err', role: 'alert' }), env = p.from === 'env';
+    const field = (label, name, value, o) => h('label', { class: 'field' }, h('span', {}, label), h('input', { name, value: value || '', disabled: env, autocomplete: 'off', spellcheck: 'false', ...o }));
+    const secret = (label, name, o) => field(label, name, '', { type: 'password', autocomplete: 'new-password', placeholder: p.has_secret ? 'Saved' : '', ...o });
+    const f = h('form', { class: 'stack' }, h('h3', {}, `Sign-in with ${p.name}: ${p.on ? 'on' : 'off'}`),
+      h('div', { class: 'field' }, h('span', {}, 'Redirect address'), h('div', { class: 'secret' }, p.redirect)),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: e => copy(p.redirect, e.currentTarget) }, 'Copy redirect address')),
+      h('div', { class: 'grid2' }, p.id === 'google' ? [field('Client ID', 'client_id', p.client_id), secret('Client secret', 'secret')]
+        : [field('Services ID', 'client_id', p.client_id), field('Team ID', 'team_id', p.team_id), field('Key ID', 'key_id', p.key_id),
+          h('label', { class: 'field' }, h('span', {}, 'Key file (.p8)'), h('textarea', { name: 'key', rows: 3, class: 'mono', disabled: env, spellcheck: 'false', placeholder: p.has_secret ? 'Saved' : '' }))]),
+      p.error ? h('p', { class: 'err' }, p.error) : null,
+      env ? h('p', { class: 'muted' }, 'Set in the container’s settings.')
+        : h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'), p.from ? h('button', { class: 'btn danger', type: 'button', onclick: () => go({ method: 'DELETE' }) }, 'Turn off') : null, err));
+    const go = async opts => { err.textContent = ''; try { draw(await api('/api/signin/providers/' + p.id, opts)); } catch (x) { err.textContent = x.message; } };
+    f.addEventListener('submit', e => { e.preventDefault(); go({ method: 'PUT', body: Object.fromEntries(new FormData(f)) }); });
+    return f;
+  };
+  const draw = list => put(box, list.map(form));
+  api('/api/signin/providers').then(draw, x => put(box, h('p', { class: 'err' }, x.message)));
+  return [h('h2', {}, 'Sign-in with Google and Apple'), box];
 }
 
 // ---------- settings and tokens ----------

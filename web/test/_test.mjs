@@ -718,6 +718,51 @@ for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'da
   });
 }
 
+// ---------- Google and Apple ----------
+await test('google: signing in, with where to go on', { scene: 'on', url: '/?next=' + enc('/signin?device=ab'), before: w => { w.signed = false; w.with.note = 'This Google account isn\u2019t linked to a username here.'; } }, async ({ p, w, btn }) => {
+  await p.getByRole('alert').filter({ hasText: 'isn\u2019t linked' }).waitFor();
+  await btn('Continue with Google').click();
+  await p.waitForURL(/\/device\?for=login/);
+  assert.deepEqual(w.with.started, [{ for: 'login', next: '/signin?device=ab', provider: 'google' }]);
+});
+await test('google: the code after it', { scene: 'on', before: w => { w.signed = false; w.with.code_for = 'jared'; } }, async ({ p, btn, text }) => {
+  await text('Signing in as jared').waitFor();
+  await p.locator('[name=code]').fill('111111'); await btn('Sign in').click();
+  await p.getByRole('alert').filter({ hasText: 'wrong' }).waitFor();
+  await p.locator('[name=code]').fill('123456'); await btn('Sign in').click();
+  await text('DOCUMENTS').waitFor();
+});
+await test('google: an invitation, good and over', { scene: 'on', url: '/#invite=good', before: w => { w.signed = false; } }, async ({ p, w, btn, text, go }) => {
+  await text('You\u2019re invited as anna').waitFor();
+  await btn('Continue with Google').click(); await p.waitForURL(/for=invite/);
+  assert.equal(w.with.started[0].invite, 'good');
+  await go('/#invite=old'); await p.getByText('used already').waitFor();
+  await btn('Go to sign-in').click(); await p.locator('[name=password]').waitFor();
+});
+await test('google: linking, unlinking and the code, in Settings', { scene: 'on', url: '/?view=settings' }, async ({ p, w, btn, text }) => {
+  await text('jared@example.com').waitFor();
+  await p.locator('[name=trust]').fill('123456'); await btn('Skip the code with Google').click();
+  await btn('Ask for the code again').click(); await btn('Skip the code with Google').waitFor();
+  await btn('Unlink').click(); await btn('Link Google').click(); await p.waitForURL(/for=link/);
+  assert.equal(w.with.linked.length, 0);
+});
+await test('google: again in place of a password', { scene: 'on', url: '/?view=settings', before: w => { w.stale = true; w.with.need = 'google'; w.connect.no_password = true; } }, async ({ p, w, btn }) => {
+  await btn('Unlink').waitFor();
+  assert.equal(await p.locator('[name=cur]').count(), 0);
+  await btn('Unlink').click(); await p.locator('dialog').getByRole('button', { name: 'Continue with Google' }).click(); await p.waitForURL(/for=confirm/);
+  assert.deepEqual(w.with.started, [{ for: 'confirm', next: '/?view=settings', provider: 'google' }]);
+});
+await test('google: the server\u2019s own settings, and a new user by invitation', { scene: 'on', url: '/?view=settings' }, async ({ p, btn, go }) => {
+  const f = p.locator('form', { has: p.getByText('Sign-in with Google: on') });
+  await f.getByText('/signin/google/callback').waitFor();
+  assert.equal(await f.locator('[name=secret]').inputValue(), '');
+  await f.locator('[name=client_id]').fill('5678'); await f.locator('[name=secret]').fill('s'); await f.getByRole('button', { name: 'Save' }).click();
+  await p.waitForFunction(() => [...document.querySelectorAll('[name=client_id]')].some(i => i.defaultValue === '5678'));
+  await go('/?view=users&tab=newuser'); await p.locator('[name=username]').fill('dora'); await p.locator('[name=how]').selectOption('invite');
+  assert.equal(await p.locator('[name=pw]').isVisible(), false);
+  await btn('Create user').click(); await p.getByText('#invite=good').waitFor();
+});
+
 if ('icon'.includes(pick) || !pick) {
   ran++;
   const web = new URL('..', import.meta.url);

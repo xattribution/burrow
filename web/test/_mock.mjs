@@ -67,6 +67,9 @@ export function world(scene = 'off') {
     devices: !on ? [] : [dev('nas', 'NAS', 'nas', { this: true, manager: true, link: 'this', folders: 7 })].concat(scene === 'alone' ? [] : [
       dev('pc', 'Office PC', 'windows', { link: 'home', folders: 4 }), dev('mac', 'MacBook Air', 'mac', { link: 'relay', folders: 3 }),
       dev('den', 'Den PC', 'windows', { online: false, link: 'offline', last_seen: T - 86400 * 3, folders: 2 }), dev('px', 'Pixel 9', 'android')]),
+    with: !on ? null : { here: true, note: '', code_for: '', need: '', started: [], linked: [{ id: 'google', name: 'Google', email: 'jared@example.com', created: T, used: T, trusted: false, on: true }], providers: [
+      { id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true },
+      { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '', has_secret: false }] },
     joins: [], copies: [], copyStep: 0.34, stale: false, streams: new Set(), log: [], opened: [], slow: {},
     shares: [share('k3Jx9QpLm2', { path: 'PHOTOS/2026 Norway', label: 'Norway photos', dir: true }), share('taxes-2025', { path: 'DOCUMENTS/Taxes/2025 return.pdf', label: 'Tax return for Dana', has_password: true, max_downloads: 5, downloads: 1, expires: T + 7200 }),
       share('c8Wq1', { mode: 'collection', label: 'Trip box', path: 'Trip box', dir: true, items: 1, allow_upload: true, expires: 0, downloads: 0 }), share('d0Pz7', { mode: 'drop', label: 'Photos from Mom', path: 'Photos from Mom', dir: true, expires: 0, downloads: 0 }), share('old44', { path: 'DOCUMENTS/Notes.txt', label: 'Notes', state: 'revoked', revoked: true })],
@@ -103,6 +106,7 @@ export function serve(w, port = 0) {
 
     if (p === '/api/state') {
       const c = w.connect && (w.connect.error ? (w.signed && w.admin ? w.connect : null) : w.signed ? { ...w.connect, home: w.admin ? w.connect.home : undefined } : { name: w.connect.name, url: w.connect.url });
+      if (c && w.with && c.name) c.signin = { providers: w.with.providers.filter(x => x.on).map(({ id, name }) => ({ id, name })), ...(w.with.note && { note: w.with.note }), ...(w.with.code_for && { code_for: w.with.code_for }) };
       return send(200, { setup_done: w.setup, signed_in: w.signed && w.setup, version: '1.5.0', ...(w.setup ? {} : { needs_key: false }), ...(w.signed && w.setup ? { user: w.user, admin: w.admin, public_url: w.settings.public_url } : {}), ...(c ? { connect: c } : {}) });
     }
     if (p === '/api/roots/available') return send(200, [{ name: 'DOCUMENTS', enabled: false }, { name: 'PHOTOS', enabled: false }]);
@@ -113,8 +117,23 @@ export function serve(w, port = 0) {
       if (w.twofa && body.code !== w.twofa) return no(401, 'that code is wrong or was already used');
       w.signed = true; w.stale = false; w.user = body.user; return ok();
     }
+    // ---- Google and Apple (signinwith.go) ----
+    const G = w.with;
+    if (G && p === '/api/signin/start') { G.started.push(body); return send(200, { url: '/device?for=' + body.for + '&provider=' + body.provider }); }
+    if (G && p === '/api/signin/invited') return body.invite === 'good' ? send(200, { username: 'anna' }) : no(410, 'This invitation was used already or has expired. Ask whoever runs this server for a new one.');
+    if (G && p === '/api/signin/code') { if (body.code !== '123456') return no(401, 'that code is wrong or was already used'); w.signed = true; G.code_for = ''; return send(200, { next: '/' }); }
     if (p === '/api/logout') { w.signed = false; return ok(); }
     if (!w.signed) return no(401, 'sign in required');
+
+    if (G && w.stale && G.need && m !== 'GET' && (/^\/api\/signin\/(linked|providers)/.test(p) || p === '/api/app/invites')) return no(403, 'Sign in with Google again to go on. You signed in a while ago.', { code: 'password', need: G.need });
+    if (G && p === '/api/signin/providers') return send(200, G.providers);
+    if (G && p.startsWith('/api/signin/providers/')) { const v = G.providers.find(x => x.id === base(p)); Object.assign(v, m === 'DELETE' ? { on: false, from: '', client_id: '', has_secret: false } : { on: true, from: 'settings', client_id: body.client_id, has_secret: true }); return send(200, G.providers); }
+    if (G && p.startsWith('/api/signin')) {
+      if (m === 'DELETE') G.linked = G.linked.filter(l => l.id !== base(p));
+      if (m === 'PATCH') { if (body.trusted && body.code !== '123456') return no(401, 'that code is wrong or was already used'); G.linked.find(l => l.id === base(p)).trusted = body.trusted; }
+      return send(200, { providers: G.providers.filter(x => x.on).map(({ id, name }) => ({ id, name })), linked: G.linked, password: !G.need, two_factor: w.two_factor, here: G.here, url: w.connect.url, note: G.note });
+    }
+    if (G && p === '/api/users' && m === 'POST' && body.invite) return send(200, { id: 9, username: body.username, invitation: { url: 'https://netspline.example.com/#invite=good', expires: now() + 7 * 86400 } });
 
     // ---- section 5: the account's devices ----
     const lasts = (/^\/api\/users/.test(p) || /^\/api\/tokens(\/\d+)?$/.test(p) || p === '/api/devices/pair') && (m === 'POST' || m === 'PATCH') || p === '/api/settings' && m === 'PUT' && (body.public_ui || body.public_mcp);
