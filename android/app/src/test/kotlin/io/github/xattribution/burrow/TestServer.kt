@@ -102,7 +102,10 @@ class TestServer(private val roots: List<String> = listOf("DOCS", "PHOTOS"), pri
     }
 
     companion object {
-        private fun freePort() = ServerSocket(0).use { it.localPort }
+        private val given = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+        /** Never the same one twice: a port that was only looked at can come up again. */
+        private fun freePort() = generateSequence { ServerSocket(0).use { it.localPort } }.first { given.add(it) }
 
         /** Loopback only: the harness itself doesn't check certificates. */
         val insecure: OkHttpClient by lazy {
