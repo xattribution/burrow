@@ -109,7 +109,9 @@ type store struct {
 	wmu sync.Mutex // SQLite has one writer; serialize in Go instead of retrying on SQLITE_BUSY
 }
 
-const dsnOpts = "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)"
+// synchronous(FULL): a device that was told of a change keeps it, so a power cut must not
+// take it from here. The two lists would no longer fit together.
+const dsnOpts = "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)"
 
 func openStore(path string) (*store, error) {
 	if path == "" {

@@ -36,6 +36,7 @@ type Server struct {
 
 	locks   [64]sync.Mutex // by account, for anything that changes its device list
 	rosters rosterCache
+	held    held
 	flows   flows
 	hub     hub
 	tunnels tunnels
@@ -634,7 +635,7 @@ func (s *Server) identify(c *call, h account.AuthHeader, stream bool) error {
 	if err := s.checkSigned(h, d.Public, c.r, c.body, stream); err != nil {
 		return err
 	}
-	if err := s.active(d.Account); err != nil {
+	if err := s.active(d.Account, d.ID); err != nil {
 		return err
 	}
 	c.dev = d
@@ -649,7 +650,7 @@ func (s *Server) stillOn(acct, id string) error {
 	if r, err := s.roster(acct); err != nil || r == nil || !r.Has(id) {
 		return errRemoved
 	}
-	return s.active(acct)
+	return s.active(acct, id)
 }
 
 func (c *call) require(need level) error {

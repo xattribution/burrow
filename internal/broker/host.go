@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"sync"
 
 	"burrow/internal/account"
 )
@@ -25,14 +26,19 @@ type People interface {
 
 const issHost = "host" // iss of accounts that belong to a Person
 
-var errTurnedOff = &fault{403, "This username is turned off on the NAS.", "turned_off"}
+var (
+	errTurnedOff = &fault{403, "This username is turned off on the NAS.", "turned_off"}
+	errHeld      = &fault{403, "The password was reset, so this device is being signed out.", "signed_out"}
+	errOwnDevice = &fault{403, "This NAS runs the account, so it stays on it.", "own_device"}
+)
 
 func (p Person) who() *who {
 	return &who{Iss: issHost, Sub: p.ID, Provider: byPassword, Email: p.Name}
 }
 
-// active refuses an account whose person was turned off.
-func (s *Server) active(acct string) error {
+// active refuses an account whose person was turned off, and any device but the program's
+// own while the account is held.
+func (s *Server) active(acct, dev string) error {
 	if s.cfg.People == nil {
 		return nil
 	}
@@ -43,7 +49,51 @@ func (s *Server) active(acct string) error {
 	if a == nil || a.Iss != issHost || !s.cfg.People.Active(a.Sub) {
 		return errTurnedOff
 	}
+	if s.held.has(a.Sub) {
+		if own, err := s.hostDevice(acct); err != nil {
+			return err
+		} else if dev != own {
+			return errHeld
+		}
+	}
 	return nil
+}
+
+// held are the people whose devices may do nothing for now.
+type held struct {
+	mu sync.Mutex
+	m  map[string]bool
+}
+
+func (h *held) has(person string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[person]
+}
+
+// set reports whether that changed anything.
+func (h *held) set(person string, on bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.m[person] == on {
+		return false
+	}
+	if h.m == nil {
+		h.m = map[string]bool{}
+	}
+	if h.m[person] = on; !on {
+		delete(h.m, person)
+	}
+	return true
+}
+
+// Hold cuts off all of a person's devices but the program's own, until they are taken off
+// the list, so their access doesn't depend on how fast that works. It isn't remembered
+// across a restart.
+func (s *Server) Hold(personID string, on bool) {
+	if s.held.set(personID, on) && on {
+		s.Suspend(personID) // the program's own device just connects again
+	}
 }
 
 // hostSignin goes on to the question about the device with whoever is signed in to the
@@ -116,6 +166,94 @@ func (s *Server) hostDevice(acct string) (id string, err error) {
 		err = nil
 	}
 	return id, err
+}
+
+// CatchUp takes over a list of an account that goes on where this server's ends, for when
+// an older database was put back. Everything on it is signed. The program's own device has
+// to be on it.
+func (s *Server) CatchUp(acct string, entries []account.Entry) error {
+	mu := s.lock(acct)
+	mu.Lock()
+	defer mu.Unlock()
+	cur, err := s.roster(acct)
+	if err != nil {
+		return err
+	}
+	have := 0
+	if cur != nil {
+		have, _ = cur.Head()
+	}
+	if len(entries) <= have {
+		return nil
+	}
+	if !s.rosterLimit.allow(acct) {
+		return errSlow
+	}
+	var next *account.Roster
+	if cur == nil {
+		next, err = account.Verify(acct, entries)
+	} else {
+		next, err = cur.Update(entries)
+	}
+	if err != nil {
+		return err
+	}
+	own, err := s.hostDevice(acct)
+	if err != nil {
+		return err
+	}
+	if !next.Has(own) {
+		return errOwnDevice
+	}
+	if err := s.fits(next, false); err != nil {
+		return err
+	}
+	devs, err := s.st.devices(acct)
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for id, d := range devs {
+		if d.Removed == 0 && next.Removed(id) {
+			gone = append(gone, id)
+		}
+	}
+	for _, id := range next.IDs() {
+		if devs[id] != nil {
+			continue
+		}
+		if d, err := s.st.device(id); err != nil {
+			return err
+		} else if d != nil {
+			if err := s.leaves(d); err != nil { // or a list could pull in someone else's device
+				return err
+			}
+		}
+	}
+	err = s.st.tx(func(t *sqlTx) error {
+		for i, e := range entries[have:] {
+			if _, err := t.Exec(`INSERT INTO entries(account,seq,body,sig) VALUES(?,?,?,?)`, acct, have+i+1, e.Body, e.Sig); err != nil {
+				return err
+			}
+		}
+		for id, m := range next.Devices {
+			if d := devs[id]; d == nil || d.Removed > 0 {
+				if err := s.putDevice(t, acct, m.Public, m.Kind, 0); err != nil {
+					return err
+				}
+			}
+		}
+		return s.removed(t, acct, gone)
+	})
+	if err != nil {
+		return err
+	}
+	s.rosters.put(acct, next)
+	for _, id := range gone {
+		s.cutOff(acct, id)
+	}
+	s.hub.fire(acct, "roster")
+	return nil
 }
 
 // Suspend ends what a person's devices have open: tunnels, event streams and relayed

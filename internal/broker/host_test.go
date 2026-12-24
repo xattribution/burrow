@@ -539,3 +539,122 @@ func TestHostForgetSignins(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Until a reset is carried out, only the program's own device can do anything.
+func TestHostHold(t *testing.T) {
+	s, _ := hosted(t)
+	nas, bens := nasOf(t, s, ann()), nasOf(t, s, ben())
+	pc := nas.letIn("windows", true, ann())
+	r, e, inv, err := nas.r.NewInvite(nas.Identity, true, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nas.post(e).into(t, &struct{ Seq int }{})
+	nas.r = r
+	events, _ := pc.events()
+	sess, _ := pc.dialTunnel()
+
+	s.Hold("1.100", true)
+	for range events { // until it ends
+	}
+	select {
+	case <-sess.CloseChan():
+	case <-time.After(5 * time.Second):
+		t.Fatal("its tunnel is still open")
+	}
+	pc.call("GET", "/v1/roster", nil).want(t, 403, "signed_out")
+	pc.call("GET", "/v1/events", nil).want(t, 403, "signed_out")
+	_, e, _, _ = r.NewInvite(pc.Identity, true, time.Hour)
+	pc.post(e).want(t, 403, "signed_out")
+	callAs(t, s, inv, "GET", "/v1/invite?account="+nas.acct, nil).want(t, 403, "signed_out")
+	third := newDev(t, s, "mac")
+	third.acct = nas.acct
+	_, e, _ = r.Add(inv, third.Public, third.kind, true)
+	third.post(e).want(t, 403, "signed_out")
+	bens.call("GET", "/v1/me", nil).into(t, &struct{}{})
+	nas.remove(pc.ID())
+
+	s.Hold("1.100", false)
+	pc.call("GET", "/v1/me", nil).want(t, 403, "removed")
+	nas.letIn("linux", true, ann()).call("GET", "/v1/me", nil).into(t, &struct{}{})
+}
+
+// A device that keeps changing the list can't keep the NAS from removing it.
+func TestHostRoomForItsOwn(t *testing.T) {
+	invite := func(d *dev, r *account.Roster) reply {
+		n, e, _, err := r.NewInvite(d.Identity, true, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep := d.post(e)
+		if rep.status == 200 {
+			*r = *n
+		}
+		return rep
+	}
+	t.Run("often", func(t *testing.T) {
+		s, _ := hosted(t, func(c *broker.Config) { c.Limits.RosterPerMinute = 3 })
+		nas := nasOf(t, s, ann())
+		pc := nas.letIn("windows", true, ann())
+		for range 3 {
+			invite(pc, nas.r).into(t, &struct{ Seq int }{})
+		}
+		invite(pc, nas.r).want(t, 429, "slow_down")
+		nas.remove(pc.ID())
+	})
+	t.Run("long", func(t *testing.T) {
+		s, _ := hosted(t, func(c *broker.Config) { c.Limits.RosterBytes = 60 << 10 })
+		nas := nasOf(t, s, ann())
+		pc := nas.letIn("windows", true, ann())
+		for range 60 {
+			if rep := invite(pc, nas.r); rep.status != 200 {
+				rep.want(t, 413, "roster_full")
+				nas.remove(pc.ID())
+				return
+			}
+		}
+		t.Fatal("no limit")
+	})
+}
+
+// An older database was put back, and the program's own device has the rest of the list.
+func TestHostCatchUp(t *testing.T) {
+	s, _ := hosted(t)
+	nas, bens := nasOf(t, s, ann()), nasOf(t, s, ben())
+	gone := nas.letIn("windows", true, ann())
+	late := newDev(t, s, "mac")
+	late.acct = nas.acct
+	step := func(r *account.Roster, _ account.Entry, err error) *account.Roster {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := step(nas.r.Add(nas.Identity, late.Public, "mac", true))
+	r = step(r.Remove(nas.Identity, gone.ID()))
+
+	for what, bad := range map[string]*account.Roster{
+		"a list without the NAS":  step(r.Remove(late.Identity, nas.ID())),
+		"another person's device": step(r.Add(nas.Identity, bens.Public, "nas", false)),
+	} {
+		if s.CatchUp(nas.acct, bad.Entries) == nil {
+			t.Error("taken:", what)
+		}
+	}
+	other := step(nas.r.Remove(nas.Identity, gone.ID()))
+	if err := s.CatchUp(nas.acct, r.Entries); err != nil {
+		t.Fatal(err)
+	}
+	if s.CatchUp(nas.acct, step(step(other.Add(nas.Identity, newDev(t, s, "mac").Public, "mac", true)).Add(nas.Identity, newDev(t, s, "mac").Public, "mac", true)).Entries) == nil {
+		t.Error("taken: a list that contradicts this one")
+	}
+	if err := s.CatchUp(nas.acct, nas.r.Entries); err != nil { // nothing new in it
+		t.Error(err)
+	}
+	gone.call("GET", "/v1/me", nil).want(t, 403, "removed")
+	late.call("GET", "/v1/me", nil).into(t, &struct{}{})
+	bens.call("GET", "/v1/me", nil).into(t, &struct{}{})
+	late.r = r
+	late.remove(late.ID())
+}
