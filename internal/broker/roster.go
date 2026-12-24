@@ -286,6 +286,11 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 					return err
 				}
 			}
+			if !next.HasManager() { // nobody is left to answer: whoever asks finds out at once
+				if _, err := t.Exec(`DELETE FROM joins WHERE account=?`, in.Account); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})

@@ -572,7 +572,13 @@ func TestStartOverWithoutManagers(t *testing.T) {
 	r, _, _ := account.Start(n.acct, n.Identity, "mac")
 	reset := func() reply { return n.call("POST", "/v1/roster/reset", map[string]any{"entry": r.Entries[0]}) }
 	reset().want(t, 409, "still_used")
+	asked := n.call("POST", "/v1/joins", map[string]any{"commit": make([]byte, 32)})
+	var j struct{ ID string }
+	if json.Unmarshal(asked.body, &j) != nil || j.ID == "" {
+		t.Fatalf("no request: %s", asked.body)
+	}
 	d.remove(d.ID())
+	n.call("GET", "/v1/joins/"+j.ID, nil).want(t, 404, "no_join") // nobody is left to answer it
 	n.call("POST", "/v1/joins", map[string]any{"commit": make([]byte, 32)}).want(t, 409, "no_manager")
 	if rep := reset(); rep.status != 200 {
 		t.Fatalf("a NAS stands in the way: %s", rep.body)
