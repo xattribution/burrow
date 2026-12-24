@@ -6,6 +6,7 @@
 // Builds Burrow with go, or uses the program in BURROW_BIN. Needs Playwright with Chromium.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -66,7 +67,7 @@ let browser;
 async function test(name, { link = {}, size = [1100, 900], ...opt } = {}, fn) {
   if (!name.includes(pick)) return;
   ran++;
-  browser ||= await pw.chromium.launch();
+  browser ||= await pw.chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } });
   const dir = path.join(tmp, 't' + ++nr), src = path.join(dir, 'src'), b = new Burrow(path.join(dir, 'b')), errors = [];
   fs.mkdirSync(src, { recursive: true });
   let cx;
@@ -88,13 +89,188 @@ async function test(name, { link = {}, size = [1100, 900], ...opt } = {}, fn) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-await test('a dropped folder is never called sent', {}, async ({ p, put, src, btn, ...t }) => {
-  put('Trip/a.txt', 'a'); put('Trip/sub/b.txt', 'b'); put('note.txt', 'hello');
+
+const sentAll = p => p.getByText(/^Sent .* The receiver has all of it/).waitFor({ timeout: 90000 }).catch(async () => assert.fail('not all sent; the page says: ' + (await p.locator('#drop').innerText()).replace(/\n+/g, ' | ')));
+const rnd = n => crypto.randomBytes(n);
+const M = 1 << 20;
+
+// A proxy in front of Burrow, to do to the requests what networks do.
+async function between(b, { max = 0, buffer = false, rate = 0 } = {}) {
+  const key = path.join(tmp, 'key.pem'), cert = path.join(tmp, 'cert.pem');
+  if (!fs.existsSync(key)) execSync(`openssl req -x509 -newkey rsa:2048 -nodes -keyout ${key} -out ${cert} -days 2 -subj /CN=x 2>/dev/null`);
+  const x = { cut: false, n: 0, biggest: 0, socks: new Set(), log: [] };
+  const srv = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, async (q, r) => {
+    x.n++; x.log.push(q.method + ' ' + q.url);
+    const len = Number(q.headers['content-length'] || 0);
+    x.biggest = Math.max(x.biggest, len);
+    if (max && len > max) { q.resume(); r.writeHead(413, { 'Content-Type': 'text/html' }); r.end('<h1>Too large</h1>'); return; }
+    const out = https.request(b.url + q.url, { method: q.method, headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
+    out.on('error', () => { if (!r.headersSent) r.writeHead(502, { 'Content-Type': 'text/html' }); r.end(); });
+    q.on('error', () => out.destroy()); q.on('aborted', () => out.destroy());
+    if (buffer) { const all = []; for await (const c of q) all.push(c); out.end(Buffer.concat(all)); return; }
+    if (!rate) { q.pipe(out); return; }
+    try { for await (const c of q) { out.write(c); await new Promise(ok => setTimeout(ok, c.length / rate * 1000)); } out.end(); } catch { out.destroy(); }
+  });
+  srv.on('connection', s => { if (x.cut) { s.destroy(); return; } x.socks.add(s); s.on('close', () => x.socks.delete(s)); s.on('error', () => {}); });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  x.url = `https://127.0.0.1:${srv.address().port}`;
+  x.down = () => { x.cut = true; x.socks.forEach(s => s.destroy()); };
+  x.up = () => { x.cut = false; };
+  x.close = () => { x.down(); srv.close(); };
+  return x;
+}
+
+await test('a folder arrives whole: subfolders, an empty folder, empty and hidden files, dates', {}, async ({ p, put, src, btn, s, b, ...t }) => {
+  put('Trip/a.txt', 'a'); put('Trip/sub/deep/b.bin', rnd(3 * M)); put('Trip/sub/empty.txt'); put('Trip/.hidden', 'h'); put('Trip/big.bin', rnd(37 * M + 5)); put('note.txt', 'hello');
+  put('Trip/n\u00fc \ud83d\ude00.txt', 'names');
+  fs.mkdirSync(src + '/Trip/nothing/here', { recursive: true });
+  fs.utimesSync(src + '/Trip/a.txt', 1.5e9, 1.5e9);
   await drop(p, '.zone', [src + '/Trip', src + '/note.txt']);
-  await btn('Send files').click();
-  await p.getByText('sent', { exact: true }).waitFor();
-  assert.match(await p.locator('#queue li', { hasText: 'Trip' }).innerText(), /not sent/);
-  assert.deepEqual(Object.keys(tree(t.in)), ['note.txt']);
+  await until(async () => await p.locator('#up-sum').innerText() === '7 files, 40.0 MB', 'the list').catch(async e => { throw new Error(await p.locator('#drop').innerText()); });
+  await btn('Send').click();
+  await sentAll(p);
+  assert.deepEqual(tree(t.in), tree(src));
+  assert.equal(fs.statSync(t.in + '/Trip/a.txt').mtimeMs, 1.5e12);
+  const ev = await (await b.api('GET', `/api/shares/${s.id}/events`)).json();
+  assert.equal(ev.filter(e => e.kind === 'upload').length, 7);
+});
+await test('a file that can\u2019t be read doesn\u2019t stop the rest, is named, and can be retried', {}, async ({ p, put, src, btn, s, b, ...t }) => {
+  for (let i = 0; i < 5; i++) put(`F/${i}.txt`, 'x' + i);
+  put('F/gone.txt', 'gone'); put('F/gone.bin', rnd(2 * M));
+  await drop(p, '.zone', [src + '/F']);
+  await p.locator('#up-sum', { hasText: /^7 files/ }).waitFor();
+  fs.rmSync(src + '/F/gone.txt'); fs.rmSync(src + '/F/gone.bin');
+  await btn('Send').click();
+  await btn('Retry').waitFor();
+  assert.match(await p.locator('#up-bad').innerText(), /F\/gone.bin: can.t be read\s+F\/gone.txt: can.t be read/);
+  assert.match(await p.locator('#up-line').innerText(), /^5 of 7 files arrived/);
+  assert.equal(await p.getByText(/^Sent /).count(), 0);
+  const seen = await (await b.api('GET', `/api/shares/${s.id}/sends`)).json();
+  assert.deepEqual([seen[0].state, seen[0].got_files, seen[0].files], ['stopped', 5, 7]);
+  put('F/gone.txt', 'back'); put('F/gone.bin', rnd(2 * M));
+  await btn('Retry').click();
+  await sentAll(p);
+  assert.deepEqual(tree(t.in), tree(src));
+});
+await test('the same folder twice, also from another browser: nothing doubled, only what is missing goes', {}, async ({ p, put, src, btn, s, b, cx, ...t }) => {
+  for (let i = 0; i < 40; i++) put(`F/d${i % 3}/${i}.txt`, 'x' + i);
+  put('F/big.bin', rnd(20 * M));
+  await drop(p, '.zone', [src + '/F']); await btn('Send').click(); await sentAll(p);
+  const was = tree(t.in);
+  put('F/new.txt', 'new');
+  const c2 = await cx.browser().newContext({ ignoreHTTPSErrors: true }), q = await c2.newPage();
+  await q.goto(`https://localhost:${b.port}/s/${s.id}`);
+  const sent = []; q.on('request', r => { if (/send-(piece|bundle)/.test(r.url())) sent.push(r.url()); });
+  await drop(q, '.zone', [src + '/F']); await q.getByRole('button', { name: 'Send', exact: true }).click(); await sentAll(q);
+  assert.match(await q.locator('#up-more').innerText(), /41 files were there already/);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(tree(t.in), tree(src));
+  assert.equal(Object.keys(tree(t.in)).length, Object.keys(was).length + 1);
+  // the receiver deletes one: dropped once more, it is sent again
+  fs.rmSync(t.in + '/F/big.bin');
+  await q.reload(); await drop(q, '.zone', [src + '/F']); await q.getByRole('button', { name: 'Send', exact: true }).click(); await sentAll(q);
+  assert.deepEqual(tree(t.in), tree(src));
+  // another file with the same name never replaces the one that is there
+  put('F/d0/0.txt', 'other');
+  await q.reload(); await drop(q, '.zone', [src + '/F']); await q.getByRole('button', { name: 'Send', exact: true }).click(); await sentAll(q);
+  assert.match(await q.locator('#up-more').innerText(), /F\/d0\/0.txt as F\/d0\/0 \(2\).txt/);
+  assert.equal(fs.readFileSync(t.in + '/F/d0/0.txt', 'utf8'), 'x0');
+  await c2.close();
+});
+await test('a dead connection, a killed server and a closed page cost nothing', {}, async ({ p, put, src, btn, s, b, cx, ...t }) => {
+  for (let i = 0; i < 300; i++) put(`F/s/${i}.txt`, rnd(3000));
+  put('F/one.bin', rnd(90 * M)); put('F/two.bin', rnd(50 * M));
+  const x = await between(b, { rate: 12 * M });
+  await p.goto(`${x.url}/s/${s.id}`);
+  await drop(p, '.zone', [src + '/F']); await btn('Send').click();
+  const got = async () => (await (await b.api('GET', `/api/shares/${s.id}/sends`)).json())[0]?.got_bytes || 0;
+  await until(async () => await got() > 20 * M, 'the first 20 MB');
+  x.down();
+  await p.locator('#up-line', { hasText: 'The connection was lost' }).waitFor();
+  const at = await got();
+  await p.waitForTimeout(3000);
+  x.up();
+  await until(async () => await got() > at + 15 * M, 'going on by itself');
+  await b.stop('SIGKILL'); await p.waitForTimeout(1500); await b.start();
+  const at2 = await got();
+  await until(async () => await got() > at2 + 15 * M, 'going on after the restart');
+  await p.close({ runBeforeUnload: false });
+  await p.waitForTimeout(300).catch(() => {});
+  const at3 = await got();
+  assert.ok(at3 < 140 * M, 'not done yet');
+  // another address, and a browser that remembers nothing
+  const c2 = await cx.browser().newContext({ ignoreHTTPSErrors: true }), q = await c2.newPage();
+  await q.goto(`https://localhost:${b.port}/s/${s.id}`);
+  let bytes = 0; q.on('request', r => { if (/send-piece/.test(r.url())) bytes += Number(r.headers()['content-length'] || r.postDataBuffer()?.length || 0); });
+  await drop(q, '.zone', [src + '/F']); await q.getByRole('button', { name: 'Send', exact: true }).click(); await sentAll(q);
+  assert.deepEqual(tree(t.in), tree(src));
+  assert.equal(fs.readdirSync(t.in).filter(n => n.startsWith('.burrow')).length, 0, 'nothing is left behind');
+  await c2.close(); x.close();
+});
+await test('something between that refuses large requests, and something that buffers', {}, async ({ p, put, src, btn, s, b, ...t }) => {
+  put('F/one.bin', rnd(40 * M)); for (let i = 0; i < 20; i++) put(`F/${i}.bin`, rnd(900000));
+  const x = await between(b, { max: M, buffer: true });
+  await p.goto(`${x.url}/s/${s.id}`);
+  await drop(p, '.zone', [src + '/F']); await btn('Send').click(); await sentAll(p);
+  assert.deepEqual(tree(t.in), tree(src));
+  x.close();
+});
+await test('a file that changes on the way starts over and says so', {}, async ({ p, put, src, btn, s, b, ...t }) => {
+  put('F/log.bin', rnd(60 * M)); put('F/ok.txt', 'ok');
+  const x = await between(b, { rate: 12 * M });
+  await p.goto(`${x.url}/s/${s.id}`);
+  await drop(p, '.zone', [src + '/F']); await btn('Send').click();
+  await until(async () => ((await (await b.api('GET', `/api/shares/${s.id}/sends`)).json())[0]?.got_bytes || 0) > 20 * M, 'the first 20 MB');
+  put('F/log.bin', rnd(30 * M));
+  await sentAll(p);
+  assert.match(await p.locator('#up-more').innerText(), /sent from the start: F\/log.bin/);
+  assert.deepEqual(tree(t.in), tree(src));
+  x.close();
+});
+await test('a link that is turned off, a password that changes, a full disk: it waits and goes on', { link: { password: 'hunter22' } }, async ({ p, put, src, btn, s, b, ...t }) => {
+  put('F/one.bin', rnd(60 * M));
+  const x = await between(b, { rate: 10 * M });
+  await p.goto(`${x.url}/s/${s.id}`);
+  await p.fill('#pw', 'hunter22'); await btn('Open').click();
+  await drop(p, '.zone', [src + '/F']); await btn('Send').click();
+  const got = async () => (await (await b.api('GET', `/api/shares/${s.id}/sends`)).json())[0]?.got_bytes || 0;
+  await until(async () => await got() > 10 * M, 'the first 10 MB');
+  await b.api('PATCH', '/api/shares/' + s.id, { revoked: true });
+  await p.getByText('This link was turned off or has ended').waitFor();
+  await b.api('PATCH', '/api/shares/' + s.id, { revoked: false, password: 'another33' });
+  await p.evaluate(() => dispatchEvent(new Event('online')));
+  await p.getByText('The password is needed again').waitFor();
+  await p.fill('#pw2', 'wrong'); await btn('Go on').click(); await p.getByText('That password is wrong.').waitFor();
+  await p.fill('#pw2', 'another33'); await btn('Go on').click();
+  await sentAll(p);
+  assert.deepEqual(tree(t.in), tree(src));
+  x.close();
+});
+await test('what the page before this one began goes on', {}, async ({ p, put, src, btn, s, b, ...t }) => {
+  const body = rnd(45 * M), f = put('movie.mkv', body), st = fs.statSync(f), u = `${b.url}/s/${s.id}/upload-`;
+  const up = await (await fetch(u + 'start', { method: 'POST', body: JSON.stringify({ name: 'movie.mkv', size: body.length }) })).json();
+  await fetch(`${u}part?u=${up.id}&offset=0`, { method: 'PUT', body: body.subarray(0, 33 * M) });
+  await p.evaluate(([k, id]) => localStorage.setItem(k, id), [`burrow-up|${b.url}/s/${s.id}/upload|movie.mkv|${body.length}|${Math.floor(st.mtimeMs)}`, up.id]);
+  let bytes = 0; p.on('request', r => { if (/send-piece/.test(r.url())) bytes += r.postDataBuffer()?.length || 0; });
+  await drop(p, '.zone', [f]); await btn('Send').click(); await sentAll(p);
+  assert.deepEqual(tree(t.in), tree(src));
+  assert.ok(bytes <= 13 * M, `only the rest was sent, not ${bytes}`);
+});
+await test('Choose folder: with its empty folders, and pause and resume', {}, async ({ p, btn, s, b, cx, ...t }) => {
+  // the picker itself is the system's; the folder it gives is one the page made here
+  await p.evaluate(async () => {
+    const root = await navigator.storage.getDirectory(), d = await root.getDirectoryHandle('Picked', { create: true });
+    await d.getDirectoryHandle('empty', { create: true });
+    const w = await (await (await d.getDirectoryHandle('in', { create: true })).getFileHandle('a.bin', { create: true })).createWritable();
+    await w.write(new Uint8Array(30 << 20).fill(7)); await w.close();
+    window.showDirectoryPicker = async () => d;
+  });
+  await btn('Choose folder').click();
+  await p.locator('#up-sum', { hasText: '1 file, 30.0 MB' }).waitFor();
+  await cx.route(/send-piece/, async r => { await new Promise(ok => setTimeout(ok, 500)); await r.continue(); });
+  await btn('Send').click(); await btn('Pause').click(); await btn('Resume').waitFor();
+  await btn('Resume').click(); await sentAll(p);
+  assert.deepEqual(Object.keys(tree(t.in)).sort(), ['Picked/', 'Picked/empty/', 'Picked/in/', 'Picked/in/a.bin']);
 });
 
 await browser?.close();

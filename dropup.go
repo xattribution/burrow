@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// The uploads of the page before sends.go, kept for pages that were open during the
+// update; the page of today only takes over what they began (adoptDropUp).
+//
 // Resumable uploads for people without an account: file drops and shared folders
 // that take files. The page sends a file in chunks. Whatever arrives is kept, so a
 // dropped connection costs nothing: the page asks how far the file got and goes on
@@ -121,7 +124,7 @@ func (a *App) startDropUp(w http.ResponseWriter, r *http.Request, s Share, dir s
 		httpErr(w, http.StatusRequestEntityTooLarge, "that file is over the "+humanSize(limit)+" limit")
 		return
 	}
-	if err := a.checkSpaceAt(dir, in.Size); err != nil {
+	if err := a.checkSpaceAt(dir, in.Size+a.heldSpace(dir, "")); err != nil {
 		httpErr(w, uploadErrCode(err), err.Error())
 		return
 	}

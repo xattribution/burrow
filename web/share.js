@@ -1,140 +1,131 @@
-// File-drop page: drag and drop, and uploads that survive a dropped connection.
-// Each file goes up in chunks. Burrow keeps what arrived, so after a break (or a
-// reload, once the same file is chosen again) it carries on from there. The form
-// still works without JS.
-(() => {
-  const form = document.getElementById('drop');
-  if (!form) return;
-  const input = document.getElementById('files');
-  const zone = form.querySelector('.zone');
-  const queue = document.getElementById('queue');
-  const send = document.getElementById('send');
-  const note = document.getElementById('up-note');
+// The page behind a link that takes files: choosing and dropping files and folders, and
+// what is on screen while they go. send.js does the sending. Without scripts the form
+// still sends files, in one request.
+// with this page's version, so an update never mixes old and new
+const { Send, readDrop, readFolder, readFiles, size, count, time } = await import('./send.js' + new URL(import.meta.url).search);
+
+const form = document.getElementById('drop');
+if (form) page();
+
+function page() {
+  const $ = id => document.getElementById(id);
+  const input = $('files'), zone = form.querySelector('.zone'), rows = $('queue'), button = $('send'), sum = $('up-sum'), line = $('up-line'), more = $('up-more'), bad = $('up-bad'), bar = $('up-bar'), clear = $('clear'), pw = $('up-pw');
+  const base = new URL(form.action).pathname.replace(/upload$/, 'send-'), here = base.replace(/\/send-$/, '');
   const max = Number(form.dataset.max || 0);
-  let chunk = 32 << 20;
-  const STALL = 45000; // no progress for this long: start the chunk again
-  let files = [];
-  let sending = false, paused = false, xhr = null, wake = null;
+  // storage can be blocked; nothing here depends on it
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* blocked */ } return ''; };
+  const who = store('burrow-who') || [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36)).join('');
+  store('burrow-who', who);
+  const oldKey = i => ['burrow-up', form.action, i.path, i.file.size, i.file.lastModified].join('|'); // from the page before this one
+  let send, est = '', reading = '', wake = null, said = '';
+  const fresh = () => { send = new Send({ who, url: (a, q) => base + a + (q && Object.keys(q).length ? '?' + new URLSearchParams(q) : ''), changed: draw, old: i => store(oldKey(i)) }); est = ''; };
 
-  const fmt = n => n < 1024 ? n + ' B' : n < 1 << 20 ? (n / 1024).toFixed(1) + ' KB' : n < 1 << 30 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
-  const pct = (n, f) => (f.size ? Math.floor(n / f.size * 100) : 100) + '%';
-  const url = (action, q) => form.action + '-' + action + (q ? '?' + new URLSearchParams(q) : '');
-
-  // unfinished uploads, by file; storage can be blocked, then only this page resumes
-  const key = f => ['burrow-up', form.action, f.name, f.size, f.lastModified].join('|');
-  const mem = new Map();
-  const recall = f => { try { return localStorage.getItem(key(f)) || mem.get(key(f)); } catch { return mem.get(key(f)); } };
-  const remember = (f, id) => {
-    if (id) mem.set(key(f), id); else mem.delete(key(f));
-    try { if (id) localStorage.setItem(key(f), id); else localStorage.removeItem(key(f)); } catch { /* blocked */ }
-  };
-
-  const say = (f, text, cls) => { f._size.textContent = text; f._size.className = cls || 'muted num'; };
-
-  function choose(list) {
-    if (sending) return;
-    files = [...list];
-    queue.textContent = '';
-    note.hidden = true;
-    files.forEach(f => {
-      const li = document.createElement('li');
-      const name = document.createElement('span');
-      name.textContent = f.name;
-      const bar = document.createElement('progress');
-      bar.max = 1; bar.value = 0;
-      f._size = document.createElement('span');
-      f._bar = bar;
-      if (f._folder) say(f, 'a folder, not sent: open it and choose the files in it', 'err');
-      else if (max && f.size > max) say(f, 'too large', 'err');
-      else say(f, fmt(f.size) + (recall(f) ? ', will resume' : ''));
-      li.append(name, f._size, bar);
-      queue.append(li);
-    });
-    send.textContent = 'Send files';
-  }
-
-  input.addEventListener('change', () => choose(input.files));
-  ['dragenter', 'dragover'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.add('over'); }));
-  ['dragleave', 'drop'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.remove('over'); }));
-  // a dropped folder is in the list too, looking like a small or empty file
-  zone.addEventListener('drop', e => choose([...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => {
-    const f = i.getAsFile(), en = i.webkitGetAsEntry && i.webkitGetAsEntry();
-    if (f && en && en.isDirectory) f._folder = true;
-    return f;
-  }).filter(Boolean)));
-
-  // resolves to { status, d }; status 0 is a lost connection, d is null for a page that isn't JSON
-  function request(method, u, body, onprogress) {
-    return new Promise(res => {
-      const x = xhr = new XMLHttpRequest();
-      let timer;
-      const alive = () => { clearTimeout(timer); timer = setTimeout(() => x.abort(), STALL); };
-      const end = () => {
-        clearTimeout(timer);
-        if (xhr === x) xhr = null;
-        let d = null;
-        try { d = JSON.parse(x.responseText); } catch { /* an HTML page */ }
-        res({ status: x.status, d });
-      };
-      x.open(method, u);
-      x.setRequestHeader('Accept', 'application/json');
-      if (typeof body === 'string') x.setRequestHeader('Content-Type', 'application/json');
-      x.upload.onprogress = e => { alive(); if (onprogress) onprogress(e.loaded); };
-      x.onloadend = end;
-      alive();
-      x.send(body);
+  // ---- choosing ----
+  let turn = Promise.resolve();
+  function take(read) { // one after the other, so two quick drops don't mix
+    turn = turn.then(async () => {
+      if (send.state === 'done') fresh();
+      reading = 'Reading the list of files'; draw();
+      const got = await read(o => { reading = `Reading the list: ${count(o.items.length, 'file')} so far`; draw(); }).catch(() => ({ items: [], bad: [{ path: 'The folder', error: 'can\u2019t be opened' }] }));
+      reading = '';
+      if (max) got.items = got.items.filter(i => i.file.size <= max || !got.bad.push({ path: i.path, error: `over the ${size(max)} limit` }));
+      send.add(got);
+      draw();
+      if (!send.running) await guess();
     });
   }
+  let guessed = 0;
+  async function guess() {
+    est = '';
+    if (send.bytes < 64 * 1048576) return;
+    if (!guessed) { est = ', measuring your connection'; draw(); guessed = await send.measure(); }
+    est = guessed ? `, ${time(send.bytes / guessed)} at the speed just measured` : '';
+    draw();
+  }
+  input.addEventListener('change', () => { const l = [...input.files]; input.value = ''; if (l.length) take(async () => readFiles(l)); });
+  addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); zone.classList.add('over'); } });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) zone.classList.remove('over'); });
+  addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('over');
+    let see;
+    const list = readDrop(e.dataTransfer, o => see?.(o));
+    take(seen => { see = seen; return list; });
+  });
+  $('pick-files').addEventListener('click', () => input.click());
+  const folder = $('pick-folder');
+  if (window.showDirectoryPicker) folder.addEventListener('click', async () => { const d = await window.showDirectoryPicker().catch(() => null); if (d) take(seen => readFolder(d, seen)); });
+  else {
+    const i = document.createElement('input');
+    i.type = 'file'; i.webkitdirectory = true;
+    i.addEventListener('change', () => { const l = [...i.files]; i.value = ''; if (l.length) take(async () => readFiles(l)); });
+    if ('webkitdirectory' in i) folder.addEventListener('click', () => i.click()); else folder.hidden = true;
+  }
+  clear.addEventListener('click', () => { fresh(); draw(); });
+  $('pick').hidden = false;
+  $('zone-main').textContent = 'Drop files or folders here';
 
-  // waits, but no longer than it takes for the connection to come back or a tap on Pause
-  let hurry = null;
-  const wait = ms => new Promise(res => { const t = setTimeout(res, ms); hurry = () => { clearTimeout(t); res(); }; });
-  window.addEventListener('online', () => hurry && hurry());
-
-  const lost = s => s === 0 || s === 408 || s === 429 || (s >= 500 && s !== 507);
-
-  // sends one file; true when it is in place, false when paused, throws a message to show
-  async function sendFile(f) {
-    await (f.size ? f.slice(0, 1) : f).arrayBuffer().catch(() => { throw new Error('can\u2019t read this file, not sent'); });
-    let id = recall(f), off = 0, ask = !!id, tries = 0, restarts = 0;
-    for (;;) {
-      if (paused) { say(f, 'paused'); return false; }
-      let r;
-      if (!id) r = await request('POST', url('start'), JSON.stringify({ name: f.name, size: f.size }));
-      else if (ask) r = await request('GET', url('state', { u: id }));
-      else {
-        const from = off;
-        r = await request('PUT', url('part', { u: id, offset: from }), f.slice(from, from + chunk), n => {
-          const at = Math.min(from + n, f.size);
-          f._bar.value = f.size ? at / f.size : 1;
-          say(f, pct(at, f) + ' of ' + fmt(f.size));
-        });
-      }
-      const { status, d } = r;
-      if (status === 200 && d && d.id) {
-        if (!id) remember(f, d.id);
-        if (d.offset > off) tries = 0;
-        id = d.id; off = d.offset; ask = false;
-        f._bar.value = f.size ? off / f.size : 1;
-        if (d.done) { remember(f, null); return true; }
-        continue;
-      }
-      if (paused) { ask = !!id; continue; }
-      if (status === 409 && d) { off = d.offset; continue; }
-      if (status === 404 && d && id && restarts++ < 2) { remember(f, null); id = null; off = 0; ask = false; continue; } // Burrow let it go: from the start
-      if (status === 401) throw new Error('reload and enter the password to go on');
-      if (status === 404 || status === 410) throw new Error('this link stopped working');
-      if (status === 413 && !d && chunk > 1 << 19) { chunk >>= 2; continue; } // a proxy in between takes only small requests
-      if (!status && tries > 1) await f.slice(off, off + 1).arrayBuffer().catch(() => { throw new Error('can\u2019t read this file any more, choose it again'); });
-      // a broken chunk answers 400 when the answer still gets through
-      if (!lost(status) && !(status === 400 && id && tries < 5)) throw new Error((d && d.error) || 'failed (' + status + ')');
-      ask = !!id;
-      tries++;
-      say(f, 'reconnecting');
-      await wait(Math.min(1000 * 2 ** (tries - 1), 15000));
+  // ---- on screen ----
+  let raf = 0;
+  function draw() { raf ||= setTimeout(() => { raf = 0; paint(); }, 120); }
+  const text = (el, s, cls) => { if (el.textContent !== s) el.textContent = s; el.hidden = !s; if (cls != null) el.className = cls; };
+  const items = new Map(); // one line per dropped folder or file
+  function paint() {
+    const s = send, tops = new Map(), n = s.items.length, busy = s.running;
+    for (const i of s.items) {
+      const cut = i.path.indexOf('/'), k = cut < 0 ? 'f:' + i.path : 'd:' + i.path.slice(0, cut);
+      let t = tops.get(k);
+      if (!t) tops.set(k, t = { name: k.slice(2), dir: cut >= 0, files: 0, bytes: 0, done: 0, sent: 0, failed: 0 });
+      t.files++; t.bytes += i.file.size;
+      if (i.state === 'done') { t.done++; t.sent += i.file.size; } else { t.sent += Math.min(i.got + i.fly, i.file.size); if (i.state === 'failed') t.failed++; }
     }
-  }
+    for (const d of s.dirs) { const k = 'd:' + d.split('/')[0]; if (!tops.has(k)) tops.set(k, { name: k.slice(2), dir: true, files: 0, bytes: 0, done: 0, sent: 0, failed: 0 }); }
+    const show = [...tops].slice(0, 100);
+    for (const [k, r] of items) if (!tops.has(k)) { r.li.remove(); items.delete(k); }
+    for (const [k, t] of show) {
+      let r = items.get(k);
+      if (!r) {
+        r = { li: document.createElement('li'), name: document.createElement('span'), at: document.createElement('span'), bar: document.createElement('progress') };
+        r.name.textContent = t.name + (t.dir ? '/' : '');
+        r.li.append(r.name, r.at, r.bar);
+        rows.append(r.li); items.set(k, r);
+      }
+      const all = t.done === t.files, begun = busy || t.sent > 0;
+      text(r.at, all && s.state === 'done' ? 'sent' : t.failed && !busy ? `${count(t.failed, 'file')} not sent` : t.dir ? (begun ? `${t.done.toLocaleString('en-US')} of ${count(t.files, 'file')}, ` : count(t.files, 'file') + ', ') + size(t.bytes) : begun && t.bytes ? `${Math.floor(t.sent / t.bytes * 100)}% of ${size(t.bytes)}` : size(t.bytes), all && s.state === 'done' ? 'done' : t.failed && !busy ? 'err' : 'muted num');
+      r.bar.hidden = !begun; r.bar.max = t.bytes || 1; r.bar.value = all ? t.bytes || 1 : t.sent;
+    }
+    const rest = tops.size - show.length;
+    text($('up-rest'), rest > 0 ? `and ${rest.toLocaleString('en-US')} more` : '');
 
+    const bytes = s.bytes, sent = s.sent, failed = s.failed, done = s.state === 'done';
+    const total = `${count(n, 'file')}, ${size(bytes)}`;
+    text(sum, reading || (!n && !failed.length && !s.dirs.length ? '' : done ? `Sent ${total}. The receiver has all of it, and every file was checked.` : busy || sent ? `${size(sent)} of ${size(bytes)}, ${s.arrived.toLocaleString('en-US')} of ${count(n, 'file')}` : total + est), done ? 'done' : 'sum');
+    bar.hidden = done || !(busy || sent) || !n; bar.max = bytes || 1; bar.value = sent;
+    const left = s.left;
+    text(line, s.trouble ? s.trouble.text : s.state === 'listing' ? 'Comparing with what is there already' : busy ? (s.rate ? `${size(s.rate)} a second${left ? `, ${time(left)} left` : ''}` : 'Sending') : s.fail ? s.fail : s.state === 'failed' ? `${s.arrived.toLocaleString('en-US')} of ${count(n + s.lost.length, 'file')} arrived and were checked.` : s.state === 'paused' ? 'Paused' : said, s.trouble || s.fail ? 'err' : 'muted');
+    const there = s.items.filter(i => i.skipped).length, changed = s.items.filter(i => i.changed), renamed = s.items.filter(i => i.state === 'done' && i.saved);
+    const names = l => l.slice(0, 5).map(i => i.path).join(', ') + (l.length > 5 ? ` and ${l.length - 5} more` : '');
+    text(more, [there && `${count(there, 'file')} ${there === 1 ? 'was' : 'were'} there already.`,
+      changed.length && `Changed since sending began, so sent from the start: ${names(changed)}.`,
+      renamed.length && `Saved under another name, because theirs was taken: ${names(renamed.map(i => ({ path: `${i.path} as ${i.saved}` })))}.`,
+      s.retries && `${count(s.retries, 'request')} had to be repeated${s.waited > 30 ? `, ${time(s.waited)} spent waiting` : ''}. Last reason: ${s.problem}.`,
+      busy && 'Keep this page open and in front: browsers slow down pages in the background. If it closes, choose the same files or folders again, and only what is missing is sent.'].filter(Boolean).join(' '), 'muted');
+    const key = failed.length + (failed[0]?.path || '') + busy;
+    if (bad.dataset.k !== key) {
+      bad.dataset.k = key; bad.hidden = !failed.length;
+      bad.replaceChildren(...failed.slice(0, 200).map(f => { const li = document.createElement('li'); li.textContent = `${f.path}: ${f.error}`; return li; }));
+      if (failed.length > 200) { const li = document.createElement('li'); li.textContent = `and ${failed.length - 200} more`; bad.append(li); }
+    }
+    pw.hidden = !s.trouble?.auth;
+    button.disabled = !!reading && !busy;
+    button.textContent = busy ? 'Pause' : s.state === 'paused' ? 'Resume' : s.state === 'failed' ? 'Retry' : 'Send';
+    button.hidden = done || (!n && !s.dirs.length && !busy);
+    clear.hidden = busy || !(n || failed.length || s.dirs.length);
+    clear.textContent = done ? 'Send more' : 'Clear list';
+    document.title = busy && bytes ? `${Math.floor(sent / bytes * 100)}% sent, ${title}` : title;
+  }
+  const title = document.title;
+
+  // ---- sending ----
   const holdScreen = async on => {
     try {
       if (on && !wake && navigator.wakeLock) wake = await navigator.wakeLock.request('screen');
@@ -142,48 +133,42 @@
     } catch { wake = null; }
   };
   document.addEventListener('visibilitychange', () => {
-    if (!sending || document.hidden) return;
+    if (!send.running || document.hidden) return;
     wake = null; holdScreen(true); // the browser drops it when the page is hidden
-    if (hurry) hurry();
+    send.hurry();
   });
-  window.addEventListener('beforeunload', e => { if (sending) e.preventDefault(); });
+  addEventListener('online', () => send.hurry());
+  addEventListener('beforeunload', e => { if (send.running) e.preventDefault(); });
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    if (sending) { // the button is Pause
-      paused = true;
-      send.disabled = true;
-      if (xhr) xhr.abort();
-      if (hurry) hurry();
-      return;
-    }
-    const refused = f => f._folder || (max && f.size > max);
-    const todo = files.filter(f => f._size.className !== 'done' && !refused(f));
-    if (!todo.length) { input.click(); return; }
-    sending = true; paused = false;
-    input.disabled = true;
-    send.textContent = 'Pause';
-    note.textContent = 'Keep this page open. If it closes, choose the same files again and they carry on from where they stopped.';
-    note.hidden = false;
+    if (send.running) { send.pause(); return; }
+    const s = send;
+    s.live.forEach(x => x.abort()); // the measuring, if it is still going
+    said = '';
     holdScreen(true);
-    let sent = 0;
-    for (const f of todo) {
-      if (paused) break;
-      try {
-        if (!await sendFile(f)) break;
-        f._bar.value = 1;
-        say(f, 'sent', 'done');
-        sent++;
-      } catch (x) { say(f, x.message, 'err'); }
-    }
-    sending = false;
+    const keep = setInterval(() => { if (s.id) { store('burrow-send|' + here, s.id); clearInterval(keep); } }, 500);
+    await s.run();
+    clearInterval(keep);
     holdScreen(false);
-    input.disabled = false;
-    send.disabled = false;
-    const all = sent === todo.length;
-    send.textContent = all ? 'Send more files' : paused ? 'Resume' : 'Retry';
-    note.hidden = all;
-    if (all) input.value = '';
-    if (form.dataset.reload && all && !files.some(refused)) setTimeout(() => location.reload(), 600);
+    if (s.state === 'done') {
+      store('burrow-send|' + here, '');
+      for (const i of s.items) store(oldKey(i), '');
+      if (form.dataset.reload && !s.items.some(i => i.changed || i.saved)) setTimeout(() => { if (send === s) location.assign(`${here}?uploaded=${s.items.length}`); }, 1500);
+    }
+    draw();
   });
-})();
+  pw.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pw.querySelector('button').click(); } });
+  pw.querySelector('button').addEventListener('click', async () => {
+    const r = await fetch(here + '/auth', { method: 'POST', body: new URLSearchParams({ password: pw.querySelector('input').value }) }).catch(() => null);
+    pw.querySelector('.err').hidden = !r || r.ok;
+    if (r?.ok) { pw.querySelector('input').value = ''; send.hurry(); }
+  });
+
+  fresh(); draw();
+  // a send that this browser began and didn't finish
+  const before = store('burrow-send|' + here);
+  if (before) send.request('POST', 'check', {}, JSON.stringify({ send: before })).then(({ d }) => {
+    if (d?.files && !d.complete) { said = `Not finished yet: ${d.got_files.toLocaleString('en-US')} of ${count(d.files, 'file')} arrived, ${size(d.got_bytes)} of ${size(d.bytes)}. Choose the same files or folders again, and only the rest is sent.`; draw(); } else store('burrow-send|' + here, '');
+  });
+}

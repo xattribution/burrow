@@ -44,6 +44,7 @@ type App struct {
 	devMux    http.Handler // what a paired device may call, inside the channel
 	upLocks   sync.Map     // upload id -> *sync.Mutex
 	dropConns sync.Map     // drop upload id -> *idleReader of the request sending it
+	lines     sync.Map     // address of a sending browser -> when it began, see moreLines
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
 	tether    *tether      // reach from anywhere, over tethersys
@@ -214,6 +215,10 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/shares/{id}/items", us(a.apiRemoveItem))
 	mux.HandleFunc("POST /api/shares/{id}/upload", us(a.apiOwnerUpload))
 	mux.HandleFunc("DELETE /api/shares/{id}/uploads", us(a.apiDeleteUpload))
+	mux.HandleFunc("GET /api/shares/{id}/sends", us(a.apiShareSends))
+	mux.HandleFunc("GET /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
+	mux.HandleFunc("PUT /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
+	mux.HandleFunc("POST /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
 	mux.HandleFunc("GET /api/shares/{id}/events", us(a.apiShareEvents))
 	mux.HandleFunc("GET /api/events", us(a.apiEvents))
 	mux.HandleFunc("GET /api/shares/{id}/qr.png", us(a.apiShareQR))
@@ -313,6 +318,9 @@ func (a *App) writeRoutes() []route {
 		{"PUT /api/uploads/{id}", a.apiUploadChunk},
 		{"POST /api/uploads/{id}/finish", a.apiUploadFinish},
 		{"DELETE /api/uploads/{id}", a.apiUploadCancel},
+		{"GET /api/send/{action}", a.apiSend},
+		{"PUT /api/send/{action}", a.apiSend},
+		{"POST /api/send/{action}", a.apiSend},
 		{"GET /api/jobs", a.apiJobs},
 		{"GET /api/jobs/{id}", a.apiJob},
 		{"GET /api/sync/list", a.apiSyncList},
@@ -420,7 +428,7 @@ func (a *App) publicRoutes() http.Handler {
 
 // publicAssets are the files share pages load; the admin UI's code isn't among them.
 var publicAssets = map[string]bool{
-	"base.css": true, "share.css": true, "share.js": true, "favicon.svg": true,
+	"base.css": true, "share.css": true, "share.js": true, "send.js": true, "favicon.svg": true,
 	"atkinson-hyperlegible-latin-400-normal.woff2": true, "atkinson-hyperlegible-latin-700-normal.woff2": true,
 }
 

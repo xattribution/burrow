@@ -787,6 +787,11 @@ func (w *innerWriter) Flush() {
 	_ = w.seg.Flush()
 }
 
+// SetReadDeadline is the outer connection's, so a silent device can be cut off here too.
+func (w *innerWriter) SetReadDeadline(t time.Time) error {
+	return http.NewResponseController(w.outer).SetReadDeadline(t)
+}
+
 func (w *innerWriter) finish() {
 	if !w.wrote {
 		w.WriteHeader(200)

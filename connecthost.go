@@ -810,7 +810,7 @@ func peerFileCall(p string) bool {
 	switch first {
 	case "ls", "search", "info", "raw", "thumb", "zip":
 		return !deeper
-	case "uploads", "trash", "jobs":
+	case "uploads", "send", "trash", "jobs":
 		return true
 	case "fs":
 		return more == "mkdir" || more == "move" || more == "delete"

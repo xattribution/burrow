@@ -320,7 +320,7 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 		a.cfg.Addr = ln.Addr().String()
 		srv := &http.Server{Handler: a.publicRoutes(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 		n.servers = append(n.servers, srv)
-		go func() { _ = serveTLSOnly(srv, ln, a.tlsCfg) }()
+		go func() { _ = serveTLSOnly(srv, ln, a.moreLines(a.tlsCfg)) }()
 	}
 	if a.acct, err = newAcct(a, kind); err != nil {
 		return nil, err

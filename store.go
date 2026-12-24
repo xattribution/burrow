@@ -107,7 +107,7 @@ func openStore(path string) (*Store, error) {
 	if err := migrateUsers(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + dropSchema); err != nil {
+	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + dropSchema + sendSchema); err != nil {
 		return nil, err
 	}
 	for _, q := range []string{ // devices of an account (enroll.go); empty for paired phones

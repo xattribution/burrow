@@ -161,7 +161,7 @@ func (c *acct) tunnel(ctx context.Context) error {
 	// visitors with a link: TLS ends here
 	if tc := c.shareTLS(); tc != nil {
 		vs := &http.Server{Handler: mark(c.visitorRoutes()), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
-		go func() { _ = vs.Serve(tls.NewListener(tlsIn, tc)) }()
+		go func() { _ = vs.Serve(tls.NewListener(tlsIn, c.a.moreLines(tc))) }()
 		defer vs.Close()
 	}
 	log.Print("account: reachable from outside through " + product.Connect)

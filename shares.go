@@ -496,10 +496,11 @@ func qrPNG(text string, size int) ([]byte, error) {
 // ---- public share pages ----
 
 var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
-	"size":  humanSize,
-	"date":  func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
-	"join":  func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
-	"kindv": func(k string) bool { return k == "image" || k == "video" || k == "audio" },
+	"size":    humanSize,
+	"version": func() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) },
+	"date":    func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
+	"join":    func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
+	"kindv":   func(k string) bool { return k == "image" || k == "video" || k == "audio" },
 }).ParseFS(webFS, "web/share.html"))
 
 type sharePage struct {
@@ -547,6 +548,11 @@ func (a *App) shareTarget(s Share, owner *User, sub string) (abs, rel string, er
 }
 
 func (a *App) pwCookieName(id string) string { return "bs_" + id }
+
+func (a *App) setSharePW(w http.ResponseWriter, r *http.Request, s Share) {
+	exp := strconv.FormatInt(now()+12*3600, 10)
+	http.SetCookie(w, &http.Cookie{Name: a.pwCookieName(s.ID), Value: exp + "." + a.sign(s.ID+"|"+s.pwHash+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+}
 
 func (a *App) sharePWOK(r *http.Request, s Share) bool {
 	if s.pwHash == "" {
@@ -638,14 +644,16 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		}
 		a.limiter.refund(key)
 		a.limiter.refund(linkKey)
-		exp := strconv.FormatInt(now()+12*3600, 10)
-		http.SetCookie(w, &http.Cookie{Name: a.pwCookieName(s.ID), Value: exp + "." + a.sign(s.ID+"|"+s.pwHash+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+		a.setSharePW(w, r, s)
 		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
 		return
 	}
 	if !a.sharePWOK(r, s) {
 		a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, NeedPW: true, State: "active"})
 		return
+	}
+	if s.pwHash != "" && action == "send-check" {
+		a.setSharePW(w, r, s) // a send may take longer than the password lasts
 	}
 
 	if s.Mode == "drop" {
@@ -870,6 +878,10 @@ func (a *App) handleDrop(w http.ResponseWriter, r *http.Request, s Share, action
 			return
 		}
 		a.renderShare(w, 200, sharePage{S: s, Title: s.Label, State: "active", Uploaded: n})
+		return
+	}
+	if send, ok := strings.CutPrefix(action, "send-"); ok {
+		a.handleSend(w, r, a.shareDest(s, true), send)
 		return
 	}
 	if action != "" {

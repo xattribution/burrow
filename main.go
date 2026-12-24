@@ -235,6 +235,7 @@ func main() {
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
 			ErrorLog:          quietLog,
+			HTTP2:             uploadWindow,
 		}
 	}
 	type listener struct {
@@ -252,7 +253,7 @@ func main() {
 			log.Fatalf("%s listener: %v", l.name, err)
 		}
 		log.Printf("burrow %s: %s port on %s (HTTPS only)", version, l.name, l.addr)
-		go func(l listener) { errc <- serveTLSOnly(l.srv, ln, tcfg) }(l)
+		go func(l listener) { errc <- serveTLSOnly(l.srv, ln, app.moreLines(tcfg)) }(l)
 	}
 	log.Printf("library %s", cfg.DataDir)
 	select {
@@ -281,6 +282,7 @@ func (a *App) maintain(ctx context.Context) {
 		a.cleanPartials()
 		a.purgeTrash()
 		a.purgeDropUps()
+		a.purgeSends()
 		a.pruneThumbs(90 * 24 * time.Hour)
 		select {
 		case <-ctx.Done():
