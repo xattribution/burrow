@@ -154,7 +154,7 @@ await test('a notice with two buttons stays readable on a folded phone', { size:
   const b = await p.locator('.notice p').boundingBox();
   assert.ok(b.width > 250 && b.height < 120, `the text is ${Math.round(b.width)} by ${Math.round(b.height)}`);
 });
-await test('drive: changes that could not be saved elsewhere', { hash: '#/settings', before: w => { w.outbox = [{ id: 'a1', path: 'Attic NAS/Music/Trio/notes.txt', size: 2100, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The folder this file belongs in is gone' }, { id: 'b2', path: 'Attic NAS/Films/cover.jpg', size: 2e6, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The disk of that device is full. Netspline tries again every few minutes' }, { id: 'c3', path: 'Kitchen laptop/Recipes/Plum cake.pdf', size: 3e5, mtime: w.t * 1000, sent: 0, state: 'waiting' }]; } }, async ({ p, w, btn }) => {
+await test('drive: changes that could not be saved elsewhere', { hash: '#/settings', before: w => { w.outbox = [{ id: 'a1', path: 'Attic NAS/Music/Trio/notes.txt', size: 2100, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The folder this file belongs in is gone' }, { id: 'b2', path: 'Attic NAS/Films/cover.jpg', size: 2e6, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The disk of that device is full. The app tries again every few minutes' }, { id: 'c3', path: 'Kitchen laptop/Recipes/Plum cake.pdf', size: 3e5, mtime: w.t * 1000, sent: 0, state: 'waiting' }]; } }, async ({ p, w, btn }) => {
   await p.getByText('1 change still to send').waitFor();
   await btn('Show changes that couldn\u2019t be saved').click();
   await p.getByText('The folder this file belongs in is gone.').waitFor(); await p.getByText('Waiting for Kitchen laptop').waitFor();

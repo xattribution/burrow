@@ -164,6 +164,22 @@ func TestSigninLinks(t *testing.T) {
 	}
 }
 
+// Both editions of the phone app get a code back at their own address, and it works.
+func TestSigninEndsInTheApp(t *testing.T) {
+	s := brokertest.NewTest(t)
+	for _, app := range []string{"netspline://signin", "burrow://signin"} {
+		d := newDev(t, s, "android")
+		link := strings.Replace(d.signinURL(), url.QueryEscape("http://127.0.0.1:5123/done"), url.QueryEscape(app), 1)
+		to, err := url.Parse(s.SignIn(link, "ann@example.test"))
+		if err != nil || !strings.HasPrefix(to.String(), app+"?") || to.Query().Get("state") != "state-1234" {
+			t.Fatalf("%s: sent to %s, %v", app, to, err)
+		}
+		if rep := d.redeem(to.Query().Get("code")); rep.status != 200 {
+			t.Errorf("%s: %d %s", app, rep.status, rep.body)
+		}
+	}
+}
+
 func TestConsentNeedsTheClick(t *testing.T) {
 	s := brokertest.NewTest(t)
 	d := newDev(t, s, "nas")
