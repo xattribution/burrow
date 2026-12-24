@@ -325,3 +325,37 @@ func TestRemovedDeviceKnowsNothingUseful(t *testing.T) {
 		t.Fatal("a canceled code worked")
 	}
 }
+
+// Entries other languages would refuse are refused here too.
+func TestEntriesAreWrittenOneWay(t *testing.T) {
+	pc := NewIdentity()
+	r, _, _ := Start(acct, pc, "windows")
+	_, e, err := r.Add(pc, NewIdentity().Public, "mac", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	try := func(b string) error {
+		_, err := r.Extend([]Entry{{Body: []byte(b), Sig: pc.SignMsg(signLabel, []byte(b))}})
+		return err
+	}
+	good := string(e.Body)
+	if err := try(good); err != nil {
+		t.Fatal(err)
+	}
+	i := strings.Index(good, `"sign":"`) + len(`"sign":"`)
+	for what, b := range map[string]string{
+		"a name twice":           strings.Replace(good, `"seq":2`, `"seq":9,"seq":2`, 1),
+		"a name inside twice":    strings.Replace(good, `"kind":"mac"`, `"kind":"nas","kind":"mac"`, 1),
+		"other capitals":         strings.Replace(good, `"manager"`, `"Manager"`, 1),
+		"a line break in base64": good[:i] + `\n` + good[i:],
+		"an empty extra":         strings.Replace(good, `"op":"add"`, `"op":"add","targets":[]`, 1),
+		"something after it":     good + "{}",
+	} {
+		if b == good {
+			t.Fatal("nothing changed: ", what)
+		}
+		if try(b) == nil {
+			t.Error("accepted: ", what)
+		}
+	}
+}

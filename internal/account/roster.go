@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -219,6 +220,59 @@ func (r *Roster) clone() *Roster {
 	return &n
 }
 
+// plain reports whether raw says exactly what b does, with every name once and spelled
+// as here. Go's reader is generous (it takes "TS" for "ts", the last of two equal names,
+// and base64 with line breaks), other languages' aren't, and an entry that computers
+// accept and phones refuse would split an account in two.
+func plain(raw []byte, b body) bool {
+	if !onceEach(json.NewDecoder(bytes.NewReader(raw))) {
+		return false
+	}
+	again, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	read := func(b []byte) (v any) {
+		d := json.NewDecoder(bytes.NewReader(b))
+		d.UseNumber()
+		_ = d.Decode(&v)
+		return v
+	}
+	return reflect.DeepEqual(read(raw), read(again))
+}
+
+// onceEach reads one value and reports whether no object in it repeats a name.
+func onceEach(d *json.Decoder) bool {
+	t, err := d.Token()
+	if err != nil {
+		return false
+	}
+	switch t {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for d.More() {
+			k, err := d.Token()
+			name, ok := k.(string)
+			if err != nil || !ok || seen[name] {
+				return false
+			}
+			seen[name] = true
+			if !onceEach(d) {
+				return false
+			}
+		}
+		_, err = d.Token()
+	case json.Delim('['):
+		for d.More() {
+			if !onceEach(d) {
+				return false
+			}
+		}
+		_, err = d.Token()
+	}
+	return err == nil
+}
+
 // apply checks one entry against everything before it. Nothing changes on error
 // except in a roster the caller throws away.
 func (r *Roster) apply(e Entry) error {
@@ -229,7 +283,7 @@ func (r *Roster) apply(e Entry) error {
 	var b body
 	dec := json.NewDecoder(bytes.NewReader(e.Body))
 	dec.DisallowUnknownFields() // a rule this version doesn't know can't be skipped silently
-	if err := dec.Decode(&b); err != nil || dec.More() {
+	if err := dec.Decode(&b); err != nil || dec.More() || !plain(e.Body, b) {
 		return bad(seq, "unreadable")
 	}
 	if b.V != 1 || b.Account != r.Account || b.Seq != seq || b.Prev != r.head {

@@ -77,8 +77,8 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 
 | Call | Does |
 |---|---|
-| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"], self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
-| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>` (browser) | sign-in page. `redirect` is `http://127.0.0.1:<port>/…` or `burrow://signin`. Ends with `redirect?code=…&state=…` |
+| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"] (and `dev` on a developer server), self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
+| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google` or `/signin/apple` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `burrow://signin`. Ends with `redirect?code=…&state=…` |
 | `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
 | `POST /v1/signin/device/poll` `{user_code}` (signed) | `202` while waiting, else as `redeem` |
