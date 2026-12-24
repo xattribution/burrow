@@ -42,11 +42,12 @@ function dressUp() {
   $('link[rel=icon]').href = appIcon();
 }
 
-// nextStep is the page a device's sign-in goes on to. Only the Connect server's own two
-// pages are taken, so a link can't send anyone elsewhere. again=1: another person signs in.
+// nextStep is the page a device's or an AI's sign-in goes on to. Only the Connect server's
+// own three pages are taken, so a link can't send anyone elsewhere. again=1: another person
+// signs in.
 function nextStep() {
   const q = new URLSearchParams(location.search), next = q.get('next') || '';
-  if (!/^\/(signin|device)(\?|$)/.test(next)) return null;
+  if (!/^\/((signin|device)(\?|$)|\?connect=[a-z0-9]{24}$)/.test(next)) return null;
   const [path, query = ''] = next.split(/\?(.*)/s);
   const parts = query.split('&').filter(Boolean), rest = parts.filter(x => x !== 'again=1');
   return { url: path + (rest.length ? '?' + rest.join('&') : ''), again: q.get('again') === '1' || rest.length < parts.length };
@@ -62,7 +63,7 @@ function goNext(next) {
 }
 const hostOf = url => { try { return new URL(url).host; } catch { return url; } };
 function signInWhere(next) {
-  return h('p', { class: 'where-to' }, h('b', {}, hostOf(ME.connect.url)), next ? h('span', { class: 'muted' }, 'Sign in to add your device') : null);
+  return h('p', { class: 'where-to' }, h('b', {}, hostOf(ME.connect.url)), next ? h('span', { class: 'muted' }, next.url.startsWith('/?') ? 'Sign in to connect an AI' : 'Sign in to add your device') : null);
 }
 
 // ---------- state, kept current by the event stream ----------

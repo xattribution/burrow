@@ -36,6 +36,7 @@ open-link
 ai-access
 ai-tools
 ai-agents
+?ai-share Hand files from one AI to another
 
 # On your phone
 phone-files

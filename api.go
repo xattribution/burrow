@@ -54,6 +54,7 @@ type App struct {
 	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
 	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
 	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
+	ai        *aiServer    // the servers AIs sign in to, nil unless hosting (aishare.go)
 
 	hashing, hashStrangers chan struct{} // see hashTurn
 }
@@ -290,6 +291,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"GET /api/remotes", deviceAdmin(a.apiRemotes)},
 		{"POST /api/remotes", deviceAdmin(a.apiAddRemote)},
 		{"POST /api/remotes/shares", deviceAdmin(a.apiRemoteShares)},
+		{"/api/ai/requests", a.aiForDevices("GET", (*aiServer).apiRequests)},
+		{"/api/ai/shares/{id}", a.aiForDevices("PATCH", (*aiServer).apiPatchShare)},
 	} {
 		m.HandleFunc(r.pattern, r.h)
 	}
@@ -495,7 +498,7 @@ func (a *App) handleAsset(w http.ResponseWriter, r *http.Request) {
 		file = "web/app/icon.svg" // the consumer edition's own, on share pages too
 	}
 	b, err := fs.ReadFile(webFS, file)
-	if err != nil || name == "index.html" || name == "share.html" {
+	if err != nil || strings.HasSuffix(name, ".html") {
 		http.NotFound(w, r)
 		return
 	}

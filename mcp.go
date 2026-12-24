@@ -252,7 +252,7 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 		if len(sc.Devices) > 0 {
 			tools = append(tools, devicesTool)
 		}
-		for _, t := range mcpTools {
+		for _, t := range a.tools() {
 			if len(sc.Devices) > 0 {
 				t = withDevice(t)
 			}
@@ -353,9 +353,10 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		return out, err
 	}
 	var tool *mcpTool
-	for i := range mcpTools {
-		if mcpTools[i].Name == name {
-			tool = &mcpTools[i]
+	tools := a.tools()
+	for i := range tools {
+		if tools[i].Name == name {
+			tool = &tools[i]
 		}
 	}
 	switch {
@@ -365,6 +366,9 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		return nil, errAdminsOnly
 	case authOf(r).scope.mode(u, *tool) == toolOff:
 		return nil, fmt.Errorf("this token doesn't offer %s (Settings > MCP and API tokens)", name)
+	}
+	if name == aiFilesTool.Name {
+		return a.shareFromLibrary(r, u, args)
 	}
 	if out, handled, err := a.callOnDevice(r, name, args); handled {
 		return out, err

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{if eq .State "open"}}{{.Share.Title}}{{else}}Shared files{{end}}</title>
+<link rel="icon" href="/assets/netspline.svg">
+<link rel="stylesheet" href="/assets/base.css">
+<link rel="stylesheet" href="/assets/share.css">
+</head>
+<body>
+<main class="share">
+{{if eq .State "open"}}
+  <h1>{{.Share.Title}}</h1>
+  {{if .Share.Note}}<p style="white-space: pre-line">{{.Share.Note}}</p>{{end}}
+  <table class="list">
+    <thead><tr><th>Name</th><th class="r">Size</th><th></th></tr></thead>
+    <tbody>
+    {{$link := .Share.Link}}{{range .Share.Files}}<tr><td class="name">{{.Name}}</td><td class="r num muted">{{size .Size}}</td><td class="r"><a class="btn" href="/x/{{$link}}/{{.N}}">Download</a></td></tr>
+    {{end}}</tbody>
+  </table>
+  {{if gt (len .Share.Files) 1}}<p class="actions" style="margin-top: 14px"><a class="btn primary" href="/x/{{$link}}/all.zip">Download all</a></p>{{end}}
+  <p class="foot muted">Available until {{when .Share.Ends}}</p>
+{{else if eq .State "ended"}}
+  <h1>This share has ended</h1>
+  <p>Ask whoever sent it for a new one.</p>
+{{else if eq .State "none"}}
+  <h1>There is nothing here</h1>
+  <p>The link may have been typed wrong. Ask whoever sent it.</p>
+{{else if eq .State "wait"}}
+  <h1>Too many tries</h1>
+  <p>Wait 15 minutes, then open the link again.</p>
+{{else}}
+  <h1>Someone shared files with you</h1>
+  <form method="post" class="pw">
+    <label for="secret">Enter the secret that came with this link.</label>
+    <input id="secret" name="secret" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
+    {{if eq .State "wrong"}}<p class="err" role="alert">That secret is wrong.</p>{{end}}
+    <button class="btn primary" type="submit">Open</button>
+  </form>
+{{end}}
+</main>
+</body>
+</html>

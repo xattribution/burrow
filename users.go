@@ -552,6 +552,7 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 		}
 		a.dropSessions(id)
 		_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
+		a.dropAIConns(id)
 		a.revokeDevices(id)
 		a.markExpel(id)
 	}

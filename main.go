@@ -170,6 +170,7 @@ func main() {
 			}
 			_, _ = s.exec(`UPDATE users SET totp_secret='', totp_pending='', totp_last=0, totp_recovery='[]' WHERE id=?`, u.ID)
 			_, _ = s.exec(`DELETE FROM tokens WHERE user_id=?`, u.ID)
+			a.dropAIConns(u.ID)
 			_, _ = s.exec(`DELETE FROM devices WHERE user_id=?`, u.ID)
 			a.dropSessions(u.ID)
 			expel := a.markExpel(u.ID)

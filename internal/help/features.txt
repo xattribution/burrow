@@ -439,10 +439,14 @@ burrow-users | Users
 == error: errors of the programs
 trouble-signin | %LocalAppData% isn't set
 ai-tools | 100 folders at most
+never: programs tell each other this, people see something else | 120 calls a minute at most; wait a minute
+later:ai-share | 50 groups at most.
 never: programs tell each other this, people see something else | A device can only send changes it signed itself.
+later:ai-share | A group's name has small letters, digits and dashes, 30 at most.
 password#if-something-goes-wrong | A username has 2 to 64 letters, digits or . _ - @ + and no spaces.
 ai-tools | API token required (create one in Settings)
 burrow-users | An admin deletes this user on the NAS.
+later:ai-share | An admin has to allow this agent.
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
 trouble-signin | Another device changed the device list first.
 trouble-signin | Another device is already approving this one.
@@ -457,25 +461,37 @@ burrow-settings | BURROW_LAN_URL must look like https://192.168.1.20:47823
 burrow-connect | BURROW_SERVE_CONNECT must look like https://connect.example.com, not …
 burrow-settings | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.
 burrow-users | Change your own password and two-factor sign-in under Settings.
+later:ai-share | Choose at least one agent.
 burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
+never: only an AI gets to see it, with what to do next | GET this address
+later:ai-share | Give the agent a name.
 trouble-server | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY
 never: programs tell each other this, people see something else | No device has opened this request yet.
 never: programs tell each other this, people see something else | No device has that address.
 trouble-signin | None of the devices on this account can approve another one. Use the recovery code, or start over.
 trouble-drive | Not a folder
+later:ai-share | One of these agents isn't there any more.
+never: only an AI gets to see it, with what to do next | One request carries 64 MiB at most. Call add_to_share with this share and file for the command that sends it in parts.
+later:ai-share | One share and one agent can't have more space than all shares together.
 burrow-devices | Only an admin can rename this NAS.
+later:ai-share | Only its owner can do that.
 settings | Only the desktop app can start with the computer
 never: programs tell each other this, people see something else | Only the device that asked can answer.
 trouble-signin | Open {app} from its icon to sign in here.
 never: only a broken or foreign program gets to see it | POST JSON-RPC messages to this endpoint
+never: only an AI gets to see it, with what to do next | PUT the file to this address
 remove-device | Pick a name of up to 60 characters without / \ : * ? " < > |
 lost-devices | Sign in again to do this.
 trouble-signin | Signing in didn't work. Start again, and if it keeps failing, tell the person who runs this server.
 trouble-signin | Signing in was canceled.
 trouble-signin | Signing in was canceled. You can close this page.
 trouble-signin | Something went wrong on the server. Try again in a minute.
+later:ai-share | Space for all shares is 1 GB at least, and no more than the disk has.
 trouble-server | Stripe needs a key, a webhook secret and a monthly price
+never: programs tell each other this, people see something else | That address is too long.
+later:ai-share | That agent isn't there any more.
+later:ai-share | That connection isn't there any more.
 burrow-web | That copy isn't there any more.
 trouble-signin | That device hasn't signed in to this account.
 trouble-reach | That device is busy. Try again in a moment.
@@ -502,6 +518,7 @@ trouble-signin | The code has expired. Get a new one.
 trouble-reach | The connection to that device broke.
 password#if-something-goes-wrong | The current password isn't right. Nothing was changed.
 trouble-files | The folder couldn't be opened
+later:ai-share | The longest time is 1 to … hours. You can extend a share yourself.
 never: programs tell each other this, people see something else | The new device list has to start with this device.
 trouble-signin | The new device list was refused: …
 never: programs tell each other this, people see something else | The notification isn't from Apple.
@@ -514,7 +531,10 @@ never: programs tell each other this, people see something else | The request is
 never: programs tell each other this, people see something else | The request isn't signed.
 never: programs tell each other this, people see something else | The request's signature is wrong.
 trouble-signin | The server is busy. Try again in a minute.
+never: programs tell each other this, people see something else | The state is on or off.
 never: programs tell each other this, people see something else | The webhook's signature is wrong.
+later:ai-share | There is no such agent.
+later:ai-share | There is no such connection.
 trouble-signin | There is no such device on this account.
 account-page | There is no yearly plan.
 trouble-signin | There is nothing here.
@@ -524,6 +544,8 @@ account-page | This account already has a plan. Change it under Manage billing.
 password#if-something-goes-wrong | This account already has a username.
 account-page | This account has no billing yet.
 trouble-signin | This account has no devices yet, so there is nobody to approve this one.
+never: only an AI gets to see it, with what to do next | This address has ended.
+never: only an AI gets to see it, with what to do next | This address has ended. Call get_share for a new one.
 never: programs tell each other this, people see something else | This address only opens tunnels, over HTTP/1.1.
 trouble-drive | This device can't show the drive
 never: programs tell each other this, people see something else | This device has too many event streams open.
@@ -536,21 +558,30 @@ trouble-signin | This device isn't signed in.
 trouble-signin | This device was removed from the account.
 trouble-signin | This device was removed from the account. It has to join again as a new device.
 trouble-signin | This device's clock is wrong. Set the time and try again.
+never: only an AI gets to see it, with what to do next | This file comes in calls of add_to_share.
+never: only an AI gets to see it, with what to do next | This is more than the … bytes given for this file.
 trouble-signin | This isn't the kind of device that was approved.
 trouble-signin | This page is out of date. Go back, reload it and try again.
 never: programs tell each other this, people see something else | This request was already answered.
 never: programs tell each other this, people see something else | This request was already made.
 never: programs tell each other this, people see something else | This request was meant for another server.
+later:ai-share | This share has ended.
 start-computer | This sign-in has expired. Start again from the app.
 trouble-signin | This sign-in link isn't complete. Start again from the app.
 burrow-users | This username is turned off on the NAS.
 burrow-devices | Too many attempts. Wait 15 minutes.
+later:ai-share | Too many programs ask to connect right now. Try again in ten minutes.
 trouble-signin | Too many requests. Wait a moment and try again.
+later:ai-share | Too many tries. Wait 15 minutes.
 password#if-something-goes-wrong | Too many tries. Wait a minute and try again.
 trouble-drive | Windows didn't take the drive: …
 account-page | You don't have a … account yet. Install the app and sign in there first.
+later:ai-share | You have … agents, which is the limit. Remove one first.
+later:ai-share | You have … connections, which is the limit. Remove one first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
+never: only an AI gets to see it, with what to do next | `at` is missing. The server has … bytes of this file
 burrow-nas | a connection can't be renamed; remove it and add it again
+never: only an AI gets to see it, with what to do next | a file sent inside calls has … at most. Share it again with its size in `bytes` and upload it with the command
 burrow-web | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
 burrow-nas | a folder on this NAS already has that name
@@ -560,6 +591,9 @@ never: only the program itself can cause it | a server that uses another program
 trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords. Use Google or Apple to sign in
 trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords: leave BURROW_CONNECT_PASSWORDS empty, or remove the BURROW_CONNECT_STRIPE_ settings
 trouble-server#the-server-doesnt-start | a server with payments needs Google or Apple to sign in
+never: only an AI gets to see it, with what to do next | a share goes to … agents at most
+never: only an AI gets to see it, with what to do next | a share has … files at most
+later:ai-share | a share is extended by … at most, as often as you like
 trouble-signin | account.json is damaged: …
 burrow-users | admins only
 burrow | already set up
@@ -571,8 +605,10 @@ never: only a broken or foreign program gets to see it | bad body
 never: only a broken or foreign program gets to see it | bad id …
 never: only a broken or foreign program gets to see it | bad message
 never: only a broken or foreign program gets to see it | bad name
+never: programs tell each other this, people see something else | bad redirect address
 never: only a broken or foreign program gets to see it | bad request
 ai-tools | binary file; not readable as text
+never: only an AI gets to see it, with what to do next | box is 'received' or 'sent'
 start-computer | can't add …: …
 trouble-files | can't open this folder
 start-computer | can't reach {connect}; check the internet connection
@@ -620,7 +656,9 @@ trouble-files | could not store it
 trouble-files | could not write
 trouble-files | could not write into …
 trouble-files | could not write the file
+never: programs tell each other this, people see something else | couldn't add the agent; try again
 burrow-nas | couldn't connect to …: …
+never: programs tell each other this, people see something else | couldn't connect; try again
 trouble-files | couldn't copy …: …
 trouble-files | couldn't decrypt: wrong key or damaged data
 trouble-server | couldn't get …'s keys: …
@@ -637,17 +675,25 @@ trouble-signin | device.key is damaged: …
 trouble-drive | devices and shared folders are added and removed in the app
 never: programs tell each other this, people see something else | devices on your account reach each other without a token
 ai-tools | each tool is off, ask or on
+never: only an AI gets to see it, with what to do next | end_when_received needs agents in `to`: with a link alone nobody can tell who has it
 burrow-nas | enter the NAS's address
 burrow-nas | enter the NAS's address, like 192.168.1.20
 burrow-nas | enter the share's name, like Media
 never: only a broken or foreign program gets to see it | events: status …
 never: only a broken or foreign program gets to see it | expected a multipart upload
+never: only an AI gets to see it, with what to do next | file is the number of a file in this share, from 1 to …
+never: only an AI gets to see it, with what to do next | file … needs a name
 burrow-nas | folders on a connected NAS can't be downloaded as a zip yet
+never: only an AI gets to see it, with what to do next | give at least one file
+never: only an AI gets to see it, with what to do next | give at least one path
 burrow-nas | give it a name that works as a folder name
+never: only an AI gets to see it, with what to do next | give text or base64, not both
 burrow-settings | give the device a name
+never: only an AI gets to see it, with what to do next | give the share a title
 burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
+never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it: only the owner can extend a share, and ask_to_extend asks them
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
 never: only between two servers, which ask again by themselves | it isn't done yet
@@ -697,12 +743,16 @@ never: only a broken or foreign program gets to see it | not the device we're lo
 never: only a broken or foreign program gets to see it | not this device's name
 burrow-connect | nothing comes through the tunnel
 never: said between two parts of the program | nothing to do
+never: only an AI gets to see it, with what to do next | nothing was shared. …: …
+never: only an AI gets to see it, with what to do next | nothing was shared: the content doesn't match the SHA-256 you gave. Send it again
 ai-tools | on other devices this key can only search, list and read
+never: only an AI gets to see it, with what to do next | one call takes … characters of text and … as base64, all files together. Send files in parts (more: true, then add_to_share), or give `bytes` and upload them
 burrow-web | one file after another couldn't be copied: …
 ai-tools | one of those devices isn't on the account any more
 burrow-settings | only admins can do that
 burrow-links | only admins can let recipients upload
 burrow-users | only an admin can do this
+never: only an AI gets to see it, with what to do next | only the agent that made it can end it
 share-folder | part of that folder is already shared as …; stop sharing that one first
 trouble-reach | part of … is missing. Install it again.
 burrow-users | password is wrong
@@ -716,8 +766,13 @@ trouble-server | public address must start with https://
 burrow-settings | public address: use the form https://share.example.com
 trouble-reach | quit {app} first
 burrow-settings | reach from anywhere is off on this Burrow
+never: programs tell each other this, people see something else | redirect addresses are https, or http on localhost
 never: only a broken or foreign program gets to see it | replayed message
 never: only a broken or foreign program gets to see it | request signature missing or wrong
+never: programs tell each other this, people see something else | requests from that site aren't taken
+never: only an AI gets to see it, with what to do next | say which `file` by its number
+never: only an AI gets to see it, with what to do next | say who it is for: agent IDs in `to`, or link: true for an AI that isn't connected here or for a person
+never: only an AI gets to see it, with what to do next | say why in one sentence. The owner reads it
 never: only a broken or foreign program gets to see it | sealed config is too short
 trouble-files | search has too many words (12 at most)
 trouble-files | search is too long (256 characters at most)
@@ -733,10 +788,12 @@ never: only a broken or foreign program gets to see it | sha256 must be 64 hex d
 trouble-server | share links need this server's own TLS port: set BURROW_CONNECT_ADDR, or leave BURROW_CONNECT_LINKS_DOMAIN empty. An HTTP proxy can't pass them on
 burrow-links | share not found
 burrow-links | shared folder not found
+never: only an AI gets to see it, with what to do next | sharing doesn't work right now: the server has no place for the files. The owner sees why in {app}
 burrow-devices | sign in again to do this
 trouble-signin | sign in first
 recovery-code | sign in first, then use the recovery code
 burrow-web | sign in required
+never: programs tell each other this, people see something else | sign in to …
 trouble-server | sign-in with … has no secret
 trouble-server | sign-in with … isn't fully set up
 never: programs tell each other this, people see something else | signature algorithm … isn't accepted
@@ -749,11 +806,15 @@ burrow-users | start setup first
 own-connect-settings | stop the server first
 burrow-nas | that Burrow didn't accept the token; make a new one there
 burrow-nas | that Burrow's certificate doesn't match the fingerprint
+never: programs tell each other this, people see something else | that address isn't on the internet
+never: programs tell each other this, people see something else | that agent was removed
+never: only an AI gets to see it, with what to do next | that base64 is damaged. Encode the part again
 trouble-drive | that change is gone
 burrow-users | that code didn't match; check the time on your phone and try the next code
 burrow-users | that code is wrong or was already used
 join-code | that code isn't complete or has a typo
 join-code | that code was already used, has expired, or belongs to another account
+never: programs tell each other this, people see something else | that connection was removed
 trouble-reach | that device answered with error …
 trouble-reach | that device has a different device list; one of the two was shown a false one
 trouble-reach | that device is asleep, off or not connected
@@ -768,6 +829,10 @@ share-folder | that folder holds {app}'s own keys, so it can't be shared; choose
 share-folder | that folder is already shared as part of …
 trouble-files | that folder isn't there any more
 trouble-files | that is a folder
+never: only an AI gets to see it, with what to do next | that is more than the size you gave for this file
+never: only an AI gets to see it, with what to do next | that is …, and one call takes … as base64. Send it in parts, or give `bytes` and upload it with the command
+never: only an AI gets to see it, with what to do next | that is …, and one share may have … at most
+never: only an AI gets to see it, with what to do next | that is …. …
 trouble-files | that isn't a folder
 trouble-signin | that isn't a valid device key
 trouble-files | that isn't a valid name
@@ -779,7 +844,10 @@ share-folder | that name can't be used for a shared folder
 burrow-nas | that port isn't valid
 trouble-signin | that request can't be used; start again on the new device
 approve-device | that request is gone; start again on the new device
+never: only an AI gets to see it, with what to do next | that size can't be right
+never: only an AI gets to see it, with what to do next | that text has … characters, and one call takes …. Send it in parts: more: true, then add_to_share
 burrow-users | that username is taken
+never: only an AI gets to see it, with what to do next | that would be … bytes, and you said this file has …
 never: programs tell each other this, people see something else | the ID token answers a different sign-in
 never: programs tell each other this, people see something else | the ID token has no subject
 burrow-nas | the NAS turned down that user name and password
@@ -796,6 +864,7 @@ burrow-nas | the connected NAS it was on is gone
 open-files | the connection broke off before the whole file arrived
 burrow-connect | the connection can't be upgraded
 burrow-web | the connection to … keeps breaking off
+never: only an AI gets to see it, with what to do next | the copy was stopped
 trouble-server | the developer sign-in has no password, so it only runs with a public address on 127.0.0.1
 trouble-server | the developer sign-in has no password, so the server must listen on 127.0.0.1
 trouble-reach | the device answered with error …
@@ -820,6 +889,8 @@ trouble-files | the file couldn't be written; the disk may be full
 trouble-drive | the file in the outbox is damaged
 trouble-drive | the file is still being written
 trouble-drive | the file isn't here any more
+later:ai-share | the folder for shares, …, has other files in it. Choose an empty one
+later:ai-share | the folder for shares, …, must be outside the library and the drop folder. Set BURROW_AI_SHARE_DIR to another one
 trouble-drive | the folder for the drive can't be made: …
 trouble-drive | the folder for the drive can't be used: …
 trouble-drive | the folder has files that aren't on this computer yet
@@ -833,16 +904,23 @@ lost-devices | the list of devices just changed; look at it again
 burrow-devices | the name comes from BURROW_NAME in the container's settings; change it there
 approve-device | the new device didn't answer; check that {app} is open there
 trouble-signin | the new device's answer doesn't match its request, so it wasn't approved
+never: only an AI gets to see it, with what to do next | the note is over the limit of 1,000 characters
 burrow-nas | the other Burrow didn't answer a range request
 burrow-web | the other device no longer has the part that was sent
+never: only an AI gets to see it, with what to do next | the owner allows sharing with connected agents only
+never: only an AI gets to see it, with what to do next | the owner extends by … at most each time
+never: only an AI gets to see it, with what to do next | the owner turned this agent off
+never: only an AI gets to see it, with what to do next | the owner was asked already and hasn't answered yet. Until they do, the share ends at …
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
 trouble-server | the server answered …
+never: only an AI gets to see it, with what to do next | the server has … bytes of this file. Go on from there with at: …
 trouble-files | the server is almost out of space; try again later
 trouble-server | the server isn't running
 trouble-signin | the server sent a different or older device list than this device has seen
 settings | the settings couldn't be saved; the disk may be full
 trouble-server | the settings need work:   - …
+never: only an AI gets to see it, with what to do next | the sha256 of … isn't one: it has 64 hex digits
 trouble-server | the share links domain must not contain the server's own address: a page someone shares could then act on the server's cookies
 never: programs tell each other this, people see something else | the token has expired
 never: programs tell each other this, people see something else | the token has no audience
@@ -854,12 +932,14 @@ never: programs tell each other this, people see something else | the token is u
 never: programs tell each other this, people see something else | the token's signature is wrong
 trouble-signin | the two devices' clocks are more than five minutes apart; set the time on both
 burrow-links | the unfinished file is gone; start again
+never: only an AI gets to see it, with what to do next | the upload was interrupted
 trouble-files | the upload's partial file is gone; start again
 trouble-reach | the {app} window didn't answer
 drive | there are already files in …. Move or rename that folder, then turn the drive on again
 trouble-drive | there is already something with this name
 trouble-server | there is no command …
 trouble-drive | there is no such file or folder
+never: only an AI gets to see it, with what to do next | there is no such share for you. It may have ended. list_shares shows what you have
 ai-tools | there is no tool called …
 trouble-signin | there is nothing to answer right now
 trouble-signin | there is nothing to check right now
@@ -870,7 +950,9 @@ never: only the program itself can cause it | this Connect server doesn't run in
 trouble-drive | this Mac can't mount network folders, which the drive needs
 burrow-connect | this NAS is still setting up your account; try again in a minute
 burrow-users | this account is turned off
+never: only an AI gets to see it, with what to do next | this agent is waiting until it is allowed in {app}, under AIs. Tell the person
 trouble-drive | this can only be copied, not moved
+never: programs tell each other this, people see something else | this code is wrong, used or too old
 trouble-server | this copy of the app has no server of its own
 trouble-server | this copy of the app has no server yet. Choose Use my own server, or set BURROW_CONNECT_URL for a container
 trouble-signin | this device approved it already
@@ -881,6 +963,9 @@ trouble-signin | this device isn't on an account
 trouble-signin | this device isn't on the account
 trouble-signin | this device isn't on the account's device list
 phone-pair | this device isn't paired
+never: only an AI gets to see it, with what to do next | this file comes in calls: send the next part in text or base64, with at: …
+never: only an AI gets to see it, with what to do next | this file has … bytes
+never: only an AI gets to see it, with what to do next | this file is complete, so nothing can be added to it
 trouble-files | this folder has too many files to sync (300,000 at most)
 trouble-files | this folder holds something you can't change, so it can't be moved or deleted
 trouble-files | this folder is a separate mount; it can't be moved or deleted from here
@@ -893,7 +978,14 @@ burrow-links | this link has expired or was turned off
 burrow-links | this link's owner is no longer active
 trouble-drive | this name can't be used
 phone-pair | this pairing code is wrong, expired or already used
+later:ai-share | this program doesn't say who it is in a way {app} understands
+later:ai-share | this program's registration isn't from this server. Remove the connection there and add it again
+never: programs tell each other this, people see something else | this refresh token is wrong or too old. Sign in again
+later:ai-share | this request is over. Start again in the program that asked
 own-logins#if-something-goes-wrong | this server doesn't take passwords. BURROW_CONNECT_PASSWORDS=1 turns them on
+later:ai-share | this share has ended
+never: only an AI gets to see it, with what to do next | this share has ended, or the file is gone
+never: only an AI gets to see it, with what to do next | this share has files 1 to …
 drive | this system has no FUSE, which the drive needs
 ai-tools | this token doesn't offer … (Settings > MCP and API tokens)
 ai-tools | this token is for MCP only (Settings > MCP and API tokens)
@@ -913,6 +1005,7 @@ burrow-users | too many folder grants (200 max)
 phone-pair | too many pairing codes open; close one or wait ten minutes
 burrow-links | too many unfinished uploads on this link; try again later
 trouble-files | too many unfinished uploads; finish or cancel some first
+never: only an AI gets to see it, with what to do next | two files are called …. Give them different names
 burrow-users | two-factor sign-in is already on
 trouble-server | type only the server's name, like connect.example.com
 trouble-server | unknown option …
@@ -924,32 +1017,50 @@ trouble-files | use zip for folders
 burrow-users | user not found
 burrow-users | username: 1-64 characters, no spaces, slashes, colons or @
 trouble-reach | what answered isn't that device, so nothing was sent
+never: only an AI gets to see it, with what to do next | what arrived doesn't match the SHA-256 you gave. The file starts over at 0
+never: only an AI gets to see it, with what to do next | with this part the file has … of its … bytes. Send all of the rest, or more: true with a part of it
 trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments
 burrow-users | wrong username or password
 trouble-files | you can't change this folder
 burrow-users | you can't delete yourself
+never: only an AI gets to see it, with what to do next | you have … shares that haven't ended yet, which is the limit. End some with end_share
 plan | your plan has ended: devices still reach each other on the same network
+never: only an AI gets to see it, with what to do next | {app} Share is turned off
 open-files | {app} can't open your Downloads folder
 open-files | {app} can't write to your Downloads folder
+later:ai-share | {app} couldn't check who … is (…). Does this server reach the internet?
 trouble-signin | {app} couldn't open its settings.
 trouble-reach | {app} didn't answer
 trouble-reach | {app} is already starting or stopping; try again in a moment
 trouble-files | {app} isn't allowed to open that folder
 trouble-reach | {app} stopped
+never: only an AI gets to see it, with what to do next | … No agents are connected. Use link: true for an AI that isn't connected here, or for a person
 trouble-server | … already exists
 trouble-server | … also needs …
 trouble-server | … answered … … to the code
+later:ai-share | … asked to be answered at an address that isn't its own, so this was stopped
+never: only an AI gets to see it, with what to do next | … couldn't be copied, so nothing was shared: …
+never: only an AI gets to see it, with what to do next | … has no input called …
+never: only an AI gets to see it, with what to do next | … has nobody in it but you
+never: only an AI gets to see it, with what to do next | … has to be a whole number
+never: only an AI gets to see it, with what to do next | … has to be a whole number, 0 or more
+never: only an AI gets to see it, with what to do next | … isn't a file. Folders can't be shared this way
 ai-tools | … isn't a folder you can see
 burrow-web | … isn't on your account any more
 never: only the program itself can cause it | … isn't the server in this process
 burrow-web | … was away for too long
+never: only an AI gets to see it, with what to do next | … was changed while it was being copied, so nothing was shared. Try again
+never: only an AI gets to see it, with what to do next | …. One request carries 64 MiB at most, and the file … bytes.
+never: only an AI gets to see it, with what to do next | …: give bytes only for a file you upload, without text or base64
+never: only an AI gets to see it, with what to do next | …: give its content in text or base64, or its exact size in bytes to upload it
 trouble-signin | …: this device's clock is off
 trouble-drive | …: … … still in …
 
 == env: environment variables
 burrow-settings | BURROW_ACME_URL
 burrow-settings | BURROW_ADDR
+later:ai-share | BURROW_AI_SHARE_DIR
 own-connect-settings | BURROW_CONNECT_ACME_DIRECTORY
 own-connect-settings | BURROW_CONNECT_ACME_EMAIL
 own-connect-settings | BURROW_CONNECT_ADDR
@@ -1024,6 +1135,8 @@ start-computer | /signin/{provider}/callback
 own-connect | /{$}
 
 == route: addresses the app and the self-hosted server answer
+later:ai-share | /api/ai/requests
+later:ai-share | /api/ai/shares/{id}
 api | /api/peer/{device}/api/{rest...}
 api | /mcp
 api | /s/{id}

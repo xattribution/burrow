@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -103,7 +104,7 @@ func (sc TokenScope) mode(u *User, t mcpTool) string {
 // groups reports which kinds of tool the scope turns on.
 func (sc TokenScope) groups() map[string]bool {
 	on := map[string]bool{}
-	for _, t := range mcpTools {
+	for _, t := range append(slices.Clone(mcpTools), aiFilesTool) {
 		if m := sc.Tools[t.Name]; m == toolAsk || m == toolOn {
 			on[t.group] = true
 		}
@@ -215,7 +216,7 @@ func (a *App) shareInScope(u *User, s Share) bool {
 // cleanScope checks a scope sent by u's browser and normalizes its folders.
 func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 	out := TokenScope{Tools: map[string]string{}, Folders: []string{}, API: in.API}
-	known := map[string]bool{}
+	known := map[string]bool{aiFilesTool.Name: a.ai != nil} // also while Share is off
 	for _, t := range mcpTools {
 		known[t.Name] = true
 	}
@@ -267,7 +268,7 @@ type tokenView struct {
 }
 
 func (a *App) apiTokens(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.st.db.Query(`SELECT id,name,created,last_used,last_ip,scope,expires FROM tokens WHERE user_id=? ORDER BY id DESC`, userOf(r).ID)
+	rows, err := a.st.db.Query(`SELECT id,name,created,last_used,last_ip,scope,expires FROM tokens WHERE user_id=? AND hash NOT LIKE 'oauth:%' ORDER BY id DESC`, userOf(r).ID)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -293,7 +294,7 @@ func (a *App) apiTokenTools(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 	}
 	out := []tool{}
-	for _, t := range mcpTools {
+	for _, t := range a.tools() {
 		if t.group != groupAdmin || u.Admin {
 			out = append(out, tool{t.Name, t.group, t.Description})
 		}
@@ -347,7 +348,8 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var id int64
-	if err := a.st.db.QueryRow(`SELECT id FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), u.ID).Scan(&id); err != nil {
+	var signedIn bool // an AI that connected itself (aioauth.go)
+	if err := a.st.db.QueryRow(`SELECT id,hash LIKE 'oauth:%' FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), u.ID).Scan(&id, &signedIn); err != nil {
 		httpErr(w, 404, "no such token")
 		return
 	}
@@ -357,6 +359,12 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		if sc, err = a.cleanScope(u, *in.Scope); err != nil {
 			httpErr(w, 400, err.Error())
 			return
+		}
+		if signedIn {
+			if sc.API = false; len(sc.Folders) == 0 && !sc.NoneHere { // which would mean all of them
+				httpErr(w, 400, sentence(errNoFolder)+".")
+				return
+			}
 		}
 		if !a.sure(w, r) {
 			return
