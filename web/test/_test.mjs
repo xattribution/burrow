@@ -131,6 +131,10 @@ for (const scene of ['off', 'on']) {
     assert.equal(p.context().pages().length, 1);
     assert.match(p.url(), /path=DOCUMENTS&sel=/);
   });
+  await test(`${scene}: checkboxes keep their size beside long text on a phone`, { scene, size: [412, 900], url: '/?view=settings' }, async ({ p }) => {
+    await p.locator('.checks input').first().waitFor();
+    for (const e of await p.locator('.checks input').all()) { const r = await e.boundingBox(); assert.deepEqual([r.width, r.height], [17, 17]); }
+  });
   for (const scheme of ['light', 'dark']) await test(`${scene}: help in Settings stays on a phone’s screen, ${scheme}`, { scene, scheme, size: [412, 900], url: '/?view=settings' }, async ({ p }) => {
     await p.getByText('New token').first().waitFor();
     const n = await p.locator('.page .info').count();
