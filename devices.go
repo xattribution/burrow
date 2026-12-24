@@ -819,8 +819,12 @@ func (a *App) apiDeviceUnpair(w http.ResponseWriter, r *http.Request) {
 // fingerprint too, for a link made straight to this Burrow's own address.
 func (a *App) apiDeviceLinkToken(w http.ResponseWriter, r *http.Request) {
 	ai := authOf(r)
-	var dev string
-	_ = a.st.db.QueryRow(`SELECT name FROM devices WHERE id=?`, ai.deviceID).Scan(&dev)
+	var dev, member string
+	_ = a.st.db.QueryRow(`SELECT name,acct FROM devices WHERE id=?`, ai.deviceID).Scan(&dev, &member)
+	if member != "" { // it would outlive the device's removal, and account devices have no use for one
+		httpErr(w, 403, "devices on your account reach each other without a token")
+		return
+	}
 	sc := TokenScope{Tools: map[string]string{}, Folders: []string{}, API: true, Access: []string{groupRead, groupEdit}}
 	b, _ := json.Marshal(sc)
 	tok := "brw_" + randToken(24)

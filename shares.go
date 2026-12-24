@@ -323,6 +323,9 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	if err != nil {
 		return Share{}, err
 	}
+	if dev := authOf(r).deviceID; dev != "" { // so the person can be told if that device is removed
+		_, _ = a.st.exec(`UPDATE shares SET by_acct=coalesce((SELECT acct FROM devices WHERE id=?),'') WHERE id=?`, dev, id)
+	}
 	if in.Mode == "collection" {
 		if err := a.addItems(u, id, in.Items, u); err != nil {
 			return Share{}, err
@@ -988,13 +991,14 @@ func (a *App) streamZipMany(w http.ResponseWriter, zipName string, srcs []zipSou
 		}
 		hdr.Name = name
 		hdr.Method = zip.Store
-		fw, err := zw.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
 		f, err := a.openNoFollow(p)
 		if err != nil {
-			return nil
+			return nil // left out, rather than there and empty
+		}
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			f.Close()
+			return err
 		}
 		// hide os.File's WriteTo so the large buffer is used instead of 32 KB reads
 		_, err = io.CopyBuffer(fw, struct{ io.Reader }{f}, *bp)

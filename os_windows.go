@@ -123,3 +123,17 @@ func explorer(p string, sel bool) *exec.Cmd {
 func fromInternet(p string) {
 	_ = os.WriteFile(p+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600)
 }
+
+// lockState keeps two Burrows from using one state folder: the file can't be opened a
+// second time, and the system closes it when the program ends, however it ends.
+func lockState(dir string) (func(), error) {
+	u, err := windows.UTF16PtrFromString(longPath(filepath.Join(dir, "lock")))
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(u, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = windows.CloseHandle(h) }, nil
+}

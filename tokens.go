@@ -361,3 +361,42 @@ func (a *App) apiDelToken(w http.ResponseWriter, r *http.Request) {
 	_, _ = a.st.exec(`DELETE FROM token_events WHERE token_id NOT IN (SELECT id FROM tokens)`)
 	writeJSON(w, map[string]bool{"ok": true})
 }
+
+// dropTokenFolder takes a folder that is no longer shared out of every key. A key left
+// with nothing is deleted: an empty list would mean every folder.
+func (a *App) dropTokenFolder(name string) {
+	rows, err := a.st.db.Query(`SELECT id,scope FROM tokens`)
+	if err != nil {
+		return
+	}
+	scopes := map[int64]TokenScope{}
+	for rows.Next() {
+		var id int64
+		var sc string
+		if rows.Scan(&id, &sc) == nil && sc != "" {
+			scopes[id] = parseScope(sc)
+		}
+	}
+	rows.Close()
+	for id, sc := range scopes {
+		keep := []string{}
+		for _, f := range sc.Folders {
+			if f != name && !strings.HasPrefix(f, name+"/") {
+				keep = append(keep, f)
+			}
+		}
+		if len(keep) == len(sc.Folders) {
+			continue
+		}
+		sc.Folders = keep
+		if len(keep) == 0 {
+			if len(sc.Devices) == 0 {
+				_, _ = a.st.exec(`DELETE FROM tokens WHERE id=?`, id)
+				continue
+			}
+			sc.NoneHere = true
+		}
+		b, _ := json.Marshal(sc)
+		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, string(b), id)
+	}
+}

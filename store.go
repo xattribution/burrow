@@ -112,6 +112,7 @@ func openStore(path string) (*Store, error) {
 	}
 	for _, q := range []string{ // devices of an account (enroll.go); empty for paired phones
 		`ALTER TABLE devices ADD COLUMN acct TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE shares ADD COLUMN by_acct TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN enrolled INTEGER NOT NULL DEFAULT 0`,
 	} {
 		_, _ = db.Exec(q) // "duplicate column" means already applied

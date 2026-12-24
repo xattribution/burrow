@@ -178,7 +178,6 @@ func (s *shell) said(m message) (any, error) {
 
 type message struct {
 	URL     string `json:"url,omitempty"`
-	Running bool   `json:"running,omitempty"` // another Burrow of this person is already running
 	ID      int    `json:"id,omitempty"`
 	Ask     string `json:"ask,omitempty"`
 	On      *bool  `json:"on,omitempty"`

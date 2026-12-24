@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -31,3 +32,17 @@ func hiddenDir(os.DirEntry) bool { return false } // names with a dot are left o
 func explorer(string, bool) *exec.Cmd { return nil }
 
 func fromInternet(string) {} // no such mark on Linux; on a Mac these are the person's own files, copied like any other
+
+// lockState keeps two Burrows from using one state folder. The system drops the lock
+// when the program ends, however it ends.
+func lockState(dir string) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}

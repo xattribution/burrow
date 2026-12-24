@@ -64,7 +64,7 @@ func safeDirName(n string) string {
 		}
 		return r
 	}, n)
-	return strings.Trim(trunc(n, 60), " .")
+	return strings.Trim(cutRunes(n, 60), " .")
 }
 
 // at finds the device a path is on and the rest of the path.

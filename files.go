@@ -47,7 +47,12 @@ func (a *App) resolve(rel string) (string, string, error) {
 // component may be a symlink and the path can't leave the library or drop folder.
 // openBeneath does the work with what the operating system offers.
 func (a *App) openNoFollow(abs string) (*os.File, error) {
-	under := func(dir string) bool { return dir != "" && strings.HasPrefix(abs, dir+string(os.PathSeparator)) }
+	under := func(dir string) bool {
+		if dir != "" && !os.IsPathSeparator(dir[len(dir)-1]) { // a whole drive, D:\, already ends in one
+			dir += string(os.PathSeparator)
+		}
+		return dir != "" && strings.HasPrefix(abs, dir)
+	}
 	base := a.cfg.DataDir
 	// a folder shared from elsewhere, or the drop folder inside the library: the
 	// deepest base is the tightest one
@@ -197,7 +202,8 @@ func (a *App) listRoots(u *User) []Entry {
 }
 
 func entryFromInfo(rel string, info os.FileInfo) Entry {
-	e := Entry{Path: rel, Name: info.Name(), IsDir: info.IsDir(), Mtime: info.ModTime().Unix(), Ms: mtimeMs(info)}
+	// a shared folder can have another name here than on the disk (two called Photos)
+	e := Entry{Path: rel, Name: path.Base(rel), IsDir: info.IsDir(), Mtime: info.ModTime().Unix(), Ms: mtimeMs(info)}
 	if e.IsDir {
 		e.Kind = "folder"
 	} else {

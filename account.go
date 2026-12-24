@@ -456,6 +456,19 @@ func (c *acct) whyRefused(ctx context.Context) {
 	}
 }
 
+func (c *acct) addNotice(s string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if !strings.Contains(c.s.Notice, s) {
+		c.s.Notice = strings.TrimSpace(c.s.Notice + " " + s)
+		_ = c.save()
+	}
+	c.mu.Unlock()
+	c.changed()
+}
+
 func (c *acct) setAlert(s string) {
 	c.mu.Lock()
 	was := c.alert
@@ -529,14 +542,25 @@ func (a *App) dropAcctDevices(r *account.Roster, all bool) {
 	if err != nil {
 		return
 	}
-	var drop []string
+	var drop, gone []string
 	for rows.Next() {
 		var id, dev string
 		if rows.Scan(&id, &dev) == nil && (all || !r.Has(dev)) {
-			drop = append(drop, id)
+			drop, gone = append(drop, id), append(gone, dev)
 		}
 	}
 	rows.Close()
+	if !all && len(gone) > 0 {
+		n := 0
+		for _, dev := range gone {
+			var c int
+			_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE by_acct=? AND revoked=0 AND (expires=0 OR expires>?)`, dev, now()).Scan(&c)
+			n += c
+		}
+		if n > 0 {
+			a.acct.addNotice("A device you removed had made links that still work. Look through Links and turn off the ones you don't want.")
+		}
+	}
 	for _, id := range drop {
 		_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
 		a.dropDeviceSessions(id, 0)

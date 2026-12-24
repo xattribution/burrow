@@ -357,3 +357,168 @@ func TestAttackEnrollHeldOpen(t *testing.T) {
 		t.Fatal("an enrollment begun before the removal was finished after it")
 	}
 }
+
+// Another device answers with a type that one parser takes for a PDF and a browser for a
+// web page, which would run inside the app.
+func TestAttackContentType(t *testing.T) {
+	for in, want := range map[string]string{
+		"application/pdf": "application/pdf", "application/pdf; charset=x": "application/pdf",
+		"application/pdf;,text/html": "application/octet-stream", "application/pdf, text/html": "application/octet-stream",
+		"text/html": "application/octet-stream", "text/html; charset=utf-8": "application/octet-stream", "application/xhtml+xml": "application/octet-stream",
+		"image/svg+xml": "image/svg+xml", "image/png": "image/png", "text/plain; charset=x": "text/plain; charset=utf-8",
+		"": "application/octet-stream", "image/png\r\nSet-Cookie: a": "application/octet-stream", "application/json": "application/json",
+	} {
+		if got := plainType(in); got != want {
+			t.Errorf("%q became %q, want %q", in, got, want)
+		}
+	}
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, "ct@example.test")
+	a.ready()
+	b := newDevice(t, srv, "B", "linux", true)
+	b.approveOn(srv, a, "ct@example.test")
+	inner := b.n.a.devMux
+	b.n.a.devMux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/raw") {
+			w.Header().Set("Content-Type", "application/pdf;,text/html")
+			w.Header().Set("Set-Cookie", "burrow_session=x")
+			_, _ = io.WriteString(w, "<script>top.pwned=1</script>")
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	_, _, h := a.req("GET", "/api/peer/"+b.id()+"/api/raw?path=x.pdf", nil)
+	if h.Get("Content-Type") != "application/octet-stream" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Set-Cookie") != "" {
+		t.Fatalf("headers from another device: %v", h)
+	}
+}
+
+func TestFolderNamesStayWithTheirFolder(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "A", "linux", true)
+	a.write("one/Work/plan.txt", "for the AI")
+	a.write("two/Work/tax.txt", "not for the AI")
+	a.signIn(srv, "fn@example.test")
+	a.ready()
+	b := newDevice(t, srv, "B", "linux", true)
+	b.approveOn(srv, a, "fn@example.test")
+	aID := a.id()
+	add := func(p string) string {
+		t.Helper()
+		var out struct{ Name string }
+		a.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(a.dir, p)}, 200, &out)
+		return out.Name
+	}
+	n1, n2 := add("one/Work"), add("two/Work")
+	if n1 != "Work" || n2 != "Work 2" {
+		t.Fatalf("names %q and %q", n1, n2)
+	}
+	var ls struct{ Entries []Entry }
+	b.do("GET", "/api/peer/"+aID+"/api/ls?path=", nil, 200, &ls)
+	if got := strings.Join(names(ls.Entries), ","); got != "Work,Work 2" {
+		t.Fatalf("other devices see %q", got)
+	}
+	if code, body, _ := b.req("GET", "/api/peer/"+aID+"/api/raw?path=Work%202/tax.txt", nil); code != 200 || string(body) != "not for the AI" {
+		t.Fatal("the second folder can't be reached", code)
+	}
+
+	// a key for a folder ends with it, and the name never leads to another one
+	a.do("POST", "/api/tokens", map[string]any{"name": "AI", "scope": map[string]any{"tools": map[string]string{"read_text_file": "on"}, "folders": []string{"Work"}}}, 200, nil)
+	a.do("DELETE", "/api/app/folders/Work", nil, 200, nil)
+	var keys []tokenView
+	a.do("GET", "/api/tokens", nil, 200, &keys)
+	if len(keys) != 0 {
+		t.Fatalf("the key outlived its only folder: %+v", keys)
+	}
+	a.do("DELETE", "/api/app/folders/Work%202", nil, 200, nil)
+	if n := add("two/Work"); n != "Work 2" {
+		t.Fatalf("the folder came back as %q", n)
+	}
+	a.write("three/Work/x.txt", "")
+	if n := add("three/Work"); n == "Work" || n == "Work 2" {
+		t.Fatalf("a new folder took over the name %q", n)
+	}
+
+	// what was deleted from a folder is gone from other devices once it isn't shared
+	b.do("POST", "/api/peer/"+aID+"/api/fs/delete", map[string]any{"paths": []string{"Work 2/tax.txt"}}, 200, nil)
+	var trash []TrashItem
+	b.do("GET", "/api/peer/"+aID+"/api/trash", nil, 200, &trash)
+	if len(trash) != 1 {
+		t.Fatalf("trash: %+v", trash)
+	}
+	a.do("DELETE", "/api/app/folders/Work%202", nil, 200, nil)
+	id := trash[0].ID
+	trash = nil
+	b.do("GET", "/api/peer/"+aID+"/api/trash", nil, 200, &trash)
+	if len(trash) != 0 {
+		t.Fatal("another device still sees what was deleted")
+	}
+	b.do("DELETE", "/api/peer/"+aID+"/api/trash/"+id, nil, 404, nil)
+}
+
+func TestRemovedDeviceLeavesNoToken(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, "tk@example.test")
+	a.ready()
+	sharePhotos(a)
+	b := newDevice(t, srv, "B", "linux", true)
+	b.approveOn(srv, a, "tk@example.test")
+	b.do("POST", "/api/peer/"+a.id()+"/api/device/link-token", nil, 403, nil)
+	b.do("POST", "/api/peer/"+a.id()+"/api/shares", map[string]any{"path": "Photos"}, 200, nil)
+	a.do("DELETE", "/api/app/devices/"+b.id(), nil, 200, nil)
+	a.until("told about the links it made", func(s appState) bool { return strings.Contains(s.Alert, "links") })
+}
+
+func TestSavedNamesKeepTheirEnding(t *testing.T) {
+	long := strings.Repeat("a", 56) + ".exe.jpg"
+	for in, want := range map[string]string{
+		"Rental agreement for the flat in Heidelberg, signed 2026-11-03 final.pdf": "Rental agreement for the flat in Heidelberg, signed 2026-11-03 final.pdf",
+		long: long, "a/b\\c:d.txt": "a-b-c-d.txt", ".pdf": "Download.pdf", "": "Download", "evil\u202egpj.exe": "evil-gpj.exe",
+	} {
+		if got := saveName(in); got != want && !(in == ".pdf" && got == "pdf") {
+			t.Errorf("%q saved as %q", in, got)
+		}
+	}
+	if got := saveName(strings.Repeat("ä", 300) + ".docx"); !strings.HasSuffix(got, "ä.docx") || len(got) > 200 {
+		t.Errorf("long name: %q", got)
+	}
+}
+
+// Sharing a whole drive: its path ends in the separator already.
+func TestWholeDriveOpens(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	a := newDevice(t, srv, "A", "linux", true)
+	p := a.write("x.txt", "on the drive")
+	a.n.a.st.setJSON("folders", map[string]string{"Drive D": filepath.VolumeName(p) + string(filepath.Separator)})
+	a.n.a.st.setJSON("roots", []string{"Drive D"})
+	a.n.a.idx.reloadSettings()
+	f, err := a.n.a.openNoFollow(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}
+
+func TestAnotherBurrowOnThePort(t *testing.T) {
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "burrow app") }))
+	defer fake.Close()
+	r := appRun{Addr: strings.TrimPrefix(fake.URL, "http://"), Secret: "s"}
+	if r.alive() {
+		t.Fatal("anyone on the port passes for Burrow")
+	}
+	srv := brokertest.NewTest(t)
+	d := newDevice(t, srv, "A", "linux", true)
+	u := d.s.openURL("")
+	for i, want := range []int{303, 403} { // a ticket opens the app once
+		resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("use %d: %d", i+1, resp.StatusCode)
+		}
+	}
+}

@@ -8,7 +8,10 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -55,8 +58,10 @@ type driveStatus struct {
 type appServer struct {
 	a      *App
 	c      *acct
-	secret string // opens a session: in the state folder, readable by this user only
-	host   string // 127.0.0.1:port; any other Host is refused, against DNS rebinding
+	secret string // proves to another start of Burrow that this is it; in the state folder, readable by this user only
+	tmu    sync.Mutex
+	ticket map[string]time.Time // each opens one session, once
+	host   string               // 127.0.0.1:port; any other Host is refused, against DNS rebinding
 	drive  driveCtl
 	open   func(url string) // the system browser
 	shell  *shellLink       // the desktop shell, when it started this Burrow
@@ -67,6 +72,7 @@ func (s *appServer) routes() http.Handler {
 	a := s.a
 	m := http.NewServeMux()
 	m.HandleFunc("GET /open", s.handleOpen)
+	m.HandleFunc("POST /ticket", s.handleTicket)
 	m.HandleFunc("GET /{$}", s.page)
 	m.HandleFunc("/mcp", a.handleMCP) // for AI apps on this computer; it takes a key, not the session
 	m.HandleFunc("GET /app/{file...}", s.asset)
@@ -169,9 +175,44 @@ func sentence(err error) string {
 	return strings.ToUpper(m[:1]) + m[1:]
 }
 
-// handleOpen turns the secret into a session, once per click.
+// newTicket opens the app once, soon. The address with it ends up on a browser's
+// command line, where every user of the computer can read it.
+func (s *appServer) newTicket() string {
+	t := randToken(24)
+	s.tmu.Lock()
+	defer s.tmu.Unlock()
+	if s.ticket == nil {
+		s.ticket = map[string]time.Time{}
+	}
+	for k, end := range s.ticket {
+		if time.Now().After(end) {
+			delete(s.ticket, k)
+		}
+	}
+	s.ticket[t] = time.Now().Add(time.Minute)
+	return t
+}
+
+func (s *appServer) openURL(where string) string {
+	u := "http://" + s.host + "/open?k=" + s.newTicket()
+	if where != "" {
+		u += "&go=" + url.QueryEscape(where)
+	}
+	return u
+}
+
+// handleOpen turns a ticket into a session.
 func (s *appServer) handleOpen(w http.ResponseWriter, r *http.Request) {
-	if !hmacEqual(r.URL.Query().Get("k"), s.secret) {
+	k := r.URL.Query().Get("k")
+	s.tmu.Lock()
+	end, ok := s.ticket[k]
+	delete(s.ticket, k)
+	s.tmu.Unlock()
+	if !ok || time.Now().After(end) {
+		if s.a.sessionUser(r) != nil { // the page was reloaded
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
 		http.Error(w, "Open Burrow from its icon to sign in here.", http.StatusForbidden)
 		return
 	}
@@ -180,12 +221,31 @@ func (s *appServer) handleOpen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Burrow couldn't open its settings.", 500)
 		return
 	}
-	s.a.newSession(w, r, uid)
+	s.a.newSessionMode(w, r, uid, http.SameSiteStrictMode)
 	to := "/"
 	if v := r.URL.Query().Get("go"); v != "" { // a place in the app, never another site
 		to = "/#" + url.PathEscape(v)
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// proof answers a challenge with the secret, without saying it.
+func proof(secret, nonce string) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte("burrow app " + nonce))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// handleTicket gives another start of Burrow a ticket. It checked who we are first.
+func (s *appServer) handleTicket(w http.ResponseWriter, r *http.Request) {
+	n := r.Header.Get("X-Burrow-Nonce")
+	if len(n) < 20 || !hmacEqual(r.Header.Get("X-Burrow-Proof"), proof(s.secret, "ticket "+n)) {
+		http.NotFound(w, r)
+		return
+	}
+	var in struct{ Go string }
+	_ = readJSON(r, &in)
+	writeJSON(w, map[string]string{"url": s.openURL(in.Go)})
 }
 
 func (s *appServer) page(w http.ResponseWriter, r *http.Request) {
@@ -685,10 +745,24 @@ func (a *App) shareFolder(p, name string) (string, error) {
 	for _, n := range a.remoteNames() {
 		taken[strings.ToLower(n)] = true
 	}
+	// A name stays with its folder for good: keys, links and the trash of a folder that
+	// was shared before must never lead to another one.
+	was := map[string]string{}
+	a.st.getJSON("folder_names", &was)
+	owned := func(n string) bool {
+		for old, dir := range was {
+			if strings.EqualFold(old, n) && dir != real {
+				return true
+			}
+		}
+		return false
+	}
 	base := name
-	for i := 2; taken[strings.ToLower(name)]; i++ {
+	for i := 2; taken[strings.ToLower(name)] || owned(name); i++ {
 		name = base + " " + strconv.Itoa(i)
 	}
+	was[name] = real
+	a.st.setJSON("folder_names", was)
 	mapped[name] = real
 	a.st.setJSON("folders", mapped)
 	var roots []string
@@ -731,6 +805,7 @@ func (s *appServer) removeFolder(w http.ResponseWriter, r *http.Request) {
 	_, _ = a.st.exec(`UPDATE shares SET revoked=1 WHERE mode='link' AND (path=? OR (path >= ? AND path < ?))`, name, name+"/", name+"0")
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE path=? OR (path >= ? AND path < ?)`, name, name+"/", name+"0")
 	_, _ = a.st.exec(`DELETE FROM favs WHERE path=? OR (path >= ? AND path < ?)`, name, name+"/", name+"0")
+	a.dropTokenFolder(name)
 	a.idx.reloadSettings()
 	a.idx.Rescan()
 	s.c.publishSoon()
@@ -792,8 +867,13 @@ func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
 			h.Set(k, v)
 		}
 	}
-	// A file from another device is content, never part of the app.
-	if ct, _, _ := mime.ParseMediaType(h.Get("Content-Type")); ct != "application/pdf" {
+	// A file from another device is content, never part of the app. Its type is rewritten
+	// from a list, not passed on: "application/pdf;,text/html" is a PDF to one parser
+	// and a web page to a browser.
+	h.Set("Content-Type", plainType(h.Get("Content-Type")))
+	if h.Get("Content-Type") == "application/pdf" { // browsers' PDF viewers don't work in a sandbox
+		h.Set("Content-Security-Policy", "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'")
+	} else {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
 	}
 	h.Set("X-Frame-Options", "SAMEORIGIN") // a PDF is shown inside the app
@@ -806,6 +886,24 @@ func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.CopyBuffer(onlyWriter{w}, resp.Body, *bp); err != nil {
 		panic(http.ErrAbortHandler) // cut the connection, so half a file isn't taken for all of it
 	}
+}
+
+// plainType is the one spelling of a content type a browser can't misread, or
+// application/octet-stream for anything that isn't shown as it is.
+func plainType(s string) string {
+	ct, _, err := mime.ParseMediaType(s)
+	if err != nil || strings.ContainsAny(s, ",\r\n") {
+		return "application/octet-stream"
+	}
+	switch kind, sub, _ := strings.Cut(ct, "/"); {
+	case ct == "application/json" || ct == "application/pdf" || ct == "application/zip":
+		return ct
+	case ct == "text/plain":
+		return "text/plain; charset=utf-8"
+	case (kind == "image" || kind == "video" || kind == "audio") && !strings.ContainsAny(sub, " ;,") && len(sub) < 40:
+		return ct // the sandbox takes the scripts out of an SVG
+	}
+	return "application/octet-stream"
 }
 
 type onlyWriter struct{ io.Writer }

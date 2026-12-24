@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type shellAnswer struct {
@@ -194,9 +196,7 @@ func (s *appServer) save(w http.ResponseWriter, r *http.Request) {
 	if in.Zip {
 		name += ".zip"
 	}
-	if name = safeDirName(name); name == "" {
-		name = "Download"
-	}
+	name = saveName(name)
 	s.saves.mu.Lock()
 	s.saves.next++
 	x := &saving{ID: s.saves.next, Name: name, Total: -1, State: "saving"}
@@ -215,6 +215,41 @@ func (s *appServer) save(w http.ResponseWriter, r *http.Request) {
 	}()
 	s.c.changed()
 	writeJSON(w, map[string]int{"id": x.ID})
+}
+
+// saveName makes a file's name fit for this computer's disk without changing what kind
+// of file it is: the ending stays, whatever has to go.
+func saveName(n string) string {
+	n = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 || r == utf8.RuneError || strings.ContainsRune(`/\<>:"|?*`, r) || unicode.Is(unicode.Bidi_Control, r) {
+			return '-'
+		}
+		return r
+	}, n)
+	n = strings.Trim(n, " .")
+	ext := path.Ext(n)
+	if len(ext) > 20 {
+		ext = ""
+	}
+	stem := cutRunes(strings.TrimSuffix(n, ext), 200-len(ext))
+	if strings.TrimSpace(stem) == "" {
+		stem = "Download"
+	}
+	if !osNameOK(stem + ext) {
+		stem = "_" + stem
+	}
+	return stem + ext
+}
+
+// cutRunes shortens s to at most n bytes without splitting a character.
+func cutRunes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func (s *appServer) fetchTo(u *User, device, p string, zip bool, dir string, x *saving) error {

@@ -162,11 +162,15 @@ func limitIP(ip string) string {
 func (a *App) setupDone() bool { return a.st.get("setup_done") == "1" && a.userCount() > 0 }
 
 func (a *App) newSession(w http.ResponseWriter, r *http.Request, uid int64) {
+	a.newSessionMode(w, r, uid, http.SameSiteLaxMode)
+}
+
+func (a *App) newSessionMode(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite) {
 	tok := randToken(32)
 	exp := time.Now().Add(sessionTTL)
 	_, _ = a.st.exec(`INSERT INTO sessions(id,created,expires,ip,ua,user_id) VALUES(?,?,?,?,?,?)`, sha(tok), now(), exp.Unix(), a.clientIP(r), trunc(r.UserAgent(), 200), uid)
 	_, _ = a.st.exec(`DELETE FROM sessions WHERE expires < ?`, now())
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", Expires: exp, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", Expires: exp, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: mode})
 }
 
 func (a *App) endSession(w http.ResponseWriter, r *http.Request) {

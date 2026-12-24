@@ -21,6 +21,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -574,6 +575,7 @@ func (a *App) trashItems(u *User, all bool) ([]TrashItem, error) {
 
 func (a *App) apiTrash(w http.ResponseWriter, r *http.Request) {
 	items, err := a.trashItems(userOf(r), r.URL.Query().Get("all") == "1")
+	items = slices.DeleteFunc(items, func(t TrashItem) bool { return !a.trashShown(r, t) })
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -597,9 +599,15 @@ func safeStored(p string) bool {
 	return strings.Contains(p, string(os.PathSeparator)+trashName+string(os.PathSeparator)) && !strings.Contains(p, "..")
 }
 
+// trashShown: another device only sees what was deleted from folders still shared with it.
+func (a *App) trashShown(r *http.Request, t TrashItem) bool {
+	return authOf(r).deviceID == "" || strings.HasPrefix(t.stored, remoteStored) || a.idx.allowed(t.Path)
+}
+
 func (a *App) apiRestore(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
 	t, ok := a.trashItem(u, r.PathValue("id"))
+	ok = ok && a.trashShown(r, t)
 	if ok && strings.HasPrefix(t.stored, remoteStored) {
 		a.remoteRestore(w, u, t)
 		return
@@ -651,6 +659,7 @@ func (a *App) apiRestore(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) apiPurge(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.trashItem(userOf(r), r.PathValue("id"))
+	ok = ok && a.trashShown(r, t)
 	if ok && strings.HasPrefix(t.stored, remoteStored) {
 		if err := a.remotePurge(t.stored); err != nil {
 			httpErr(w, 500, "could not delete it")

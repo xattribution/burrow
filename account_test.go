@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +82,7 @@ func newDevice(t *testing.T, srv *brokertest.Server, name, kind string, lan bool
 	d.base = "http://" + d.s.host
 	jar, _ := cookiejar.New(nil)
 	d.c = &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if r, err := d.c.Get(d.base + "/open?k=" + url.QueryEscape(d.s.secret)); err != nil || r.StatusCode != 303 {
+	if r, err := d.c.Get(d.s.openURL("")); err != nil || r.StatusCode != 303 {
 		t.Fatal("open", r, err)
 	}
 	t.Cleanup(func() { hs.Close(); cancel(); n.close() })

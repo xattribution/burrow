@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -53,28 +53,91 @@ type appRun struct {
 	PID    int    `json:"pid"`
 }
 
-func (r appRun) url(where string) string {
-	u := "http://" + r.Addr + "/open?k=" + r.Secret
-	if where != "" {
-		u += "&go=" + url.QueryEscape(where)
-	}
-	return u
-}
-
+// runningApp finds the Burrow that is already running. Another user could sit on its
+// port after a crash, so it has to prove it knows the secret; ours is never sent.
 func runningApp(state string) (appRun, bool) {
 	var r appRun
 	b, err := os.ReadFile(filepath.Join(state, "app.json"))
-	if err != nil || json.Unmarshal(b, &r) != nil || r.Addr == "" {
+	if err != nil || json.Unmarshal(b, &r) != nil || r.Addr == "" || r.Secret == "" {
 		return r, false
 	}
-	c := &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := c.Get("http://" + r.Addr + "/healthz")
+	return r, r.alive()
+}
+
+var runClient = &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func (r appRun) alive() bool {
+	n := randToken(24)
+	resp, err := runClient.Get("http://" + r.Addr + "/healthz?n=" + n)
 	if err != nil {
-		return r, false
+		return false
 	}
 	defer resp.Body.Close()
-	b, _ = io.ReadAll(io.LimitReader(resp.Body, 64))
-	return r, string(b) == "burrow app"
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+	return hmacEqual(string(b), "burrow app "+proof(r.Secret, n))
+}
+
+// ask gets an address from the running Burrow that opens it once.
+func (r appRun) ask(where string) (string, error) {
+	if !r.alive() {
+		return "", errors.New("Burrow stopped")
+	}
+	b, _ := json.Marshal(map[string]string{"go": where})
+	req, err := http.NewRequest("POST", "http://"+r.Addr+"/ticket", bytes.NewReader(b))
+	if err != nil {
+		return "", err
+	}
+	n := randToken(24)
+	req.Header.Set("X-Burrow-Nonce", n)
+	req.Header.Set("X-Burrow-Proof", proof(r.Secret, "ticket "+n))
+	resp, err := runClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct{ URL string }
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || out.URL == "" {
+		return "", errors.New("Burrow didn't answer")
+	}
+	return out.URL, nil
+}
+
+// standIn answers the desktop shell on behalf of a Burrow that was started some other
+// way, until that one ends or the shell does.
+func standIn(r appRun, say func(any)) error {
+	u, err := r.ask("")
+	if err != nil {
+		return err
+	}
+	say(map[string]any{"url": u})
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(os.Stdin)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				return nil
+			}
+			var in struct{ Cmd, Go string }
+			if json.Unmarshal([]byte(l), &in) == nil && in.Cmd == "url" {
+				if u, err := r.ask(in.Go); err == nil {
+					say(map[string]any{"url": u})
+				}
+			}
+		case <-t.C:
+			if !r.alive() {
+				return nil // the shell starts one of its own
+			}
+		}
+	}
 }
 
 // appMain runs `burrow app [--shell] [--open]`. With --shell it prints one line of
@@ -116,12 +179,19 @@ func appMain(args []string) error {
 	}
 	if r, ok := runningApp(state); ok {
 		if shell {
-			say(map[string]any{"url": r.url(""), "running": true})
-		} else {
-			openBrowser(r.url(""))
+			return standIn(r, say)
 		}
-		return nil
+		u, err := r.ask("")
+		if err == nil {
+			openBrowser(u)
+		}
+		return err
 	}
+	unlock, err := lockState(state)
+	if err != nil {
+		return errors.New("Burrow is already starting or stopping; try again in a moment")
+	}
+	defer unlock()
 
 	cfg := loadConfig()
 	cfg.StateDir = state
@@ -144,6 +214,7 @@ func appMain(args []string) error {
 		return err
 	}
 	defer n.close()
+	_, _ = n.st.exec(`DELETE FROM sessions`) // a window's session lasts as long as this run
 
 	ln, err := listenLoopback(appPort)
 	if err != nil {
@@ -165,13 +236,18 @@ func appMain(args []string) error {
 		}()
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "burrow app") })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "burrow app")
+		if n := r.URL.Query().Get("n"); len(n) >= 20 && len(n) < 100 {
+			_, _ = io.WriteString(w, " "+proof(run.Secret, n))
+		}
+	})
 	mux.Handle("/", s.routes())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 	log.Printf("burrow %s: app on http://%s", version, run.Addr)
 	if shell {
 		s.shell = &shellLink{say: say, wait: map[int]chan shellAnswer{}}
-		say(map[string]any{"url": run.url("")})
+		say(map[string]any{"url": s.openURL("")})
 		go func() {
 			sc := bufio.NewScanner(os.Stdin)
 			for sc.Scan() {
@@ -184,7 +260,7 @@ func appMain(args []string) error {
 				}
 				switch in.Cmd {
 				case "url":
-					say(map[string]any{"url": run.url(in.Go)})
+					say(map[string]any{"url": s.openURL(in.Go)})
 				case "answer":
 					s.shell.answer(in.shellAnswer)
 				}
@@ -192,7 +268,7 @@ func appMain(args []string) error {
 			stop()
 		}()
 	} else if open {
-		openBrowser(run.url(""))
+		openBrowser(s.openURL(""))
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }() // connections made since listening have been waiting
