@@ -6,6 +6,8 @@ words: nas, synology, truenas, qnap, unraid, docker, docker compose, container, 
 related: join-code, devices, trouble-reach
 ---
 
+It becomes one more device on the account you have. If it should be your own server too, with a file manager in the browser, set up [{server}](burrow-connect) instead.
+
 You need a NAS or server that runs Docker on a 64-bit Intel, AMD or ARM processor, and a computer with {app}. Nothing has to be opened on your router.
 
 ## Make the setup file

@@ -48,6 +48,9 @@ type hostEnv struct {
 	tr   http.RoundTripper              // the same for whoever stays through a restart
 	stop func()
 	home string // where the LAN port really is
+
+	cf     *cloudflare                    // in front of the public port, see throughCloudflare
+	direct atomic.Pointer[http.Transport] // past it
 }
 
 func newHostEnv(t *testing.T, folders ...string) *hostEnv {
@@ -113,13 +116,22 @@ func (h *hostEnv) start() {
 	home, hs1 := serve(a.routes())
 	h.home = home
 	public, hs2 := serve(a.host.front(a.publicRoutes()))
-	tr := &http.Transport{TLSClientConfig: pinned(a.certPins()), DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-		to := public
-		if strings.HasPrefix(addr, "home.test:") {
-			to = home
-		}
-		return (&net.Dialer{}).DialContext(ctx, "tcp", to)
-	}}
+	way := func(public string, pins ...string) *http.Transport {
+		return &http.Transport{TLSClientConfig: pinned(append(pins, a.certPins()...)), DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			to := public
+			if strings.HasPrefix(addr, "home.test:") {
+				to = home
+			}
+			return (&net.Dialer{}).DialContext(ctx, "tcp", to)
+		}}
+	}
+	tr := way(public)
+	h.direct.Store(tr)
+	if throughCloudflare.Load() {
+		cf := newCloudflare(h.t, public, filepath.Join(h.cfg.StateDir, "tls", "burrow.crt"), "nas.test", "share.test")
+		h.cf, tr = cf, way(cf.addr, cf.pin)
+		tr.ForceAttemptHTTP2 = true
+	}
 	h.now.Store(tr)
 	var once sync.Once
 	h.stop = func() {
@@ -129,7 +141,11 @@ func (h *hostEnv) start() {
 			cancel()
 			hs1.Close()
 			hs2.Close()
+			if throughCloudflare.Load() {
+				h.cf.close()
+			}
 			tr.CloseIdleConnections()
+			h.direct.Load().CloseIdleConnections()
 			st.db.Close()
 		})
 	}

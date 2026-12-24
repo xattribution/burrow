@@ -8,7 +8,7 @@ related: how-it-works, app-map
 
 | Word | What it means |
 |---|---|
-| **Account** | You, as the server knows you: a sign-in with Google or Apple, and the list of your devices |
+| **Account** | You, as the server knows you: a sign-in with Google or Apple, or a username and password on your own server, and the list of your devices |
 | **AI key** | A key that lets one AI app into the folders you picked. See [AI access](ai-access) |
 | **Approve** | Let a new device into your account by typing its six digits. See [Approve a new device](approve-device) |
 | **Browser** | The program you look at websites with, such as Chrome, Safari or Firefox |

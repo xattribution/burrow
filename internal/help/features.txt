@@ -9,6 +9,7 @@
 == screen: screens of the app and of its first run
 ai-access | AI access
 join-code | Add your other devices
+burrow-devices | Approve this device
 approve-device | Approve this device on one you already use
 lost-devices | Are these devices all still yours?
 start-computer | Choose folders for your other devices
@@ -30,6 +31,7 @@ start-computer | Signing in didn't work
 remove-device | This device was removed from your account
 approve-device | This device wasn't added
 approve-device | Type these digits on your other device
+burrow-devices | Type these digits where you approve this device
 start-computer | Your devices' files, on all your devices
 trouble-reach | {app} isn't running
 
@@ -406,6 +408,7 @@ phone-sync | What on this phone?
 phone-sync | Which folder on the phone?
 phone-share | Works for
 start-android | Yes, the same digits
+burrow-devices | Your account runs on it.
 never: a filled-in value or an everyday word | connect.example.com
 never: a filled-in value or an everyday word | file
 never: a filled-in value or an everyday word | folder
@@ -419,36 +422,43 @@ phone-share | …, so its links aren't listed.
 phone-sync | …: … ↔ …
 
 == web: sections of the self-hosted server's own pages
-later:burrow-web | Account
-later:burrow-web | Activity
-later:burrow-web | All libraries
-later:burrow-web | Changes per day
-later:burrow-links | Links
-later:burrow-web | Overview
-later:burrow-web | Recently deleted
-later:burrow-web | Settings
-later:burrow-web | Size by library
-later:burrow-web | Size by type
-later:burrow-users | Two-factor sign-in
-later:burrow-users | Users
+burrow-web | Account
+burrow-web | Activity
+burrow-web | Changes per day
+burrow-links | Links
+cloudflare-tunnel#name-the-tunnel-in-your-settings | Name your proxy
+burrow-web | Overview
+burrow-web | Recently deleted
+burrow-web | Settings
+burrow-web | Size by library
+burrow-web | Size by type
+burrow-users | Two-factor sign-in
+burrow-users | Users
 
 == error: errors of the programs
 trouble-signin | %LocalAppData% isn't set
 ai-tools | 100 folders at most
 never: programs tell each other this, people see something else | A device can only send changes it signed itself.
+password#if-something-goes-wrong | A username has 2 to 64 letters, digits or . _ - @ + and no spaces.
 ai-tools | API token required (create one in Settings)
+burrow-users | An admin deletes this user on the NAS.
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
 trouble-signin | Another device changed the device list first.
 trouble-signin | Another device is already approving this one.
 never: sent again by itself | arrived damaged
+burrow-devices | Approve this device on your NAS.
 trouble-server | BURROW_CONNECT_DEV is 1 or empty
+trouble-server#the-server-doesnt-start | BURROW_CONNECT_PASSWORDS is 1, 0 or empty
 trouble-server | BURROW_CONNECT_RELAYS must be https addresses, separated by commas
 trouble-server | BURROW_CONNECT_RELAY_SLOW_MBIT is too low to be usable
 trouble-server | BURROW_CONNECT_TRUSTED_PROXIES: … isn't an address or network
 trouble-server | BURROW_CONNECT_… must be a number, not …
-later:burrow-settings | BURROW_LAN_URL must look like https://192.168.1.20:47823
-later:burrow-settings | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.
+burrow-settings | BURROW_LAN_URL must look like https://192.168.1.20:47823
+burrow-connect | BURROW_SERVE_CONNECT must look like https://connect.example.com, not …
+burrow-settings | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.
 trouble-files | could not make the folder …
+burrow-users | Change your own password and two-factor sign-in under Settings.
+burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
 trouble-server | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY
 never: programs tell each other this, people see something else | No device has opened this request yet.
@@ -456,6 +466,7 @@ never: programs tell each other this, people see something else | No device has 
 trouble-signin | None of the devices on this account can approve another one. Use the recovery code, or start over.
 trouble-drive | Not a folder
 never: the page lists it again | not on the list; list it again
+burrow-devices | Only an admin can rename this NAS.
 settings | Only the desktop app can start with the computer
 never: programs tell each other this, people see something else | Only the device that asked can answer.
 trouble-signin | Open {app} from its icon to sign in here.
@@ -467,7 +478,7 @@ trouble-signin | Signing in was canceled.
 trouble-signin | Signing in was canceled. You can close this page.
 trouble-signin | Something went wrong on the server. Try again in a minute.
 trouble-server | Stripe needs a key, a webhook secret and a monthly price
-later:burrow-web | That copy isn't there any more.
+burrow-web | That copy isn't there any more.
 trouble-signin | That device hasn't signed in to this account.
 trouble-reach | That device is busy. Try again in a moment.
 trouble-reach | That device is offline.
@@ -476,21 +487,30 @@ trouble-signin | That form came from another website.
 trouble-files | that is more files than Burrow keeps track of; send them as a .zip
 never: only a broken or foreign program gets to see it | That is too large.
 trouble-signin | That isn't a web address
-account-page | That isn't this account's email address. Nothing was deleted.
+account-page | That isn't this account's …. Nothing was deleted.
 trouble-signin | That join code was already used, has expired or belongs to another server.
+password#if-something-goes-wrong | That key isn't right, was already used or has expired.
+password#if-something-goes-wrong | That password is too long. … letters and digits fit, and fewer accented letters or emoji.
 trouble-signin | That request to join has expired or was withdrawn.
 trouble-signin | That sign-in has expired or was already used. Start again.
+password#if-something-goes-wrong | That username is taken. Choose another one.
+password#if-something-goes-wrong | That username or password isn't right.
 open-files | That's gone
+burrow-connect | The NAS is still setting up this account. Try again in a minute.
 never: programs tell each other this, people see something else | The account key was replaced. Get the device list and try again.
 never: programs tell each other this, people see something else | The answer doesn't match what this device committed to.
 account-page | The billing service couldn't be reached. Try again in a minute.
 trouble-signin | The change to the device list was refused: …
 trouble-signin | The code has expired. Get a new one.
 trouble-reach | The connection to that device broke.
+password#if-something-goes-wrong | The current password isn't right. Nothing was changed.
 trouble-files | The folder couldn't be opened
 never: programs tell each other this, people see something else | The new device list has to start with this device.
 trouble-signin | The new device list was refused: …
 never: programs tell each other this, people see something else | The notification isn't from Apple.
+password#if-something-goes-wrong | The password needs at least … characters.
+password#if-something-goes-wrong | The password was just changed somewhere else. Sign in again.
+burrow-users | The password was reset, so this device is being signed out.
 account-page | The plan has ended. Devices still reach each other on the same network.
 never: programs tell each other this, people see something else | The request has no valid device keys.
 never: programs tell each other this, people see something else | The request is incomplete or malformed.
@@ -502,10 +522,11 @@ trouble-signin | There is no such device on this account.
 account-page | There is no yearly plan.
 trouble-signin | There is nothing here.
 account-page | There is nothing to pay on this server.
+burrow-devices | This NAS runs the account, so it stays on it.
 account-page | This account already has a plan. Change it under Manage billing.
+password#if-something-goes-wrong | This account already has a username.
 account-page | This account has no billing yet.
 trouble-signin | This account has no devices yet, so there is nobody to approve this one.
-trouble-signin | This account's device list has grown too long. Start over with a new one.
 never: programs tell each other this, people see something else | This address only opens tunnels, over HTTP/1.1.
 trouble-drive | This device can't show the drive
 never: programs tell each other this, people see something else | This device has too many event streams open.
@@ -526,20 +547,28 @@ never: programs tell each other this, people see something else | This request w
 never: programs tell each other this, people see something else | This request was meant for another server.
 start-computer | This sign-in has expired. Start again from the app.
 trouble-signin | This sign-in link isn't complete. Start again from the app.
+burrow-users | This username is turned off on the NAS.
+burrow-devices | Too many attempts. Wait 15 minutes.
 trouble-signin | Too many requests. Wait a moment and try again.
+password#if-something-goes-wrong | Too many tries. Wait a minute and try again.
 trouble-drive | Windows didn't take the drive: …
 account-page | You don't have a … account yet. Install the app and sign in there first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
-later:burrow-nas | a connection can't be renamed; remove it and add it again
-later:burrow-web | a folder can't be copied into itself
+burrow-nas | a connection can't be renamed; remove it and add it again
+burrow-web | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
-later:burrow-nas | a folder on this NAS already has that name
+burrow-nas | a folder on this NAS already has that name
 never: only a broken or foreign program gets to see it | a placeholder without an identity
+burrow-connect | a proxy in between doesn't pass the WebSocket on
+never: only the program itself can cause it | a server that uses another program's users has no other way to sign in and no payments
+trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords. Use Google or Apple to sign in
+trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords: leave BURROW_CONNECT_PASSWORDS empty, or remove the BURROW_CONNECT_STRIPE_ settings
+trouble-server#the-server-doesnt-start | a server with payments needs Google or Apple to sign in
 trouble-signin | account.json is damaged: …
-later:burrow-users | admins only
-later:burrow-users | already set up
+burrow-users | admins only
+burrow | already set up
 trouble-server | another burrow-connect seems to be running: …
-later:burrow-nas | another connection already has that name
+burrow-nas | another connection already has that name
 trouble-drive | another copy of the app is already running this drive
 never: programs tell each other this, people see something else | another device did it
 never: only a broken or foreign program gets to see it | bad body
@@ -557,82 +586,87 @@ share-folder | can't share …: …
 trouble-server | cancel signing in first, then change the server
 trouble-signin | check the devices on your account first
 share-folder | choose a folder
-later:burrow-web | choose a folder to copy into
+burrow-web | choose a folder to copy into
 share-folder | choose a folder, not the whole disk
 ai-tools | choose at least one folder
 ai-tools | choose the folders on each device
 ai-tools | choose the folders on each device, 100 at most
 never: only a broken or foreign program gets to see it | chunk goes past the end of the file, or is over 64 MB
 never: only a broken or foreign program gets to see it | conflict must be rename, overwrite, skip or fail
-later:burrow-nas | connected, but couldn't list it: …
+burrow-nas | connected, but couldn't list it: …
 trouble-files | copied, but the original couldn't be deleted: …
 trouble-files | copied, but … file(s) you can't read were left where they were
-later:burrow-nas | could not add it: …
+burrow-nas | could not add it: …
 trouble-files | could not create the folder
 trouble-files | could not delete
 trouble-files | could not delete it
-later:burrow-links | could not delete the uploaded files
+burrow-links | could not delete the uploaded files
 trouble-signin | could not draw the QR code
 trouble-files | could not keep the old version in the trash
 never: only a broken or foreign program gets to see it | could not keep the report
 trouble-files | could not make room for the file
 trouble-files | could not make room in the trash
 trouble-files | could not move it to the trash
-later:burrow-links | could not pick a drop folder name
-later:burrow-links | could not pick an upload folder name
+burrow-links | could not pick a drop folder name
+burrow-links | could not pick an upload folder name
 trouble-files | could not read the file
-later:burrow-nas | could not read the stored connection
+burrow-nas | could not read the stored connection
 trouble-files | could not record the deletion
 trouble-files | could not record the old version
 recently-deleted | could not restore it
 trouble-files | could not save the device
 trouble-signin | could not save this device's key: …
 trouble-files | could not save …
+burrow-links | could not start the upload
 trouble-files | could not start the upload here
 trouble-files | could not store it
 trouble-files | could not write
 trouble-files | could not write into …
 trouble-files | could not write the file
-later:burrow-nas | couldn't connect to …: …
+burrow-nas | couldn't connect to …: …
 trouble-files | couldn't copy …: …
 trouble-files | couldn't decrypt: wrong key or damaged data
 trouble-server | couldn't get …'s keys: …
 trouble-files | couldn't make the folder …: …
-later:burrow-settings | couldn't open the database …: …
-later:burrow-nas | couldn't open the share …: …
+burrow | couldn't open the database …: …
+burrow-nas | couldn't open the share …: …
 trouble-files | couldn't read … from the middle
 trouble-files | couldn't read …: …
-later:burrow-users | current password is wrong
-later:burrow-links | custom link name: 6-64 letters, digits, - or _
+burrow-connect | couldn't sign out the devices of … yet: …
+burrow-users | current password is wrong
+burrow-links | custom link name: 6-64 letters, digits, - or _
 trouble-files | device not found
 trouble-signin | device.key is damaged: …
 trouble-drive | devices and shared folders are added and removed in the app
 never: programs tell each other this, people see something else | devices on your account reach each other without a token
 ai-tools | each tool is off, ask or on
-later:burrow-nas | enter the NAS's address
-later:burrow-nas | enter the NAS's address, like 192.168.1.20
-later:burrow-nas | enter the share's name, like Media
+burrow-nas | enter the NAS's address
+burrow-nas | enter the NAS's address, like 192.168.1.20
+burrow-nas | enter the share's name, like Media
 never: only a broken or foreign program gets to see it | events: status …
 never: only a broken or foreign program gets to see it | expected a multipart upload
-later:burrow-nas | folders on a connected NAS can't be downloaded as a zip yet
-later:burrow-nas | give it a name that works as a folder name
-later:burrow-settings | give the device a name
-later:burrow-links | give the shared folder a name
+burrow-nas | folders on a connected NAS can't be downloaded as a zip yet
+burrow-nas | give it a name that works as a folder name
+burrow-settings | give the device a name
+burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
+never: only between two servers, which ask again by themselves | it isn't done yet
+burrow-connect | it needs the public port, which BURROW_PUBLIC_ADDR turns off
 trouble-files | it was changed in the meantime
-later:burrow-web | it was changed while it was being copied
-later:burrow-users | keep at least one active admin
+burrow-web | it was changed while it was being copied
+burrow-users | keep at least one active admin
 never: only a broken or foreign program gets to see it | kind must be smb or burrow
 trouble-files | library folders can't be moved or deleted from here
-later:burrow-links | links to a connected NAS aren't available yet; move or copy the files here first
+burrow-links | links to a connected NAS aren't available yet; move or copy the files here first
 trouble-drive | macOS didn't mount the drive: …
 never: only a broken or foreign program gets to see it | malformed message
 never: only a broken or foreign program gets to see it | message already received
 never: only a broken or foreign program gets to see it | message ended early
 never: only a broken or foreign program gets to see it | message failed authentication
+never: only a broken or foreign program gets to see it | method not allowed
 never: only a broken or foreign program gets to see it | missing UI
 never: only a broken or foreign program gets to see it | missing X-Burrow header
 never: only a broken or foreign program gets to see it | mode must be link, drop or collection
@@ -642,80 +676,85 @@ trouble-files | names starting with .burrow- are reserved
 never: only a broken or foreign program gets to see it | negative position
 never: only a broken or foreign program gets to see it | no TLS configuration
 never: only a broken or foreign program gets to see it | no certificate
-later:burrow-settings | no database at …
+own-logins | no database at …
 never: only a broken or foreign program gets to see it | no database path given
 never: programs tell each other this, people see something else | no device has the hostname …
 sign-out | no other device on this account can approve new ones; after signing out here, only the recovery code gets you back in
-later:burrow-links | no share with that id
-later:burrow-links | no shared folder with that id
-later:burrow-nas | no such connection
+burrow-links | no share with that id
+burrow-links | no shared folder with that id
+burrow-nas | no such connection
 trouble-files | no such job
 ai-tools | no such token
 trouble-files | no such upload
 never: only a broken or foreign program gets to see it | no usable keys
+own-logins#if-something-goes-wrong | nobody has the username … here
 trouble-drive | not a folder
-later:burrow-settings | not a library folder: …
+burrow-users | not a library folder: …
 never: only a broken or foreign program gets to see it | not a signed token
-later:burrow-users | not an IP address or range: …
-later:burrow-settings | not available from this network
+burrow-users | not an IP address or range: …
+burrow-settings | not available from this network
 trouble-files | not found
 recently-deleted | not in the trash
 never: only a broken or foreign program gets to see it | not known here
 never: only a broken or foreign program gets to see it | not the device we're looking for
 never: only a broken or foreign program gets to see it | not this device's name
+burrow-connect | nothing comes through the tunnel
+never: said between two parts of the program | nothing to do
 ai-tools | on other devices this key can only search, list and read
-later:burrow-web | one file after another couldn't be copied: …
+burrow-web | one file after another couldn't be copied: …
 ai-tools | one of those devices isn't on the account any more
-later:burrow-settings | only admins can do that
-later:burrow-links | only admins can let recipients upload
-later:burrow-users | only an admin can do this
+burrow-settings | only admins can do that
+burrow-links | only admins can let recipients upload
+burrow-users | only an admin can do this
 share-folder | part of that folder is already shared as …; stop sharing that one first
 trouble-reach | part of … is missing. Install it again.
-later:burrow-users | password is wrong
-later:burrow-users | password must be at least 10 characters
-later:burrow-users | password must be at most 72 characters
-later:burrow-users | password or code is wrong
-later:burrow-nas | paste an API token made on that Burrow
+burrow-users | password is wrong
+burrow-users | password must be at least 10 characters
+burrow-users | password must be at most 72 characters
+burrow-users | password or code is wrong
+burrow-nas | paste an API token made on that Burrow
 trouble-files | path not available
 never: only a broken or foreign program gets to see it | paths required
 trouble-server | public address must start with https://
-later:burrow-settings | public address: use the form https://share.example.com
+burrow-settings | public address: use the form https://share.example.com
 trouble-reach | quit {app} first
-later:burrow-settings | reach from anywhere is off on this Burrow
+burrow-settings | reach from anywhere is off on this Burrow
 never: only a broken or foreign program gets to see it | replayed message
 never: only a broken or foreign program gets to see it | request signature missing or wrong
 never: only a broken or foreign program gets to see it | sealed config is too short
 trouble-files | search has too many words (12 at most)
 trouble-files | search is too long (256 characters at most)
-later:burrow-settings | self-signed certificate: …
+burrow | self-signed certificate: …
 trouble-server | set BURROW_CONNECT_URL to the public address, like https://connect.example.com
 trouble-server | set BURROW_CONNECT_… or BURROW_CONNECT_…_FILE, not both
-later:burrow-settings | set both BURROW_TLS_CERT and BURROW_TLS_KEY, or neither
-trouble-server | set up at least one way to sign in: Google or Apple
-later:burrow-users | setup key required
-later:burrow-users | setup key required: it is printed in the container log
+burrow | set both BURROW_TLS_CERT and BURROW_TLS_KEY, or neither
+trouble-server#the-server-doesnt-start | set up at least one way to sign in: Google or Apple, or leave BURROW_CONNECT_PASSWORDS empty for usernames and passwords
+trouble-server#the-server-doesnt-start | set up at least one way to sign in: a username and password, Google or Apple
+burrow | setup key required
+burrow | setup key required: it is printed in the container log
 never: only a broken or foreign program gets to see it | sha256 must be 64 hex digits
 trouble-server | share links need this server's own TLS port: set BURROW_CONNECT_ADDR, or leave BURROW_CONNECT_LINKS_DOMAIN empty. An HTTP proxy can't pass them on
-later:burrow-links | share not found
-later:burrow-links | shared folder not found
+burrow-links | share not found
+burrow-links | shared folder not found
+burrow-devices | sign in again to do this
 trouble-signin | sign in first
 recovery-code | sign in first, then use the recovery code
-later:burrow-users | sign in required
+burrow-web | sign in required
 trouble-server | sign-in with … has no secret
 trouble-server | sign-in with … isn't fully set up
 never: programs tell each other this, people see something else | signature algorithm … isn't accepted
-later:burrow-nas | signed in, but couldn't list the shares: …
+burrow-nas | signed in, but couldn't list the shares: …
 trouble-signin | signing in was canceled
 trouble-server | something else answers at …, not a … server. Check the address
 trouble-drive | something of the drive couldn't be removed
 trouble-files | something with that name is already there
-later:burrow-users | start setup first
+burrow-users | start setup first
 own-connect-settings | stop the server first
-later:burrow-nas | that Burrow didn't accept the token; make a new one there
-later:burrow-nas | that Burrow's certificate doesn't match the fingerprint
+burrow-nas | that Burrow didn't accept the token; make a new one there
+burrow-nas | that Burrow's certificate doesn't match the fingerprint
 trouble-drive | that change is gone
-later:burrow-users | that code didn't match; check the time on your phone and try the next code
-later:burrow-users | that code is wrong or was already used
+burrow-users | that code didn't match; check the time on your phone and try the next code
+burrow-users | that code is wrong or was already used
 join-code | that code isn't complete or has a typo
 join-code | that code was already used, has expired, or belongs to another account
 trouble-reach | that device answered with error …
@@ -724,8 +763,9 @@ trouble-reach | that device is asleep, off or not connected
 trouble-reach | that device isn't on this account
 trouble-files | that file can't be opened
 trouble-files | that file can't be opened any more
+burrow-links | that file is over the … limit
 trouble-server | that file isn't a backup of this server, or it is damaged. Nothing was changed
-later:burrow-web | that file or folder isn't there any more, or you can't open it
+burrow-web | that file or folder isn't there any more, or you can't open it
 share-folder | that folder holds the {app} drive, so it can't be shared; choose a folder inside it, such as Documents
 share-folder | that folder holds {app}'s own keys, so it can't be shared; choose a folder inside it, such as Documents
 share-folder | that folder is already shared as part of …
@@ -736,28 +776,29 @@ trouble-signin | that isn't a valid device key
 trouble-files | that isn't a valid name
 trouble-server | that isn't the .p8 key file Apple gives out
 recovery-code | that isn't this account's current recovery code
-later:burrow-links | that link name is taken
-later:burrow-users | that list would lock out the network you're on now; include …
-later:burrow-links | that name can't be used for a shared folder
-later:burrow-nas | that port isn't valid
+burrow-links | that link name is taken
+burrow-users | that list would lock out the network you're on now; include …
+share-folder | that name can't be used for a shared folder
+burrow-nas | that port isn't valid
 trouble-signin | that request can't be used; start again on the new device
 approve-device | that request is gone; start again on the new device
-later:burrow-users | that username is taken
+burrow-users | that username is taken
 never: programs tell each other this, people see something else | the ID token answers a different sign-in
 never: programs tell each other this, people see something else | the ID token has no subject
-later:burrow-nas | the NAS turned down that user name and password
-later:burrow-settings | the bridge didn't answer
-later:burrow-settings | the bridge is starting; try again in a minute
-later:burrow-settings | the bridge made no invite
-later:burrow-settings | the bridge stopped
+burrow-nas | the NAS turned down that user name and password
+burrow-connect | the account of …: …
+burrow-settings | the bridge didn't answer
+burrow-settings | the bridge is starting; try again in a minute
+burrow-settings | the bridge made no invite
+burrow-settings | the bridge stopped
 trouble-server | the certificate didn't load: …
-later:burrow-nas | the certificate fingerprint should be 64 hex digits
+burrow-nas | the certificate fingerprint should be 64 hex digits
 trouble-server | the certificate of … isn't trusted on this computer. Give the server a trusted one, for example from Let's Encrypt
-later:burrow-nas | the connected NAS isn't answering
-later:burrow-nas | the connected NAS it was on is gone
+burrow-nas | the connected NAS isn't answering
+burrow-nas | the connected NAS it was on is gone
 open-files | the connection broke off before the whole file arrived
-later:burrow-nas | the connection can't be upgraded
-later:burrow-web | the connection to … keeps breaking off
+burrow-connect | the connection can't be upgraded
+burrow-web | the connection to … keeps breaking off
 trouble-server | the developer sign-in has no password, so it only runs with a public address on 127.0.0.1
 trouble-server | the developer sign-in has no password, so the server must listen on 127.0.0.1
 trouble-reach | the device answered with error …
@@ -788,17 +829,19 @@ trouble-drive | the folder has files that aren't on this computer yet
 trouble-drive | the folder isn't empty
 trouble-drive | the folder isn't on this computer yet
 recently-deleted | the folder it was in is gone or out of reach; restore or recreate that first
+burrow-connect | the folder with this NAS's keys was lost
 trouble-server | the folder … doesn't exist
 trouble-drive | the home folder can't be found: …
 lost-devices | the list of devices just changed; look at it again
+burrow-devices | the name comes from BURROW_NAME in the container's settings; change it there
 approve-device | the new device didn't answer; check that {app} is open there
 trouble-signin | the new device's answer doesn't match its request, so it wasn't approved
-later:burrow-nas | the other Burrow didn't answer a range request
-later:burrow-web | the other device no longer has the part that was sent
-later:burrow-web | the connection keeps breaking off
-later:burrow-web | the connection to the other Burrow broke
-later:burrow-web | the file arrived damaged; it is sent again
-later:burrow-web | the other device gave an answer that makes no sense
+burrow-nas | the other Burrow didn't answer a range request
+burrow-web | the other device no longer has the part that was sent
+burrow-web | the connection keeps breaking off
+burrow-web | the connection to the other Burrow broke
+burrow-web | the file arrived damaged; it is sent again
+burrow-web | the other device gave an answer that makes no sense
 never: only a broken or foreign program gets to see it | outside of the file
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
@@ -818,6 +861,7 @@ never: programs tell each other this, people see something else | the token is s
 never: programs tell each other this, people see something else | the token is unreadable
 never: programs tell each other this, people see something else | the token's signature is wrong
 trouble-signin | the two devices' clocks are more than five minutes apart; set the time on both
+burrow-links | the unfinished file is gone; start again
 trouble-files | the upload's partial file is gone; start again
 trouble-reach | the {app} window didn't answer
 drive | there are already files in …. Move or rename that folder, then turn the drive on again
@@ -828,8 +872,12 @@ ai-tools | there is no tool called …
 trouble-signin | there is nothing to answer right now
 trouble-signin | there is nothing to check right now
 trouble-files | there isn't enough free space on this computer
+burrow-connect | this Burrow is on an account at … already. Remove it there on another device first
+burrow-connect | this Burrow is told to join another server's account. Remove BURROW_JOIN to use its own
+never: only the program itself can cause it | this Connect server doesn't run inside another program
 trouble-drive | this Mac can't mount network folders, which the drive needs
-later:burrow-users | this account is turned off
+burrow-connect | this NAS is still setting up your account; try again in a minute
+burrow-users | this account is turned off
 trouble-drive | this can only be copied, not moved
 trouble-server | this copy of the app has no server of its own
 trouble-server | this copy of the app has no server yet. Choose Use my own server, or set BURROW_CONNECT_URL for a container
@@ -849,44 +897,46 @@ trouble-drive | this folder is read-only
 trouble-drive | this is a file, not a folder
 trouble-drive | this is a folder, not a file
 ai-tools | this key can't read a device called …; list_devices shows the ones it can
-later:burrow-links | this link has expired or was turned off
-later:burrow-links | this link's owner is no longer active
+burrow-links | this link has expired or was turned off
+burrow-links | this link's owner is no longer active
 trouble-drive | this name can't be used
 phone-pair | this pairing code is wrong, expired or already used
+own-logins#if-something-goes-wrong | this server doesn't take passwords. BURROW_CONNECT_PASSWORDS=1 turns them on
 drive | this system has no FUSE, which the drive needs
 ai-tools | this token doesn't offer … (Settings > MCP and API tokens)
 ai-tools | this token is for MCP only (Settings > MCP and API tokens)
 trouble-drive | this user isn't allowed to use FUSE, which the drive needs
+burrow-users | this username is turned off
 approve-device | those digits don't match either, so the request was turned down; start again on the new device
 approve-device | those digits don't match the ones on the new device
-later:burrow-nas | those two folders are on different mounts; move it from the NAS instead
-later:burrow-settings | tls certificate: …
+burrow-nas | those two folders are on different mounts; move it from the NAS instead
+burrow | tls certificate: …
 trouble-files | too many at once (1000 at most)
-later:burrow-users | too many attempts for this account; wait an hour
-later:burrow-users | too many attempts; wait 15 minutes
-later:burrow-users | too many attempts; wait a few minutes
-later:burrow-users | too many codes tried; wait 15 minutes
-later:burrow-web | too many copies are under way; let some finish first
+burrow-users | too many attempts; wait 15 minutes
+burrow-users | too many attempts; wait a few minutes
+burrow-users | too many codes tried; wait 15 minutes
+burrow-web | too many copies are under way; let some finish first
 trouble-files | too many files with that name
-later:burrow-users | too many folder grants (200 max)
+burrow-users | too many folder grants (200 max)
 phone-pair | too many pairing codes open; close one or wait ten minutes
+burrow-links | too many unfinished uploads on this link; try again later
 trouble-files | too many unfinished uploads; finish or cancel some first
-later:burrow-users | two-factor sign-in is already on
+burrow-users | two-factor sign-in is already on
 trouble-server | type only the server's name, like connect.example.com
 trouble-server | unknown option …
 never: only a broken or foreign program gets to see it | unknown tool …
-later:burrow-links | upload folder unavailable
+burrow-links | upload folder unavailable
 trouble-files | upload interrupted
 trouble-files | upload state is damaged; start again
 trouble-files | use zip for folders
-later:burrow-users | user not found
-later:burrow-users | username: 1-64 characters, no spaces, slashes, colons or @
+burrow-users | user not found
+burrow-users | username: 1-64 characters, no spaces, slashes, colons or @
 trouble-reach | what answered isn't that device, so nothing was sent
 trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments
-later:burrow-users | wrong username or password
+burrow-users | wrong username or password
 trouble-files | you can't change this folder
-later:burrow-users | you can't delete yourself
+burrow-users | you can't delete yourself
 plan | your plan has ended: devices still reach each other on the same network
 open-files | {app} can't open your Downloads folder
 open-files | {app} can't write to your Downloads folder
@@ -899,14 +949,15 @@ trouble-server | … already exists
 trouble-server | … also needs …
 trouble-server | … answered … … to the code
 ai-tools | … isn't a folder you can see
-later:burrow-web | … isn't on your account any more
-later:burrow-web | … was away for too long
+burrow-web | … isn't on your account any more
+never: only the program itself can cause it | … isn't the server in this process
+burrow-web | … was away for too long
 trouble-signin | …: this device's clock is off
 trouble-drive | …: … … still in …
 
 == env: environment variables
-later:burrow-settings | BURROW_ACME_URL
-later:burrow-settings | BURROW_ADDR
+burrow-settings | BURROW_ACME_URL
+burrow-settings | BURROW_ADDR
 own-connect-settings | BURROW_CONNECT_ACME_DIRECTORY
 own-connect-settings | BURROW_CONNECT_ACME_EMAIL
 own-connect-settings | BURROW_CONNECT_ADDR
@@ -927,6 +978,7 @@ own-connect-settings | BURROW_CONNECT_LEGAL_DATE
 own-connect-settings | BURROW_CONNECT_LINKS_DOMAIN
 own-connect-settings | BURROW_CONNECT_NAME
 own-connect-settings | BURROW_CONNECT_OPERATOR
+own-connect-settings#signing-in | BURROW_CONNECT_PASSWORDS
 own-connect-settings | BURROW_CONNECT_PRICE_MONTHLY_TEXT
 own-connect-settings | BURROW_CONNECT_PRICE_YEARLY_TEXT
 own-connect-settings | BURROW_CONNECT_RELAYS
@@ -942,24 +994,25 @@ own-connect-settings | BURROW_CONNECT_TLS_CERT
 own-connect-settings | BURROW_CONNECT_TLS_KEY
 own-connect-settings | BURROW_CONNECT_TRUSTED_PROXIES
 own-connect-settings | BURROW_CONNECT_URL
-later:burrow-settings | BURROW_DATA
-later:burrow-settings | BURROW_DRIVE_TRACE
-later:burrow-settings | BURROW_DROP
-later:burrow-settings | BURROW_JOIN
-later:burrow-settings | BURROW_LAN_URL
-later:burrow-settings | BURROW_NAME
-later:burrow-settings | BURROW_PUBLIC_ADDR
-later:burrow-settings | BURROW_SCAN_HOURS
-later:burrow-settings | BURROW_STATE
-later:burrow-settings | BURROW_TETHER_BIN
-later:burrow-settings | BURROW_TETHER_LOCAL
-later:burrow-settings | BURROW_TETHER_LOG
-later:burrow-settings | BURROW_TETHER_PORT
-later:burrow-settings | BURROW_TLS_CERT
-later:burrow-settings | BURROW_TLS_KEY
-later:burrow-settings | BURROW_TLS_PQ_ONLY
-later:burrow-settings | BURROW_TRUSTED_PROXIES
-later:burrow-settings | BURROW_WATCH
+burrow-settings | BURROW_DATA
+burrow-settings | BURROW_DRIVE_TRACE
+burrow-settings | BURROW_DROP
+burrow-settings | BURROW_JOIN
+burrow-settings | BURROW_LAN_URL
+burrow-settings | BURROW_NAME
+burrow-settings | BURROW_PUBLIC_ADDR
+burrow-settings | BURROW_SCAN_HOURS
+burrow-connect | BURROW_SERVE_CONNECT
+burrow-settings | BURROW_STATE
+burrow-settings | BURROW_TETHER_BIN
+burrow-settings | BURROW_TETHER_LOCAL
+burrow-settings | BURROW_TETHER_LOG
+burrow-settings | BURROW_TETHER_PORT
+burrow-settings | BURROW_TLS_CERT
+burrow-settings | BURROW_TLS_KEY
+burrow-settings | BURROW_TLS_PQ_ONLY
+burrow-settings | BURROW_TRUSTED_PROXIES
+burrow-settings | BURROW_WATCH
 
 == page: pages of the Connect server
 own-connect | /
@@ -970,7 +1023,10 @@ start-computer | /consent/cancel
 trouble-signin | /device
 make-link | /l
 ai-agents | /llms.txt
+password#if-you-forgot-it | /reset
+own-logins#the-first-login | /setup
 start-computer | /signin
+password#sign-in-on-a-device | /signin/password
 start-computer | /signin/{provider}
 start-computer | /signin/{provider}/callback
 own-connect | /{$}
@@ -990,14 +1046,14 @@ never: programs talk to it, not people | DELETE /api/device/me
 never: programs talk to it, not people | DELETE /api/devices/pair/{id}
 never: programs talk to it, not people | DELETE /api/devices/{id}
 api | DELETE /api/favorites
-later:burrow-nas | DELETE /api/remotes/{id}
+burrow-nas | DELETE /api/remotes/{id}
 api | DELETE /api/shares/{id}
 api | DELETE /api/shares/{id}/items
-later:burrow-links | DELETE /api/shares/{id}/uploads
+burrow-links | DELETE /api/shares/{id}/uploads
 api | DELETE /api/tokens/{id}
 api | DELETE /api/trash/{id}
 api | DELETE /api/uploads/{id}
-later:burrow-users | DELETE /api/users/{id}
+burrow-users | DELETE /api/users/{id}
 api | GET /api/app/autostart
 api | GET /api/app/browse
 api | GET /api/app/drive/outbox
@@ -1009,51 +1065,52 @@ never: programs talk to it, not people | GET /api/device/me
 never: programs talk to it, not people | GET /api/device/roster
 never: programs talk to it, not people | GET /api/devices
 never: programs talk to it, not people | GET /api/devices/pair/{id}
-later:burrow-web | GET /api/events
+burrow-web | GET /api/events
 api | GET /api/favorites
 api | GET /api/info
 api | GET /api/jobs
 api | GET /api/jobs/{id}
 api | GET /api/ls
 api | GET /api/raw
-later:burrow-nas | GET /api/remotes
-later:burrow-settings | GET /api/roots/available
+burrow-nas | GET /api/remotes
+burrow-settings | GET /api/roots/available
 api | GET /api/search
 api | GET /api/send/{action}
-later:burrow-settings | GET /api/settings
+burrow-settings | GET /api/settings
 api | GET /api/shares
 api | GET /api/shares/{id}/events
 api | GET /api/shares/{id}/items
 api | GET /api/shares/{id}/qr.png
 api | GET /api/shares/{id}/send/{action}
 api | GET /api/shares/{id}/sends
-later:burrow-web | GET /api/state
-later:burrow-web | GET /api/stats
-later:burrow-settings | GET /api/status
+burrow-links | GET /api/shares/{id}/upload-state
+burrow-web | GET /api/state
+burrow-web | GET /api/stats
+burrow-settings | GET /api/status
 api | GET /api/sync/changed
 api | GET /api/sync/hash
 api | GET /api/sync/list
-later:burrow-settings | GET /api/tether
+burrow-settings | GET /api/tether
 api | GET /api/thumb
 api | GET /api/tokens
 api | GET /api/tokens/tools
 api | GET /api/tokens/{id}/activity
 api | GET /api/trash
 api | GET /api/uploads/{id}
-later:burrow-users | GET /api/users
+burrow-users | GET /api/users
 api | GET /api/zip
 never: programs talk to it, not people | GET /healthz
 never: programs talk to it, not people | GET /open
 api | PATCH /api/app/device
 never: programs talk to it, not people | PATCH /api/device/me
 never: programs talk to it, not people | PATCH /api/devices/{id}
-later:burrow-nas | PATCH /api/remotes/{id}
+burrow-nas | PATCH /api/remotes/{id}
 api | PATCH /api/shares/{id}
 api | PATCH /api/tokens/{id}
-later:burrow-users | PATCH /api/users/{id}
-later:burrow-users | POST /api/2fa/disable
-later:burrow-users | POST /api/2fa/enable
-later:burrow-users | POST /api/2fa/start
+burrow-users | PATCH /api/users/{id}
+burrow-users | POST /api/2fa/disable
+burrow-users | POST /api/2fa/enable
+burrow-users | POST /api/2fa/start
 api | POST /api/app/approval
 api | POST /api/app/autostart
 api | POST /api/app/check
@@ -1086,26 +1143,27 @@ api | POST /api/favorites
 api | POST /api/fs/delete
 api | POST /api/fs/mkdir
 api | POST /api/fs/move
-later:burrow-users | POST /api/login
-later:burrow-users | POST /api/logout
-later:burrow-users | POST /api/password
-later:burrow-nas | POST /api/remotes
-later:burrow-nas | POST /api/remotes/shares
-later:burrow-settings | POST /api/rescan
+burrow-users | POST /api/login
+burrow-users | POST /api/logout
+burrow-users | POST /api/password
+burrow-nas | POST /api/remotes
+burrow-nas | POST /api/remotes/shares
+burrow-settings | POST /api/rescan
 api | POST /api/send/{action}
-later:burrow-settings | POST /api/setup
+burrow-settings | POST /api/setup
 api | POST /api/shares
 api | POST /api/shares/{id}/items
 api | POST /api/shares/{id}/send/{action}
-later:burrow-links | POST /api/shares/{id}/upload
+burrow-links | POST /api/shares/{id}/upload
+burrow-links | POST /api/shares/{id}/upload-start
 api | POST /api/tokens
 api | POST /api/trash/{id}/restore
 api | POST /api/uploads
 api | POST /api/uploads/{id}/finish
-later:burrow-users | POST /api/users
+burrow-users | POST /api/users
 never: programs talk to it, not people | POST /ticket
 api | PUT /api/app/server
 api | PUT /api/send/{action}
-later:burrow-settings | PUT /api/settings
+burrow-settings | PUT /api/settings
 api | PUT /api/shares/{id}/send/{action}
 api | PUT /api/uploads/{id}

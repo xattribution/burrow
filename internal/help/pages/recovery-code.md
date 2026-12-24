@@ -27,7 +27,7 @@ On a phone, open **Devices**, tap **Recovery code**, then **Show a new code**, t
 
 ## Where to keep it
 
-Not only on the device it's for. A password manager, a drawer, or a safe is fine. The code alone isn't enough: whoever uses it also has to sign in with your Google or Apple account. Still, treat it like a spare key.
+Not only on the device it's for. A password manager, a drawer, or a safe is fine. The code alone isn't enough: whoever uses it also has to sign in as you, with Google, with Apple, or with your username and password. Still, treat it like a spare key.
 
 ## When you need a new one
 
@@ -56,5 +56,5 @@ The code is a key that your account's signed device list knows. The server never
 | A recovery code starts with BR-. | You typed something else. A code that starts with BJ- is a [join code](join-code) |
 | that code isn't complete or has a typo | Compare it group by group. Letters and digits that look alike don't matter |
 | that isn't this account's current recovery code | A newer code replaced it, or it belongs to another account. Look for the newest one |
-| sign in first, then use the recovery code | Sign in with Google or Apple before you type the code |
+| sign in first, then use the recovery code | Sign in before you type the code, the same way as always |
 | The code is lost, but you have a device | Make a new one now. The lost one stops working |

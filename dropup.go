@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -235,6 +236,9 @@ func (a *App) finishDropUp(r *http.Request, s Share, dir string, up *dropUp) err
 	up.Saved = filepath.Base(dst.Name())
 	// the row stays a while, so a page that missed this answer learns the file is there
 	_, _ = a.st.exec(`UPDATE drop_uploads SET off=size, saved=?, updated=? WHERE id=?`, up.Saved, now(), up.ID)
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return nil // the owner's own: the log is about visitors
+	}
 	a.logShare(r, s.ID, "upload", fmt.Sprintf("%s (%s)", up.Saved, humanSize(up.Size)))
 	return nil
 }

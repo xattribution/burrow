@@ -37,7 +37,7 @@ On a phone, tap the device, then **Remove from the account**, then **Remove**. I
 - [Join codes](join-code) made on it stop working, and so does your [recovery code](recovery-code) if that device made it.
 - **Its files stay on it.** So does everything it has already copied. {app} can't erase another device.
 
-If it was stolen, also change the password of your Google or Apple account, and use the maker's own way to lock or erase it.
+If it was stolen, also change the password of your Google or Apple account, or [the one for your server](password#change-your-password), and use the maker's own way to lock or erase it.
 
 ## What the removed device shows
 

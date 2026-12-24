@@ -155,6 +155,8 @@ type facts struct {
 
 const entrySkew = 5 * time.Minute
 
+var errClock = fail(400, "clock", "This device's clock is wrong. Set the time and try again.")
+
 var errBehind = fail(409, "behind", "Another device changed the device list first.")
 
 func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
@@ -198,7 +200,7 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 	// The time decides whether a join code still works, so the server doesn't let
 	// anyone write a convenient one.
 	if d := s.unix() - f.TS; d > int64(entrySkew/time.Second) || -d > int64(entrySkew/time.Second) {
-		return fail(400, "clock", "This device's clock is wrong. Set the time and try again.")
+		return errClock
 	}
 
 	mu := s.lock(in.Account)

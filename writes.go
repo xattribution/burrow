@@ -1084,6 +1084,10 @@ func (x hashedFile) Write(b []byte) (int, error) {
 	return n, err
 }
 
+func finishKey(r *http.Request) string {
+	return fmt.Sprint("finish ", userOf(r).ID, " ", r.PathValue("id"))
+}
+
 // apiUploadFinish checks the file is complete and intact, then puts it in place.
 func (a *App) apiUploadFinish(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)

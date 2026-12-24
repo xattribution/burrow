@@ -1,0 +1,48 @@
+{
+  "from": "login",
+  "who": "mara",
+  "open": "/signin/password?device=00112233445566778899aabbccddeeff&kind=windows&challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&state=12345678&redirect=http://127.0.0.1:9/x",
+  "size": [
+    760,
+    700
+  ],
+  "do": [
+    {
+      "fill": [
+        "#username",
+        "mara"
+      ]
+    },
+    {
+      "fill": [
+        "#password",
+        "only-for-pictures"
+      ]
+    }
+  ],
+  "crop": [
+    "h1",
+    "form"
+  ],
+  "pad": [
+    24,
+    110,
+    40,
+    110
+  ],
+  "marks": [
+    {
+      "target": "role=button[name=\"Sign in\"]",
+      "n": 2
+    }
+  ],
+  "narrow": {
+    "pad": [
+      24,
+      8,
+      24,
+      8
+    ]
+  },
+  "css": ".fine { visibility: hidden }"
+}

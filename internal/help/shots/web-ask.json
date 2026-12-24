@@ -1,0 +1,23 @@
+{
+ "from": "nas",
+ "asking": true,
+ "size": [
+  1120,
+  420
+ ],
+ "do": [
+  {
+   "wait": "role=button[name=\"Review\"]"
+  }
+ ],
+ "crop": [
+  ".main"
+ ],
+ "pad": 0,
+ "marks": [
+  {
+   "target": "role=button[name=\"Review\"]",
+   "n": 1
+  }
+ ]
+}

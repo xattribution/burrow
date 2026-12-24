@@ -1,0 +1,41 @@
+{
+ "from": "nas",
+ "asking": true,
+ "answer": {
+  "/api/app/joins/*/open": {},
+  "/api/app/joins/*/approve": {}
+ },
+ "size": [
+  900,
+  620
+ ],
+ "do": [
+  {
+   "click": "role=button[name=\"Review\"]"
+  },
+  {
+   "fill": [
+    "input[name=digits]",
+    "482913"
+   ]
+  }
+ ],
+ "crop": "dialog",
+ "pad": [
+  24,
+  64,
+  24,
+  64
+ ],
+ "marks": [
+  {
+   "target": "input[name=digits]",
+   "n": 2
+  },
+  {
+   "target": "role=button[name=\"Approve\"]",
+   "n": 3
+  }
+ ],
+ "narrow": false
+}

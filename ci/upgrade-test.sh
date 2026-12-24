@@ -2,7 +2,7 @@
 # Upgrading and going back: builds a released version and this one, and runs both on one
 # state folder (upgrade_test.go). OLDER is the commit of the release; it must be fetched.
 set -e
-OLDER=${OLDER:-72d544c}
+OLDER=${OLDER:-9422590}
 cd "$(dirname "$0")/.."
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT

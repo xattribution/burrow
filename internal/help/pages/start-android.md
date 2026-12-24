@@ -3,7 +3,7 @@ title: Get started on an Android phone
 about: Install {app} on your phone, sign in, let it in from another device, and open your computers' folders.
 for: android
 words: install on phone, mobile app, android app, phone setup, apk, sign in on phone, first time phone
-related: approve-device, phone-files, phone-share, phone-sync
+related: approve-device, password, phone-files, phone-share, phone-sync
 ---
 
 If you have a computer, [set that up first](start-computer). The phone opens the folders your computers and NAS share, so it needs one of them.
@@ -11,7 +11,7 @@ If you have a computer, [set that up first](start-computer). The phone opens the
 ## Set it up
 
 1. Install {app} from the website of the server you use and open it.
-2. Tap **Continue with Google** or **Continue with Apple**, the same one as on your computer.
+2. Tap **Continue with Google** or **Continue with Apple**, the same one as on your computer. With your own server, tap **Use my own server** first and type its address. Then the button may be **Sign in with a password**.
 
    ![The first screen on the phone, with the buttons for Google and Apple, and Scan a code](phone-welcome)
 
@@ -54,7 +54,7 @@ If only a NAS is left, the phone offers **Use my recovery code** and **I don't h
 
 | What you see | What to do |
 |---|---|
-| This server has no way to sign in yet. Set one up on the server first. | Whoever runs that server has to add Google or Apple |
+| This server has no way to sign in yet. Set one up on the server first. | Whoever runs that server has to turn on [usernames and passwords](own-logins), or add Google or Apple |
 | **This phone wasn't let in** | The sentence under it says why. Tap **Try again** and type the new digits |
 | Before you try again, look at Devices on your other device. If this phone is listed there, remove it. | Do that first, then sign in again |
 | Scanning needs the camera. You can type the code instead. | Allow the camera in Android's settings, or type the code |

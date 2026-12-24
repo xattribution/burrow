@@ -21,7 +21,9 @@ import (
 	"sync"
 	"time"
 
+	"burrow/internal/account"
 	"burrow/internal/product"
+	"burrow/internal/ws"
 
 	"github.com/hashicorp/yamux"
 	"golang.org/x/crypto/acme"
@@ -60,8 +62,10 @@ func (c *acct) tunnelLoop(ctx context.Context) {
 	}
 }
 
-// dialUpgrade makes the signed request that turns into a raw connection.
-func (c *acct) dialUpgrade(ctx context.Context) (net.Conn, error) {
+// openMux opens the tunnel: over a WebSocket, which also passes proxies like Cloudflare's,
+// or the first apps' way, which servers from before the WebSocket know. What worked last
+// for this server goes first.
+func (c *acct) openMux(ctx context.Context) (*yamux.Session, error) {
 	_, me, ok := c.ready()
 	if !ok {
 		return nil, errPeerGone
@@ -70,16 +74,87 @@ func (c *acct) dialUpgrade(ctx context.Context) (net.Conn, error) {
 	if srv == "" {
 		return nil, errPeerGone
 	}
+	if c.srvURL != "" { // in this process, so there is no proxy to please
+		return c.dialMux(ctx, me, srv, false)
+	}
+	c.mu.Lock()
+	web := c.plainTo != srv
+	c.mu.Unlock()
+	mux, err := c.dialMux(ctx, me, srv, web)
+	if err == nil || ctx.Err() != nil || !otherWayMayWork(err) {
+		return mux, err
+	}
+	mux, err2 := c.dialMux(ctx, me, srv, !web)
+	if err2 != nil {
+		if !otherWayMayWork(err2) { // the server's own word, like that the plan has ended
+			err = err2
+		}
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.plainTo = ""; web {
+		c.plainTo = srv
+	}
+	c.mu.Unlock()
+	return mux, nil
+}
+
+// otherWayMayWork is false when nobody was reached, or the Connect server itself refused.
+func otherWayMayWork(err error) bool {
+	var ce *connectErr
+	if errors.As(err, &ce) {
+		return ce.Code == "" || ce.Status == http.StatusUpgradeRequired
+	}
+	var op *net.OpError
+	return !errors.As(err, &op) || op.Op != "dial"
+}
+
+// dialMux opens the tunnel one way and makes sure that bytes really pass.
+func (c *acct) dialMux(ctx context.Context, me *account.Identity, srv string, web bool) (*yamux.Session, error) {
+	conn, err := c.dialUpgrade(ctx, me, srv, web)
+	if err != nil {
+		return nil, err
+	}
+	mux, err := yamux.Server(conn, tunnelConfig())
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	pong := make(chan error, 1)
+	go func() { _, err := mux.Ping(); pong <- err }()
+	t := time.NewTimer(10 * time.Second)
+	defer t.Stop()
+	select {
+	case err = <-pong:
+	case <-t.C:
+		err = errors.New("nothing comes through the tunnel")
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err != nil {
+		mux.Close()
+		return nil, err
+	}
+	return mux, nil
+}
+
+// dialUpgrade makes the signed request that turns into a raw connection.
+func (c *acct) dialUpgrade(ctx context.Context, me *account.Identity, srv string, web bool) (net.Conn, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", srv+"/v1/tunnel", nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "burrow-tunnel/1")
+	key, patience := "", 20*time.Second
+	if web {
+		key, patience = ws.Offer(req), 10*time.Second // there is another way to try
+	} else {
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "burrow-tunnel/1")
+	}
 	me.SignRequest(req, nil, false)
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
-		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second}}
+		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: patience, IdleConnTimeout: time.Second}} // after a refusal nobody uses it again
 	if c.tr != nil {
 		hc.Transport = c.tr
 	}
@@ -99,7 +174,14 @@ func (c *acct) dialUpgrade(ctx context.Context) (net.Conn, error) {
 		resp.Body.Close()
 		return nil, errors.New("the connection can't be upgraded")
 	}
-	return &rwConn{ReadWriteCloser: rw}, nil
+	if !web {
+		return &rwConn{ReadWriteCloser: rw}, nil
+	}
+	if !ws.Answered(resp.Header, key) {
+		rw.Close()
+		return nil, errors.New("a proxy in between doesn't pass the WebSocket on")
+	}
+	return ws.New(&rwConn{ReadWriteCloser: rw}, true), nil
 }
 
 // rwConn is a net.Conn over an upgraded HTTP connection. yamux sets no deadlines on it
@@ -124,12 +206,7 @@ func tunnelConfig() *yamux.Config {
 func (c *acct) tunnel(ctx context.Context) error {
 	dctx, cancel := context.WithCancel(ctx) // canceling the request closes the connection
 	defer cancel()
-	conn, err := c.dialUpgrade(dctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	mux, err := yamux.Server(conn, tunnelConfig())
+	mux, err := c.openMux(dctx)
 	if err != nil {
 		return err
 	}

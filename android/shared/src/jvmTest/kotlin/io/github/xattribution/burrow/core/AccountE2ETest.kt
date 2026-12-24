@@ -1,6 +1,7 @@
 package io.github.xattribution.burrow.core
 
 import io.github.xattribution.burrow.testing.ConnectWorld
+import io.github.xattribution.burrow.testing.NasWorld
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -1288,5 +1289,70 @@ class AccountE2ETest {
             web.stop(0)
         }
         Phone(store, server = nowhere).use { assertEquals(listOf("google"), it.client.state.value.providers) }
+    }
+
+    /** The Connect server is the person's own NAS: any browser approves, and the NAS stays on the account. */
+    @Test
+    fun aNasThatRunsTheAccount() = NasWorld().use { w ->
+        File(w.files, "beach.txt").writeText("sand and sea")
+        fun phone(name: String) = Phone(name = name, server = w.url, http = OkHttpConnect(NasWorld.trusting()))
+        fun signIn(p: Phone, who: String, password: String = NasWorld.PASSWORD) = runBlocking { assertTrue(p.client.finishSignin(w.signIn(p.client.startSignin(null), who, password))) }
+        fun approve(p: Phone, by: OkHttpClient) {
+            ConnectWorld.waitFor("the request in the web UI", File("")) { w.joins(by).isNotEmpty() }
+            val id = w.joins(by)[0]
+            w.web("POST", "/api/app/joins/$id/open", by = by)
+            val d = p.until("digits") { it.digits != null }.digits
+            w.web("POST", "/api/app/joins/$id/approve", """{"code":"$d"}""", by)
+            p.until("asked") { it.confirm }
+            runBlocking { p.client.confirmApproval() }
+        }
+        phone("Ann's phone").use { p ->
+            assertEquals(listOf("password"), runBlocking { p.client.ways() })
+            signIn(p, "ann")
+            val waiting = p.until("waiting") { it.phase == AccountPhase.APPROVE }
+            assertEquals(w.url + "/?view=devices", waiting.approveAt)
+            assertTrue("NAS" in runBlocking { assertFailsWith<ConnectException> { p.client.startOver() } }.message!!)
+            approve(p, w.person("ann"))
+            val s = p.ready()
+            assertTrue(s.onNas && s.approveAt.isEmpty())
+            val nas = p.until("the NAS on") { it.devices.any { d -> d.runsAccount && d.online } }.devices.single { it.runsAccount }
+            assertEquals("Your account runs on this NAS, so it can't be removed.", runBlocking { assertFailsWith<ConnectException> { p.client.removeDevice(nas.id) } }.message)
+            runBlocking { assertEquals("sand and sea", p.reach(nas.id, nearby = false, NasWorld.trusting()).use { it.raw("Photos/beach.txt") }.text()) }
+        }
+        // someone else on the NAS: turned off, on again, and a reset password
+        w.web("POST", "/api/users", """{"username":"ben","password":"${NasWorld.PASSWORD}"}""")
+        val ben = w.userId("ben")
+        phone("Ben's phone").use { p ->
+            signIn(p, "ben")
+            approve(p, w.person("ben"))
+            p.ready()
+            w.web("PATCH", "/api/users/$ben", """{"disabled":true}""")
+            p.until("told that it is off") { "username is turned off on the NAS" in it.alert.orEmpty() && it.phase == AccountPhase.READY }
+            w.web("PATCH", "/api/users/$ben", """{"disabled":false}""")
+            p.until("back") { p.client.nudge(); it.online && it.alert == null }
+            w.web("PATCH", "/api/users/$ben", """{"password":"another horse battery"}""")
+            assertTrue(p.until("off the account") { p.client.nudge(); it.phase == AccountPhase.REMOVED }.onNas)
+        }
+    }
+
+    /** A server says where to approve; a page anywhere else isn't shown. */
+    @Test
+    fun approvingOnlyOnTheServerItself() = phone { a ->
+        a.signIn("ivy@example.test")
+        a.ready()
+        val away = object : ConnectHttp by OkHttpConnect() {
+            var at = "https://evil.example/?view=devices"
+            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply = OkHttpConnect().send(method, url, headers, body).let {
+                if (!url.endsWith("/redeem")) it else ConnectReply(it.status, it.body.decodeToString().replaceFirst("{", "{\"approve_at\":\"$at\",").encodeToByteArray())
+            }
+        }
+        for ((at, shown) in listOf(away.at to "", world.url + ".evil.example/x" to "", world.url + "/?view=devices" to world.url + "/?view=devices")) {
+            away.at = at
+            Phone(http = away).use { p ->
+                p.signIn("ivy@example.test")
+                assertEquals(shown, p.until("waiting") { it.phase == AccountPhase.APPROVE }.approveAt)
+                runBlocking { p.client.cancelSignin() }
+            }
+        }
     }
 }

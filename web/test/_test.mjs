@@ -131,6 +131,10 @@ for (const scene of ['off', 'on']) {
     assert.equal(p.context().pages().length, 1);
     assert.match(p.url(), /path=DOCUMENTS&sel=/);
   });
+  await test(`${scene}: checkboxes keep their size beside long text on a phone`, { scene, size: [412, 900], url: '/?view=settings' }, async ({ p }) => {
+    await p.locator('.checks input').first().waitFor();
+    for (const e of await p.locator('.checks input').all()) { const r = await e.boundingBox(); assert.deepEqual([r.width, r.height], [17, 17]); }
+  });
   for (const scheme of ['light', 'dark']) await test(`${scene}: help in Settings stays on a phone’s screen, ${scheme}`, { scene, scheme, size: [412, 900], url: '/?view=settings' }, async ({ p }) => {
     await p.getByText('New token').first().waitFor();
     const n = await p.locator('.page .info').count();
@@ -670,6 +674,16 @@ await test('copy: what was left out is named, and a restart is told', { scene: '
   w.copies = []; poke();
   await p.locator('#tray .err', { hasText: 'The NAS was restarted' }).waitFor();
 });
+
+for (const [size, scheme] of [[[412, 860], 'dark'], [[412, 860], 'light'], [[1280, 850], 'light'], [[1280, 850], 'dark']]) {
+  const at = `${size[0]} ${scheme}`;
+  await test(`a proxy that isn't named: ${at}`, { scene: 'on', size, scheme, url: '/?view=settings', before: w => { w.settings.unnamed_proxies = { addresses: ['172.16.3.1'], line: 'BURROW_TRUSTED_PROXIES: 192.168.1.5,172.16.3.1' }; } }, async ({ p, text }) => {
+    await text('Name your proxy').waitFor();
+    assert.equal(await p.locator('pre.code').first().textContent(), 'BURROW_TRUSTED_PROXIES: 192.168.1.5,172.16.3.1');
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the screen');
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/proxy ${at}.png` });
+  });
+}
 
 // ---------- looks: nothing cut off, everything readable ----------
 const LOOK = [['first page', '/'], ['folder on a PC', '/?dev=pc&path=Documents'], ['file on a PC', '/?dev=pc&path=Documents&sel=' + enc('Documents/Budget.xlsx')], ['PC that is off', '/?dev=den'], ['search', '/?view=search&q=norway'], ['devices', '/?view=devices'], ['device', '/?view=devices&dev=pc'], ['add', '/?view=devices&tab=add'], ['sign-in', '/?next=%2Fdevice']];

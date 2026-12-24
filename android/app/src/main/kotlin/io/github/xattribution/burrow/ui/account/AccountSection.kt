@@ -124,6 +124,7 @@ fun SignOutDialog(s: AccountState, onClose: () -> Unit) {
                     noCode -> "None of your other devices can let a device in, and no recovery code works any more. To be able to come back, first answer the question about your devices, then make a new code."
                     s.lastManager -> "None of your other devices can let a device in, so your recovery code is the only way back. Make sure you have it."
                     s.devices.size == 1 -> "It is the only device on the account. The next time you sign in, a new device list starts."
+                    s.onNas -> "To come back, sign in and approve it on another device, or at ${serverName(s.server)} in a browser."
                     else -> "To come back, sign in and approve it on another device."
                 },
             )

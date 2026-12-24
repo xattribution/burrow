@@ -12,7 +12,7 @@ Open **Settings**, the last screen in the list.
 |---|---|
 | **Drive** | Turn [the drive](drive) on or off, open it, and see [changes that are still to send](drive-changes) |
 | **Folders on this device** | [Share a folder, or stop sharing it](share-folder) |
-| **Account** | Your email address and how you signed in, [the server](own-connect) if it's your own, [the plan and the data limit](plan), and [the recovery code](recovery-code) |
+| **Account** | Your email address or username and how you signed in, [the server](own-connect) if it's your own, [the plan and the data limit](plan), and [the recovery code](recovery-code) |
 | **This app** | The name of this device, the appearance, starting with the computer, help, and the version |
 | **Leave** | [Sign out](sign-out), or open the page to [delete the account](account-page#delete-your-account) |
 
@@ -27,6 +27,8 @@ Open **Settings**, the last screen in the list.
 - **Version** is what to name when you report a problem.
 
 ## The account line
+
+Under your email address or username it says **Signed in with Google**, **Signed in with Apple** or **Signed in with a password**. You [change the password](password#change-your-password) on the account page.
 
 If it says **Signed in** and no address, Apple or your own server didn't give one. That's fine.
 

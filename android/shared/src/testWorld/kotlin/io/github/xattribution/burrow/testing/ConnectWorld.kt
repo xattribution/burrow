@@ -254,7 +254,10 @@ class ConnectWorld(private val passwords: Boolean = false) : AutoCloseable {
             doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
         }
 
-        fun freePort() = ServerSocket(0).use { it.localPort }
+        private val given = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+        /** Never the same one twice: a port that was only looked at can come up again. */
+        fun freePort() = generateSequence { ServerSocket(0).use { it.localPort } }.first { given.add(it) }
 
         fun browser(): OkHttpClient {
             val jar = mutableListOf<Cookie>()

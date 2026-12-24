@@ -24,11 +24,11 @@ Not now. There's one for Android phones and tablets. On an iPhone or iPad (iOS) 
 
 ## Can my family use it?
 
-Yes, on one account: your wife, husband, children, or roommates. Everyone whose device is on it can open, change and delete files in every folder shared there, so share only what the whole household may see. To hide a folder from them, don't share it. An account can't have multiple users, each with their own rights. For a friend, or anyone else, [make a link](make-link).
+Yes, on one account: your wife, husband, children, or roommates. Everyone whose device is on it can open, change and delete files in every folder shared there, so share only what the whole household may see. To hide a folder from them, don't share it. An account can't have multiple users, each with their own rights. On your own server, everyone can have [a login of their own](own-logins#invite-someone), with devices nobody else sees. On [a NAS that is your server](burrow-connect), you also choose [which folders each person may open](burrow-users#folder-access). For a friend, or anyone else, [make a link](make-link).
 
 ## Can someone send me files, or upload to my folder?
 
-You can't receive files through a link: people who open one can only look and download. Ask them for a link of their own, or for a device that's on your account, use [Upload](upload). A self-hosted {server} server also has file drops, which are upload links.
+You can't receive files through a link: people who open one can only look and download. Ask them for a link of their own, or for a device that's on your account, use [Upload](upload). A self-hosted {server} server also has [file drops](burrow-links#let-someone-send-you-files), which are upload links.
 
 ## Does it keep folders on two computers in sync?
 
@@ -56,15 +56,17 @@ Yes. If two devices reach each other through one, {app} uses that way and shows 
 
 ## Is there two-factor sign-in (2FA)?
 
-Turn it on at Google or Apple: that's where you sign in. {app} adds its own step. A new device also needs [approval on a device you have](approve-device), so a stolen password alone doesn't open your files.
+Turn it on at Google or Apple: that's where you sign in. {app} adds its own step. A new device also needs [approval on a device you have](approve-device), so a stolen password alone doesn't open your files. A username and password on your own {connect} server have no second factor, only that approval. If [your server is a NAS](burrow-users#two-factor-sign-in), they do.
 
 ## Can I log in with a username or email address and a password?
 
-Not in {app}. You sign in with Google or Apple.
+Yes, on [your own Connect server](own-connect), or one that someone runs for you. The page [Sign in with a username and password](password) shows how. The server {app} comes with, if it has one, only takes Google or Apple.
 
 ## How do I change my email address?
 
 The address shown is the one your account at Google or Apple has. If you change it there, {app} takes the new one the next time you sign in. A hidden Apple address (Hide My Email) works too. Google and Apple make two separate accounts here, so to switch from one to the other, sign out on each device and start again.
+
+On a server with usernames and passwords you can [add a username](password#add-a-username-to-the-account-you-have) to the account you have. A username itself can't be changed.
 
 ## Can I control another computer with it?
 

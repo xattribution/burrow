@@ -215,6 +215,8 @@ func (l *remoteLib) close() {
 	}
 }
 
+var errStillSaving = errors.New("it isn't done yet") // see answerInTime
+
 var errRemoteDown = errors.New("the connected NAS isn't answering")
 
 // fileErr: the error is about the file (missing, exists, refused), not the connection.
@@ -705,8 +707,11 @@ func (b *burrowFS) do(ctx context.Context, method, u string, body io.Reader, n i
 		return resp, nil
 	}
 	defer resp.Body.Close()
-	var e struct{ Error string }
+	var e struct{ Error, Code string }
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+	if resp.StatusCode == http.StatusServiceUnavailable && e.Code == stillSaving {
+		return nil, errStillSaving
+	}
 	if e.Error == "" {
 		e.Error = resp.Status
 	}
@@ -740,6 +745,10 @@ func (b *burrowFS) json(method, u string, in, out any) error {
 		hdr["Content-Type"] = "application/json"
 	}
 	resp, err := b.call(method, u, body, hdr)
+	if errors.Is(err, errStillSaving) {
+		time.Sleep(time.Second)
+		return b.json(method, u, in, out)
+	}
 	if err != nil {
 		return err
 	}
@@ -978,6 +987,10 @@ func (w *burrowWire) put(ctx context.Context, uri string, body io.Reader, n int6
 
 // again waits after a broken line, or a proxy that says the other Burrow is away.
 func (w *burrowWire) again(ctx context.Context, err error, try int) error {
+	if errors.Is(err, errStillSaving) && sleep(ctx, time.Second) {
+		w.heard = time.Now()
+		return nil
+	}
 	var es *errStatus
 	if errors.As(err, &es) && es.Status != 502 && es.Status != 503 && es.Status != 504 || !errors.As(err, &es) && !errors.Is(err, errRemoteDown) {
 		return err

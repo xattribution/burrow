@@ -83,6 +83,9 @@ data class AccountDevice(
 
     val name: String get() = presence.name.ifBlank { "New " + kindName(kind) }
 
+    /** The NAS the account runs on. A NAS that only joined is never a manager. */
+    val runsAccount: Boolean get() = kind == "nas" && manager
+
     /** It shares folders. A phone never does. */
     val hasFiles: Boolean get() = !isThis && kind != "android" && kind != "ios" && presence.folders > 0
 }
@@ -154,6 +157,10 @@ data class AccountState(
      * on the list all the same, so the person looks there before the next one.
      */
     val brokeOff: Boolean = false,
+    /** The server is the person's own NAS and can let this device in: the page for it, in any browser. "" otherwise. */
+    val approveAt: String = "",
+    /** The account runs on a NAS, which is on it as a manager and can't be taken off. */
+    val onNas: Boolean = false,
     /** No device on the account can let others in, a NAS alone for example: only a code or starting over helps. */
     val nobody: Boolean = false,
     /** Let in from here just now, until [AccountClient.closeApproved]. */
@@ -266,7 +273,9 @@ private data class Inner(
             loading = loading, phase = phase, busy = busy, online = online, email = email, provider = provider, plan = plan, relay = relay, name = name, id = myId,
             manager = roster?.devices?.get(myId)?.manager == true, error = error, digits = digits,
             alert = alert ?: if (forks.isEmpty()) null else "One of your devices was given a different device list than this phone. It no longer connects to them. Remove devices you don't recognize, or sign out and in again.",
-            confirm = confirm, retry = retry, brokeOff = brokeOff, nobody = nobody, notice = notice, approved = approved, offerCode = offerCode && !check,
+            confirm = confirm, retry = retry, brokeOff = brokeOff, nobody = nobody,
+            // only a page of the server the person signed in to
+            approveAt = pending?.approveAt?.takeIf { it.startsWith("$server/") }.orEmpty(), onNas = roster?.devices?.values.orEmpty().any { it.kind == "nas" && it.manager }, notice = notice, approved = approved, offerCode = offerCode && !check,
             lastManager = roster != null && !removed && roster.onlyManager(myId),
             recovery = when {
                 roster?.hasCode != true -> Recovery.NONE
@@ -969,6 +978,7 @@ class AccountClient(
             api(me).roster(me, r.seq).second.also { still(me) }
         } catch (e: ConnectException) {
             still(me)
+            if (e.code == "turned_off" || e.code == "signed_out") alert(e.message)
             // only a signed entry can remove this device, so say so and keep working at home
             if (e.status == 401) alert("The Connect server no longer recognizes this phone. If you deleted the account or started it over, sign out here and sign in again.")
             throw e

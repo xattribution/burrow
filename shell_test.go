@@ -51,15 +51,17 @@ func TestAccountDirectPath(t *testing.T) {
 	addr := b.n.a.acct.devices[aID].P.Tether
 	b.n.a.acct.mu.Unlock()
 	wait("a direct path", func() bool { return b.n.a.tether.forward(t.Context(), addr) != "" })
-	if p, err := b.n.a.acct.peer(aID); err == nil {
-		p.failed(nil, 500) // forget the relay it began with
-	}
-	if code, body, _ := b.req("GET", "/api/peer/"+aID+"/api/raw?path=Docs/a.txt", nil); code != 200 || string(body) != "straight there" {
-		t.Fatal(code, string(body))
-	}
-	if l := linkTo(b, aID); l != linkDirect {
-		t.Fatalf("reached by %q, want a direct path", l)
-	}
+	// A direct path that takes longer than lanDial, as on a busy machine, means the relay for
+	// now and another look a minute later. Look again at once instead.
+	wait("the direct path to be used", func() bool {
+		if p, err := b.n.a.acct.peer(aID); err == nil {
+			p.failed(nil, 500) // forget the route it has
+		}
+		if code, body, _ := b.req("GET", "/api/peer/"+aID+"/api/raw?path=Docs/a.txt", nil); code != 200 || string(body) != "straight there" {
+			t.Fatal(code, string(body))
+		}
+		return linkTo(b, aID) == linkDirect
+	})
 	// taken off the account: the bridge stops trusting it too
 	a.do("DELETE", "/api/app/devices/"+b.id(), nil, 200, nil)
 	wait("the bridge to forget it", func() bool {

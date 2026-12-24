@@ -82,6 +82,8 @@ async function api(path, opts = {}) {
   if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
   // what outlasts this sign-in needs the password again; asks: the caller has a field for it
   if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword()) return api(path, { ...opts, asks: true });
+  // behind Cloudflare a request can't take minutes, so the server says when to ask again
+  if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
   if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
   return data;
 }
@@ -1209,6 +1211,13 @@ function tokenList(initial, tools, mcpURL) {
 }
 
 // ---------- settings ----------
+// Until a proxy is named, everyone who comes through it looks like one visitor.
+const proxyNote = ({ addresses, line }) => [h('h2', {}, 'Name your proxy'),
+  h('p', {}, `Requests come through a proxy at ${addresses.join(' and ')} that isn’t named in the container’s settings. Until it is, all visitors count as one, so someone who keeps guessing passwords can lock everyone out.`),
+  h('p', {}, 'If that is your own proxy or Cloudflare tunnel, add this line under environment and start the container again:'),
+  h('pre', { class: 'code' }, line),
+  h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: ev => copy(line, ev.currentTarget) }, 'Copy line'))];
+
 async function viewSettings(s, seq) {
   SETTINGS = null;
   const st = await settings();
@@ -1231,6 +1240,7 @@ async function viewSettings(s, seq) {
   const mcpURL = (st.public_url || location.origin) + '/mcp';
   const admin = st.admin;
   put($('#content'), h('div', { class: 'page' },
+    st.unnamed_proxies ? proxyNote(st.unnamed_proxies) : null,
     admin && ME.connect ? connectSection(ME.connect) : null,
     admin ? [section('Public address', 'Share links and QR codes are built from this address.',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),

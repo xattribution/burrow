@@ -1,0 +1,14 @@
+{
+ "name": "web-search",
+ "recipe": "1e54e9788d98",
+ "wide": {
+  "w": 910,
+  "h": 820,
+  "marks": []
+ },
+ "narrow": {
+  "w": 372,
+  "h": 767,
+  "marks": []
+ }
+}

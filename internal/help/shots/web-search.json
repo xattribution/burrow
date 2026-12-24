@@ -1,0 +1,15 @@
+{
+ "from": "nas",
+ "open": "?view=search&q=norway",
+ "size": [
+  1120,
+  820
+ ],
+ "do": [
+  {
+   "wait": "#on-  >> nth=0"
+  }
+ ],
+ "crop": ".main",
+ "pad": 0
+}

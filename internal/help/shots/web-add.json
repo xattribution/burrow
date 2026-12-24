@@ -1,0 +1,27 @@
+{
+ "from": "nas",
+ "open": "?view=devices&tab=add",
+ "size": [
+  1120,
+  510
+ ],
+ "crop": "#panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": ".apps",
+   "n": 1
+  },
+  {
+   "target": ".facts.big",
+   "n": 2
+  }
+ ],
+ "narrow": false,
+ "css": ".main { visibility: hidden }"
+}

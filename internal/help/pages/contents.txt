@@ -48,16 +48,23 @@ phone-pair
 settings
 plan
 account-page
+password
 
 # Your own server
 own-connect
+own-logins
 own-connect-settings
-?burrow Set up the self-hosted server
-?burrow-settings Every setting of the self-hosted server
-?burrow-web The self-hosted server in the browser
-?burrow-links Links, shared folders and file drops on the self-hosted server
-?burrow-users People, folder access and two-factor sign-in
-?burrow-nas Connect another NAS
+
+# The self-hosted server
+burrow
+cloudflare-tunnel
+burrow-connect
+burrow-web
+burrow-devices
+burrow-links
+burrow-users
+burrow-nas
+burrow-settings
 
 # How it works
 how-it-works

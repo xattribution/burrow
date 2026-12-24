@@ -200,7 +200,7 @@ fun DevicesScreen(onReview: (PendingJoin) -> Unit, onOpen: (String) -> Unit) {
     shown?.let { id ->
         val d = s.devices.firstOrNull { it.id == id }
         if (d == null) shown = null
-        else DeviceSheet(d, canRemove = s.manager && !d.isThis, onOpen = { shown = null; onOpen(Place.DEVICE + id) }, onRename = { shown = null; renaming = true }) { shown = null }
+        else DeviceSheet(d, canRemove = s.manager && !d.isThis && !d.runsAccount, onOpen = { shown = null; onOpen(Place.DEVICE + id) }, onRename = { shown = null; renaming = true }) { shown = null }
     }
     if (renaming) RenameDialog(s.name) { renaming = false }
 }
@@ -253,6 +253,7 @@ private fun DeviceSheet(d: AccountDevice, canRemove: Boolean, onOpen: () -> Unit
                 Text(d.name, style = MaterialTheme.typography.headlineSmall)
                 Text(listOfNotNull(deviceStatus(d), folders(d)?.let { if (it == "Nothing shared") "nothing shared yet" else it }).filter { it.isNotEmpty() }.joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (d.kind == "nas" && !d.manager) Text("It can't add or remove devices.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (d.runsAccount) Text("Your account runs on it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val row: @Composable (ImageVector, String, Color, () -> Unit) -> Unit = { icon, label, color, act ->
                 ListItem(
@@ -338,7 +339,7 @@ internal fun CheckDevices(s: AccountState) {
                             val kind = kindName(d.kind).replaceFirstChar(Char::uppercase)
                             Text(kind + if (d.online) ", on now" else if (d.lastSeen > 0) ", last seen ${formatWhen(d.lastSeen)}" else "")
                         },
-                        trailingContent = { TextButton(enabled = !busy, onClick = { removing = d }) { Text("Remove", color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error) } },
+                        trailingContent = if (d.runsAccount) null else ({ TextButton(enabled = !busy, onClick = { removing = d }) { Text("Remove", color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error) } }),
                     )
                 }
             }

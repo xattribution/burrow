@@ -1,0 +1,49 @@
+{
+ "from": "nas",
+ "open": "",
+ "size": [
+  1120,
+  700
+ ],
+ "do": [
+  {
+   "click": "#content >> text=\"Studio PC\""
+  },
+  {
+   "wait": ".crumbs >> text=\"Studio PC\""
+  },
+  {
+   "click": "#content .files >> text=\"Documents\""
+  },
+  {
+   "click": "#content >> text=\"Norway route.txt\""
+  },
+  {
+   "wait": "#panel >> text=\"Studio PC\""
+  }
+ ],
+ "crop": [
+  ".sub",
+  "#panel"
+ ],
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#panel >> role=link[name=\"Download\"]",
+   "label": "Save it here"
+  },
+  {
+   "target": ".crumbs >> text=\"Studio PC\"",
+   "label": "Where you are"
+  }
+ ],
+ "narrow": {
+  "crop": "#panel",
+  "marks": [
+   {
+    "target": "#panel >> role=link[name=\"Download\"]",
+    "label": "Save it here"
+   }
+  ]
+ }
+}

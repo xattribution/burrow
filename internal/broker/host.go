@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"time"
 
 	"burrow/internal/account"
 )
@@ -198,6 +199,16 @@ func (s *Server) CatchUp(acct string, entries []account.Entry) error {
 	}
 	if !s.rosterLimit.allow(acct) {
 		return errSlow
+	}
+	// Old entries are fine here, but none from the future: whatever comes after one has to
+	// be dated later still, which postRoster refuses, so nobody could be removed any more.
+	// No entry is dated before the one it follows, so the last one says enough.
+	var last facts
+	if parse(entries[len(entries)-1].Body, &last) != nil {
+		return errBad
+	}
+	if last.TS-s.unix() > int64(entrySkew/time.Second) {
+		return errClock
 	}
 	var next *account.Roster
 	if cur == nil {

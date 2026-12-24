@@ -99,7 +99,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `POST /v1/joins/{id}/challenge` `{nonce}` (manager) | once. Fails if one is set |
 | `POST /v1/joins/{id}/reveal` `{nonce}` (its device) | once, only after the challenge |
 | `DELETE /v1/joins/{id}` | deny or withdraw |
-| `GET /v1/tunnel` (`Upgrade: burrow-tunnel/1`) | section 6 |
+| `GET /v1/tunnel` (`Upgrade: websocket`, or `burrow-tunnel/1`) | section 6 |
 | `ANY /r/{device}/api/d…` (signed as `stream`) | relays to that device of the same account |
 | `POST /v1/billing/checkout`, `/portal` | `{url}` for Stripe |
 | `DELETE /v1/account` (listed, signed in within 10 minutes) | deletes everything |
@@ -162,7 +162,11 @@ A device keeps one outgoing connection open. After `101 Switching Protocols` bot
 - `{"kind":"api","from":"<device id>"}`: HTTP/1.1 requests for `/api/d…`, nothing else is served
 - `{"kind":"tls","from":"<visitor ip>"}`: a visitor's TLS connection for this device's share hostname, from the first byte
 
+The upgrade is a WebSocket (RFC 6455, `internal/ws`): the yamux bytes go in binary messages whose borders mean nothing, without extensions or a subprotocol. The other kind, `Upgrade: burrow-tunnel/1`, has the bare bytes after the 101 and is what apps up to 0.1.1 use. The server takes both. A device asks for the WebSocket first, sends one yamux ping to see that bytes really pass, and otherwise tries the other kind at once, unless the server itself refused with a `code`. It remembers for as long as it runs which kind worked for that server. Phones have no tunnel.
+
 A second tunnel from the same device replaces the first. Streams and bytes are limited per device and per account.
+
+**Behind Cloudflare** (`internal/edge`, and `cloudflare_test.go` with a stand-in): only WebSockets pass, requests are at most 100 MB, an answer begins within about 100 seconds and nothing stays silent that long. The tunnel's keepalive (20 and 25 seconds) and the event stream's (20 seconds) are well below. To requests with a `Cf-Ray` header every answer that isn't public says `private` and `no-transform`. The largest piece of an upload is 64 MB. The end of an upload, which can mean copying the file on to another NAS, answers after 80 seconds with `503 {"code":"saving"}`, and the same request again waits for the result.
 
 **Share hostnames.** `<random>.<links_domain>`. The Connect server reads the name in the TLS ClientHello (which can span several packets) and passes the connection through. The device gets its own certificate with ACME TLS-ALPN-01, which arrives through the same path. Links people get are `https://<server>/l#<host>/<id>`: that page checks the device is online, then forwards. The part after `#` never reaches the server. If the device is asleep the page says so.
 

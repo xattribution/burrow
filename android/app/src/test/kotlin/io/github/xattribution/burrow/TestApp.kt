@@ -28,7 +28,6 @@ class TestApp : BurrowApp() {
 
     /** Calls to the Connect server matching [failing] ("POST /v1/roster") get this far and are answered with an error. */
     override fun connectHttp() = object : ConnectHttp {
-        private val real = OkHttpConnect()
         override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply =
             real.send(method, url, headers, body).let { r -> if (failing?.invoke("$method /" + url.substringAfter("://").substringAfter('/')) == true) ConnectReply(502, ByteArray(0)) else r }
 
@@ -37,6 +36,9 @@ class TestApp : BurrowApp() {
 
         override suspend fun peek(url: String) = chosen ?: real.peek(url)
     }
+
+    /** The way to the server. A test with a server that made its own certificate sets one that takes it. */
+    @Volatile var real: ConnectHttp = OkHttpConnect()
 
     /** What a server says when it is chosen; null asks the real one. */
     @Volatile var chosen: ConnectReply? = null

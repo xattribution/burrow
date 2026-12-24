@@ -140,7 +140,7 @@ Everything else answers 404 on 47824: the web UI, the API, sign-in, setup, MCP a
 
 No reverse proxy? The phone app doesn't need one: see [Reach from anywhere](#reach-from-anywhere). Share links for people without the app still need the public port.
 
-Nothing travels in plain text on any hop. Burrow terminates TLS 1.3 itself, preferring the hybrid post-quantum key exchange (X25519MLKEM768), so the hop from the proxy to Burrow is encrypted too. Plain HTTP on either port only ever gets a redirect to HTTPS (or, from a proxy, an error), never content. Pick one of these two Nginx Proxy Manager setups.
+Nothing travels in plain text on any hop. Burrow terminates TLS 1.3 itself, preferring the hybrid post-quantum key exchange (X25519MLKEM768), so the hop from the proxy to Burrow is encrypted too. Plain HTTP on either port only ever gets a redirect to HTTPS (or, from a proxy, an error), never content. Pick one of the two Nginx Proxy Manager setups, or a Cloudflare tunnel.
 
 ### Option A: proxy host (recommended)
 
@@ -160,7 +160,7 @@ Nginx Proxy Manager holds the public certificate and re-encrypts to Burrow. Visi
    proxy_ssl_server_name on;
    proxy_ssl_protocols TLSv1.3;
    ```
-5. Tell Burrow which address the proxy connects from, so it trusts the proxy's `X-Forwarded-For`: `BURROW_TRUSTED_PROXIES=<proxy address>` (loopback is trusted by default, nothing else). If you skip this, Burrow logs a reminder the first time the proxy connects.
+5. Tell Burrow which address the proxy connects from, so it trusts the proxy's `X-Forwarded-For`: `BURROW_TRUSTED_PROXIES=<proxy address>` (loopback is trusted by default, nothing else). If you skip this, Settings shows the address and the line to add once the proxy has connected, and the log has a reminder.
 
 The proxy decrypts and re-encrypts, so the proxy machine handles plaintext in memory. Post-quantum key exchange at the proxy needs an Nginx built with OpenSSL 3.5 or newer; with older builds the proxy's hops use X25519, which is strong but classical.
 
@@ -173,6 +173,42 @@ Nginx Proxy Manager forwards raw TCP and never sees plaintext. TLS runs end to e
 3. Set the public address in Burrow to `https://share.example.com:8443`.
 
 With a stream Burrow sees every visitor as the proxy's address, so its guessing limits apply to everyone together: someone hammering random links can block link pages for everyone for 15 minutes.
+
+### Option C: Cloudflare tunnel
+
+`cloudflared` runs beside Burrow and keeps a connection to Cloudflare open, so no port has to be forwarded. One tunnel takes both names: the one for share links, and the one in `BURROW_SERVE_CONNECT` if [this Burrow is the server for your devices](#all-your-devices-with-this-burrow-as-the-server).
+
+1. In the Cloudflare dashboard, **Networking → Tunnels → Create a tunnel**, and copy its token.
+2. Copy `state/tls/burrow.crt` (only this file, the key lies beside it) into a folder for `cloudflared`, and run it as a second app:
+   ```yaml
+   services:
+     cloudflared:
+       image: cloudflare/cloudflared:latest
+       restart: unless-stopped
+       command: tunnel --no-autoupdate run
+       environment:
+         TUNNEL_TOKEN: <your token>
+       volumes:
+         - /mnt/pool/apps/cloudflared:/certs:ro
+   ```
+3. **Routes → Add route → Published application**, once for each name, both with the service URL `https://<NAS address>:47824`. Set **Origin Server Name** to `burrow` and **CA Pool** to `/certs/burrow.crt`, so `cloudflared` checks Burrow's certificate. Leave **HTTP Host Header** empty: the name decides what Burrow serves. In a `config.yml` the same is:
+   ```yaml
+   ingress:
+     - hostname: share.example.com
+       service: https://192.168.1.20:47824
+       originRequest: { originServerName: burrow, caPool: /certs/burrow.crt }
+     - hostname: netspline.example.com
+       service: https://192.168.1.20:47824
+       originRequest: { originServerName: burrow, caPool: /certs/burrow.crt }
+     - service: http_status:404
+   ```
+   `noTLSVerify` works too. The connection stays encrypted, but `cloudflared` then believes whoever answers at that address. With both on one machine that traffic never leaves it; on two machines, use the check.
+4. Open one of the names once. **Settings → Name your proxy** on the LAN port then shows the address `cloudflared` comes from and the line for `BURROW_TRUSTED_PROXIES`. Add it and start the container again. Without it all visitors count as one.
+5. At Cloudflare, keep **WebSockets** on, **Bot Fight Mode** off (it can take the apps for robots), and put no Access login and no "cache everything" rule on these names.
+
+**What Cloudflare can see:** it ends TLS, so it can read what is opened in a browser or through a link, and the passwords typed there. What goes between devices and the NAS in the apps, and everything from a paired phone, is sealed end to end and stays unreadable as it passes. But whoever has your password or browser session can sign in as you and open your devices' files in the web UI, and Cloudflare sees both when you use a browser under these names. Burrow marks every private answer so that Cloudflare keeps no copy and doesn't change it.
+
+Computers need an app version that opens its tunnel as a WebSocket. Version 0.1.1 doesn't, so it can't be reached through Cloudflare; it still works through a proxy like Option A. Cloudflare refuses requests over 100 MB, which Burrow's uploads stay below, and its [terms](https://www.cloudflare.com/service-specific-terms-application-services/) ask for a paid service for video and other large files. More in the wiki, under **Reach your server through a Cloudflare tunnel**.
 
 ### Check it from the outside
 
@@ -262,7 +298,7 @@ One more line in the container's settings makes this Burrow your own Netspline s
 
 Your computers and phones then sign in there with your Burrow username, password and two-factor code. The web UI at that address shows the folders of all of them beside the NAS's, and search covers those that are on. Each user has devices of their own and sees no one else's. Share links, paired phones, tokens and the LAN port stay as they are.
 
-1. Give that name a proxy host like the one in [Option A](#option-a-proxy-host-recommended): scheme `https`, port **47824**, the same **Advanced** lines. Also turn on **Websockets Support**. Use a name of its own, not the one your share links have.
+1. Give that name a proxy host like the one in [Option A](#option-a-proxy-host-recommended): scheme `https`, port **47824**, the same **Advanced** lines. Also turn on **Websockets Support**. Use a name of its own, not the one your share links have. A [Cloudflare tunnel](#option-c-cloudflare-tunnel) can lead both in.
 2. Check that the proxy's address is in `BURROW_TRUSTED_PROXIES`. The limits on wrong passwords count visitors by it.
 3. Add the line and start the container again. **Settings → Connect** shows the address, or why it didn't start.
 4. Under **Settings**, set the home address (for example `https://192.168.1.20:47823`), so devices at home don't go through the proxy. Turn on two-factor sign-in: this address takes sign-ins from the internet.

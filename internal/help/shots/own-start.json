@@ -6,7 +6,7 @@
       "own": true,
       "default": true,
       "providers": [
-        "google"
+        "password"
       ],
       "error": ""
     }

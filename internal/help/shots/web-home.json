@@ -1,0 +1,47 @@
+{
+ "from": "nas",
+ "size": [
+  1120,
+  760
+ ],
+ "crop": ".shell",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#q",
+   "label": "Search everything"
+  },
+  {
+   "target": "#content >> text=\"Studio PC\"",
+   "label": "Another device"
+  },
+  {
+   "target": "#content >> text=\"Attic NAS\"",
+   "label": "This NAS"
+  },
+  {
+   "target": "role=button[name=\"Add device\"]",
+   "label": "Add one more"
+  }
+ ],
+ "narrow": {
+  "size": [
+   380,
+   700
+  ],
+  "marks": [],
+  "crop": ".shell",
+  "pad": 0
+ },
+ "do": [
+  {
+   "wait": "#content >> text=\"Designs\""
+  },
+  {
+   "wait": "#content >> text=\"Movies\""
+  },
+  {
+   "wait": ".side"
+  }
+ ]
+}

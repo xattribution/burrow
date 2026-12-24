@@ -644,8 +644,10 @@ type innerReq struct {
 	Length *int64            `json:"l"`
 }
 
-// innerHeaders are the request headers handlers may see; the rest are dropped.
-var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept"}
+// innerHeaders are the request headers handlers may see; the rest are dropped. Cf-Ray says
+// that whoever asks waits at Cloudflare, also when the way from the server to here doesn't
+// lead through it: see edge.Behind.
+var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept", "Cf-Ray"}
 
 // handleTunnel decrypts one request from a device, runs it as that device's
 // user, and encrypts the reply.
@@ -722,7 +724,7 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 			ir.Header.Set(k, v)
 		}
 	}
-	for _, k := range []string{"X-Forwarded-For", "X-Real-IP"} { // so clientIP sees the same address
+	for _, k := range []string{"X-Forwarded-For", "X-Real-IP", "Cf-Ray"} { // so clientIP sees the same address, and edge.Behind the same way
 		if v := r.Header.Get(k); v != "" {
 			ir.Header.Set(k, v)
 		}

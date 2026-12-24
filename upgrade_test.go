@@ -162,6 +162,26 @@ func TestUpgrade(t *testing.T) {
 		return b
 	}
 
+	// one long upload to the file drop, a quarter under each version
+	film := bytes.Repeat([]byte("sixteen bytes..\n"), 256<<10)
+	var up struct {
+		ID     string
+		Offset int
+		Done   bool
+	}
+	mom := h.browser("198.51.100.7")
+	mom.want(200, "POST", drop+"/upload-start", map[string]any{"name": "film.mkv", "size": len(film)}).into(t, &up)
+	goOn := func(what string) {
+		t.Helper()
+		mom.want(200, "GET", drop+"/upload-state?u="+up.ID, nil).into(t, &up)
+		from, to := up.Offset, up.Offset+len(film)/4
+		if g := mom.send("PUT", fmt.Sprintf("%s/upload-part?u=%s&offset=%d", drop, up.ID, from), film[from:to]); g.code != 200 {
+			t.Fatal(what, "half an upload:", g.code, g.body)
+		} else if g.into(t, &up); up.Offset != to || up.Done != (to == len(film)) {
+			t.Fatalf("%s half an upload: %+v", what, up)
+		}
+	}
+
 	uploads := 0
 	works := func(what string) {
 		t.Helper()
@@ -195,6 +215,7 @@ func TestUpgrade(t *testing.T) {
 		if got, _ := filepath.Glob(filepath.Join(r.dir, "data", "Drop", "*", "photo *.txt")); len(got) != uploads {
 			t.Fatal(what, "file drop:", got)
 		}
+		goOn(what)
 		x.want(404, "GET", shareURL+"/", nil)
 		x.want(404, "GET", shareURL+"/api/state", nil)
 		// the session from the first day, the two users, the token
@@ -265,6 +286,11 @@ func TestUpgrade(t *testing.T) {
 	// ---- and forward again ----
 	r.start(newer, serve)
 	works("forward again:")
+	if got, _ := filepath.Glob(filepath.Join(r.dir, "data", "Drop", "*", "film.mkv")); len(got) != 1 {
+		t.Fatal("the film:", got)
+	} else if b, _ := os.ReadFile(got[0]); !bytes.Equal(b, film) {
+		t.Fatal("the film is damaged")
+	}
 	if err := soon(func() error {
 		if g := web.send("GET", netURL+"/api/peer/"+id+"/api/ls?path=", nil); g.code != 200 {
 			return fmt.Errorf("%d %s", g.code, g.body)
