@@ -43,6 +43,7 @@ type App struct {
 	dev       devState     // pairing codes and device sessions
 	devMux    http.Handler // what a paired device may call, inside the channel
 	upLocks   sync.Map     // upload id -> *sync.Mutex
+	dropConns sync.Map     // drop upload id -> *idleReader of the request sending it
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
 	tether    *tether      // reach from anywhere, over tethersys
@@ -966,9 +967,6 @@ type Settings struct {
 func (a *App) currentSettings(u *User) Settings {
 	exp, _ := strconv.ParseFloat(a.st.get("default_expiry_hours"), 64)
 	mb, _ := strconv.ParseInt(a.st.get("max_upload_mb"), 10, 64)
-	if mb <= 0 {
-		mb = 20480
-	}
 	ex := a.st.get("excludes")
 	if ex == "" {
 		ex = strings.Join(defaultExcludes, "\n")
@@ -1070,7 +1068,7 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		a.st.set("default_expiry_hours", strconv.FormatFloat(max(*in.DefaultExpiryHours, 0), 'f', -1, 64))
 	}
 	if in.MaxUploadMB != nil {
-		a.st.set("max_upload_mb", strconv.FormatInt(max64(*in.MaxUploadMB, 1), 10))
+		a.st.set("max_upload_mb", strconv.FormatInt(max64(*in.MaxUploadMB, 0), 10))
 	}
 	if in.AdminCIDRs != nil {
 		a.st.set("admin_cidrs", strings.TrimSpace(*in.AdminCIDRs))

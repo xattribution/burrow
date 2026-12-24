@@ -47,10 +47,11 @@
   <form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}">
     <label class="zone" for="files">
       <span class="zone-main">Choose files or drop them here</span>
-      <span class="muted">Up to {{size .MaxUpload}} each. You won't see anything else in this folder.</span>
+      <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each. {{else}}Any size. {{end}}You won't see anything else in this folder.</span>
     </label>
     <input id="files" name="files" type="file" multiple>
     <ul id="queue" class="queue"></ul>
+    <p id="up-note" class="muted" role="status" hidden></p>
     <button class="btn primary" type="submit" id="send">Send files</button>
   </form>
 {{else}}
@@ -107,10 +108,11 @@
     <form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}" data-reload="1">
       <label class="zone" for="files">
         <span class="zone-main">Choose files or drop them here</span>
-        <span class="muted">Up to {{size .MaxUpload}} each.</span>
+        <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each.{{else}}Any size.{{end}}</span>
       </label>
       <input id="files" name="files" type="file" multiple>
       <ul id="queue" class="queue"></ul>
+    <p id="up-note" class="muted" role="status" hidden></p>
       <button class="btn primary" type="submit" id="send">Send files</button>
     </form>
   {{end}}
