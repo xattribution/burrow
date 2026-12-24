@@ -51,11 +51,11 @@ The phone says **Approved** with the digits. Then go on with step 5 above.
 
 ## If you didn't ask for it
 
-If your device says that a new one wants to join and it isn't yours, choose **Review**, then **Don't allow**. It says **The device wasn't added**. Someone has signed in with your Google or Apple account, so change that password too. They couldn't see your files.
+If your device says that a new one wants to join and it isn't yours, choose **Review**, then **Don't allow**. It says **The device wasn't added**. Someone has signed in as you, so change your password too: at Google or Apple, or [on your server](password#change-your-password). They couldn't see your files.
 
 ## Why there are digits, and why you're asked twice
 
-Anyone who gets into your Google or Apple account could sign in. The digits make sure that the device asking is the one you're holding.
+Anyone who gets into your Google or Apple account, or has your username and password, could sign in. The digits make sure that the device asking is the one you're holding.
 
 They also protect you from the server. Both devices work out the digits by themselves from their keys. If something in between had swapped the keys, the digits would be different. That's why the new device asks what the other one says: only you can see both screens. A swapped device would get past this by luck once in a million attempts.
 

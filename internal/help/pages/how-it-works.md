@@ -30,7 +30,7 @@ You see which one is used under [Devices](devices). Whichever it is, one device 
 
 Your account has a list of devices. That list isn't the server's: your devices sign it. Each new line on it needs the signature of a device that's already there.
 
-So signing in with Google or Apple isn't enough. It tells the server which account you mean. Whether the new device may come in is up to you, by one of these:
+So signing in isn't enough, whether with Google, Apple, or a username and password. It tells the server which account you mean. Whether the new device may come in is up to you, by one of these:
 
 - You [approve it with six digits](approve-device) on a device you have.
 - You give it a [join code](join-code) that one of your devices made.
@@ -42,12 +42,14 @@ The server keeps a copy of the list and hands it out. If it tried to add a devic
 
 | It sees | It can't see |
 |---|---|
-| Your email address | Your files, and what's in them |
+| Your email address or username | Your files, and what's in them |
 | How many devices you have, and what kind | Names of files and folders |
 | Their public keys, and when they were last on | The names of your devices, and their addresses at home |
 | Their internet address while they're connected | What you search for |
 | How much data it passed along this month | Your recovery code and join codes |
 | Your plan, if there is one | Your password at Google or Apple |
+
+If you sign in with [a username and password](password), the server checks the password itself. It keeps only a one-way hash of it.
 
 ## Links are a little different
 

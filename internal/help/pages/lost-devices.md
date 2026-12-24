@@ -9,7 +9,7 @@ related: recovery-code, remove-device, sign-out
 ## You lost one, and have another
 
 1. On a device you have, open **Devices** and [remove the lost one](remove-device).
-2. If it's stolen, change the password of your Google or Apple account.
+2. If it's stolen, change the password of your Google or Apple account, or [the one for your server](password#change-your-password).
 3. If {app} offers a new recovery code, save it.
 
 The lost device can't open anything from then on. Files that were on it stay on it.
@@ -47,7 +47,7 @@ You can start over with a new device list.
 - Their links stop working.
 - You choose the folders to share again.
 
-Starting over is refused while a computer or phone on the account was on during the last day. If you can get to that device, approve the new one there. If you can't, wait a day, or delete the account on [the account page](account-page) and sign up again.
+Starting over is refused while a computer or phone on the account was on during the last day. If you can get to that device, approve the new one there. If you can't, wait a day, or delete the account on [the account page](account-page) and sign up again. On a server with usernames and passwords, signing up again takes [a new invitation](own-logins#invite-someone).
 
 ## What happens behind it
 

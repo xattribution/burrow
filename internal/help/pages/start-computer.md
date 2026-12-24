@@ -3,7 +3,7 @@ title: Get started on a computer
 about: Install {app}, sign in, choose the folders you want on your other devices, and save the code that gets you back in.
 for: computer
 words: install, system requirements, which windows version, windows 7, setup, set up, first time, new user, download the app, sign in with google, sign in with apple, forgot password, forgot my password, reset password, lost password, windows, mac, linux, installation, macbook, sign up, create account, register, windows protected your pc, smartscreen, unknown developer, unidentified developer
-related: approve-device, share-folder, drive
+related: approve-device, password, share-folder, drive
 ---
 
 It takes about five minutes. Your files stay where they are, and nothing is shared until you choose it.
@@ -13,13 +13,13 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 - **Windows** 10 or later
 - **Mac**: macOS 12 or later
 - **Linux**: Debian, Ubuntu or another system that installs `.deb` packages. It says so if a part is missing
-- A Google or Apple account. If someone runs a server for you, also [its address](own-connect#tell-your-devices-about-it)
+- A Google or Apple account. If you or someone you know runs a server, you need [its address](own-connect#tell-your-devices-about-it) and what it asks for, often [a username and password](password)
 
 ## Set it up
 
 1. Download {app} for your computer from the website of the server you use, install it and open it. On Windows that's a setup program, on a Mac a disk image, on Linux a `.deb` package.
 
-2. The first screen says **Your devices' files, on all your devices**. Choose **Continue with Google** or **Continue with Apple**. If you used {app} before, choose the same one again.
+2. The first screen says **Your devices' files, on all your devices**. Choose **Continue with Google** or **Continue with Apple**. If you used {app} before, choose the same one again. With your own server, choose **Use my own server** first. Then the button may be **Sign in with a password**.
 
    ![The first screen of the app, with a button for Google and one for Apple](first-signin)
 
@@ -47,11 +47,15 @@ It's the way back into your account if you lose every device. Nobody else has it
 
 ## If you forgot your password
 
-If you sign in with Google or Apple, {app} has no password of its own. Open their sign-in page and choose what they offer for a forgotten password. Your devices stay on your account meanwhile, and keep working.
+If you sign in with Google or Apple, {app} has no password of its own. Open their sign-in page and choose what they offer for a forgotten password.
+
+If you sign in with a username and password, the person who runs the server can [give you a link for a new one](password#if-you-forgot-it).
+
+Either way, your devices stay on your account meanwhile, and keep working.
 
 ## What happens behind it
 
-- Google or Apple tells the server your email address, and nothing else is asked for.
+- Google or Apple tells the server your email address, and nothing else is asked for. With a username and password the server learns [only those](password#what-happens-behind-it).
 - Your computer makes its own key and starts a list of devices that only your devices can sign. The server keeps that list, but it can't add to it.
 - The folders you chose are read where they are. {app} doesn't move them, and doesn't upload them.
 
@@ -65,7 +69,8 @@ If you sign in with Google or Apple, {app} has no password of its own. Open thei
 
 | What you see | What to do |
 |---|---|
-| Windows or macOS warns about the app | It doesn't know the publisher of this copy. Only go on if you downloaded it from the website of the server you use |
+| **Windows protected your PC** | Released copies are signed, but Windows can still warn while the app is new and few people have it. If you downloaded it from the website of the server you use, choose **More info**, look at the publisher, and choose **Run anyway**. If the publisher is unknown, it isn't a released copy, so only go on if you know who made it |
+| macOS says it can't check the app, or that it's damaged | Released copies are signed, and Apple has checked them (notarized), so this shouldn't appear. Delete the app and download it again. A copy that someone built without signing it does this too |
 | **Signing in didn't work** | Choose the button again. If the browser didn't open, choose **Open the page again** |
 | This sign-in has expired. Start again from the app. | The page was open for too long. Go back to {app}, choose **Cancel**, and sign in again |
 | Can't reach {connect}; check the internet connection | Check that this computer is online. A firewall has to allow HTTPS, port 443 |

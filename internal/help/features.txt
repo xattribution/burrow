@@ -437,11 +437,13 @@ later:burrow-users | Users
 trouble-signin | %LocalAppData% isn't set
 ai-tools | 100 folders at most
 never: programs tell each other this, people see something else | A device can only send changes it signed itself.
+password#if-something-goes-wrong | A username has 2 to 64 letters, digits or . _ - @ + and no spaces.
 ai-tools | API token required (create one in Settings)
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
 trouble-signin | Another device changed the device list first.
 trouble-signin | Another device is already approving this one.
 trouble-server | BURROW_CONNECT_DEV is 1 or empty
+trouble-server#the-server-doesnt-start | BURROW_CONNECT_PASSWORDS is 1, 0 or empty
 trouble-server | BURROW_CONNECT_RELAYS must be https addresses, separated by commas
 trouble-server | BURROW_CONNECT_RELAY_SLOW_MBIT is too low to be usable
 trouble-server | BURROW_CONNECT_TRUSTED_PROXIES: … isn't an address or network
@@ -472,10 +474,14 @@ trouble-files | That folder isn't shared
 trouble-signin | That form came from another website.
 never: only a broken or foreign program gets to see it | That is too large.
 trouble-signin | That isn't a web address
-account-page | That isn't this account's email address. Nothing was deleted.
+account-page | That isn't this account's …. Nothing was deleted.
 trouble-signin | That join code was already used, has expired or belongs to another server.
+password#if-something-goes-wrong | That key isn't right, was already used or has expired.
+password#if-something-goes-wrong | That password is too long. … letters and digits fit, and fewer accented letters or emoji.
 trouble-signin | That request to join has expired or was withdrawn.
 trouble-signin | That sign-in has expired or was already used. Start again.
+password#if-something-goes-wrong | That username is taken. Choose another one.
+password#if-something-goes-wrong | That username or password isn't right.
 open-files | That's gone
 never: programs tell each other this, people see something else | The account key was replaced. Get the device list and try again.
 never: programs tell each other this, people see something else | The answer doesn't match what this device committed to.
@@ -483,10 +489,13 @@ account-page | The billing service couldn't be reached. Try again in a minute.
 trouble-signin | The change to the device list was refused: …
 trouble-signin | The code has expired. Get a new one.
 trouble-reach | The connection to that device broke.
+password#if-something-goes-wrong | The current password isn't right. Nothing was changed.
 trouble-files | The folder couldn't be opened
 never: programs tell each other this, people see something else | The new device list has to start with this device.
 trouble-signin | The new device list was refused: …
 never: programs tell each other this, people see something else | The notification isn't from Apple.
+password#if-something-goes-wrong | The password needs at least … characters.
+password#if-something-goes-wrong | The password was just changed somewhere else. Sign in again.
 account-page | The plan has ended. Devices still reach each other on the same network.
 never: programs tell each other this, people see something else | The request has no valid device keys.
 never: programs tell each other this, people see something else | The request is incomplete or malformed.
@@ -499,6 +508,7 @@ account-page | There is no yearly plan.
 trouble-signin | There is nothing here.
 account-page | There is nothing to pay on this server.
 account-page | This account already has a plan. Change it under Manage billing.
+password#if-something-goes-wrong | This account already has a username.
 account-page | This account has no billing yet.
 trouble-signin | This account has no devices yet, so there is nobody to approve this one.
 trouble-signin | This account's device list has grown too long. Start over with a new one.
@@ -522,6 +532,7 @@ never: programs tell each other this, people see something else | This request w
 start-computer | This sign-in has expired. Start again from the app.
 trouble-signin | This sign-in link isn't complete. Start again from the app.
 trouble-signin | Too many requests. Wait a moment and try again.
+password#if-something-goes-wrong | Too many tries. Wait a minute and try again.
 trouble-drive | Windows didn't take the drive: …
 account-page | You don't have a … account yet. Install the app and sign in there first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
@@ -529,6 +540,9 @@ later:burrow-nas | a connection can't be renamed; remove it and add it again
 trouble-files | a folder can't be moved into itself
 later:burrow-nas | a folder on this NAS already has that name
 never: only a broken or foreign program gets to see it | a placeholder without an identity
+trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords. Use Google or Apple to sign in
+trouble-server#the-server-doesnt-start | a server with payments doesn't take passwords: leave BURROW_CONNECT_PASSWORDS empty, or remove the BURROW_CONNECT_STRIPE_ settings
+trouble-server#the-server-doesnt-start | a server with payments needs Google or Apple to sign in
 trouble-signin | account.json is damaged: …
 later:burrow-users | admins only
 later:burrow-users | already set up
@@ -646,6 +660,7 @@ trouble-files | no such job
 ai-tools | no such token
 trouble-files | no such upload
 never: only a broken or foreign program gets to see it | no usable keys
+own-logins#if-something-goes-wrong | nobody has the username … here
 trouble-drive | not a folder
 later:burrow-settings | not a library folder: …
 never: only a broken or foreign program gets to see it | not a signed token
@@ -683,7 +698,8 @@ later:burrow-settings | self-signed certificate: …
 trouble-server | set BURROW_CONNECT_URL to the public address, like https://connect.example.com
 trouble-server | set BURROW_CONNECT_… or BURROW_CONNECT_…_FILE, not both
 later:burrow-settings | set both BURROW_TLS_CERT and BURROW_TLS_KEY, or neither
-trouble-server | set up at least one way to sign in: Google or Apple
+trouble-server#the-server-doesnt-start | set up at least one way to sign in: Google or Apple, or leave BURROW_CONNECT_PASSWORDS empty for usernames and passwords
+trouble-server#the-server-doesnt-start | set up at least one way to sign in: a username and password, Google or Apple
 later:burrow-users | setup key required
 later:burrow-users | setup key required: it is printed in the container log
 never: only a broken or foreign program gets to see it | sha256 must be 64 hex digits
@@ -837,6 +853,7 @@ later:burrow-links | this link has expired or was turned off
 later:burrow-links | this link's owner is no longer active
 trouble-drive | this name can't be used
 phone-pair | this pairing code is wrong, expired or already used
+own-logins#if-something-goes-wrong | this server doesn't take passwords. BURROW_CONNECT_PASSWORDS=1 turns them on
 drive | this system has no FUSE, which the drive needs
 ai-tools | this token doesn't offer … (Settings > MCP and API tokens)
 ai-tools | this token is for MCP only (Settings > MCP and API tokens)
@@ -908,6 +925,7 @@ own-connect-settings | BURROW_CONNECT_LEGAL_DATE
 own-connect-settings | BURROW_CONNECT_LINKS_DOMAIN
 own-connect-settings | BURROW_CONNECT_NAME
 own-connect-settings | BURROW_CONNECT_OPERATOR
+own-connect-settings#signing-in | BURROW_CONNECT_PASSWORDS
 own-connect-settings | BURROW_CONNECT_PRICE_MONTHLY_TEXT
 own-connect-settings | BURROW_CONNECT_PRICE_YEARLY_TEXT
 own-connect-settings | BURROW_CONNECT_RELAYS
@@ -951,7 +969,10 @@ start-computer | /consent/cancel
 trouble-signin | /device
 make-link | /l
 ai-agents | /llms.txt
+password#if-you-forgot-it | /reset
+own-logins#the-first-login | /setup
 start-computer | /signin
+password#sign-in-on-a-device | /signin/password
 start-computer | /signin/{provider}
 start-computer | /signin/{provider}/callback
 own-connect | /{$}

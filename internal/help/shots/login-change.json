@@ -1,0 +1,43 @@
+{
+  "from": "login",
+  "who": "mara",
+  "signin": true,
+  "open": "/account",
+  "size": [
+    860,
+    760
+  ],
+  "crop": [
+    "#password-title",
+    "form[action=\"/account/password\"]"
+  ],
+  "pad": [
+    24,
+    20,
+    24,
+    20
+  ],
+  "marks": [
+    {
+      "target": "#current",
+      "n": 2
+    },
+    {
+      "target": "#password",
+      "n": 3
+    },
+    {
+      "target": "role=button[name=\"Change password\"]",
+      "n": 4
+    }
+  ],
+  "narrow": {
+    "pad": [
+      24,
+      8,
+      24,
+      8
+    ]
+  },
+  "css": ".fine { visibility: hidden }"
+}
