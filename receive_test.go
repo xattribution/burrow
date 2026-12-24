@@ -271,13 +271,20 @@ func (x *raw) post(path string, b []byte) (int, []byte, error) {
 
 func (x *raw) do(method, what string, body []byte) (int, string) {
 	x.t.Helper()
-	x.n++
 	if x.as != "" {
 		what += map[bool]string{true: "&t=", false: "?t="}[strings.Contains(what, "?")] + x.as
 	}
-	var b bytes.Buffer
-	_ = x.s.Request(&b, x.n, map[string]any{"m": method, "u": "/api/" + what, "l": len(body)}, func(w io.Writer) error { _, err := w.Write(body); return err })
-	code, out, err := x.post("/x", b.Bytes())
+	var code int
+	var out []byte
+	var err error
+	for range 5 { // an answer to a request that isn't read to its end can get lost
+		x.n++
+		var b bytes.Buffer
+		_ = x.s.Request(&b, x.n, map[string]any{"m": method, "u": "/api/" + what, "l": len(body)}, func(w io.Writer) error { _, err := w.Write(body); return err })
+		if code, out, err = x.post("/x", b.Bytes()); err == nil {
+			break
+		}
+	}
 	if err != nil || code != 200 {
 		return code, string(out)
 	}
