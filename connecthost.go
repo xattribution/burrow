@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -22,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -231,15 +233,27 @@ func (h *hosting) ensure(ctx context.Context, uid int64) (*acct, error) {
 	if u == nil {
 		return nil, errors.New("this username is turned off")
 	}
+	mark := h.a.st.get(expelKey(uid))
+	if mark != "" {
+		h.srv.Hold(personID(u), true)
+	}
 	c := h.a.hosted.of(uid)
 	if !c.on() {
 		var err error
-		if c, err = h.open(ctx, u); err != nil {
+		if c, err = h.open(ctx, u); mark != "" && errors.Is(err, errKeysLost) {
+			c, err = h.beginAgain(ctx, u)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
-	return c, h.expel(ctx, c, u)
+	if mark == "" {
+		return c, nil
+	}
+	return h.expel(ctx, c, u, mark)
 }
+
+var errKeysLost = errors.New("the folder with this NAS's keys was lost")
 
 func (h *hosting) load(u *User) (*acct, error) {
 	c, err := newHostedAcct(h.a, u.ID, h.userDir(personID(u)), h.url, h.transport(u.ID))
@@ -247,6 +261,7 @@ func (h *hosting) load(u *User) (*acct, error) {
 		return nil, err
 	}
 	c.s.Name = h.name()
+	c.held = h.a.st.get(expelKey(u.ID)) != ""
 	if c.me == nil { // kept before anything else, so a crash on the way goes on with the same one
 		err = c.newKey("")
 	}
@@ -268,7 +283,7 @@ func (h *hosting) open(ctx context.Context, u *User) (_ *acct, err error) {
 	}
 	again := c.s.Account != "" && c.s.Account != id
 	if again {
-		log.Printf("connect: the server's database is a new one, so the account of %s begins again. Its devices have to sign in again", u.Name)
+		log.Printf("connect: the account of %s begins again. Its devices have to sign in again", u.Name)
 		if err := os.RemoveAll(c.dir); err != nil {
 			return nil, err
 		}
@@ -286,7 +301,12 @@ func (h *hosting) open(ctx context.Context, u *User) (_ *acct, err error) {
 			c.retire()
 		}
 	}()
-	if c.on() {
+	if r, _, on := c.listed(); on {
+		// An older connect.db was put back: this NAS's own copy has what it lacks.
+		if err := h.srv.CatchUp(id, r.Entries); err != nil {
+			log.Printf("connect: the two device lists of %s don't fit together: %v", u.Name, err)
+			c.stuck = "The device list on this NAS is damaged, so devices can't be added or removed. To begin a new one, an admin resets your password. Then sign in again on each device."
+		}
 		c.start()
 		return c, nil
 	}
@@ -304,7 +324,7 @@ func (h *hosting) open(ctx context.Context, u *User) (_ *acct, err error) {
 			return nil, err
 		}
 		if !r.Has(c.me.ID()) {
-			return nil, fmt.Errorf("the folder with this NAS's keys for %s was lost: %s", u.Name, c.dir)
+			return nil, fmt.Errorf("%w: %s", errKeysLost, c.dir)
 		}
 		if err := c.enter(r, way{me: c.me, srv: h.url, email: u.Name, provider: "password"}); err != nil {
 			return nil, err
@@ -438,51 +458,65 @@ func (a *App) markExpel(uid int64) (marked bool) {
 	return true
 }
 
-func (h *hosting) expel(ctx context.Context, c *acct, u *User) error {
-	mark := h.a.st.get(expelKey(u.ID))
-	if mark == "" {
-		return nil
-	}
+// expel carries out a reset. Until it has, the other devices are cut off (Hold, acct.held),
+// so it doesn't matter to them how long it takes.
+func (h *hosting) expel(ctx context.Context, c *acct, u *User, mark string) (*acct, error) {
+	c.hold(true)
 	errNone := errors.New("nothing to do")
-	change := func(f func(*account.Roster, *account.Identity) (*account.Roster, account.Entry, error)) error {
-		if err := c.change(ctx, f); err != errNone {
-			return err
-		}
-		return nil
+	var err error
+	if r, _, _ := c.listed(); crowded(r) {
+		c, err = h.beginAgain(ctx, u)
 	}
-	err := change(func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
-		var codes []string
-		for id := range r.Invites {
-			codes = append(codes, id)
-		}
-		if len(codes) == 0 {
-			return nil, account.Entry{}, errNone
-		}
-		return r.Void(me, codes...)
-	})
-	if err == nil {
-		err = change(func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
-			var others []string
-			for _, id := range r.IDs() {
-				if id != me.ID() {
-					others = append(others, id)
-				}
+	for err == nil {
+		err = c.change(ctx, func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
+			others := slices.DeleteFunc(r.IDs(), func(id string) bool { return id == me.ID() })
+			if len(others) > 0 { // which cancels the join codes too
+				return r.Remove(me, others...)
 			}
-			if len(others) == 0 {
+			codes := slices.Collect(maps.Keys(r.Invites))
+			if len(codes) == 0 {
 				return nil, account.Entry{}, errNone
 			}
-			return r.Remove(me, others...)
+			return r.Void(me, codes[:min(len(codes), 1000)]...) // more don't fit in one entry
 		})
 	}
-	if err == nil {
+	if err != errNone && !passing(err) && ctx.Err() == nil && !isCode(err, "turned_off") {
+		log.Printf("connect: the device list of %s can't be changed: %v", u.Name, err)
+		c, err = h.beginAgain(ctx, u)
+	}
+	if err == nil || err == errNone {
 		err = h.srv.ForgetSignins(personID(u))
 	}
 	if err != nil {
-		return fmt.Errorf("couldn't sign out the devices of %s: %w", u.Name, err)
+		return c, fmt.Errorf("couldn't sign out the devices of %s yet: %w", u.Name, err)
 	}
 	log.Printf("connect: the other devices of %s were signed out, because the password was reset", u.Name)
 	_, _ = h.a.st.exec(`DELETE FROM settings WHERE k=? AND v=?`, expelKey(u.ID), mark)
-	return nil
+	h.srv.Hold(personID(u), false)
+	c.hold(false)
+	return c, nil
+}
+
+// crowded: what a person does never makes a list this long. Someone was filling it, and
+// it would soon take no more devices.
+func crowded(r *account.Roster) bool {
+	n := 0
+	for _, e := range r.Entries {
+		n += len(e.Body) + len(e.Sig)
+	}
+	return len(r.Entries) > account.MaxEntries/2 || n > 8<<20
+}
+
+// beginAgain gives a person a new account with only this NAS on it. The devices that were
+// on the old one have to sign in again.
+func (h *hosting) beginAgain(ctx context.Context, u *User) (*acct, error) {
+	if old := h.a.hosted.drop(u.ID); old != nil {
+		old.retire()
+	}
+	if err := h.srv.DeletePerson(personID(u)); err != nil {
+		return nil, err
+	}
+	return h.open(ctx, u) // sees that the account is another one
 }
 
 // ---- this Burrow's name on the accounts ----
@@ -694,6 +728,7 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	if a.hosted == nil {
 		return
 	}
+	m.HandleFunc("POST /api/app/confirm", a.requireSession(a.apiConfirm))
 	on := func(pattern string, f func(*appServer, http.ResponseWriter, *http.Request)) {
 		m.HandleFunc(pattern, a.requireSession(func(w http.ResponseWriter, r *http.Request) {
 			c := a.acctOf(userOf(r).ID)

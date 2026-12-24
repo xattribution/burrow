@@ -473,6 +473,9 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err.Error())
 		return
 	}
+	if !a.sure(w, r) {
+		return
+	}
 	u, err := a.createUser(in.Username, in.Password, in.Admin)
 	if err != nil {
 		httpErr(w, 400, err.Error())
@@ -532,6 +535,13 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 	losingAdmin := u.Admin && !u.Disabled && ((in.Admin != nil && !*in.Admin) || (in.Disabled != nil && *in.Disabled))
 	if losingAdmin && a.adminCount() <= 1 {
 		httpErr(w, 400, "keep at least one active admin")
+		return
+	}
+	if a.hosted != nil && id == userOf(r).ID && (in.Password != nil || in.Reset2FA) {
+		httpErr(w, 400, "Change your own password and two-factor sign-in under Settings.") // which asks for the current ones
+		return
+	}
+	if !a.sure(w, r) {
 		return
 	}
 	if in.Password != nil {

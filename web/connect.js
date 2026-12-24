@@ -429,6 +429,28 @@ function passwordAgain() {
   };
 }
 
+// confirmPassword is the same for calls without such a field, in a dialog. api() makes the
+// call again when it says true.
+let confirming = null;
+function confirmPassword() {
+  return (confirming ||= new Promise(done => {
+    let ok = false;
+    dialog('Enter your password', close => {
+      const err = h('p', { class: 'err', role: 'alert' }), input = h('input', { type: 'password', name: 'again', autocomplete: 'current-password', required: true, autofocus: true });
+      const f = h('form', { class: 'dstack' },
+        h('p', {}, 'You signed in a while ago, and this lasts longer than your sign-in.'),
+        h('label', { class: 'field' }, h('span', {}, `Password for ${ME.user}`), input), err,
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Go on'), h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
+      f.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        err.textContent = '';
+        try { await api('/api/app/confirm', { method: 'POST', body: { password: input.value }, asks: true }); ok = true; close(); } catch (x) { err.textContent = x.message; input.select(); }
+      });
+      return f;
+    }, () => { confirming = null; done(ok); });
+  }));
+}
+
 // ---------- adding a device ----------
 const PLATFORMS = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']];
 function addDevice() {
@@ -478,7 +500,7 @@ function byCode() {
     ev.preventDefault();
     const b = f.querySelector('button[type=submit]');
     err.textContent = ''; b.disabled = true;
-    try { shown(await api('/api/app/invites', { method: 'POST', body: { hours: 1, ...pw.value() } })); } catch (x) { if (!pw.asked(x)) err.textContent = x.message; }
+    try { shown(await api('/api/app/invites', { method: 'POST', body: { hours: 1, ...pw.value() }, asks: true })); } catch (x) { if (!pw.asked(x)) err.textContent = x.message; }
     b.disabled = false;
   });
   const shown = v => put(box,
@@ -524,7 +546,7 @@ function reviewJoin(j) {
       ev.preventDefault();
       err.textContent = ''; yes.disabled = sent = true;
       try {
-        await api(`/api/app/joins/${encodeURIComponent(j.id)}/approve`, { method: 'POST', body: { code: digits.value, ...pw.value() } });
+        await api(`/api/app/joins/${encodeURIComponent(j.id)}/approve`, { method: 'POST', body: { code: digits.value, ...pw.value() }, asks: true });
         // This stays until it is closed: the new device asks whether it was said here, with
         // these digits, and that question is what stops a false device list.
         const done = h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Done');

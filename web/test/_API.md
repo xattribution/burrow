@@ -73,6 +73,13 @@ Check the password before the digits. A right password should make the session c
 that the next approval doesn't ask again.
 The `state` event may come before the answer to approve; the page waits for the answer.
 
+The same 403 also answers the calls that give access for longer than the session lasts: `POST` and
+`PATCH /api/users`, `POST /api/tokens`, `PATCH /api/tokens/{id}` with a scope, `POST /api/devices/pair`,
+and `PUT /api/settings` when it turns on `public_ui` or `public_mcp`. They have no place for a password
+(in `/api/users` it is the new one), so the page asks in a dialog, sends
+`POST /api/app/confirm {"password": "…"}` and makes the call again.
+`PATCH /api/users/{id}` with `password` or `reset_2fa` for oneself is 400; Settings has both.
+
 ## Devices
 
 ```

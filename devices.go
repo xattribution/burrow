@@ -57,6 +57,7 @@ const (
 
 type pairCode struct {
 	userID     int64
+	pwHash     string // of the user then: a password reset ends the codes too
 	key        []byte
 	expires    time.Time
 	used       bool
@@ -238,6 +239,9 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.")
 		return
 	}
+	if !a.sure(w, r) {
+		return
+	}
 	id, key := make([]byte, chIDLen), make([]byte, 32)
 	_, _ = rand.Read(id)
 	_, _ = rand.Read(key)
@@ -257,7 +261,7 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := time.Now().Add(pairTTL)
-	a.dev.codes[hid] = &pairCode{userID: u.ID, key: key, expires: exp}
+	a.dev.codes[hid] = &pairCode{userID: u.ID, pwHash: u.pwHash, key: key, expires: exp}
 	a.dev.mu.Unlock()
 
 	b64 := base64.RawURLEncoding.EncodeToString
@@ -495,9 +499,15 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Phone"
 	}
-	if _, err := a.st.exec(`INSERT INTO devices(id,user_id,name,platform,model,app_version,key,created,last_seen,last_ip,last_via) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		hid, uid, name, trunc(info.Platform, 20), trunc(info.Model, 80), trunc(info.AppVersion, 40), dk, now(), now(), a.clientIP(r), a.via(r)); err != nil {
+	// one statement, so a reset at the same moment either ends the code or finds the phone
+	res, err := a.st.exec(`INSERT INTO devices(id,user_id,name,platform,model,app_version,key,created,last_seen,last_ip,last_via) SELECT ?,id,?,?,?,?,?,?,?,?,? FROM users WHERE id=? AND pw_hash=?`,
+		hid, name, trunc(info.Platform, 20), trunc(info.Model, 80), trunc(info.AppVersion, 40), dk, now(), now(), a.clientIP(r), a.via(r), uid, c.pwHash)
+	if err != nil {
 		httpErr(w, 500, "could not save the device")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		httpErr(w, 403, "this pairing code is wrong, expired or already used")
 		return
 	}
 	a.dev.mu.Lock()

@@ -186,6 +186,8 @@ type acct struct {
 	peers     map[string]*peer
 	poke      chan struct{} // publish presence now
 	retired   bool          // see retire
+	held      bool          // a password reset is still to be carried out here: see hosting.expel
+	stuck     string        // why the list can't change any more, for the person
 
 	leftMu   sync.Mutex         // one tellLeft at a time
 	leftStop context.CancelFunc // of leftSoon
@@ -362,7 +364,7 @@ func (c *acct) ready() (*account.Roster, *account.Identity, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.phase != phaseReady || c.roster == nil {
+	if c.phase != phaseReady || c.roster == nil || c.held {
 		return nil, nil, false
 	}
 	return c.roster, c.me, true
@@ -650,6 +652,10 @@ func (c *acct) dropAcctDevices(r *account.Roster, all bool) {
 func (c *acct) change(ctx context.Context, make func(*account.Roster, *account.Identity) (*account.Roster, account.Entry, error)) error {
 	c.rosterMu.Lock()
 	defer c.rosterMu.Unlock()
+	tries := 5
+	if c.uid != 0 { // it must win against a device that keeps changing the list, which gets 30 changes in at once
+		tries = 50
+	}
 	for try := 0; ; try++ {
 		if err := c.refreshLocked(ctx); err != nil {
 			return err
@@ -663,7 +669,7 @@ func (c *acct) change(ctx context.Context, make func(*account.Roster, *account.I
 			return err
 		}
 		err = c.call(ctx, me, "POST", "/v1/roster", map[string]any{"account": r.Account, "entry": e}, nil)
-		if isCode(err, "behind") && try < 5 {
+		if isCode(err, "behind") && try < tries {
 			continue
 		}
 		if errors.Is(err, errConnectDown) { // maybe only the answer got lost
@@ -1948,6 +1954,9 @@ func (c *acct) newCodeLocked() string {
 
 // alertLocked is what is wrong with the device list, if anything.
 func (c *acct) alertLocked() string {
+	if c.stuck != "" {
+		return c.stuck
+	}
 	if c.alert != "" {
 		return c.alert
 	}

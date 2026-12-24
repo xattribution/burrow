@@ -294,6 +294,30 @@ await test('join: asks for the password again after a while', { scene: 'on', bef
   await p.getByText('Approved.').waitFor();
   assert.ok(w.devices.some(d => d.name === 'Kitchen PC'));
 });
+await test('password again: for what outlasts the sign-in', { scene: 'on', url: '/?view=users&user=2', before: w => { w.stale = true; } }, async ({ p, w, btn, go }) => {
+  const pw = p.locator('.dlg [name=again]');
+  await p.locator('.panel [name=pw]').fill('a new password');
+  await btn('Save changes').click(); await pw.waitFor();
+  await btn('Cancel').click();
+  await p.locator('.panel .err', { hasText: 'Enter your password to go on.' }).waitFor();
+  await btn('Save changes').click(); await pw.fill('nope'); await p.keyboard.press('Enter');
+  await p.locator('.dlg .err', { hasText: 'That password is wrong' }).waitFor();
+  await pw.fill(w.password); await p.keyboard.press('Enter');
+  await p.locator('.panel .saved', { hasText: 'Saved' }).waitFor();
+  assert.equal(await p.locator('dialog').count(), 0);
+  assert.ok(w.log.filter(l => /PATCH \/api\/users\/2/.test(l)).length === 3, w.log.join());
+  w.stale = true;
+  await go('/?view=settings'); await btn('Pair a phone').click();
+  await pw.fill(w.password); await btn('Go on').click();
+  await p.getByAltText(/QR/).first().waitFor();
+});
+await test('users: your own password and two-factor sign-in are in Settings', { scene: 'on', url: '/?view=users&user=1' }, async ({ p, btn }) => {
+  await btn('Save changes').waitFor();
+  assert.equal(await p.locator('.panel [name=pw]').count(), 0);
+  await btn('Save changes').click(); await p.locator('.panel .saved', { hasText: 'Saved' }).waitFor();
+  await p.locator('.panel').getByRole('link', { name: 'Settings' }).click();
+  await p.getByText('Current password').waitFor();
+});
 await test('join: refused, or gone by itself', { scene: 'on', before: w => asks(w) }, async ({ p, w, btn, poke }) => {
   await btn('Review').click(); await btn('Don’t allow').click();
   await until(async () => await p.locator('dialog').count() === 0, 'closed');

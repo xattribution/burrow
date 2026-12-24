@@ -220,8 +220,10 @@ func knownCookie(r *http.Request) string {
 	return "burrow_known"
 }
 
-func (a *App) knownSig(name, id string) string {
-	return a.sign("known browser|" + strings.ToLower(strings.TrimSpace(name)) + "|" + id)
+// knownSig goes with the password and the two-factor secret: whoever signed in with ones
+// that were changed since is a stranger again.
+func (a *App) knownSig(u *User, id string) string {
+	return a.sign("known browser|" + strconv.FormatInt(u.ID, 10) + "|" + sha(u.pwHash+"|"+u.totp) + "|" + id)
 }
 
 // knownBrowser is the name of a browser that signed in as this user before, or "".
@@ -231,33 +233,58 @@ func (a *App) knownBrowser(r *http.Request, name string) string {
 		return ""
 	}
 	id, sig, ok := strings.Cut(c.Value, ".")
-	if !ok || id == "" || !hmacEqual(sig, a.knownSig(name, id)) {
+	if u, err := a.userByName(name); !ok || err != nil || id == "" || !hmacEqual(sig, a.knownSig(u, id)) {
 		return ""
 	}
 	return id
 }
 
-func (a *App) rememberBrowser(w http.ResponseWriter, r *http.Request, name string) {
-	id := randToken(12)
-	http.SetCookie(w, &http.Cookie{Name: knownCookie(r), Value: id + "." + a.knownSig(name, id), Path: "/", MaxAge: int(knownTTL / time.Second), HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
+// rememberBrowser makes r's browser one that is known as this user (when hosting).
+func (a *App) rememberBrowser(w http.ResponseWriter, r *http.Request, uid int64) {
+	if a.hosted == nil {
+		return
+	}
+	u, err := a.loadUser(uid) // as they are now, after a change
+	if err != nil {
+		return
+	}
+	id := a.knownBrowser(r, u.Name)
+	if id == "" {
+		id = randToken(12)
+	}
+	http.SetCookie(w, &http.Cookie{Name: knownCookie(r), Value: id + "." + a.knownSig(u, id), Path: "/", MaxAge: int(knownTTL / time.Second), HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
 }
 
-// loginLimits are the keys r's tries to sign in as name count under: per address, per
-// username and per username for codes. Strangers on the internet can use up only their own.
-// A browser that signed in before has tries of its own, and so does the home network.
-func (a *App) loginLimits(r *http.Request, name string) (ip, user, code string) {
+// loginLimit is what tries to sign in count under, and how many a username and its codes
+// get: per hour and per 15 minutes.
+type loginLimit struct {
+	ip, user, code string
+	users, codes   int
+}
+
+// loginLimits: strangers on the internet can use up only their own tries. The home network
+// has others, and so do browsers that signed in before: each its own, and all of a user's
+// together no more than a few times that, because anyone who once knew the password can
+// have made many. A home address that comes through the proxy counts apart from the LAN
+// port: with some proxies every visitor seems to have one.
+func (a *App) loginLimits(r *http.Request, name string) loginLimit {
 	name = strings.ToLower(trunc(strings.TrimSpace(name), 64))
+	ip := a.clientIP(r)
+	l := loginLimit{limitIP(ip), name, "", 30, 10}
 	if a.hosted == nil {
-		return limitIP(a.clientIP(r)), name, ""
+		return l
 	}
 	if id := a.knownBrowser(r, name); id != "" {
-		return "browser " + id, "browser " + id, " browser " + id
+		return loginLimit{"browser " + id, name + " known", " known", 60, 20}
 	}
 	from := " at home"
 	if publicListener(r) {
 		from = " outside"
+		if p := net.ParseIP(ip); p != nil && p.IsPrivate() && ip != peerOf(r) {
+			from = " at home, by the proxy"
+		}
 	}
-	return limitIP(a.clientIP(r)) + from, name + from, from
+	return loginLimit{l.ip + from, name + from, from, 30, 10}
 }
 
 // hashTurn waits for a turn to check a password, which keeps a processor busy for a
@@ -339,6 +366,22 @@ func (a *App) passwordAgain(w http.ResponseWriter, r *http.Request, pass string)
 	a.limiter.refund(key)
 	_, _ = a.st.exec(`UPDATE sessions SET created=? WHERE id=?`, now(), sha(c.Value)) // the next one doesn't ask
 	return true
+}
+
+// sure is passwordAgain for calls that have no place for a password. The page asks for it,
+// sends it to /api/app/confirm and then makes the call again. Without a Connect server
+// there is nothing to ask.
+func (a *App) sure(w http.ResponseWriter, r *http.Request) bool {
+	return a.hosted == nil || a.passwordAgain(w, r, "")
+}
+
+func (a *App) apiConfirm(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Password string }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+	} else if a.passwordAgain(w, r, in.Password) {
+		writeJSON(w, map[string]bool{"ok": true})
+	}
 }
 
 // tokenAuth is a bearer token that checked out.

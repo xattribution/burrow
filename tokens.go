@@ -325,6 +325,9 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !a.sure(w, r) { // it works on after the session has ended
+		return
+	}
 	tok := "brw_" + randToken(24)
 	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,expires) VALUES(?,?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, sc.stored(), exp); err != nil {
 		httpErr(w, 500, err.Error())
@@ -348,6 +351,17 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "no such token")
 		return
 	}
+	var sc TokenScope
+	if in.Scope != nil {
+		var err error
+		if sc, err = a.cleanScope(u, *in.Scope); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
+		if !a.sure(w, r) {
+			return
+		}
+	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" {
@@ -357,11 +371,6 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		_, _ = a.st.exec(`UPDATE tokens SET name=? WHERE id=?`, trunc(name, 80), id)
 	}
 	if in.Scope != nil {
-		sc, err := a.cleanScope(u, *in.Scope)
-		if err != nil {
-			httpErr(w, 400, err.Error())
-			return
-		}
 		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, sc.stored(), id)
 	}
 	writeJSON(w, map[string]bool{"ok": true})

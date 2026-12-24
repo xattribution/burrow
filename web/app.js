@@ -80,6 +80,8 @@ async function api(path, opts = {}) {
   // with guess the request carries a password, and a 401 can also mean that one was wrong
   if (r.status === 401 && !opts.quiet && !(opts.guess && data?.error !== 'sign in required')) { boot(); throw new Error('Signed out'); }
   if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
+  // what outlasts this sign-in needs the password again; asks: the caller has a field for it
+  if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword()) return api(path, { ...opts, asks: true });
   if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
   return data;
 }
@@ -1007,9 +1009,11 @@ async function openUserPanel(id) {
   role.value = u.admin ? 'admin' : 'user';
   const grantsBox = h('div', { hidden: u.admin }, grants.el);
   role.addEventListener('change', () => { grantsBox.hidden = role.value === 'admin'; });
+  const own = hosting() && u.username === ME.user; // the server refuses these two for oneself there
   const f = h('form', { class: 'stack' },
     isNew ? h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'username', required: true, autocomplete: 'off', spellcheck: 'false' })) : null,
-    h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere' + (hosting() && u.username !== ME.user ? ', and takes their computers and phones off their account.' : '.'))),
+    own ? h('p', { class: 'muted' }, 'This is you. Change your password and two-factor sign-in in ', h('a', { href: '?view=settings', onclick: e => { e.preventDefault(); nav({ view: 'settings', user: '' }); } }, 'Settings'), '.')
+      : h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere' + (hosting() ? ', and takes their computers and phones off their account.' : '.'))),
       h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '' : 'Unchanged' })),
     h('label', { class: 'field' }, h('span', {}, 'Role', info('Admins see every folder and manage users and settings.')), role),
     grantsBox,
@@ -1026,10 +1030,10 @@ async function openUserPanel(id) {
         nav({ tab: '', user: String(nu.id) });
         return;
       }
-      if (f.pw.value) body.password = f.pw.value;
+      if (f.pw?.value) body.password = f.pw.value;
       body.disabled = f.off.checked;
       await api('/api/users/' + u.id, { method: 'PATCH', body });
-      f.pw.value = '';
+      if (f.pw) f.pw.value = '';
       saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false });
       viewUsers(getState(), routeSeq);
     } catch (x) { err.textContent = x.message; }
@@ -1039,7 +1043,7 @@ async function openUserPanel(id) {
     h('h3', {}, 'Account'),
     h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off')),
     h('div', { class: 'row' },
-      u.two_factor ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+      u.two_factor && !own ? h('button', { class: 'btn', type: 'button', onclick: async () => {
         try { await api('/api/users/' + u.id, { method: 'PATCH', body: { reset_2fa: true } }); openUserPanel(id); viewUsers(getState(), routeSeq); } catch (x) { actErr.textContent = x.message; }
       } }, 'Turn off two-factor') : null,
       u.username !== ME.user ? h('button', { class: 'btn danger', type: 'button', onclick: async ev => {

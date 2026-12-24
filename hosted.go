@@ -79,6 +79,17 @@ func (c *acct) retire() {
 	c.hc.CloseIdleConnections()
 }
 
+// hold keeps c from doing anything with the other devices, or lets it go on.
+func (c *acct) hold(on bool) {
+	c.mu.Lock()
+	c.held = on
+	c.mu.Unlock()
+	if !on {
+		c.start()
+	}
+	c.changed()
+}
+
 func (c *acct) myID() string {
 	if _, me, ok := c.listed(); ok {
 		return me.ID()

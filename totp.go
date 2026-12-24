@@ -157,6 +157,7 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 	plain, hashed := newRecoveryCodes()
 	b, _ := json.Marshal(hashed)
 	_, _ = a.st.exec(`UPDATE users SET totp_secret=?, totp_pending='', totp_last=?, totp_recovery=? WHERE id=?`, u.pending, step, string(b), u.ID)
+	a.rememberBrowser(w, r, u.ID)
 	writeJSON(w, map[string]any{"recovery_codes": plain})
 }
 
@@ -179,5 +180,6 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 	}
 	a.limiter.refund(key)
 	_, _ = a.st.exec(`UPDATE users SET totp_secret='', totp_pending='', totp_last=0, totp_recovery='[]' WHERE id=?`, u.ID)
+	a.rememberBrowser(w, r, u.ID)
 	writeJSON(w, map[string]bool{"ok": true})
 }

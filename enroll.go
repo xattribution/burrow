@@ -219,14 +219,19 @@ func (a *App) apiDeviceRoster(w http.ResponseWriter, r *http.Request) {
 func (c *acct) takeIn(after int, es []account.Entry) error {
 	c.rosterMu.Lock()
 	defer c.rosterMu.Unlock()
-	r, _, ok := c.ready()
+	r, me, ok := c.ready()
 	if !ok {
 		return account.ErrNotIn
 	}
-	if c.uid != 0 { // the server is in this process: what it hasn't accepted, like taking the NAS off, isn't accepted here
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return c.refreshLocked(ctx)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if c.uid != 0 {
+		if err := c.refreshLocked(ctx); err != nil {
+			return err
+		}
+		if r, _, ok = c.ready(); !ok {
+			return account.ErrNotIn
+		}
 	}
 	n, _ := r.Head()
 	skip := n - after // what we have by now
@@ -236,6 +241,17 @@ func (c *acct) takeIn(after int, es []account.Entry) error {
 	longer, err := r.Extend(es[skip:])
 	if err != nil {
 		return err
+	}
+	if c.uid != 0 {
+		// The server is in this process, and what it hasn't accepted isn't accepted here. It
+		// can lack entries after an older copy of the state folder was put back.
+		if !longer.Has(me.ID()) { // no device can talk the NAS off its own account
+			return nil
+		}
+		if err := c.a.host.srv.CatchUp(r.Account, longer.Entries); err != nil {
+			return err
+		}
+		return c.refreshLocked(ctx)
 	}
 	c.adopt(longer)
 	return nil

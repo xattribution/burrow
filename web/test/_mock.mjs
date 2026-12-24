@@ -117,6 +117,8 @@ export function serve(w, port = 0) {
     if (!w.signed) return no(401, 'sign in required');
 
     // ---- section 5: the account's devices ----
+    const lasts = (/^\/api\/users/.test(p) || /^\/api\/tokens(\/\d+)?$/.test(p) || p === '/api/devices/pair') && (m === 'POST' || m === 'PATCH') || p === '/api/settings' && m === 'PUT' && (body.public_ui || body.public_mcp);
+    if (w.on && w.stale && lasts) return no(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
     if (p.startsWith('/api/app/') || p.startsWith('/api/peer/')) {
       if (!w.on) return no(404, 'not found');
       const again = () => { if (!w.stale) return false; if (!body.password) no(403, 'Type your password again', { code: 'password' }); else if (body.password !== w.password) no(403, 'That password is wrong', { code: 'password' }); else { w.stale = false; return false; } return true; };
@@ -134,6 +136,7 @@ export function serve(w, port = 0) {
         w.joins = w.joins.filter(y => y !== j); w.devices.push({ id: j.id, name: j.name, kind: j.kind, manager: true, this: false, online: true, link: 'ready', last_seen: now(), folders: 3 }); w.trees[j.id] = MAC(); poke(); if (w.lateAnswer) await new Promise(r => setTimeout(r, w.lateAnswer)); return ok(); // the news can come before the answer
       }
       if ((x = is('DELETE', /^\/api\/app\/joins\/([^/]+)$/))) { w.joins = w.joins.filter(y => y.id !== x[1]); ok(); poke(); return; }
+      if (is('POST', /^\/api\/app\/confirm$/)) { if (again()) return; return ok(); }
       if (is('POST', /^\/api\/app\/invites$/)) { if (again()) return; return send(200, { code: 'BJ-7KQ4-M2XW-9TRC-HV5P-3NDE@a81f20c4#netspline.example.com', expires: now() + 3600 * (body.hours || 1), qr: QR }); }
       if ((x = is('DELETE', /^\/api\/app\/devices\/([^/]+)$/))) { if (x[1] === 'nas') return no(403, 'This NAS runs the account, so it stays on it.'); w.devices = w.devices.filter(d => d.id !== x[1]); ok(); poke(); return; }
       if (is('PATCH', /^\/api\/app\/device$/)) { if (!w.admin) return no(403, 'admins only'); w.devices[0].name = body.name; ok(); poke(); return; }
