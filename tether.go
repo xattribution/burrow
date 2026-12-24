@@ -27,11 +27,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"burrow/internal/product"
 )
 
 const tetherTagPrefix = "device:"
@@ -95,9 +98,15 @@ func tetherBinary() string {
 		return p
 	}
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "burrow-tether")
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
+		ext := ""
+		if runtime.GOOS == "windows" {
+			ext = ".exe"
+		}
+		for _, name := range []string{product.ID + "-tether", "burrow-tether"} { // the desktop installers use the first
+			p := filepath.Join(filepath.Dir(exe), name+ext)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p
+			}
 		}
 	}
 	return ""

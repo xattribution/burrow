@@ -326,7 +326,7 @@ func (p *peer) failed(err error, code int) error {
 	case code == 401 || code == 403 || code == 404:
 		return errPeerGone
 	case code == 402:
-		return errors.New("your Burrow plan has ended: devices still reach each other on the same network")
+		return errors.New("your plan has ended: devices still reach each other on the same network")
 	case code == 429:
 		return errors.New("too many attempts; wait a few minutes")
 	case code >= 500:

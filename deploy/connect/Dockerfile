@@ -9,6 +9,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY internal/account ./internal/account
 COPY internal/broker ./internal/broker
+COPY internal/product ./internal/product
 COPY cmd/burrow-connect ./cmd/burrow-connect
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/burrow-connect ./cmd/burrow-connect \

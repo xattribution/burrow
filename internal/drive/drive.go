@@ -1,5 +1,5 @@
 // Package drive shows the folders of all devices as one drive of the operating
-// system: ~/Burrow on Linux and macOS, %USERPROFILE%\Burrow on Windows.
+// system: ~/Netspline on Linux and macOS, %USERPROFILE%\Netspline on Windows.
 //
 // It is made of three layers. The node implements FS, which talks to the other
 // devices. Drive puts a cache and an outbox on top, so listings come at once, a
@@ -103,7 +103,7 @@ var (
 	ErrNotDir      error = &Error{"this is a file, not a folder", nil}
 	ErrIsDir       error = &Error{"this is a folder, not a file", nil}
 	ErrNotEmpty    error = &Error{"the folder isn't empty", nil}
-	ErrFixed       error = &Error{"devices and shared folders are added and removed in the Burrow app", fs.ErrPermission}
+	ErrFixed       error = &Error{"devices and shared folders are added and removed in the app", fs.ErrPermission}
 	ErrName        error = &Error{"this name can't be used", fs.ErrInvalid}
 	ErrCrossDevice error = &Error{"this can only be copied, not moved", nil}
 	ErrClosed      error = &Error{"the drive is off", fs.ErrClosed}

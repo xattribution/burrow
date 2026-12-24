@@ -299,7 +299,7 @@ func plainHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Proto") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != "" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusMisdirectedRequest)
-		_, _ = io.WriteString(w, "Burrow only accepts HTTPS. Set the proxy's forward scheme to https.\n")
+		_, _ = io.WriteString(w, "This port only accepts HTTPS. Set the proxy's forward scheme to https.\n")
 		return
 	}
 	host := r.Host

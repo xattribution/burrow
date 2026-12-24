@@ -32,7 +32,7 @@ type Options struct {
 	// CacheLimit is how many bytes of read files to keep. 0 is 5 GB, and 512 MB on
 	// Windows, which keeps opened files itself.
 	CacheLimit int64
-	// Path is where the drive appears. Empty is "Burrow" in the home folder.
+	// Path is where the drive appears. Empty is a folder with the product's name in the home folder.
 	Path string
 	// Icon is a file with the icon to show, where the system wants one (Windows).
 	Icon string

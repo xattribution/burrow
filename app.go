@@ -1,6 +1,6 @@
 package main
 
-// `burrow app`: Burrow as a program on someone's own computer. The same server as on
+// `burrow app`: the consumer edition, a program on someone's own computer. The same server as on
 // a NAS, with three differences: folders are shared one by one from anywhere on the
 // disk, the app is a window on a loopback address, and the network port only answers
 // paired and account devices and share links.
@@ -24,6 +24,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"burrow/internal/product"
 )
 
 const appPort = "47825"
@@ -42,7 +44,7 @@ func appStateDir() (string, error) {
 	} else if base, err = os.UserConfigDir(); err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "Burrow"), nil
+	return filepath.Join(base, product.Name), nil
 }
 
 // appRun is written next to the database while the app runs, so a second start (or
@@ -80,7 +82,7 @@ func (r appRun) alive() bool {
 // ask gets an address from the running Burrow that opens it once.
 func (r appRun) ask(where string) (string, error) {
 	if !r.alive() {
-		return "", errors.New("Burrow stopped")
+		return "", errors.New(product.Name + " stopped")
 	}
 	b, _ := json.Marshal(map[string]string{"go": where})
 	req, err := http.NewRequest("POST", "http://"+r.Addr+"/ticket", bytes.NewReader(b))
@@ -97,7 +99,7 @@ func (r appRun) ask(where string) (string, error) {
 	defer resp.Body.Close()
 	var out struct{ URL string }
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || out.URL == "" {
-		return "", errors.New("Burrow didn't answer")
+		return "", errors.New(product.Name + " didn't answer")
 	}
 	return out.URL, nil
 }
@@ -158,7 +160,7 @@ func appMain(args []string) error {
 			shell = true
 		case a == "--open":
 			open = true
-		case strings.HasPrefix(a, "burrow://"): // the system passes links this way; the UI asks before acting on one
+		case strings.HasPrefix(a, product.Links): // the system passes links this way; the UI asks before acting on one
 		default:
 			return fmt.Errorf("unknown option %s", a)
 		}
@@ -189,7 +191,7 @@ func appMain(args []string) error {
 	}
 	unlock, err := lockState(state)
 	if err != nil {
-		return errors.New("Burrow is already starting or stopping; try again in a moment")
+		return errors.New(product.Name + " is already starting or stopping; try again in a moment")
 	}
 	defer unlock()
 
@@ -236,7 +238,7 @@ func appMain(args []string) error {
 		}()
 	}
 	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
-	log.Printf("burrow %s: app on http://%s", version, run.Addr)
+	log.Printf("%s %s: app on http://%s", product.Name, version, run.Addr)
 	if shell {
 		s.shell = &shellLink{say: say, wait: map[int]chan shellAnswer{}}
 		say(map[string]any{"url": s.openURL("")})

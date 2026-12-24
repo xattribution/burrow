@@ -66,7 +66,7 @@ func openMeta(file string) (*sql.DB, error) {
 		return db, nil
 	}
 	if strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "BUSY") {
-		return nil, errors.New("another Burrow is already running this drive")
+		return nil, errors.New("another copy of the app is already running this drive")
 	}
 	for _, s := range []string{"", "-journal", "-wal", "-shm"} {
 		_ = os.Remove(file + s)

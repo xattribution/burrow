@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"burrow/internal/product"
 )
 
 // The drive's entry in the side bar of file managers. GNOME, Cinnamon, MATE and Xfce
@@ -100,7 +102,7 @@ func gtkWith(s, path string) string {
 	if s != "" && !strings.HasSuffix(s, "\n") {
 		s += "\n"
 	}
-	return s + u + " Burrow\n"
+	return s + u + " " + product.Name + "\n"
 }
 
 func xmlText(s string) string {
@@ -122,10 +124,10 @@ func kdeWith(s, path string) string {
    </metadata>`
 	}
 	return s[:end] + ` <bookmark href="` + xmlText(fileURL(path)) + `">
-  <title>Burrow</title>
+  <title>` + product.Name + `</title>
   <info>` + icon + `
    <metadata owner="http://www.kde.org">
-    <ID>burrow-drive</ID>
+    <ID>` + product.ID + `-drive</ID>
    </metadata>
   </info>
  </bookmark>

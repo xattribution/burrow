@@ -17,6 +17,7 @@ import (
 
 	"burrow/internal/account"
 	"burrow/internal/broker/site"
+	"burrow/internal/product"
 )
 
 // Signing in, in four steps:
@@ -147,7 +148,7 @@ func validKind(k string) bool {
 
 // checkRedirect allows a program on this same computer and the phone app, exactly.
 func checkRedirect(s string) bool {
-	if s == "burrow://signin" {
+	if s == product.Links+"signin" || s == "burrow://signin" { // the second is the Burrow edition of the phone app
 		return true
 	}
 	u, err := url.Parse(s)
@@ -716,7 +717,7 @@ func (s *Server) webSignin(w http.ResponseWriter, r *http.Request, p *who) error
 		return err
 	}
 	if a == nil {
-		return fail(404, "no_account", "There is no "+s.cfg.Site.Name+" account for this sign-in yet. Install the app and sign in there first.")
+		return fail(404, "no_account", "You don't have a "+s.cfg.Site.Name+" account yet. Install the app and sign in there first.")
 	}
 	id := randToken(32)
 	now := s.unix()

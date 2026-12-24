@@ -1,5 +1,9 @@
 // Shared pieces: elements, icons, formatting, requests, dialogs, menus, notices.
 
+// The product's name, from the page's title (index.html): the one place it is written here.
+export const APP = document.title;
+export const CONNECT = `${APP} Connect`; // the server that finds and relays
+
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -143,7 +147,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   try { r = await fetch(path, o); } catch (e) {
     if (e.name === 'AbortError') throw e;
     dispatchEvent(new Event('burrow-down'));
-    throw new ApiError('Burrow isn\u2019t running on this device. Start it, then try again.', 0);
+    throw new ApiError(`${APP} isn\u2019t running on this device. Start it, then try again.`, 0);
   }
   let data = null;
   try { data = await r.json(); } catch { /* an empty answer */ }

@@ -79,6 +79,9 @@ input[type="email"], .code { width: 100%; min-height: 48px; padding: 10px 14px; 
 .rows > li { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 12px 20px; }
 .rows > li + li, .line + .line, .facts > div + div { border-top: 1px solid var(--rule); }
 .rows p { flex: 1; min-width: 0; }
+.devs > li { flex-wrap: wrap; }
+.devs p { min-width: max-content; }
+.devs .st { margin-left: 34px; white-space: nowrap; }
 .rows p > span { display: block; color: var(--ink-2); font-size: var(--t-s); }
 .rows > li > .i { color: var(--ink-2); }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px 20px; }
@@ -132,7 +135,7 @@ progress::-moz-progress-bar { background: var(--ink-2); border-radius: var(--r-s
 .from { padding: 0 8px 8px; font-size: var(--t-s); color: var(--ink-2); }
 .ways { display: grid; gap: 40px; align-self: center; }
 .way { display: flex; align-items: center; gap: 10px; }
-.way p { flex: 0 1 210px; font-size: var(--t-s); color: var(--ink-2); }
+.way p { flex: 0 1 236px; font-size: var(--t-s); color: var(--ink-2); }
 .way strong { display: flex; gap: 6px; color: var(--ink); font-size: var(--t-m); }
 .line[aria-hidden] { flex: 1 1 12px; min-width: 12px; min-height: 0; padding: 0; border-top: 3px solid var(--ink); /* ledger: the drawn path between two devices */ }
 .relay .line { border-top: 3px dashed var(--ink-2); /* ledger: dashed is the way only used if needed */ }

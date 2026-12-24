@@ -1,5 +1,5 @@
 // Devices: who is on the account and how each one is connected right now.
-import { h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut } from './util.js';
+import { APP, CONNECT, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut } from './util.js';
 import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
 import { split } from './split.js';
 import { recoveryCode } from './settings.js';
@@ -8,7 +8,7 @@ import { treeLink } from './links-drawn.js';
 const HOW = {
   home: 'Straight across your own network.',
   direct: 'Straight between the two devices, over the internet.',
-  relay: 'Burrow Connect passes the data along, because no direct way was found. It\u2019s sealed on one device and opened on the other, so Burrow Connect can\u2019t read it. This is slower than a direct connection.',
+  relay: `${CONNECT} passes the data along, because no direct way was found. It\u2019s sealed on one device and opened on the other, so ${CONNECT} can\u2019t read it. This is slower than a direct connection.`,
   ready: 'It\u2019s on. The way there is chosen when you open something on it.',
 };
 
@@ -110,9 +110,9 @@ export function joinCode({ nas } = {}) {
   const shown = v => {
     const c = btn(nas ? 'Copy setup file' : 'Copy join code', () => copy(nas ? compose(v.code) : v.code, c), { ic: 'copy', cls: 'primary copy' });
     put(box, nas
-      ? [h('p', {}, 'Save this as ', h('b', {}, 'compose.yaml'), ' on the NAS and put your folders in it. Then run ', h('code', {}, 'docker compose up -d'), ' next to it.'), h('pre', { class: 'code', tabindex: 0, 'aria-label': 'Setup file' }, compose(v.code))]
+      ? [h('p', {}, 'Save this as ', h('b', {}, 'compose.yaml'), ' on the NAS and put your folders in it. Then run ', h('code', {}, 'docker compose up -d'), ` next to it. The server it starts is Burrow, the open-source program ${APP} is built on.`), h('pre', { class: 'code', tabindex: 0, 'aria-label': 'Setup file' }, compose(v.code))]
       : h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: v.qr, alt: 'QR code that adds a device', width: 200, height: 200 })),
-        h('div', { class: 'qr-side' }, h('p', {}, 'Scan this with the phone\u2019s camera, or paste the code into Burrow on a computer.'), h('code', { class: 'join-code' }, v.code))),
+        h('div', { class: 'qr-side' }, h('p', {}, `Scan this with the phone\u2019s camera, or paste the code into ${APP} on a computer.`), h('code', { class: 'join-code' }, v.code))),
     h('div', { class: 'actions start' }, c), h('p', { class: 'fine' }, `Works once, until ${when(v.expires)}. Anyone who has it can add a device, so don\u2019t post it anywhere.`));
     c.focus({ preventScroll: true });
     say('Code ready');
@@ -143,7 +143,7 @@ export async function addDevice() {
   await dialog('Add a device', close => {
     const pane = h('div', {});
     const show = v => put(pane, v === 'nas' ? joinCode({ nas: true }) : [
-      h('ol', { class: 'steps' }, h('li', {}, 'Install Burrow on the other device', SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, 'Sign in there with the same account, then approve it here. Or use a code:')),
+      h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, 'Sign in there with the same account, then approve it here. Or use a code:')),
       joinCode()]);
     show('any');
     // when the new device appears, say so and get out of the way

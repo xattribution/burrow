@@ -1,5 +1,5 @@
 // Files: every device's folders, one folder, search over all devices, and what was deleted.
-import { h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, loading, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say } from './util.js';
+import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, loading, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say } from './util.js';
 import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh } from './state.js';
 import { cache, load, warm, onChange, changed } from './cache.js';
 import { FileList, plainRow, skeleton, count } from './list.js';
@@ -46,7 +46,7 @@ export function filesScreen(main) {
     if (cur && cur.dev === dev && cur.path === path && view) { view.viewer?.(open); return; }
     const n = ++seq;
     const done = () => { bar.hidden = true; };
-    const place = v => { view?.leave?.(); view = v; cur = { dev, path }; done(); scrollTo(0, restore); v.after?.(restore); document.title = `${title()} \u2013 Burrow`; if (open) v.viewer?.(open); };
+    const place = v => { view?.leave?.(); view = v; cur = { dev, path }; done(); scrollTo(0, restore); v.after?.(restore); document.title = `${title()} \u2013 ${APP}`; if (open) v.viewer?.(open); };
     if (!dev) { place(home(head, body)); return; }
     const d = device(dev);
     if (!d) { place(plain('Files', empty('That device isn\u2019t on your account any more', '', btn('Show all files', () => go(href('files')), { cls: 'primary' })))); return; }

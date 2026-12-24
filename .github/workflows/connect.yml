@@ -20,6 +20,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - name: Names, from desktop/main.go
+        shell: bash
+        run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
       - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
@@ -27,11 +30,11 @@ jobs:
       - name: App
         run: |
           mkdir -p dist/linux
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/linux/burrow-node .
-          (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w" -o ../dist/linux/burrow-desktop .)
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/linux/$APP_SLUG-node" .
+          (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w" -o "../dist/linux/$APP_SLUG-desktop" .)
           desktop/package/linux.sh "$VERSION" dist/linux
       - uses: actions/upload-artifact@v4
-        with: { name: burrow-linux, path: dist/linux/*.deb, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 14 }
 
   windows:
     runs-on: windows-latest
@@ -41,6 +44,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - name: Names, from desktop/main.go
+        shell: bash
+        run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
@@ -52,32 +58,32 @@ jobs:
         if: success() || failure()
         run: |
           mkdir -p dist/windows
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/windows/burrow-node.exe .
-          (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/windows/Burrow.exe .)
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/windows/$APP_SLUG-node.exe" .
+          (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o "../dist/windows/$APP_NAME.exe" .)
           choco install nsis -y --no-progress > /dev/null
           cd desktop/package && MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/NSIS/makensis.exe" "-DVERSION=$VERSION" '-DDIST=..\..\dist\windows' windows.nsi
       - name: Install, start, uninstall
         shell: pwsh
         run: |
-          Start-Process dist/windows/Burrow-Setup.exe -ArgumentList '/S' -Wait
-          $dir = "$env:LOCALAPPDATA\Programs\Burrow"
-          Start-Process "$dir\Burrow.exe" -ArgumentList '--hidden'
+          Start-Process "dist/windows/$env:APP_NAME-Setup.exe" -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\$env:APP_NAME"
+          Start-Process "$dir\$env:APP_NAME.exe" -ArgumentList '--hidden'
           $ok = $false
           foreach ($i in 1..60) {
             Start-Sleep 1
-            if (Test-Path "$env:LOCALAPPDATA\Burrow\app.json") {
-              $a = Get-Content "$env:LOCALAPPDATA\Burrow\app.json" | ConvertFrom-Json
+            if (Test-Path "$env:LOCALAPPDATA\$env:APP_NAME\app.json") {
+              $a = Get-Content "$env:LOCALAPPDATA\$env:APP_NAME\app.json" | ConvertFrom-Json
               try { if ((Invoke-WebRequest "http://$($a.addr)/healthz" -UseBasicParsing).Content -match 'burrow app') { $ok = $true; break } } catch {}
             }
           }
-          if (-not $ok) { Get-Content "$env:LOCALAPPDATA\Burrow\burrow.log" -ErrorAction SilentlyContinue; throw 'Burrow did not start' }
+          if (-not $ok) { Get-Content "$env:LOCALAPPDATA\$env:APP_NAME\$env:APP_SLUG.log" -ErrorAction SilentlyContinue; throw 'The app did not start' }
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
-          foreach ($i in 1..40) { if (-not (Test-Path "$dir\burrow-node.exe")) { break }; Start-Sleep 1 }
-          if (Test-Path "$dir\burrow-node.exe") { throw 'the uninstaller left Burrow behind' }
-          if (Get-Process burrow-node -ErrorAction SilentlyContinue) { throw 'Burrow is still running' }
+          foreach ($i in 1..40) { if (-not (Test-Path "$dir\$env:APP_SLUG-node.exe")) { break }; Start-Sleep 1 }
+          if (Test-Path "$dir\$env:APP_SLUG-node.exe") { throw 'the uninstaller left the program behind' }
+          if (Get-Process "$env:APP_SLUG-node" -ErrorAction SilentlyContinue) { throw 'The program is still running' }
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: burrow-windows, path: dist/windows/Burrow-Setup.exe, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-windows", path: "dist/windows/${{ env.APP_NAME }}-Setup.exe", retention-days: 14 }
 
   mac:
     runs-on: macos-latest
@@ -86,6 +92,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - name: Names, from desktop/main.go
+        shell: bash
+        run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
@@ -101,21 +110,21 @@ jobs:
             CGO_ENABLED=0 GOARCH=$a go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/mac/node-$a .
             (cd desktop && CGO_ENABLED=1 GOARCH=$a CGO_CFLAGS=-mmacosx-version-min=12.0 CGO_LDFLAGS=-mmacosx-version-min=12.0 go build -tags production -trimpath -ldflags "-s -w" -o ../dist/mac/shell-$a .)
           done
-          lipo -create -output dist/mac/burrow-node dist/mac/node-arm64 dist/mac/node-amd64
-          lipo -create -output dist/mac/Burrow dist/mac/shell-arm64 dist/mac/shell-amd64
+          lipo -create -output "dist/mac/$APP_SLUG-node" dist/mac/node-arm64 dist/mac/node-amd64
+          lipo -create -output "dist/mac/$APP_NAME" dist/mac/shell-arm64 dist/mac/shell-amd64
           desktop/package/mac.sh "$VERSION" dist/mac
       - name: Start
         run: |
-          open dist/mac/Burrow.app --args --hidden
+          open "dist/mac/$APP_NAME.app" --args --hidden
           for i in $(seq 60); do
             sleep 1
-            F="$HOME/Library/Application Support/Burrow/app.json"
+            F="$HOME/Library/Application Support/$APP_NAME/app.json"
             [ -f "$F" ] && curl -fsS "http://$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["addr"])' "$F")/healthz" && exit 0
           done
-          cat "$HOME/Library/Caches/Burrow/burrow.log"; exit 1
+          cat "$HOME/Library/Caches/$APP_NAME/$APP_SLUG.log"; exit 1
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: burrow-mac, path: dist/mac/Burrow.dmg, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 14 }
 
   server:
     runs-on: ubuntu-latest

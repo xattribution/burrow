@@ -92,7 +92,7 @@ export async function remove(dev, es) {
 }
 
 export async function download(dev, es) {
-  if (S.state?.shell) { // the desktop window can't save files itself; Burrow puts them in Downloads
+  if (S.state?.shell) { // the desktop window can't save files itself; the program puts them in Downloads
     for (const e of es) try { await post('/api/app/save', { device: dev, path: e.path, zip: e.dir }); } catch (x) { toast(x.message); return; }
     return;
   }

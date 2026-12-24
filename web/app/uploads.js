@@ -137,7 +137,7 @@ function paint() {
   for (const s of saved) els.push(saveItem(s));
   if (els.length !== ul.children.length || els.some((e, i) => ul.children[i] !== e)) ul.replaceChildren(...els);
 }
-// Downloads in the desktop app are done by Burrow, which reports them in its state.
+// Downloads in the desktop app are done by the program, which reports them in its state.
 const hiddenSaves = new Set(), saveEls = new Map();
 function saveItem(s) {
   let r = saveEls.get(s.id);

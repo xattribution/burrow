@@ -3,7 +3,7 @@ package main
 // Burrow Connect, this device's side: signing in, the account's device list, and
 // staying in touch with the Connect server (docs/CONNECT.md).
 //
-// Nothing here runs, listens or connects until someone signs this Burrow in to an
+// Nothing here runs, listens or connects until someone signs this device in to an
 // account (or gives it a join code). Without one, Burrow is what it always was.
 //
 // The Connect server is treated as a messenger that may lie. What it says about
@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"burrow/internal/account"
+	"burrow/internal/product"
 )
 
 // connectURL is the Connect server a build signs in to; set with -ldflags, or
@@ -264,7 +265,7 @@ func writePrivate(p string, b []byte) error {
 	return os.Rename(tmp, p)
 }
 
-var errSave = errors.New("Burrow couldn't save its settings; the disk may be full")
+var errSave = errors.New("the settings couldn't be saved; the disk may be full")
 
 // save runs with mu held.
 func (c *acct) save() error {
@@ -368,7 +369,7 @@ func (e *connectErr) Error() string {
 	if e.Msg != "" {
 		return e.Msg
 	}
-	return fmt.Sprintf("Burrow Connect answered with error %d", e.Status)
+	return fmt.Sprintf("%s answered with error %d", product.Connect, e.Status)
 }
 
 func isCode(err error, code string) bool {
@@ -381,7 +382,7 @@ func isStatus(err error, status int) bool {
 	return errors.As(err, &ce) && ce.Status == status
 }
 
-var errConnectDown = errors.New("can't reach Burrow Connect; check the internet connection")
+var errConnectDown = errors.New("can't reach " + product.Connect + "; check the internet connection")
 
 // call sends a signed request to this account's server. in and out may be nil.
 func (c *acct) call(ctx context.Context, by *account.Identity, method, path string, in, out any) error {
@@ -390,7 +391,7 @@ func (c *acct) call(ctx context.Context, by *account.Identity, method, path stri
 
 func (c *acct) callOn(ctx context.Context, srv string, by *account.Identity, method, path string, in, out any) error {
 	if srv == "" {
-		return errors.New("this copy of Burrow has no Connect server set (BURROW_CONNECT_URL)")
+		return errors.New("this copy of the app has no Connect server set (BURROW_CONNECT_URL)")
 	}
 	var body []byte
 	if in != nil {
@@ -456,7 +457,7 @@ func (c *acct) refreshLocked(ctx context.Context) error {
 		if isCode(err, "unknown_device") || isStatus(err, 401) {
 			// The server doesn't know this device. Only a signed entry can remove it, so
 			// say so and keep working at home.
-			c.setAlert("Burrow Connect no longer recognizes this device. If you deleted the account or started it over, sign out here and sign in again.")
+			c.setAlert(product.Connect + " no longer recognizes this device. If you deleted the account or started it over, sign out here and sign in again.")
 		}
 		return err
 	}
@@ -465,7 +466,7 @@ func (c *acct) refreshLocked(ctx context.Context) error {
 	}
 	n, err := r.Extend(rep.Entries)
 	if err != nil {
-		c.setAlert("Burrow Connect sent a device list that doesn't check out. This device keeps using the last good one.")
+		c.setAlert(product.Connect + " sent a device list that doesn't check out. This device keeps using the last good one.")
 		log.Printf("account: refused a device list from the server: %v", err)
 		return err
 	}
@@ -970,7 +971,7 @@ func (c *acct) leavingLocked() bool {
 func (c *acct) startSignin(provider string) (string, error) {
 	srv := c.server()
 	if srv == "" {
-		return "", errors.New("this copy of Burrow has no Connect server set (BURROW_CONNECT_URL)")
+		return "", errors.New("this copy of the app has no Connect server set (BURROW_CONNECT_URL)")
 	}
 	c.wayMu.Lock()
 	defer c.wayMu.Unlock()
@@ -1012,11 +1013,11 @@ func (c *acct) startSignin(provider string) (string, error) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-		msg := "You can close this tab and go back to Burrow."
+		msg := "You can close this tab and go back to " + product.Name + "."
 		if r.URL.Query().Get("error") != "" {
 			msg = "Signing in was canceled. You can close this tab."
 		}
-		_, _ = io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width"><title>Burrow</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;display:grid;place-items:center;min-height:90vh;margin:0 24px;text-align:center}</style><p>`+msg)
+		_, _ = io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width"><title>`+product.Name+`</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;display:grid;place-items:center;min-height:90vh;margin:0 24px;text-align:center}</style><p>`+msg)
 		once.Do(func() {
 			go func() {
 				defer cancel()
@@ -1308,7 +1309,7 @@ func (c *acct) askApproval(ctx context.Context, f *signinFlow) bool {
 		}
 		r, err := c.fetchList(ctx, f.srv, f.me, wholeList, f.rd.Account)
 		if errors.Is(err, account.ErrRoster) {
-			return !c.again(ctx, f, "Burrow Connect sent a device list that doesn't check out.")
+			return !c.again(ctx, f, product.Connect+" sent a device list that doesn't check out.")
 		}
 		if err != nil || r == nil {
 			continue
@@ -1777,7 +1778,7 @@ func (c *acct) openJoin(ctx context.Context, id string) error {
 		c.mu.Unlock()
 		return nil
 	}
-	return errors.New("the new device didn't answer; check that Burrow is open there")
+	return errors.New("the new device didn't answer; check that " + product.Name + " is open there")
 }
 
 var errListChanged = errors.New("the list of devices just changed; look at it again")
@@ -1927,7 +1928,7 @@ func (c *acct) alertLocked() string {
 		return c.alert
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.forks)) {
-		return sentence(errors.New(c.nameLocked(id))) + " has a different device list than this one. Burrow stopped connecting the two. Remove devices you don't recognize, or sign out and in again."
+		return sentence(errors.New(c.nameLocked(id))) + " has a different device list than this one, so the two no longer connect. Remove devices you don't recognize, or sign out and in again."
 	}
 	return ""
 }

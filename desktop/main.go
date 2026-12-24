@@ -1,6 +1,6 @@
-// Burrow's desktop app: a window, a tray icon and "start with the computer" around
-// the Burrow program, which runs next to it as a process of its own. If the window
-// crashes the drive goes on working, and if Burrow stops it is started again.
+// The consumer edition's desktop app: a window, a tray icon and "start with the computer" around
+// the program itself, which runs next to it as a process of its own. If the window
+// crashes the drive goes on working, and if the program stops it is started again.
 package main
 
 import (
@@ -34,12 +34,16 @@ var trayIcon []byte
 var trayTemplate []byte
 
 const (
-	appName = "Burrow"
-	appID   = "app.burrow.desktop"
-	scheme  = "burrow://"
-	// shown while Burrow starts, and if it can't
+	// The packages, the installers and the connect workflow read these three from here
+	// (package/names.sh, package/windows.nsi). docs/PRODUCT.md says what else to change.
+	appName = "Netspline"
+	appID   = "com.netspline.desktop"
+	scheme  = "netspline://" // without the ://, also the start of the programs' file names
+	// shown while the program starts, and if it can't
 	starting = `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;display:grid;place-items:center;height:96vh;margin:0 32px;text-align:center;background:Canvas;color:CanvasText}</style><p>`
 )
+
+var slug = strings.TrimSuffix(scheme, "://")
 
 type shell struct {
 	app  *application.App
@@ -64,7 +68,7 @@ func main() {
 		Description: "Your devices' files, on all your devices",
 		Icon:        icon,
 		Mac:         application.MacOptions{ActivationPolicy: application.ActivationPolicyRegular},
-		Linux:       application.LinuxOptions{ProgramName: "burrow"},
+		Linux:       application.LinuxOptions{ProgramName: slug},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: appID, OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 			for _, a := range d.Args {
 				if strings.HasPrefix(a, scheme) {
@@ -138,7 +142,7 @@ func (s *shell) setAutostart(on bool) error {
 	return s.app.Autostart.Disable()
 }
 
-// open brings the window up, at the place a burrow:// link names. The app asks before
+// open brings the window up, at the place a link names. The app asks before
 // it acts on one: any website can open such a link.
 func (s *shell) open(link string) {
 	s.show(link)
@@ -149,7 +153,7 @@ func (s *shell) open(link string) {
 
 func (s *shell) show(link string) {
 	where := ""
-	if u, err := url.Parse(link); err == nil && u.Scheme == "burrow" && u.Host == "join" {
+	if u, err := url.Parse(link); err == nil && u.Scheme == slug && u.Host == "join" {
 		where = "join?code=" + url.QueryEscape(u.Query().Get("code"))
 	}
 	s.node.where(where, func(u string) {
@@ -160,7 +164,7 @@ func (s *shell) show(link string) {
 	})
 }
 
-// said handles a question from Burrow's own page, which reaches us through Burrow.
+// said handles a question from the app's own page, which reaches us through the program.
 func (s *shell) said(m message) (any, error) {
 	switch m.Ask {
 	case "autostart":
@@ -174,13 +178,13 @@ func (s *shell) said(m message) (any, error) {
 	return nil, errors.New("not known here")
 }
 
-// ---- the Burrow process ----
+// ---- the program's process ----
 
 type message struct {
-	URL     string `json:"url,omitempty"`
-	ID      int    `json:"id,omitempty"`
-	Ask     string `json:"ask,omitempty"`
-	On      *bool  `json:"on,omitempty"`
+	URL string `json:"url,omitempty"`
+	ID  int    `json:"id,omitempty"`
+	Ask string `json:"ask,omitempty"`
+	On  *bool  `json:"on,omitempty"`
 }
 
 type node struct {
@@ -197,7 +201,7 @@ type node struct {
 	ended  bool
 }
 
-// program is Burrow itself, next to this one.
+// program finds the program itself, next to this one.
 func program() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -206,13 +210,13 @@ func program() (string, error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return "", err
 	}
-	name := "burrow-node"
+	name := slug + "-node"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	p := filepath.Join(filepath.Dir(exe), name)
 	if _, err := os.Stat(p); err != nil {
-		return "", errors.New("part of Burrow is missing. Install it again.")
+		return "", errors.New("part of " + appName + " is missing. Install it again.")
 	}
 	return p, nil
 }
@@ -229,12 +233,12 @@ func (n *node) run() {
 		if ended {
 			return
 		}
-		log.Printf("burrow stopped: %v", err)
+		log.Printf("%s-node stopped: %v", slug, err)
 		if time.Since(began) > time.Minute {
 			wait = time.Second
 		}
 		if wait > 4*time.Second {
-			n.down("Burrow keeps stopping. Restart the computer, or install Burrow again. Your files aren't affected.")
+			n.down(appName + " keeps stopping. Restart the computer, or install it again. Your files aren't affected.")
 		} else {
 			n.down("Starting again")
 		}
@@ -323,7 +327,7 @@ func (n *node) where(place string, use func(string)) {
 	n.send(map[string]string{"cmd": "url", "go": place})
 }
 
-// stop closes Burrow's stdin, which it takes as the sign to end, and gives the drive
+// stop closes the program's stdin, which it takes as the sign to end, and gives the drive
 // time to go away cleanly.
 func (n *node) stop() {
 	n.mu.Lock()
@@ -347,7 +351,7 @@ func (n *node) stop() {
 	cancel()
 }
 
-// logFile is where Burrow's own messages go, started over once it gets long.
+// logFile is where the program's own messages go, started over once it gets long.
 func logFile() (*os.File, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -357,7 +361,7 @@ func logFile() (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	p := filepath.Join(dir, "burrow.log")
+	p := filepath.Join(dir, slug+".log")
 	if fi, err := os.Stat(p); err == nil && fi.Size() > 5<<20 {
 		_ = os.Rename(p, p+".old")
 	}

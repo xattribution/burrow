@@ -33,6 +33,7 @@ import (
 
 	"burrow/internal/account"
 	"burrow/internal/drive"
+	"burrow/internal/product"
 )
 
 const appCSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
@@ -225,12 +226,12 @@ func (s *appServer) handleOpen(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		http.Error(w, "Open Burrow from its icon to sign in here.", http.StatusForbidden)
+		http.Error(w, "Open "+product.Name+" from its icon to sign in here.", http.StatusForbidden)
 		return
 	}
 	uid, err := s.a.acctOwner()
 	if err != nil {
-		http.Error(w, "Burrow couldn't open its settings.", 500)
+		http.Error(w, product.Name+" couldn't open its settings.", 500)
 		return
 	}
 	s.a.newSessionMode(w, r, uid, http.SameSiteStrictMode)
@@ -277,7 +278,7 @@ func (s *appServer) handleTicket(w http.ResponseWriter, r *http.Request) {
 
 func (s *appServer) page(w http.ResponseWriter, r *http.Request) {
 	if s.a.sessionUser(r) == nil {
-		http.Error(w, "Open Burrow from its icon to sign in here.", http.StatusForbidden)
+		http.Error(w, "Open "+product.Name+" from its icon to sign in here.", http.StatusForbidden)
 		return
 	}
 	w.Header().Set("Content-Security-Policy", appCSP)
@@ -543,7 +544,7 @@ func (s *appServer) invite(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, err)
 		return
 	}
-	png, err := qrPNG("burrow://join?code="+url.QueryEscape(code), 480)
+	png, err := qrPNG(product.Links+"join?code="+url.QueryEscape(code), 480)
 	if err != nil {
 		httpErr(w, 500, "could not draw the QR code")
 		return
@@ -610,7 +611,7 @@ func (s *appServer) signout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil { // it left either way, and another device can remove it
-		writeJSON(w, map[string]any{"ok": true, "note": "This device is signed out, but Burrow Connect couldn't be told. Remove it from the list on another device."})
+		writeJSON(w, map[string]any{"ok": true, "note": "This device is signed out, but " + product.Connect + " couldn't be told. Remove it from the list on another device."})
 		return
 	}
 	ok(w)
@@ -623,7 +624,7 @@ func (s *appServer) setDrive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.drive == nil {
-		httpErr(w, 400, "This device can't show a Burrow drive")
+		httpErr(w, 400, "This device can't show the drive")
 		return
 	}
 	if err := s.c.working(); in.On && err != nil {
@@ -660,7 +661,7 @@ func (s *appServer) settle(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "save" {
 		var err error
 		if dir, err = downloadsDir(); err != nil {
-			httpErr(w, 500, "Burrow can't open your Downloads folder")
+			httpErr(w, 500, product.Name+" can't open your Downloads folder")
 			return
 		}
 	}
@@ -691,7 +692,7 @@ func (s *appServer) browse(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		msg := "That folder can't be opened"
 		if errors.Is(err, fs.ErrPermission) && runtime.GOOS == "darwin" {
-			msg = "macOS keeps this folder private. Allow Burrow under System Settings, Privacy & Security, Files and Folders"
+			msg = "macOS keeps this folder private. Allow " + product.Name + " under System Settings, Privacy & Security, Files and Folders"
 		}
 		httpErr(w, 400, msg)
 		return
@@ -776,19 +777,19 @@ func (a *App) shareFolder(p, name string) (string, error) {
 		return "", errors.New("that isn't a folder")
 	}
 	if _, err := os.ReadDir(real); err != nil {
-		return "", errors.New("Burrow isn't allowed to open that folder")
+		return "", errors.New(product.Name + " isn't allowed to open that folder")
 	}
 	inside := func(p, dir string) bool {
 		r, err := filepath.Rel(dir, p)
 		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator))
 	}
 	if state, err := filepath.EvalSymlinks(a.cfg.StateDir); err == nil && (inside(state, real) || inside(real, state)) {
-		return "", errors.New("that folder holds Burrow's own keys, so it can't be shared; choose a folder inside it, such as Documents")
+		return "", errors.New("that folder holds " + product.Name + "'s own keys, so it can't be shared; choose a folder inside it, such as Documents")
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		if d := filepath.Join(home, "Burrow"); inside(real, d) || inside(d, real) { // the drive: it would share everyone's files back to them
+		if d := filepath.Join(home, product.Name); inside(real, d) || inside(d, real) { // the drive: it would share everyone's files back to them
 			if _, err := os.Stat(d); err == nil {
-				return "", errors.New("that folder holds the Burrow drive, so it can't be shared; choose a folder inside it, such as Documents")
+				return "", errors.New("that folder holds the " + product.Name + " drive, so it can't be shared; choose a folder inside it, such as Documents")
 			}
 		}
 	}

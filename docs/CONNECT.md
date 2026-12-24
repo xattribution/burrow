@@ -1,6 +1,8 @@
-# Burrow Connect: design and contracts
+# Netspline: design and contracts
 
-The consumer edition. Install Burrow, sign in, choose folders. Every device's folders show up as one drive on your other devices. Files go from device to device. Nothing is uploaded to us.
+The consumer edition of Burrow. Install Netspline, sign in, choose folders. Every device's folders show up as one drive on your other devices. Files go from device to device. Nothing is uploaded to us.
+
+The name is the owner's choice for now (`docs/PRODUCT.md`). The code, the server program and the container keep the name Burrow, and the relay is called Netspline Connect where people see it.
 
 This lives on its own branch. The self-hosted Burrow on `main` keeps working as it does, and a Burrow without an account behaves as before.
 
@@ -14,7 +16,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 | Sign in | Google or Apple, in the system browser |
 | Second device | Sign in there too. It shows six digits, you type them on the first device. Or scan a QR code / paste a join code |
 | Choose folders | Nothing is preselected. Files stay where they are |
-| Use it | A **Burrow** drive in Explorer, Finder and Files, with a folder per device. The same in the app and on the phone |
+| Use it | A **Netspline** drive in Explorer, Finder and Files, with a folder per device. The same in the app and on the phone |
 | Share | A link or QR code for anyone, with expiry, password and limits, served by the device that has the file |
 | AI | A key for one AI, limited to the folders you pick, read-only unless you say otherwise |
 
@@ -23,7 +25,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 2. We can't read what passes through the relay. Two of your devices encrypt to each other with keys we never have.
 3. We can't add a device to your account. Only a device you already have, or your recovery code, can.
 4. We do see: your email, how many devices you have and what kind, their IP addresses, when they're online, how much was relayed, and billing. Device names and home addresses are stored encrypted with a key only your devices have.
-5. Files are available while their device is on. Burrow isn't a backup.
+5. Files are available while their device is on. Netspline isn't a backup.
 6. If you stop paying, everything on your home network keeps working. Reaching devices from outside stops.
 7. An AI sees only the folders you give it. What it reads goes to that AI's company.
 8. Share links: TLS ends on your device, not with us. We control the domain, so an attack by us is possible in theory, and would leave a public certificate record. Everything else in this list holds even against a hostile Connect server; this one item doesn't.
@@ -43,7 +45,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 |---|---|---|
 | Trust core | `internal/account` | identities, the signed device list, approval digits, codes, request signatures |
 | Connect server | `internal/broker`, `cmd/burrow-connect` | sign-in, device list storage, presence, relay, share hostnames, billing. Self-hostable |
-| Node | root package, `account.go`, `peer.go`, `appapi.go` | the Burrow that has files. Joins the account, answers peers |
+| Node | root package, `account.go`, `peer.go`, `appapi.go` | the program that has the files. Joins the account, answers peers |
 | Drive | `internal/drive` | the OS drive on top of the peer client |
 | App UI | `web/app/` | the consumer UI, served by the node on loopback |
 | Desktop shell | `desktop/` | window, tray, autostart, installers. Runs the node as its own process |
@@ -78,7 +80,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | Call | Does |
 |---|---|
 | `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"] (and `dev` on a developer server), self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
-| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google` or `/signin/apple` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `burrow://signin`. Ends with `redirect?code=…&state=…` |
+| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google` or `/signin/apple` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Burrow build of the phone app). Ends with `redirect?code=…&state=…` |
 | `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
 | `POST /v1/signin/device/poll` `{user_code}` (signed) | `202` while waiting, else as `redeem` |
@@ -157,7 +159,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 - `phase` **check**: this device got on the list with a recovery code. It serves nobody, connects to nobody and has no drive, tunnel or published address until the person has looked at `devices` and answered with `/check`. `DELETE /devices/{id}` works. The phase survives a restart and is skipped when no other device is listed.
 - `approve.code` is there from the moment the digits appear, and stays during `ask:"confirm"`: the question is whether the other device says "Approved" with these same digits. `waiting` says what for: the Connect server (`error` says what is wrong; it tries again by itself), another device, or a recovery `code` because no listed device can approve. `ask:"again"` only follows an attempt whose digits nobody saw.
-- `leaving`: this device left an account while the Connect server couldn't be reached, and no device that stays could take it off the list. It keeps that key for this alone and tries in the background, also after a restart. Until it got through (or a day has passed), another device gets in only with the recovery code, so the welcome screen says to keep Burrow open.
+- `leaving`: this device left an account while the Connect server couldn't be reached, and no device that stays could take it off the list. It keeps that key for this alone and tries in the background, also after a restart. Until it got through (or a day has passed), another device gets in only with the recovery code, so the welcome screen says to keep Netspline open.
 - `signin.declined`: the approval ended after the digits were up, so the other device may have listed this one. `error` says to look there first. Signing in again makes a new key.
 - `account.new_code`: time to make another recovery code, because this one was `used` here or its maker is `gone` from the list. `last_manager`: nobody could approve a device after this one signs out.
 - `alerts` are independent of each other. `list` goes when the lists agree again, `recovery` when a new code is saved, `links` with `DELETE /notice`. `alert` is the first of them.
