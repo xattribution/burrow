@@ -77,6 +77,7 @@ async function api(path, opts = {}) {
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
   if (r.status === 401 && !opts.quiet) { boot(); throw new Error('Signed out'); }
+  if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
   if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
   return data;
 }
@@ -155,7 +156,10 @@ async function boot() {
   if (hosting()) dressUp(); else delete document.documentElement.dataset.connect;
   if (!st.setup_done) return setupScreen(st);
   const next = hosting() ? nextStep() : null;
-  if (!st.signed_in || next?.again) { if (hosting()) stopConnect(); return loginScreen(next); }
+  if (!st.signed_in || next?.again) {
+    if (hosting()) { stopConnect(); if ($('.gate .where-to')) return; } // a late 401 doesn't empty the form someone is typing in
+    return loginScreen(next);
+  }
   if (next && goNext(next)) return;
   shell();
   if (hosting()) await startConnect();
@@ -272,6 +276,8 @@ async function loadNav() {
   LIBS = libs.entries;
   const s = getState();
   const navEl = $('#nav');
+  const name = a => a.getAttribute('aria-label') || a.getAttribute('href');
+  const focused = hosting() && navEl.contains(document.activeElement) ? name(document.activeElement) : null; // devices redraw this at any time
   const link = (label, ic, patch, current, extra) =>
     h('a', { href: '?' + new URLSearchParams(Object.entries(patch).filter(([, v]) => v)).toString(), 'aria-current': current ? 'page' : null,
       onclick: e => { e.preventDefault(); nav({ q: '', sel: '', share: '', tab: '', kind: '', sort: '', within: '', path: '', add: '', user: '', dev: '', ...patch }); } }, icon(ic), h('span', {}, label), extra);
@@ -290,6 +296,7 @@ async function loadNav() {
     link('Overview', 'chart', { view: 'overview' }, s.view === 'overview'),
     ME.admin ? link('Users', 'user', { view: 'users' }, s.view === 'users') : null,
     link('Settings', 'gear', { view: 'settings' }, s.view === 'settings')].flat(Infinity).filter(Boolean));
+  if (focused) [...navEl.querySelectorAll('a, button')].find(a => name(a) === focused)?.focus({ preventScroll: true });
 }
 
 async function refreshFoot() {
@@ -304,6 +311,8 @@ async function refreshFoot() {
 // ---------- routing ----------
 let CURRENT = [];      // entries in the current list (for keyboard navigation)
 let routeSeq = 0;
+let SHOWN = '';        // where the current list is from
+const placeOf = s => JSON.stringify([s.view, s.dev, s.path]);
 async function route() {
   if (!$('#content')) return;
   const s = getState();
@@ -313,6 +322,7 @@ async function route() {
   delete $('#content').dataset.drop;
   delete $('#content').dataset.dev;
   loadNav();
+  const wait = hosting() && s.dev ? setTimeout(() => showWaiting(s, seq), 400) : 0;
   try {
     if (s.view === 'search') await viewSearch(s, seq);
     else if (s.view === 'shares') await viewShares(s, seq);
@@ -324,12 +334,14 @@ async function route() {
     else if (s.view === 'devices' && hosting()) await viewDevices(s, seq);
     else if (hosting() && !s.path && !s.dev) await viewEverything(s, seq);
     else await viewBrowse(s, seq);
+    if (seq === routeSeq) SHOWN = placeOf(s);
   } catch (e) {
     if (seq !== routeSeq) return;
+    SHOWN = '';
     if (hosting() && s.dev && s.view !== 'devices') { deviceAway(s, e); return; }
     put($('#sub'), );
     put($('#content'), h('div', { class: 'empty' }, h('b', {}, 'Couldn’t load this view.'), e.message, ' ', h('a', { href: '#', onclick: ev => { ev.preventDefault(); route(); } }, 'Retry')));
-  }
+  } finally { clearTimeout(wait); }
   if (seq !== routeSeq) return;
   if (s.sel) openPanelFor(s.sel, selDev(s)); else if (s.view === 'devices' && hosting() && (s.dev || s.tab === 'add')) openDevicePanel(s); else if (s.share) openSharePanel(s.share); else if (s.tab === 'newdrop' && s.view === 'shares') openDropPanel(); else if (s.tab === 'newfolder' && s.view === 'shares') openFolderPanel(s.add); else if (s.view === 'users' && ME.admin && (s.user || s.tab === 'newuser')) openUserPanel(s.user); else closePanel(false);
 }
@@ -452,7 +464,7 @@ addEventListener('keydown', e => {
   if (typing) return;
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); moveSel(1); }
   if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); moveSel(-1); }
-  if (e.key === 'Enter') { e.preventDefault(); openSel(); }
+  if (e.key === 'Enter' && !(hosting() && document.activeElement?.closest('a, button'))) { e.preventDefault(); openSel(); }
   if (e.key === 'Backspace' && getState().view === 'browse' && getState().path) { e.preventDefault(); nav({ path: parentOf(getState().path), sel: '' }); }
   else if (e.key === 'Backspace' && getState().view === 'browse' && getState().dev) { e.preventDefault(); nav({ dev: '', sel: '' }); }
 });
@@ -483,6 +495,7 @@ async function viewSearch(s, seq) {
 // ---------- side panel: file or folder ----------
 function panelEl() { return $('#panel'); }
 function closePanel(updateUrl = true) {
+  panelFor = ''; // an answer still on its way doesn't open it again
   const p = panelEl();
   if (!p || p.hidden) return;
   p.hidden = true;
@@ -504,7 +517,8 @@ async function openPanelFor(path, dev = '') {
   if (panelFor === key && !panelEl().hidden) return;
   panelFor = key;
   let d;
-  try { d = await api(at(dev, '/api/info?path=' + encodeURIComponent(path))); } catch (e) { panelShell('Not available', h('p', { class: 'muted' }, e.message)); return; }
+  const wait = dev ? setTimeout(() => { if (panelFor === key) panelWaiting(path); }, 400) : 0;
+  try { d = await api(at(dev, '/api/info?path=' + encodeURIComponent(path))); } catch (e) { if (panelFor !== key) return; panelShell('Not available', h('p', { class: 'muted' }, e.message)); return; } finally { clearTimeout(wait); }
   if (panelFor !== key) return;
   const e = d.entry;
   if (dev) { e.dev = dev; d.can_share = false; d.shares = []; } // links, favorites and shared folders are for files on this server
@@ -514,7 +528,7 @@ async function openPanelFor(path, dev = '') {
   else if (d.preview === 'video') pv = h('video', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'audio') pv = h('audio', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'pdf') pv = h('iframe', { src: raw, title: e.name });
-  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => r.text()).then(t => pv.textContent = t.slice(0, 20000)); }
+  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => (dev && !r.ok ? 'This can’t be shown right now.' : r.text())).then(t => pv.textContent = t.slice(0, 20000)); }
 
   const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite', title: 'Favorite',
     onclick: async () => {
@@ -525,6 +539,7 @@ async function openPanelFor(path, dev = '') {
     } }, icon('star'));
   const copyBtn = h('button', { class: 'btn', onclick: ev => copy(e.path, ev.currentTarget) }, icon('copy'), 'Copy path');
   const s = getState();
+  const save = dev ? { onclick: ev => downloadFrom(ev, e) } : null;
   panelShell(e.name,
     pv ? h('div', { class: 'pv' }, pv) : null,
     h('dl', { class: 'facts' },
@@ -533,8 +548,8 @@ async function openPanelFor(path, dev = '') {
       e.dir ? [h('dt', {}, 'Contains'), h('dd', { class: 'num' }, `${(d.items || 0).toLocaleString()} items, ${fmtSize(d.total_size || 0)}`)] : [h('dt', {}, 'Size'), h('dd', { class: 'num' }, `${fmtSize(e.size)} (${e.size.toLocaleString()} bytes)`)],
       h('dt', {}, 'Modified'), h('dd', {}, fullDate(e.mtime))),
     h('div', { class: 'row' },
-      e.dir ? h('a', { class: 'btn', href: at(dev, '/api/zip?path=' + encodeURIComponent(e.path)) }, icon('download'), 'Download .zip')
-        : h('a', { class: 'btn', href: raw + '&dl=1' }, icon('download'), 'Download'),
+      e.dir ? h('a', { class: 'btn', href: at(dev, '/api/zip?path=' + encodeURIComponent(e.path)), ...save }, icon('download'), 'Download .zip')
+        : h('a', { class: 'btn', href: raw + '&dl=1', ...save }, icon('download'), 'Download'),
       e.dir && (s.path !== e.path || s.dev !== dev) ? h('button', { class: 'btn', onclick: () => openEntry(e) }, 'Open') : null,
       copyBtn, dev ? null : favBtn),
     d.can_change ? h('div', { class: 'row' }, renameControl(e), deleteControl(e)) : null,
@@ -1201,7 +1216,7 @@ async function viewSettings(s, seq) {
       f => api('/api/settings', { method: 'PUT', body: { public_url: f.url.value } })),
     section(hosting() ? 'Home address for phones and computers' : 'Home address for phones', (hosting() ? 'Computers and paired phones use' : 'Paired phones use') + ' this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
       h('input', { name: 'lan', value: st.lan_url, placeholder: location.origin, inputmode: 'url' }),
-      f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } })),
+      f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } }).then(() => { if (hosting()) ME.connect.home = f.lan.value || ME.connect.home; })),
     section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. It always serves share links, and nothing else unless you turn it on here.`,
       h('div', { class: 'checks' },
         h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), 'Also serve the web UI and its API'),
@@ -1234,12 +1249,12 @@ async function viewSettings(s, seq) {
       h('div', { class: 'grid2' },
         h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
         h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true }))),
-      async f => { await api('/api/password', { method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); }),
+      async f => { await api('/api/password', { quiet: hosting(), method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); }),
     twoFactorSection(st),
     section('Appearance', null, h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
     h('h2', {}, 'Account'),
     h('p', {}, `Signed in as ${st.user}${admin ? ', an admin' : ''}.${admin ? ` Index rescans every ${st.scan_hours} hours.` : ''} Version ${ME.version}.`),
-    h('button', { class: 'btn', onclick: async () => { await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
+    h('button', { class: 'btn', onclick: async () => { if (hosting()) stopConnect(); await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
 }
 
 function twoFactorSection(st) {
@@ -1400,13 +1415,15 @@ async function uploadFiles(dir, files, dev = '') {
           const r = await fetch(at(dev, `/api/uploads/${up.id}?offset=${off}`), { method: 'PUT', headers: { 'X-Burrow': '1' }, body: f.slice(off, Math.min(off + chunk, f.size)) });
           const d = await r.json().catch(() => ({}));
           if (r.status === 409 && d.offset != null) { off = d.offset; continue; }
-          if (!r.ok) throw Object.assign(new Error(d.error || `Upload failed (${r.status})`), { final: true });
+          if (!r.ok) throw Object.assign(new Error(d.error || `Upload failed (${r.status})`), { final: !(dev && r.status === 503) }); // 503: the device is gone, maybe for a moment
+          if (tries) st.textContent = 'Sending';
           off = d.offset; bar.value = off; tries = 0;
         } catch (x) {
           // a dropped connection: ask where the upload got to and carry on
           if (x.final || ++tries > 5) throw x;
+          if (dev) st.textContent = 'Reconnecting';
           await new Promise(r => setTimeout(r, 1500 * tries));
-          off = (await api(at(dev, '/api/uploads/' + up.id))).offset;
+          off = (await api(at(dev, '/api/uploads/' + up.id)).catch(e => { if (dev && e.status === 503) return { offset: off }; throw e; })).offset;
         }
       }
       const done = await api(at(dev, `/api/uploads/${up.id}/finish`), { method: 'POST', body: {} });

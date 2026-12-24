@@ -6,19 +6,20 @@ const KIND = {
   windows: ['Windows PC', 'desk'], mac: ['Mac', 'laptop'], linux: ['Linux computer', 'desk'], nas: ['NAS', 'nas'],
   android: ['Android phone', 'phone'], ios: ['iPhone', 'phone'], web: ['Browser', 'desk'],
 };
-const kindWord = k => (KIND[k] || ['Device'])[0];
+const kindWord = k => (Object.hasOwn(KIND, k) ? KIND[k][0] : 'device');
 const aKind = k => (/^[aeiou]/i.test(kindWord(k)) ? 'An ' : 'A ') + kindWord(k);
-const kindOf = k => (KIND[k] || ['', 'desk'])[1];
+const kindOf = k => (Object.hasOwn(KIND, k) ? KIND[k][1] : 'desk');
 const count = (n, one) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
 
-let C = { state: null, error: '', folders: new Map(), seen: '' };
+const fresh = () => ({ state: null, error: '', folders: new Map(), seen: '', drawn: false, reading: null, again: false, stop: new AbortController() });
+let C = fresh(); // a new one for each sign-in, so a late answer never reaches the next person
 const devices = () => C.state?.devices || [];
 const deviceOf = id => devices().find(d => d.id === id);
 const others = () => devices().filter(d => !d.this).sort((a, b) => isOn(b) - isOn(a) || a.name.localeCompare(b.name));
 const withFiles = d => !['android', 'ios', 'web'].includes(d.kind); // phones open files but serve none
 const isOn = d => !!d && (d.this || (d.online && d.link !== 'offline'));
 const nasName = () => devices().find(d => d.this)?.name || 'this NAS';
-const nameOf = id => (id ? deviceOf(id)?.name || 'a removed device' : nasName());
+const nameOf = id => (id ? deviceOf(id)?.name || (C.state ? 'a removed device' : 'another device') : nasName());
 
 const HOW = {
   home: ['On your network', 'Files go straight across your own network.'],
@@ -65,11 +66,10 @@ function signInWhere(next) {
 }
 
 // ---------- state, kept current by the event stream ----------
-let stream = null, poll = null, reading = null, readAgain = false;
+let stream = null, poll = null;
 async function startConnect() {
   stopConnect();
-  C = { state: null, error: '', folders: new Map(), seen: '' };
-  await readConnect();
+  const c = C = fresh(), first = readConnect();
   const listen = () => {
     stream = new EventSource('/api/app/events');
     stream.addEventListener('state', readConnect);
@@ -80,26 +80,35 @@ async function startConnect() {
     if (stream.readyState === EventSource.CLOSED) listen();
     if (!document.hidden) readConnect();
   }, 20000);
+  await Promise.race([first, new Promise(r => setTimeout(r, 1500))]); // the NAS's files don't wait longer than this
+  c.drawn = true;
 }
 function stopConnect() {
   stream?.close();
   clearInterval(poll);
   stream = null;
+  C.stop.abort();
+  $('dialog[open]')?.close(); // or it lies over the sign-in form
 }
 function readConnect() {
-  if (reading) { readAgain = true; return reading; }
   const c = C;
-  reading = (async () => {
+  if (c.reading) { c.again = true; return c.reading; }
+  c.reading = (async () => {
+    let out = false;
     do {
-      readAgain = false;
-      try { c.state = await api('/api/app/state', { quiet: true }); c.error = ''; } catch (e) { c.error = e.message; }
-    } while (readAgain);
-    reading = null;
+      c.again = false;
+      try { c.state = await api('/api/app/state', { quiet: true, signal: AbortSignal.any([c.stop.signal, AbortSignal.timeout(30000)]) }); c.error = ''; } catch (e) {
+        c.error = e.name === 'TimeoutError' ? 'The server didn’t answer.' : e.message;
+        out = e.status === 401 && !!c.state;
+      }
+    } while (c.again);
+    c.reading = null;
     if (c !== C) return;
+    if (out) { boot(); return; } // signed out elsewhere
     for (const d of others()) if (withFiles(d) && isOn(d)) readFolders(d);
     connectChanged();
   })();
-  return reading;
+  return c.reading;
 }
 async function readFolders(d) {
   const old = C.folders.get(d.id), c = C;
@@ -120,19 +129,24 @@ const foldersOf = d => C.folders.get(d.id)?.list || [];
 function connectChanged() {
   const seen = JSON.stringify([devices().map(d => [d.id, d.name, isOn(d), d.link, d.folders, isOn(d) || d.last_seen, foldersOf(d).map(e => e.name), C.folders.get(d.id)?.error]), C.state?.joins, C.state?.alerts, C.error]);
   if (seen === C.seen || !$('#notice')) return;
-  const first = !C.seen, before = C.on;
+  const before = C.on;
   C.seen = seen;
   C.on = new Map(devices().map(d => [d.id, isOn(d)]));
   drawNotice();
-  if (first) return; // the page itself is drawn right after
+  if (!C.drawn) return; // the page itself is drawn right after
   dispatchEvent(new Event('connect-state'));
   const s = getState();
-  const cameOrWent = s.dev && before?.get(s.dev) !== C.on.get(s.dev);
-  if (s.view === 'devices' || (s.view === 'browse' && !s.path && !s.dev) || (cameOrWent && ['browse', 'trash'].includes(s.view))) route(); else loadNav();
+  const changed = id => before?.get(id) !== C.on.get(id), cameOrWent = s.dev && changed(s.dev);
+  if (s.sel && selDev(s) && changed(selDev(s))) panelFor = ''; // its panel is read again
+  const redo = panelFor === '' && s.sel || s.view === 'search' && devices().some(d => changed(d.id));
+  if (s.view === 'devices' || (s.view === 'browse' && !s.path && !s.dev) || (cameOrWent && ['browse', 'trash'].includes(s.view)) || redo) route(); else loadNav();
 }
 
 function drawNotice() {
-  put($('#notice'), (C.state?.joins || []).map(j => h('div', { class: 'notice', role: 'status' }, icon(kindOf(j.kind)),
+  const el = $('#notice'), key = JSON.stringify(C.state?.joins || []);
+  if (el.dataset.joins === key) return; // keeps the focus, and isn't read out again
+  el.dataset.joins = key;
+  put(el, (C.state?.joins || []).map(j => h('div', { class: 'notice', role: 'status' }, icon(kindOf(j.kind)),
     h('span', {}, h('b', {}, `${aKind(j.kind)} wants to join your account.`), ' ', h('span', { class: 'muted' }, `Asked ${fmtWhen(j.created)}`)),
     h('button', { class: 'btn primary', type: 'button', onclick: () => reviewJoin(j) }, 'Review'))));
 }
@@ -158,7 +172,7 @@ function deviceNav(link, s) {
     })];
 }
 function deviceCrumb(s) {
-  const inner = [icon(kindOf(deviceOf(s.dev)?.kind)), nameOf(s.dev)];
+  const inner = [icon(kindOf(deviceOf(s.dev)?.kind)), h('span', { class: 'crumb-dev', title: nameOf(s.dev) }, nameOf(s.dev))];
   return s.path ? h('a', { href: browseHref('', s.dev), onclick: e => { e.preventDefault(); nav({ path: '', sel: '' }); } }, inner) : h('b', { 'aria-current': 'page' }, inner);
 }
 const onDevice = dev => [h('dt', {}, 'On'), h('dd', {}, nameOf(dev))];
@@ -171,7 +185,9 @@ const copyControl = () => null;
 function deviceAway(s, e) {
   put($('#sub'), s.view === 'browse' ? crumbBar(s) : [h('b', {}, 'Recently deleted'), trashDevice(s)]);
   CURRENT = [];
+  closePanel(false);
   const d = deviceOf(s.dev);
+  if (!C.state) { put($('#content'), noState()); return; }
   const off = d && !isOn(d);
   put($('#content'), h('div', { class: 'empty' },
     h('b', {}, !d ? 'That device isn’t on your account.' : off ? `${d.name} is ${d.online ? 'out of reach' : 'off'}.` : `Couldn’t open this on ${d.name}.`),
@@ -179,9 +195,35 @@ function deviceAway(s, e) {
     h('button', { class: 'btn', type: 'button', onclick: () => (d ? route() : nav({ dev: '', path: '', sel: '' })) }, d ? 'Try again' : 'Show all files')));
 }
 
+const noState = () => h('div', { class: 'empty' }, h('b', {}, 'Your devices can’t be shown right now.'), h('p', {}, C.error || 'Still waiting for an answer.'),
+  h('button', { class: 'btn', type: 'button', onclick: () => readConnect().then(route) }, 'Try again'));
+
+// A device can take seconds to answer. Until then the page says what is being opened, so
+// that nothing is done to the file or folder shown before.
+function showWaiting(s, seq) {
+  if (seq !== routeSeq) return;
+  if (['browse', 'trash'].includes(s.view) && SHOWN !== placeOf(s)) {
+    if (s.view === 'browse') put($('#sub'), crumbBar(s));
+    CURRENT = [];
+    SHOWN = '';
+    closePanel(false);
+    put($('#content'), h('div', { class: 'empty', role: 'status' }, `Waiting for ${nameOf(s.dev)}…`));
+  } else if (s.sel && panelFor !== selDev(s) + ':' + s.sel) { panelFor = ''; panelWaiting(s.sel); }
+}
+const panelWaiting = path => panelShell(path.split('/').pop(), h('p', { class: 'muted', role: 'status' }, 'Opening…'));
+
+// downloadFrom asks first: a link to a device that is off would leave the page for an error.
+async function downloadFrom(ev, e) {
+  if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  ev.preventDefault();
+  const a = ev.currentTarget;
+  a.parentNode.nextElementSibling?.matches('.err') && a.parentNode.nextElementSibling.remove();
+  try { await api(at(e.dev, '/api/info?path=' + encodeURIComponent(e.path))); location.assign(a.href); } catch (x) { a.parentNode.after(h('p', { class: 'err', role: 'alert' }, x.message)); }
+}
+
 // ---------- every device's folders: the first page ----------
 function deviceHead(d, extra) {
-  const name = d.this ? d.name : h('a', { href: browseHref('', d.id), onclick: e => { e.preventDefault(); nav({ view: 'browse', dev: d.id, path: '', q: '', sel: '' }); } }, d.name);
+  const name = d.this ? h('span', { class: 'dev-name' }, d.name) : h('a', { href: browseHref('', d.id), onclick: e => { e.preventDefault(); nav({ view: 'browse', dev: d.id, path: '', q: '', sel: '' }); } }, d.name);
   return h('h2', { class: 'dev-head', id: 'on-' + (d.this ? '' : d.id) }, icon(kindOf(d.kind)), name, extra || linkState(d));
 }
 async function viewEverything(s, seq) {
@@ -213,28 +255,30 @@ const addButton = (cls = '') => h('button', { class: 'btn ' + cls, type: 'button
 // Each device that is on is asked at the same time and drawn when it answers. Results are
 // kept for a minute: choosing a row draws the page again.
 let asking = null;
+function searchAgain() { if (asking) for (const f of asking.found.values()) f.at = 0; } // after a change on a device
 function searchDevices(s, seq, terms, own, all) {
   const nas = [...CURRENT];
   const key = JSON.stringify([s.q, s.kind, s.sort]);
   const there = s.within ? [] /* a library of this server */ : others().filter(withFiles);
   if (asking?.key !== key) { asking?.stop.abort(); asking = { key, stop: new AbortController(), found: new Map() }; }
   const mine = asking;
+  for (const d of there) if (!isOn(d)) mine.found.delete(d.id); // what it had can't be opened now
   const boxes = there.map(d => ({ d, el: h('section', {}) }));
   const jump = h('nav', { class: 'jump', 'aria-label': 'Results on each device' });
-  const total = f => (f.busy ? '…' : f.error ? '–' : f.total.toLocaleString('en-US'));
+  const total = f => (f.list ? f.total.toLocaleString('en-US') : f.error ? '–' : '…');
   const draw = () => {
     if (seq !== routeSeq) return;
     CURRENT = [...nas, ...boxes.flatMap(({ d }) => mine.found.get(d.id)?.list || [])];
     for (const { d, el } of boxes) {
       const f = mine.found.get(d.id);
-      put(el, deviceHead(d, f && !f.busy && !f.error ? h('span', { class: 'num muted' }, count(f.total, 'result') + (f.total > f.list.length ? `, first ${f.list.length} shown` : '')) : isOn(d) ? h('span') : null),
+      put(el, deviceHead(d, f?.list ? h('span', { class: 'num muted' }, count(f.total, 'result') + (f.total > f.list.length ? `, first ${f.list.length} shown` : '')) : isOn(d) ? h('span') : null),
         !f ? h('p', { class: 'dev-none' }, `${d.name} is ${d.online ? 'out of reach' : 'off'}, so it wasn’t searched.`)
-          : f.busy ? h('p', { class: 'dev-none' }, 'Searching…')
+          : f.list ? fileTable(f.list, { search: true, terms }) || h('p', { class: 'dev-none' }, 'Nothing matches here.')
             : f.error ? h('p', { class: 'dev-none err' }, `${d.name} couldn’t be searched: ${f.error}`)
-              : fileTable(f.list, { search: true, terms }) || h('p', { class: 'dev-none' }, 'Nothing matches here.'));
+              : h('p', { class: 'dev-none' }, 'Searching…'));
     }
     put(jump, [[nasName(), '', all.toLocaleString('en-US')], ...boxes.filter(({ d }) => mine.found.has(d.id)).map(({ d }) => [d.name, d.id, total(mine.found.get(d.id))])]
-      .map(([name, id, n]) => h('button', { type: 'button', class: 'btn', onclick: () => document.getElementById('on-' + id)?.scrollIntoView({ block: 'start' }) }, name, h('span', { class: 'num muted' }, n))));
+      .map(([name, id, n]) => h('button', { type: 'button', class: 'btn', onclick: () => document.getElementById('on-' + id)?.scrollIntoView({ block: 'start' }) }, h('span', { class: 'dev-name' }, name), h('span', { class: 'num muted' }, n))));
   };
   const me = devices().find(d => d.this) || { name: 'NAS', kind: 'nas', this: true };
   put($('#content'), h('div', { class: 'everything found' }, there.some(isOn) ? jump : null,
@@ -242,13 +286,13 @@ function searchDevices(s, seq, terms, own, all) {
     boxes.map(b => b.el)));
   for (const d of there.filter(isOn)) {
     const old = mine.found.get(d.id);
-    if (old && !old.error && Date.now() - old.at < 60000) continue;
-    const f = { busy: true, at: Date.now() };
+    if (old && (old.busy && old.at || !old.error && Date.now() - old.at < 60000)) continue;
+    const f = { ...old, busy: true, at: Date.now() }; // what was found stays until the new answer
     mine.found.set(d.id, f);
     api(at(d.id, '/api/search?' + new URLSearchParams({ q: s.q, kind: s.kind, sort: s.sort, limit: 100 })), { signal: mine.stop.signal }).then(r => {
       r.entries.forEach(e => { e.dev = d.id; });
-      Object.assign(f, { busy: false, list: r.entries, total: r.total });
-    }, e => Object.assign(f, { busy: false, error: e.message })).then(() => mine === asking && f.redraw());
+      Object.assign(f, { busy: false, error: '', list: r.entries, total: r.total });
+    }, e => Object.assign(f, { busy: false, error: e.message, list: null })).then(() => mine === asking && mine.found.get(d.id) === f && f.redraw());
   }
   for (const f of mine.found.values()) f.redraw = draw; // an answer draws the newest page, not the one that asked
   draw();
@@ -277,7 +321,7 @@ async function viewDevices(s, seq) {
     return f.slice(0, 3).map((e, i) => [i ? ', ' : '', h('a', { href: browseHref(e.path, d.id), onclick: ev => { ev.preventDefault(); ev.stopPropagation(); nav({ view: 'browse', dev: d.id, path: e.path, sel: '' }); } }, e.name)]).concat(f.length > 3 ? ` and ${f.length - 3} more` : []);
   };
   put($('#content'),
-    !C.state ? h('div', { class: 'empty' }, h('b', {}, 'Your devices can’t be shown right now.'), C.error) : null,
+    !C.state ? noState() : null,
     alert ? h('p', { class: 'advice err' }, alert.text) : null,
     st.two_factor ? null : line('Anyone with your password could add a device from anywhere. Turn on two-factor sign-in.', 'Set it up', () => toSetting('two-factor')),
     ME.admin && ME.connect.home === '' ? line('Computers at home don’t know this NAS’s address on your network, so their files take the way through your proxy.', 'Set home address', () => toSetting('home-address')) : null,
@@ -300,20 +344,20 @@ function toSetting(id) {
 
 let devPanel = null; // { key, el }: what the panel shows, so that events don't wipe it
 function openDevicePanel(s) {
-  const d = deviceOf(s.dev), key = s.tab === 'add' ? 'add' : JSON.stringify([d, foldersOf(d || {}).map(e => e.name)]);
+  const d = deviceOf(s.dev), key = s.tab === 'add' ? 'add' : JSON.stringify([d && { ...d, last_seen: isOn(d) ? 0 : d.last_seen }, foldersOf(d || {}).map(e => e.name)]);
   if (devPanel?.key === key && devPanel.el.isConnected) return;
   // someone typing a new name keeps the panel they are typing in
   if (devPanel?.id === s.dev && s.tab !== 'add' && devPanel.el.isConnected && devPanel.el.contains(document.activeElement) && document.activeElement.matches('input')) return;
-  const el = s.tab === 'add' ? addDevice() : d ? devicePanel(d) : h('p', { class: 'muted' }, 'It’s not on your account any more.');
+  const el = s.tab === 'add' ? addDevice() : d ? devicePanel(d) : h('p', { class: 'muted' }, C.state ? 'It’s not on your account any more.' : 'Your devices can’t be shown right now.');
   devPanel = { key, el, id: s.dev };
-  panelShell(s.tab === 'add' ? 'Add a device' : d ? d.name : 'Device not found', el);
+  panelShell(s.tab === 'add' ? 'Add a device' : d ? d.name : C.state ? 'Device not found' : 'Device', el);
 }
 function devicePanel(d) {
   const err = h('p', { class: 'err', role: 'alert' });
   const files = withFiles(d) && !d.this, list = isOn(d) ? foldersOf(d) : [];
   return h('div', { class: 'dstack' },
     h('dl', { class: 'facts' },
-      h('dt', {}, 'Kind'), h('dd', {}, kindWord(d.kind)),
+      h('dt', {}, 'Kind'), h('dd', {}, kindWord(d.kind).replace(/^d/, 'D')),
       d.this ? [h('dt', {}, 'Address'), h('dd', {}, hostOf(ME.connect.url))]
         : [h('dt', {}, 'Connection'), h('dd', {}, h('span', { class: 'withinfo' }, linkState(d), isOn(d) ? info((HOW[d.link] || HOW.ready)[1]) : null))],
       withFiles(d) && !list.length ? [h('dt', {}, 'Folders'), h('dd', {}, d.folders ? String(d.folders) : 'None')] : null,
@@ -365,7 +409,7 @@ function passwordAgain() {
 // ---------- adding a device ----------
 const PLATFORMS = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']];
 function addDevice() {
-  const known = new Set(devices().map(d => d.id));
+  let known = C.state && new Set(devices().map(d => d.id));
   const el = h('div', { class: 'dstack add' });
   const got = p => (ME.connect.downloads || []).find(d => d.platform === p && d.url && /^https:\/\//.test(d.url));
   const apps = h('div', { class: 'apps' }, PLATFORMS.map(([p, name]) => {
@@ -383,6 +427,7 @@ function addDevice() {
   put(el, h('h3', {}, `1. Get ${appName()} on it`), apps, h('h3', {}, '2. Add it to your account'), seg, way);
   const onState = () => {
     if (!el.isConnected) { removeEventListener('connect-state', onState); return; }
+    if (!known) { known = C.state && new Set(devices().map(d => d.id)); return; }
     const n = devices().find(d => !known.has(d.id));
     if (!n) return;
     removeEventListener('connect-state', onState);
@@ -438,7 +483,7 @@ function dialog(title, body, onclose) {
 // them appear there.
 function reviewJoin(j) {
   if ($('dialog[open]')) return;
-  let approved = false;
+  let sent = false; // the digits are on their way or were right: the request ends by that, and the last step still has to show
   const err = h('p', { class: 'err', role: 'alert' }), pw = passwordAgain();
   const digits = h('input', { name: 'digits', class: 'digits', inputmode: 'numeric', autocomplete: 'off', maxlength: 7, placeholder: '000000', disabled: true, 'aria-label': 'The six digits on the new device' });
   const yes = h('button', { class: 'btn primary', type: 'submit', disabled: true }, 'Approve');
@@ -454,10 +499,9 @@ function reviewJoin(j) {
       } }, 'Don’t allow')));
     f.addEventListener('submit', async ev => {
       ev.preventDefault();
-      err.textContent = ''; yes.disabled = true;
+      err.textContent = ''; yes.disabled = sent = true;
       try {
         await api(`/api/app/joins/${encodeURIComponent(j.id)}/approve`, { method: 'POST', body: { code: digits.value, ...pw.value() } });
-        approved = true;
         // This stays until it is closed: the new device asks whether it was said here, with
         // these digits, and that question is what stops a false device list.
         const done = h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Done');
@@ -466,7 +510,7 @@ function reviewJoin(j) {
         done.focus();
         readConnect();
       } catch (x) {
-        yes.disabled = false;
+        yes.disabled = sent = false;
         if (pw.asked(x)) return;
         err.textContent = x.message;
         if (x.code !== 'password') { digits.select(); digits.focus(); }
@@ -475,7 +519,7 @@ function reviewJoin(j) {
     return f;
   }, () => removeEventListener('connect-state', watch));
   api(`/api/app/joins/${encodeURIComponent(j.id)}/open`, { method: 'POST', body: {} }).then(() => { digits.disabled = false; digits.focus(); }, x => { err.textContent = x.message; });
-  watch = () => { if (!approved && C.state && !(C.state.joins || []).some(x => x.id === j.id)) d.close(); };
+  watch = () => { if (!sent && C.state && !(C.state.joins || []).some(x => x.id === j.id)) d.close(); };
   addEventListener('connect-state', watch);
 }
 
@@ -491,6 +535,7 @@ const deviceScopes = sc => Object.entries(sc.devices || {}).map(([id, list]) => 
 // devicePicks chooses folders on other devices for a token. What was chosen before stays
 // chosen while its device is off, and a device that left the account drops out.
 function devicePicks(chosen) {
+  const known = !!C.state; // when not, everything stays as it was chosen
   const rows = others().filter(withFiles).map(d => {
     const box = h('div', { class: 'checks' }), had = chosen[d.id] || [];
     const draw = names => put(box, [...new Set([...had, ...names])].map(n => h('label', {}, h('input', { type: 'checkbox', name: 'far', value: n, checked: had.includes(n), 'data-dev': d.id }), n)),
@@ -501,11 +546,10 @@ function devicePicks(chosen) {
   const el = h('div', { class: 'field' }, h('span', {}, 'Folders on other devices', info('Read only, whatever the tools above allow. This NAS asks the device, so the device has to be on.')),
     rows.length ? rows : h('p', { class: 'muted' }, known ? 'No other device shares files.' : 'Your devices can’t be shown right now. What was chosen before stays chosen.'));
   const read = () => {
+    if (!known) return chosen;
     const out = {};
     for (const c of el.querySelectorAll('input[name=far]:checked')) (out[c.dataset.dev] ||= []).push(c.value);
     return out;
   };
   return { el, read };
 }
-  const known = !!C.state; // when not, everything stays as it was chosen
-    if (!known) return chosen;
