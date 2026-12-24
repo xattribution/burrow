@@ -39,7 +39,7 @@ cp .env.example .env && chmod 600 .env && mkdir -p secrets
 
 For your own devices, a NAS you already run is enough. For other people, use a rented server: their sign-ins and traffic then don't depend on your home connection, or come through it.
 
-[truenas-app.yaml](truenas-app.yaml) is the whole app. Its comments say what to prepare: build the image in **System → Shell**, make a dataset, change four lines, then **Apps → Discover Apps → ⋮ → Install via YAML**. The server runs as TrueNAS's `apps` account and keeps everything in that dataset, so your snapshots cover it.
+[truenas-app.yaml](truenas-app.yaml) is the whole app. Its comments say what to prepare: make a dataset, change four lines, then **Apps → Discover Apps → ⋮ → Install via YAML**. The server runs as TrueNAS's `apps` account and keeps everything in that dataset, so your snapshots cover it.
 
 TrueNAS uses port 443 for itself, so the app listens on 47833. How people get there from port 443 of your address:
 
@@ -51,7 +51,8 @@ TrueNAS uses port 443 for itself, so the app listens on 47833. How people get th
 
 If your devices can't open the address while they are at home, your router doesn't lead its own public address back in. Give the name the NAS's local address in your home DNS; this only works if port 443 answers there too, so it is easiest with the proxy.
 
-- **Update:** build the image again with the same command, then **Stop** and **Start** the app.
+- **Update:** pull the image in **System → Shell** (`sudo docker pull ghcr.io/xattribution/burrow:connect-preview`), then **Stop** and **Start** the app.
+- **Your own image:** `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/burrow.git"`, then use that name in the file with `pull_policy: never` under it.
 - **Back up while it runs:** `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup /data/backup-$(date +%F).db`
 
 ## DNS

@@ -1,7 +1,6 @@
 # The Connect server on TrueNAS, for your own devices. Before installing:
-#   1. In System > Shell, build the image (there is no published one yet; a few minutes):
-#        sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile \
-#          "https://github.com/xattribution/burrow.git#gen/blissful-goldberg-dvtf7x"
+#   1. Nothing to build: the image below is a preview, made from the newest state of the
+#      consumer edition's pull request. To build your own instead, see README.md.
 #   2. Make a dataset for it with the Apps preset, so user 568 owns it, and in it the
 #      folders data and secrets. Put your Google client secret into secrets/google, one line.
 #   3. Change the lines marked CHANGE below.
@@ -9,8 +8,7 @@
 # README.md next to this file has the DNS records, the Google steps and the router part.
 services:
   connect:
-    image: burrow-connect:local
-    pull_policy: never                 # it was built here
+    image: ghcr.io/xattribution/burrow:connect-preview
     restart: unless-stopped
     user: "568:568"                    # TrueNAS's "apps" account
     ports:
