@@ -133,3 +133,94 @@ Then it runs on the server, page or no page:
 
 These aren't in `/api/jobs`, which API tokens and paired phones can read. A `state` event is sent when a
 copy starts and ends; in between the page asks. The list is empty after a restart of the server.
+
+## AIs: Netspline Files and Netspline Share (`aiadmin.go`, `aioauth.go`)
+
+`/api/state` has `"connect": {…, "ai": {"files": bool, "share": bool, "requests": 2}}` for whoever is
+signed in: which server is on, and how much waits for this person (requests for more time; for admins
+also agents to allow). A `state` event is sent when that changes. Times are unix seconds, sizes bytes.
+`password` below means the usual 403 `{"code": "password"}` when the sign-in is old.
+
+Words: a share is something on its way, for a day at most. Nothing in names or screens suggests
+storage: no folders to browse, no "my files", no library.
+
+### The page to connect an AI: exists, `web/aiconsent.html`
+
+A page of its own at `/?connect=<24 letters and digits>` under the Connect name; the server answers it
+before the web UI. Without a session it goes to `/?next=/?connect=…`, so **the sign-in page has to let
+exactly `^/\?connect=[a-z0-9]{24}$` through as `next`** (`nextStep` in connect.js does). `again=1`
+beside `next` shows the form to someone who is signed in. A redesign may replace the page; it needs:
+
+```
+GET  /api/ai/asks/{id}   {"server": "files"|"share", "server_name": "Netspline Share", "user": "jared",
+                          "client": {"name", "host", "checked": bool, "local": bool, "back_to": "claude.ai"},
+                          "before": [{"agent": "claude-7k3m9q", "name", "state", "last_used"}]      share
+                                    [{"id": 7, "name", "last_used", "scope"}]                       files
+                          "waits": bool,        an admin has to allow a new agent
+                          "share_on": bool}
+                         400 {"error", "redirect"}: what is wrong. redirect "" : send the browser nowhere
+                         410: over (ten minutes, or answered)
+POST /api/ai/asks/{id}   {"allow": true, "name", "continue"?: "<agent>"}                            share
+                         {"allow": true, "name", "connection"?: 7, "scope": {"folders", "tools", …}} files
+                         {"allow": false}
+                         200 {"redirect"}: go there. password; 400 "Choose at least one folder."
+```
+
+What it has to show: the client's `host` and `back_to`. `checked: false`: it only calls itself that.
+`local`: "A program on the computer you are using now asks for this. Go on only if you just started it."
+Newest of `before` first, and chosen. The folders of `scope` can't be empty here.
+
+### The owner's page
+
+```
+GET    /api/ai            {"servers": {"files": {"on", "address"}, "share": {"on", "address", "problem"}},   problem: a sentence, why it can't run
+                           "max_hours": 24, "used": {"bytes", "of"},
+                           "agents": [agent], "connections": [connection], "groups": [group], "requests": [request],
+                           admins only: "settings": settings, "others": [agent with "user", without "last_ip"]}
+agent:      {"id", "name", "state": "on"|"waiting"|"off", "created", "last_used", "last_ip", "sent", "got", "held", "connected": bool}
+connection: {"id", "server", "client", "host", "name", "created", "last_used", "agent"? (share), "token"?, "scope"? (files)}
+group:      {"name", "agents": ["<id>"]}
+request:    {"share", "title", "bytes", "from": {"id", "name"}, "by": {"id", "name"}, "why", "hours", "asked", "ends"}
+settings:   {"files_on", "share_on", "links", "approve", "max_hours", "total_mb", "share_mb", "agent_mb", "agent_day_mb"}
+
+PATCH  /api/ai/settings          admins: any of settings; answers with all. password when it turns on files, share or links
+                                 max_hours is 1 to 24. links: false means connected agents only. approve: new agents of others wait
+PATCH  /api/ai/agents/{id}       {"name"?, "state"?: "on"|"off", "end_shares"?: true}; answers with the agent
+                                 ask "End what it shared too?" when turning one off. waiting to on: admins only.
+                                 someone else's (admins): only state, and off makes it wait for an admin
+DELETE /api/ai/agents/{id}       with its sign-in and everything it shared
+DELETE /api/ai/connections/{id}  ends the sign-in; an agent stays
+PATCH  /api/tokens/{token}       name, folders and tools of a connection to Files, as for a token (password; not without folders)
+GET    /api/tokens/tools         has share_with_agents while Share is on
+GET    /api/tokens/{token}/activity   what a connection to Files did
+PUT    /api/ai/groups/{name}     {"agents": ["<id>"]}, at least one; answers with all groups. Names: a-z 0-9 -, 30 at most
+DELETE /api/ai/groups/{name}     answers with all groups
+```
+
+The page should say: a connector added on claude.ai is one agent for the whole Claude account, on the
+web, the desktop, the phone and Claude Code. To make one computer an agent of its own, add it there:
+`claude mcp add --transport http netspline-share <address>`, then `/mcp` to sign in. For Claude's shell
+the server's name has to be allowed: Settings, Capabilities, Allowed websites.
+
+### Shares, and more time
+
+```
+GET    /api/ai/shares            the person's own, those going on first; ended ones for 30 days
+  {"id", "title", "note", "from": {"id", "name"}, "to": [{"id", "name", "got": unix or 0}],
+   "files": [{"n", "name", "bytes", "received", "complete"}], "bytes", "link": bool, "end_when_received": bool,
+   "state": "waiting_for_files"|"copying"|"ready"|"ended", "created", "ends", "ended", "why", "request"?: request}
+GET    /api/ai/requests          {"max_hours": 24, "requests": [request]}
+PATCH  /api/ai/shares/{id}       {"hours": 24}: this much longer, from its present end; without hours: what was asked for
+                                 {"refuse": true}: no. Answers with the share. 400 over max_hours, 404 ended
+DELETE /api/ai/shares/{id}       end it now; its files are deleted for good
+GET    /api/ai/log?before=<id>&agent=<id>    100 at a time, newest first
+  {"id", "ts", "agent", "name", "kind", "share", "detail", "bytes", "ip"}
+```
+
+`agent` in the log is an agent's ID, `files:<token>` for a connection to Files, or empty for the person or
+someone with a link. `kind`: connected, waiting, declined, disconnected, copied (someone used a copy of a
+sign-in, so it was ended), renamed, allowed, turned_off, removed, shared, ready, got, wrong_secret (`bytes`
+is how many), asked, extended, refused, ended.
+
+**Phones and computers of the account** may call `GET /api/ai/requests` and `PATCH /api/ai/shares/{id}`
+too, through their channel (`/api/peer/<this server>/api/ai/…` in the app). API tokens can't call any of this.

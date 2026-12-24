@@ -377,6 +377,7 @@ Everything you'd normally change is set in the app. Environment variables cover 
 | `BURROW_WATCH` | `true` | Live updates through inotify |
 | `BURROW_TRUSTED_PROXIES` | loopback | Proxies allowed to set `X-Forwarded-For`; add your reverse proxy's address |
 | `BURROW_SERVE_CONNECT` | unset | The address at which this Burrow is also your Netspline server: [All your devices](#all-your-devices-with-this-burrow-as-the-server) |
+| `BURROW_AI_SHARE_DIR` | `aishare` in the state folder | With the line above: where files wait that one AI hands to another. An empty folder outside the library |
 | `BURROW_NAME` | host name, or `NAS` with the line above | What your other devices call this one |
 | `BURROW_TETHER_PORT` | random | UDP port for the Reach from anywhere bridge, if you want to forward one |
 | `BURROW_TETHER_BIN` | found | Path to `burrow-tether` when it isn't on the `PATH` or next to `burrow` |

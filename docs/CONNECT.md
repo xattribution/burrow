@@ -266,3 +266,17 @@ A browser is a stranger again after the password or the two-factor sign-in chang
 - The server's limit on relayed requests doesn't count the NAS's own, or a folder of thousands of files would run into it.
 
 **Codes of errors** beyond section 4: `turned_off` (the user is turned off), `signed_out` (see above), `not_ready` (the NAS is still setting up the account), `own_device` (the NAS stays on its account), `admin_only` (deleting an account is done under Users on the NAS), `roster_full`. The web UI's calls are in `web/test/_API.md`.
+
+## 9. Servers for AIs on it
+
+Two remote MCP servers on the Connect name, off until an admin turns them on (`aioauth.go`, `aiclient.go`, `aimcp.go`). **Files** is `/mcp`: the library, as far as the person allows on the consent page. **Share** is `/share/mcp` (`aishare.go`, `aibytes.go`, `aitools.go`): handing files from one AI to another, or to a person. It is a transfer, not storage, and sees nothing of the library.
+
+**Signing in** is OAuth 2.1 as the MCP specification of 2026-07-28 asks: one authorization server, two resources, tokens that count at one of them only, PKCE, Client ID Metadata Documents, and dynamic registration that stores nothing (the client ID is the registration, signed). Documents are fetched only for people who are signed in, over https, from public addresses only, without redirects. The person signs in on the web UI's page and then sees `web/aiconsent.html`. Tokens are kept as hashes, access for an hour. A refresh token is retired when its successor is first used; used again more than a minute after that, it is a copy, and the connection ends. A connection to Files is also a row in `tokens` whose hash no key can have, so folders, tools and activity work as for every token. API tokens go on working at `/mcp` with their own switch, and never at Share.
+
+**A share lasts a day at most.** An agent can't get more, whatever it asks: 1 hour is the default for a named agent, 24 with a link. Only the person extends one, by a day at most each time, in the web UI or from a device of the account (`PATCH /api/ai/shares/{id}`; no token can). An agent may ask, once until it was answered. A share for one agent ends five minutes after that agent has all of it, unless the sender says otherwise; the five minutes are for answers that got lost. What ends is deleted from the disk at once.
+
+**Two locks.** What is for agents opens only through their own connection, and there is no address for it that anyone could try. What has a link opens with a secret of 99 bits, shown once and stored as a hash, in a header or in the page's field, never in the address. Addresses for sending and getting are signed, for one file and one connection, and short-lived. Names of files go into commands that machines run, so only letters, digits and a few signs survive in them (`aiName`).
+
+**Between users** nothing crosses. An admin sees of others' agents the name, the last use and how much, no titles or notes. The admin network list guards the web UI and the consent page, not what AIs call, because hosted ones come from their company's network.
+
+**Behind Cloudflare** each request stays below 100 MB: larger files go in parts of 64 MiB with the loop the tools print. Its blocking of bots and AI crawlers has to leave `/mcp`, `/share/mcp`, `/oauth/`, `/x/` and `/.well-known/` alone.

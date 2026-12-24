@@ -718,6 +718,42 @@ for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'da
   });
 }
 
+// ---------- connecting an AI (a page of its own, aiconsent.html) ----------
+const ASK = '/?connect=' + 'a'.repeat(24);
+const claude = { name: 'Claude', host: 'claude.ai', checked: true, local: false, back_to: 'claude.ai' };
+const shareAsk = { server: 'share', client: claude, before: [{ agent: 'claude-7k3m9q', name: 'Claude on kdesktop', state: 'off', last_used: 1 }, { agent: 'claude-p2p2p2', name: 'Older', state: 'on', last_used: 0 }] };
+const filesAsk = { server: 'files', client: { name: 'Codex', host: 'localhost', checked: false, local: true, back_to: 'localhost:1455' } };
+for (const size of [[412, 860], [1280, 850]]) for (const scheme of ['light', 'dark']) {
+  const at = `connect an AI, ${size[0]}, ${scheme}: `;
+  const fits = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'too wide');
+  await test(at + 'share', { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = shareAsk; w.stale = true; } }, async ({ p, w, btn }) => {
+    await p.getByRole('heading', { name: 'Connect Claude to Netspline Share?' }).waitFor();
+    assert.equal(await p.getByLabel('Name', { exact: true }).inputValue(), 'Claude on kdesktop');
+    await p.getByText('You turned this agent off. Connect turns it on again.').waitFor();
+    await fits(p);
+    await btn('Connect').click();
+    await p.getByLabel('Password for jared').fill('wrong'); await btn('Connect').click(); await p.getByText('That password is wrong').waitFor();
+    await p.getByLabel('Password for jared').fill('correct horse battery'); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
+    assert.deepEqual(w.answered, { allow: true, name: 'Claude on kdesktop', continue: 'claude-7k3m9q' });
+  });
+  await test(at + 'files', { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = filesAsk; } }, async ({ p, w, btn }) => {
+    await p.getByText('Go on only if you just started it.').waitFor();
+    await btn('Connect').click(); await p.getByText('Choose at least one folder.').waitFor(); assert.equal(w.answered, undefined);
+    await p.getByRole('button', { name: 'Folders in DOCUMENTS' }).click(); await p.locator('.in .pick').first().waitFor(); await fits(p);
+    await p.getByLabel('DOCUMENTS', { exact: true }).check(); await p.getByLabel('Change files').selectOption('ask'); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
+    const { tools, folders } = w.answered.scope;
+    assert.deepEqual(folders, ['DOCUMENTS']); assert.equal(tools.read_text_file, 'on'); assert.equal(tools.move_item, 'ask'); assert.equal(tools.create_share_link, 'off');
+  });
+}
+await test('connect an AI: no, over, and signed out', { scene: 'on', url: ASK, before: w => { w.ask = shareAsk; } }, async ({ p, w, btn, go }) => {
+  await btn('Cancel').click(); await p.getByText('back at the program').waitFor(); assert.equal(w.answered.allow, false);
+  w.ask = null; await go(ASK); await p.getByText('This request is over.').waitFor();
+  w.ask = shareAsk; w.signed = false; await go(ASK);
+  await p.getByLabel('Username').fill('jared'); await p.getByLabel('Password').fill('correct horse battery'); await btn('Sign in').click();
+  await p.getByRole('heading', { name: 'Connect Claude to Netspline Share?' }).waitFor();
+  await go('/?next=' + enc('/?connect=x&evil')); await p.getByText('DOCUMENTS').first().waitFor(); // only exactly that
+});
+
 if ('icon'.includes(pick) || !pick) {
   ran++;
   const web = new URL('..', import.meta.url);

@@ -92,6 +92,8 @@ export function serve(w, port = 0) {
     const ok = () => send(200, { ok: true }), no = (code, error, more) => send(code, { error, ...more });
     const file = (name, type, extra) => { try { const b = fs.readFileSync(path.join(WEB, name)); res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...extra }); res.end(b); } catch { res.writeHead(404); res.end('404 page not found'); } };
     let p = u.pathname;
+    if (p === '/' && u.searchParams.has('connect')) return file('aiconsent.html', 'text/html; charset=utf-8');
+    if (p === '/back') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('back at the program'); }
     if (p === '/') return file('index.html', TYPE.html, { 'Content-Security-Policy': CSP });
     if (p === '/favicon.svg') return file('favicon.svg', TYPE.svg);
     if (p.startsWith('/assets/')) return file(base(p), TYPE[p.split('.').pop()] || 'application/octet-stream');
@@ -233,6 +235,13 @@ export function serve(w, port = 0) {
       if (p === '/api/2fa/enable') { w.two_factor = true; return send(200, { recovery_codes: ['aaaa-bbbb', 'cccc-dddd'] }); }
       if (p === '/api/2fa/disable') { w.two_factor = false; return ok(); }
       if (p === '/api/tokens/tools') return send(200, TOOLS);
+      if (p.startsWith('/api/ai/asks/')) {
+        if (!w.ask) return no(410, 'This request is over. Start again in the program that asked.');
+        if (m === 'GET') return send(200, { server_name: w.ask.server === 'files' ? 'Netspline Files' : 'Netspline Share', user: w.user, before: [], waits: false, share_on: true, ...w.ask });
+        if (body.allow && w.stale) return no(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
+        w.answered = body;
+        return send(200, { redirect: '/back?' + (body.allow ? 'code=x' : 'error=access_denied') });
+      }
       if (p === '/api/tokens') { if (m === 'GET') return send(200, w.tokens); if (body.scope.none_here && (body.scope.folders.length || !Object.keys(body.scope.devices || {}).length)) return no(400, 'choose at least one folder'); const t = { id: w.tokens.length + 1, name: body.name, created: T, last_used: 0, last_ip: '', expires: 0, scope: body.scope }; w.tokens.unshift(t); return send(200, { token: 'brw_0Y3kq8Zr5vJt', name: t.name, mcp_url: st.public_url + '/mcp', scope: t.scope, expires: 0 }); }
       if ((x = p.match(/^\/api\/tokens\/(\d+)$/))) { const t = w.tokens.find(y => y.id === +x[1]); if (m === 'DELETE') w.tokens = w.tokens.filter(y => y !== t); else Object.assign(t, body); return ok(); }
       if (p === '/api/users') { if (m === 'GET') return send(200, w.users); const n = { id: w.users.length + 1, username: body.username, admin: body.admin, disabled: false, created: T, two_factor: false, grants: body.grants }; w.users.push(n); return send(200, n); }

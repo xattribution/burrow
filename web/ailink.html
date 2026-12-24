@@ -8,20 +8,27 @@
 <link rel="icon" href="/assets/netspline.svg">
 <link rel="stylesheet" href="/assets/base.css">
 <link rel="stylesheet" href="/assets/share.css">
+<style>
+:root { --accent: #0066d6; --on-accent: #ffffff; --ok: #1c7c36; --bad: #c9261d; } /* as [data-connect] in app.css */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #2f8fff; --on-accent: #00112b; --ok: #3ccb5d; --bad: #ff5c52; } }
+.pw .btn { justify-content: center; }
+.share .msg { white-space: pre-line; overflow-wrap: anywhere; }
+.share .all { margin-block-start: 14px; }
+</style>
 </head>
 <body>
 <main class="share">
 {{if eq .State "open"}}
   <h1>{{.Share.Title}}</h1>
-  {{if .Share.Note}}<p style="white-space: pre-line">{{.Share.Note}}</p>{{end}}
+  {{if .Share.Note}}<p class="msg">{{.Share.Note}}</p>{{end}}
   <table class="list">
     <thead><tr><th>Name</th><th class="r">Size</th><th></th></tr></thead>
     <tbody>
     {{$link := .Share.Link}}{{range .Share.Files}}<tr><td class="name">{{.Name}}</td><td class="r num muted">{{size .Size}}</td><td class="r"><a class="btn" href="/x/{{$link}}/{{.N}}">Download</a></td></tr>
     {{end}}</tbody>
   </table>
-  {{if gt (len .Share.Files) 1}}<p class="actions" style="margin-top: 14px"><a class="btn primary" href="/x/{{$link}}/all.zip">Download all</a></p>{{end}}
-  <p class="foot muted">Available until {{when .Share.Ends}}</p>
+  {{if gt (len .Share.Files) 1}}<p class="all"><a class="btn primary" href="/x/{{$link}}/all.zip">Download all</a></p>{{end}}
+  <p class="foot muted all">Available until {{when .Share.Ends}}</p>
 {{else if eq .State "ended"}}
   <h1>This share has ended</h1>
   <p>Ask whoever sent it for a new one.</p>
