@@ -115,12 +115,12 @@ await test('a join code that is not one is explained without asking the server',
 await test('being approved: the person confirms on this device, nothing goes on by itself', { scene: 'approve' }, async ({ p, w, btn, poke }) => {
   await p.locator('.digits-out').waitFor();
   w.approve = { code: '482913', opened: true, error: '', ask: 'confirm' }; poke();
-  await p.getByRole('heading', { name: 'Does your other device say it was approved?' }).waitFor();
+  await p.getByRole('heading', { name: 'Does your other device say \u201cApproved\u201d with these digits?' }).waitFor();
   assert.equal((await p.locator('.digits-out').innerText()).replace(/\s/g, ''), '482913', 'the digits stay');
-  const [no, yes] = [await btn('No').boundingBox(), await btn('Yes, it does').boundingBox()];
+  const [no, yes] = [await btn('No').boundingBox(), await btn('Yes, the same').boundingBox()];
   assert.ok(Math.abs(no.width - yes.width) < 1 && no.height === yes.height, 'both answers are as easy to hit');
-  assert.equal(await btn('No').evaluate(e => getComputedStyle(e).backgroundColor), await btn('Yes, it does').evaluate(e => getComputedStyle(e).backgroundColor));
-  await btn('Yes, it does').click(); await p.keyboard.press('Enter'); // a tap or key meant for the screen before
+  assert.equal(await btn('No').evaluate(e => getComputedStyle(e).backgroundColor), await btn('Yes, the same').evaluate(e => getComputedStyle(e).backgroundColor));
+  await btn('Yes, the same').click(); await p.keyboard.press('Enter'); // a tap or key meant for the screen before
   await p.waitForTimeout(700); assert.equal(w.answers, undefined);
   await btn('No').click();
   await until(() => w.answers?.[0] === 'no', 'no is sent');
@@ -130,7 +130,7 @@ await test('being approved: the person confirms on this device, nothing goes on 
   await btn('Try again').click();
   await until(() => w.answers[1] === 'again', 'again is sent');
   w.approve = { code: '771204', opened: true, error: '', ask: 'confirm' }; poke();
-  await btn('Yes, it does').waitFor(); await p.waitForTimeout(700); await btn('Yes, it does').click();
+  await btn('Yes, the same').waitFor(); await p.waitForTimeout(700); await btn('Yes, the same').click();
   await p.getByRole('heading', { name: 'Joining your account' }).waitFor();
   assert.equal(w.answers[2], 'yes');
   w.phase = 'ready'; poke(); await p.getByText('Suggested').waitFor();
@@ -166,6 +166,61 @@ await test('drive: changes that could not be saved elsewhere', { hash: '#/settin
   await btn('Save to Downloads: Plum cake.pdf').click(); await until(() => w.settled[1] === 'save c3', 'a copy is saved');
   await btn('Try again: cover.jpg').click(); await p.getByText('Sending', { exact: true }).waitFor();
   assert.equal(w.settled[2], 'retry b2');
+});
+await test('an approval that broke off sends the person to the other device first', { scene: 'approve' }, async ({ p, w, btn, poke }) => {
+  w.approve = {}; w.phase = 'signin'; w.signin = { url: '', user_code: '', error: 'Look at Devices on your other device first. If this device is already listed there, remove it. Then sign in again here.', declined: true }; poke();
+  await p.getByRole('heading', { name: 'This device wasn\u2019t added' }).waitFor();
+  await p.getByText('If this device is already listed there, remove it').waitFor();
+  await btn('Continue with Google').click();
+  await p.getByText('Waiting for the browser').waitFor();
+});
+await test('no device left that can approve: the recovery code, then a look at the list', { scene: 'approve', before: w => { w.approve = { code: '', error: '', ask: '', waiting: 'connect' }; } }, async ({ p, w, btn, poke }) => {
+  await p.getByText('Looking up your devices').waitFor();
+  w.approve.error = 'Can\u2019t reach Burrow Connect'; poke(); await p.getByText('Trying again').waitFor();
+  w.approve = { waiting: 'code' }; poke();
+  await p.getByRole('heading', { name: 'None of your devices can approve this one' }).waitFor();
+  w.ds = world('check').ds; w.newCode = 'used';
+  await btn('Use recovery code').click();
+  await p.getByRole('textbox', { name: 'Recovery code' }).fill('BR-4N8T-Q2XV-9KDM'); await btn('Recover account').click();
+  await p.getByRole('heading', { name: 'Are these devices all still yours?' }).waitFor();
+  await p.getByText('Attic NAS').waitFor(); await p.getByText(/^Linux.*last seen/).waitFor();
+  await btn('All of these are mine').click(); await p.waitForTimeout(100);
+  assert.ok(!w.log.includes('POST /api/app/check'), 'a tap meant for the screen before does nothing');
+  await btn('Remove Kitchen laptop').click(); await btn('Remove device').click();
+  await p.getByRole('heading', { name: 'Is this device still yours?' }).waitFor();
+  await p.waitForTimeout(700); await btn('It\u2019s mine').click();
+  await btn('Not now').click();
+  await btn('I saved it').click(); // a new code, although this device joined others
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  assert.equal(w.newCode, '');
+});
+await test('the list of devices is redrawn if it changes during the check', { scene: 'check' }, async ({ p, w, btn, poke }) => {
+  await btn('All of these are mine').waitFor(); await p.waitForTimeout(700);
+  w.ds = [...w.ds, { ...world().ds[2] }]; // the app hasn't heard yet
+  await btn('All of these are mine').click();
+  await p.getByText(/MacBook/).waitFor();
+  assert.equal(w.phase, 'check'); poke();
+  await p.waitForTimeout(700); await btn('All of these are mine').click();
+  await until(() => w.phase === 'ready', 'the check ends');
+});
+await test('two notices at once, each with its own end', { hash: '#/files', before: w => { w.recovery = true; w.newCode = 'gone'; w.links = 'A device you removed had made links that still work.'; } }, async ({ p, btn }) => {
+  await p.getByText('Check your links.').waitFor(); await p.getByText('Make a new recovery code.').waitFor();
+  await btn('Make a new code').click(); await btn('I saved it').click();
+  await until(async () => !await p.getByText('Make a new recovery code.').count(), 'the one about the code ends');
+  await p.getByText('Check your links.').waitFor();
+  await btn('Done').click();
+  await until(async () => !await p.getByText('Check your links.').count(), 'and the other');
+});
+await test('the last device that can approve says so before it signs out', { hash: '#/settings', before: w => { w.ds = w.ds.slice(0, 2); } }, async ({ p, w, btn }) => {
+  const d = p.locator('dialog');
+  await btn('Sign out').click();
+  await d.getByText('You\u2019d have no way back into this account.').waitFor();
+  await d.getByRole('button', { name: 'Make recovery code' }).click(); await btn('I saved it').click();
+  await d.getByText('Your recovery code is the only way back').waitFor();
+  assert.equal(w.out, undefined);
+  await d.getByRole('button', { name: 'Sign out' }).click();
+  await btn('Continue with Google').waitFor();
+  assert.equal(w.out.last_manager, true);
 });
 await test('removed from the account', { scene: 'removed' }, async ({ p, btn }) => {
   await p.getByRole('heading', { name: 'This device was removed from your account' }).waitFor();
@@ -367,8 +422,11 @@ await test('devices: approve by six digits, wrong ones first', { hash: '#/files'
   await f.fill('000 000'); await btn('Approve').click();
   await p.getByText('don\u2019t match').waitFor();
   await f.fill('482 913'); await btn('Approve').click();
-  const said = p.getByRole('heading', { name: 'Approved. Now tap Yes on the new device.' });
+  const said = p.getByRole('heading', { name: 'Approved' });
   await said.waitFor();
+  assert.equal((await p.locator('dialog .digits-out').innerText()).replace(/\s/g, ''), '482913', 'with the digits that were typed');
+  assert.ok(await p.locator('dialog .digits-out').evaluate(e => e.scrollWidth <= e.clientWidth), 'and they fit');
+  await p.getByText('Now tap Yes on the new device if it shows the same digits.', { exact: false }).last().waitFor();
   assert.equal(w.joins.length, 0);
   await p.waitForTimeout(400); assert.ok(await said.isVisible(), 'it stays until it is dismissed');
   await btn('Done').click(); await until(async () => !await said.count(), 'it closes');

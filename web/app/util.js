@@ -350,5 +350,7 @@ export function row(label, control, { note, ic, cls = '', forId } = {}) {
   return h(forId ? 'label' : 'div', { class: 'row ' + cls, for: forId }, ic && icon(ic, 'lead'),
     h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, label), note && h('span', { class: 'note' }, note)), ...[control].flat());
 }
+// digitsOut shows six digits large, the same way on both devices.
+export const digitsOut = code => h('div', { class: 'digits-out', role: 'img', 'aria-label': `The digits are ${[...code].join(' ')}` }, [...code].map((d, i) => h('span', { class: i === 3 ? 'gap' : '' }, d)));
 export function errorLine() { return h('p', { class: 'err', role: 'alert' }); }
 export function fail(el, e) { put(el, icon('warn'), h('span', {}, e.message || String(e))); }

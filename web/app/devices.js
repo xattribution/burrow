@@ -1,5 +1,5 @@
 // Devices: who is on the account and how each one is connected right now.
-import { h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info } from './util.js';
+import { h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut } from './util.js';
 import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
 import { split } from './split.js';
 import { recoveryCode } from './settings.js';
@@ -158,9 +158,9 @@ export async function addDevice() {
 export async function reviewJoin(j) {
   const k = kindOf(j.kind);
   let stop, approved = false;
-  // This stays until it is dismissed: the new device asks whether it was said here, and
-  // that question is what stops a false device list.
-  const done = close => { const b = btn('Done', () => close(), { cls: 'primary' }); setTimeout(() => b.focus()); return h('div', { class: 'approved' }, icon('check', 'ok'), h('h2', { tabindex: -1 }, 'Approved. Now tap Yes on the new device.'), h('p', {}, 'It asks whether this device said so. It isn\u2019t finished until you answer there.'), h('div', { class: 'actions mid' }, b)); };
+  // This stays until it is dismissed: the new device asks whether it was said here, with
+  // these digits, and that question is what stops a false device list.
+  const done = (close, code) => { const b = btn('Done', () => close(), { cls: 'primary' }); setTimeout(() => b.focus()); return h('div', { class: 'approved' }, icon('check', 'ok'), h('h2', { tabindex: -1 }, 'Approved'), digitsOut(code), h('p', {}, 'Now tap Yes on the new device if it shows the same digits. If it shows others, tap No there.'), h('div', { class: 'actions mid' }, b)); };
   await dialog(`Let this ${k.word} join?`, close => {
     const err = errorLine();
     const f = h('input', { class: 'digits', type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 9, placeholder: '000000', 'aria-label': 'The six digits shown on the new device', disabled: true });
@@ -169,7 +169,7 @@ export async function reviewJoin(j) {
     const form = h('form', { onsubmit: e => {
       e.preventDefault();
       busy(yes, async () => {
-        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }); approved = true; put(yes.closest('.dialog-in'), done(close)); say('Approved. Now tap Yes on the new device.'); await refresh(); } catch (x) { fail(err, x); f.select(); f.focus(); }
+        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }); approved = true; put(yes.closest('.dialog-in'), done(close, f.value)); say('Approved. Now tap Yes on the new device if it shows the same digits.'); await refresh(); } catch (x) { fail(err, x); f.select(); f.focus(); }
       });
     } },
     h('p', {}, `It will be able to open, change and delete files in every shared folder on all your devices${j.kind === 'nas' ? '.' : ', and add or remove devices.'}`),

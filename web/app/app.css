@@ -366,7 +366,7 @@ progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius:
 .other { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .digits-out { font-family: var(--font); font-weight: 700; font-size: clamp(56px, 16vw, 88px); line-height: 1.1; font-variant-numeric: tabular-nums; display: flex; justify-content: center; gap: .08em; padding: 16px 0; } .digits-out .gap { margin-left: .3em; }
 .yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .gate .yesno .big { min-width: 0; min-height: 60px; }
-.approved { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 12px 0; } .approved > .icon { width: 48px; height: 48px; } .approved p + p { margin: 0; }
+.approved { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 12px 0; } .approved > .icon { width: 48px; height: 48px; } .approved p + p { margin: 0; } .approved .digits-out { font-size: clamp(48px, 13vw, 64px); padding: 4px 0; }
 .outbox h3 { font-size: var(--t-m); margin: 16px 0 8px; } .outbox h3:first-child { margin-top: 0; } .outbox ul { display: grid; gap: 8px; } .outbox li { display: grid; gap: 2px; padding: 12px 16px; border-radius: var(--r-fill); background: var(--fill); } .outbox .err { margin-top: 6px; } .outbox li :is(.btn, .btn.danger) { background: var(--surface); } .outbox progress { margin-top: 8px; }
 .s-code .digits-out { font-size: var(--t-code); font-family: var(--mono); }
 

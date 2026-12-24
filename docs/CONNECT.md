@@ -65,8 +65,8 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 - **The last word is the person's.** The digits are computed over the head of the list each side sees. Only the approving device can tell that they were equal, and anything it sends passes through the server. So the approving device keeps showing the digits it accepted, and the new device asks whether it says "Approved" with these same digits. It uses no list, and shares nothing, before the answer is yes. The digits tie the answer to this attempt: "Approved" may still be on the other screen from an earlier one. An attempt that broke off after the reveal is used up; only the person starts another.
 - **Codes vouch for the list.** A recovery key and an invite each sign the account, its first device and their own place in the list when they are made. Someone who holds only a code can tell the real list from one the server made up, or one that hides a removal made before the code. A removal made after it can still be hidden from someone who recovers, so a recovered device shows the list and shares nothing until the person says every device on it is theirs.
 - **A removed device takes its secrets with it.** Its recovery key, if it made the current one, and all open join codes stop working. One exception: when no manager is left (the only computer signed out, a NAS stayed), the recovery code keeps working, because it is the only way back in. Devices are told when the recovery code changes. Entry times never go back, and a manager cancels expired join codes, so an old one can't be dated back.
-- **Devices tell each other.** When two lists differ in length, the shorter one is brought up to date over the devices' own channel (`/api/device/roster`), so a server can't hide a removal from devices that still talk to each other. If that fails they stop talking and say why.
-- **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop.
+- **Devices tell each other.** When two lists differ in length, the shorter one is brought up to date over the devices' own channel (`/api/device/roster`), so a server can't hide a removal from devices that still talk to each other. Until then nothing else goes through. A device that can't be reached for it is just not reachable; lists that contradict each other stop the two from talking, with an alert, until they agree.
+- **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop. The only device signs itself off the list when it signs out, and the next sign-in starts a new one by itself.
 - **Signatures are Ed25519.** Key exchange and sealing are hybrid post-quantum now, because recorded traffic can be attacked later. Signatures can't be attacked retroactively; the entry version (`v`) leaves room for ML-DSA.
 
 ---
@@ -85,12 +85,12 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `GET /v1/roster?after=<n>` (pending) | `{account, entries:[Entry]}` from entry n+1 |
 | `POST /v1/roster` `{account, entry}` (pending) | appends one entry. The server verifies the chain itself. `409 {"code":"behind"}` if someone else was first. An `add` signed by an invite may come from a device the server doesn't know yet: the entry itself names it |
 | `GET /v1/invite?account=<a>` (signed by the invite's identity) | roster for someone holding a join code |
-| `POST /v1/roster/reset` `{entry}` (pending, signed in within 10 minutes) | starts over with a new `start` entry. Refused (`still_used`) while a listed device was on in the last day |
+| `POST /v1/roster/reset` `{entry}` (pending, signed in within 10 minutes) | starts over with a new `start` entry. Refused (`still_used`) while a listed device that could approve this one was on in the last day. A list with no devices left, or none that can approve, is no obstacle |
 | `GET /v1/me` | `{account, email, provider, plan, relay:{used,limit}, host}` where `plan` is `{state:"trial\|active\|past_due\|ended\|self_hosted", until}` and `host` is this device's share hostname |
 | `GET /v1/devices` | `[{id, kind, online, last_seen, epoch, sealed}]` |
 | `PUT /v1/presence` `{epoch, sealed}` | this device's `Presence`, sealed with the account key |
 | `GET /v1/events` | server-sent events: `roster`, `joins`, `presence`, `plan`. Data is `{}`; a client refetches. A comment every 20 s |
-| `POST /v1/joins` `{commit}` (pending) | asks to be approved. `{id, expires}`; ten minutes |
+| `POST /v1/joins` `{commit}` (pending) | asks to be approved. `{id, expires}`; ten minutes. `409` if nobody could: `no_devices`, `no_manager` |
 | `GET /v1/joins` (manager) | `[{id, device:Public, kind, commit, created, ip, challenge, reveal}]` |
 | `GET /v1/joins/{id}` (its device, or a manager) | the same for one |
 | `POST /v1/joins/{id}/challenge` `{nonce}` (manager) | once. Fails if one is set |
@@ -145,22 +145,31 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 { "version":"", "platform":"windows|mac|linux|nas", "online":true,
   "phase":"welcome|signin|approve|check|ready|removed",
   "device":{"id":"","name":"","kind":""},
-  "signin":{"url":"","user_code":"","error":""},
-  "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again"},
-  "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"manager":true},
+  "alerts":[{"about":"list|recovery|links","text":""}], "alert":"", "alert_about":"",
+  "signin":{"url":"","user_code":"","error":"","declined":false},
+  "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
+  "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"recovery_exists":false,"new_code":"|used|gone","manager":true,"last_manager":false},
   "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|direct|relay|offline","folders":3}],
   "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
   "folders":[{"name":"Photos","path":"C:\\Users\\…","ok":true,"files":0,"bytes":0}],
   "drive":{"available":true,"on":true,"path":"","error":""} }
 ```
 
+- `phase` **check**: this device got on the list with a recovery code. It serves nobody, connects to nobody and has no drive, tunnel or published address until the person has looked at `devices` and answered with `/check`. `DELETE /devices/{id}` works. The phase survives a restart and is skipped when no other device is listed.
+- `approve.code` is there from the moment the digits appear, and stays during `ask:"confirm"`: the question is whether the other device says "Approved" with these same digits. `waiting` says what for: the Connect server (`error` says what is wrong; it tries again by itself), another device, or a recovery `code` because no listed device can approve. `ask:"again"` only follows an attempt whose digits nobody saw.
+- `signin.declined`: the approval ended after the digits were up, so the other device may have listed this one. `error` says to look there first. Signing in again makes a new key.
+- `account.new_code`: time to make another recovery code, because this one was `used` here or its maker is `gone` from the list. `last_manager`: nobody could approve a device after this one signs out.
+- `alerts` are independent of each other. `list` goes when the lists agree again, `recovery` when a new code is saved, `links` with `DELETE /notice`. `alert` is the first of them.
+
 | Call | Does |
 |---|---|
 | `GET /api/app/events` | SSE; `state` when something changed |
 | `POST /api/app/signin` / `DELETE` | start or cancel; opens the system browser, state carries the URL too |
 | `POST /api/app/join` `{code}`, `/recover` `{code}`, `/startover` | the other ways in |
-| `POST /api/app/approval` `{answer:"yes\|no\|again"}` | on the new device: did the other one say yes; or ask once more |
+| `POST /api/app/approval` `{answer:"yes\|no\|again"}` | on the new device: did the other one say "Approved" with these digits; or ask once more |
 | `POST /api/app/joins/{id}/open`, `/approve` `{code}`, `DELETE /api/app/joins/{id}` | approve or deny a new device. Opening it makes the digits appear there |
+| `POST /api/app/check` `{devices:[id]}` | after a recovery: these are all mine. The ids are the other devices the person was shown; `409` if the list is different by now |
+| `DELETE /api/app/notice` | the notice about links was read |
 | `POST /api/app/invites` `{hours}` | `{code, expires, qr}` (`qr` is a data URL) |
 | `PATCH /api/app/device` `{name}`, `DELETE /api/app/devices/{id}` | |
 | `POST /api/app/recovery` | makes a new recovery code: `{code}`. `POST /api/app/recovery/saved` |
@@ -170,5 +179,5 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 | `/api/app/autostart`, `/open`, `/save`, `/show` | what a page in the desktop window can't do itself |
 | `/api/tokens…`, `/mcp` | AI keys: `scope.devices` names folders on other devices, `scope.none_here` means none on this one, `expires_hours`; `GET /api/tokens/{id}/activity` |
 | `GET /api/app/search?q=` | all devices at once: `{results:[{device, …Entry}], missing:[id]}` |
-| `POST /api/app/signout` | takes this device off the account |
+| `POST /api/app/signout` `{last_manager}` | takes this device off the account. `409 {"code":"last_manager"}` when no device that stays can approve others, unless `last_manager` is true: the person was told that only the recovery code gets back in |
 | `ANY /api/peer/{device}/api/…` | any phone-channel call (`deviceRoutes` in `api.go`: ls, raw, thumb, search, shares, uploads, fs, trash…) on any device, this one included |

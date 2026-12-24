@@ -5,7 +5,7 @@ import { filesScreen, searchScreen, trashScreen } from './files.js';
 import { linksScreen } from './links.js';
 import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
-import { settingsScreen, recovery } from './settings.js';
+import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { welcome, codeForm } from './welcome.js';
 import { guardDrops } from './uploads.js';
 
@@ -42,13 +42,14 @@ function notices() {
       out.push(notice('warn', 'The last payment didn\u2019t go through.', a.plan.until ? `Everything works until ${date(a.plan.until)}.` : 'Everything still works for now.',
         url && h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Update payment')));
     }
-    if (s.alert) {
+    for (const { about, text } of s.alerts || []) {
       // about the recovery code there is something to do; the notice ends once a new one is saved
-      const code = s.alert_about === 'recovery', links = s.alert_about === 'links';
-      out.push(notice('warn', code ? 'Check your recovery code.' : links ? 'Check your links.' : 'Something is wrong with your device list.', s.alert,
-        /remove (that|devices)/i.test(s.alert) && route().view !== 'devices' && h('a', { class: 'btn', href: href('devices') }, 'Show devices'), code && a?.manager !== false && btn('Make a new code', recovery, { cls: 'primary' }),
+      const code = about === 'recovery', links = about === 'links';
+      out.push(notice('warn', code ? 'Check your recovery code.' : links ? 'Check your links.' : 'Something is wrong with your device list.', text,
+        /remove (that|devices)/i.test(text) && route().view !== 'devices' && h('a', { class: 'btn', href: href('devices') }, 'Show devices'), code && a?.manager !== false && btn('Make a new code', recovery, { cls: 'primary' }),
         links && h('a', { class: 'btn', href: href('links') }, 'Show links'), links && btn('Done', () => api('/api/app/notice', { method: 'DELETE' }).then(refresh, x => toast(x.message)))));
     }
+    if (a?.new_code && !(s.alerts || []).some(x => x.about === 'recovery')) out.push(notice('key', 'Make a new recovery code.', NEW_CODE[a.new_code], btn('Make a new code', recovery, { cls: 'primary' })));
     if (!s.online && others) out.push(notice('warn', 'Burrow Connect can\u2019t be reached.', 'Devices on the same network still work.'));
     if (route().view !== 'devices') for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', '', btn('Review', () => reviewJoin(j), { cls: 'primary' })));
   }

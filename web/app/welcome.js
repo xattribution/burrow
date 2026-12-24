@@ -1,10 +1,10 @@
 // The first run: sign in, get approved, choose folders, add another device, keep the
 // recovery code. Also what a device shows after it was taken off the account.
-import { h, put, svg, icon, kindOf, btn, busy, post, api, errorLine, fail, store, copy, say, dialog, loading, toast, when } from './util.js';
+import { h, put, svg, icon, kindOf, btn, busy, post, api, errorLine, fail, store, copy, say, dialog, confirm, loading, toast, when, digitsOut } from './util.js';
 import { S, refresh, devices, here } from './state.js';
 import { addFolder, addPath, folderRow, mine } from './folders.js';
 import { joinCode, reviewJoin } from './devices.js';
-import { recoveryCode } from './settings.js';
+import { recoveryCode, signOut } from './settings.js';
 
 // The providers' own marks and button colors, as their sign-in rules ask.
 const googleMark = () => svg('svg', { viewBox: '0 0 48 48', class: 'mark', 'aria-hidden': 'true' }, ...[
@@ -26,7 +26,7 @@ export const welcome = {
   open(el, ondone) { box = el; done = ondone; at = ''; step = ''; },
   update(s) {
     if (s.phase !== 'ready') { step = ''; if (setup().done) store('setup', null); }
-    const f = { welcome: start, removed, signin: waiting, approve, ready: steps }[s.phase] || start;
+    const f = { welcome: start, removed, signin: waiting, approve, check, ready: steps }[s.phase] || start;
     f(s);
   },
 };
@@ -84,6 +84,11 @@ async function cancel() { try { await api('/api/app/signin', { method: 'DELETE' 
 function waiting(s) {
   const v = s.signin || {};
   const err = errorLine();
+  if (v.error && v.declined) { // signing in again gives this device a new key: the old one may have been listed and removed
+    screen('declined:' + v.error, 'This device wasn\u2019t added', h('p', { role: 'alert' }, v.error), providers(err), err,
+      h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Back', cancel, { cls: 'plain' })));
+    return;
+  }
   if (v.error) { screen('failed:' + v.error, 'Signing in didn\u2019t work', h('p', {}, v.error), providers(err), err, h('div', { class: 'other' }, btn('Back', cancel, { cls: 'plain' }))); return; }
   if (v.user_code) {
     const c = btn('Copy code', () => copy(v.user_code, c), { ic: 'copy' });
@@ -96,21 +101,22 @@ function waiting(s) {
 }
 
 // The one question that protects this device: a server could show it a false device list,
-// but it can't make the other device say "Approved". So it is never answered for the
+// but it can't make the other device say "Approved" with these digits. (Without them, an
+// "Approved" left over from an earlier try would do.) So it is never answered for the
 // person, neither answer is favored, and a tap meant for what was here before is ignored.
 let sent = '';
 const answer = (a, code, err, b) => busy(b, async () => { try { await post('/api/app/approval', { answer: a }); if (a === 'yes') sent = code; await refresh(); } catch (x) { sent = ''; fail(err, x); } });
 function confirmed(a) {
   const err = errorLine(), since = performance.now();
   const b = (label, v) => { const x = btn(label, () => performance.now() - since > 600 && answer(v, a.code, err, x), { cls: 'big' }); return x; };
-  if (screen(`confirm:${a.code}`, 'Does your other device say it was approved?', h('p', {}, 'Look at it now. It has to say \u201cApproved. Now tap Yes on the new device.\u201d If it says anything else, or nothing, tap No.'),
-    digits(a.code), h('div', { class: 'yesno' }, b('No', 'no'), b('Yes, it does', 'yes')), err)) say('Does your other device say it was approved?');
+  const q = 'Does your other device say \u201cApproved\u201d with these digits?';
+  if (screen(`confirm:${a.code}`, q, digitsOut(a.code), h('p', {}, 'Look at it now. If it shows other digits, says anything else, or nothing, tap No.'),
+    h('div', { class: 'yesno' }, b('No', 'no'), b('Yes, the same', 'yes')), err)) say(q);
 }
 function again(a, others) {
   const err = errorLine(), b = btn('Try again', () => answer('again', '', err, b), { cls: 'primary big' });
   screen(`again:${a.error}`, 'This device wasn\u2019t added', h('p', { role: 'alert' }, a.error), h('div', { class: 'actions mid' }, b), err, others);
 }
-const digits = code => h('div', { class: 'digits-out', role: 'img', 'aria-label': `The digits are ${[...code].join(' ')}` }, [...code].map((d, i) => h('span', { class: i === 3 ? 'gap' : '' }, d)));
 
 function approve(s) {
   const a = s.approve || {};
@@ -118,13 +124,24 @@ function approve(s) {
   if (a.ask) sent = '';
   if (a.ask === 'confirm') { confirmed(a); return; }
   if (a.ask === 'again') { again(a, others); return; }
+  if (a.waiting === 'connect') {
+    screen(`connect:${a.error}`, 'Signing in', a.error && h('p', { role: 'alert' }, a.error.replace(/[.]?$/, '.')), loading(a.error ? 'Trying again' : 'Looking up your devices'), h('div', { class: 'actions mid' }, btn('Cancel', cancel)));
+    return;
+  }
+  if (a.waiting === 'code') { nobody(); return; }
   if (sent && sent === a.code) { screen('joining', 'Joining your account', loading('One moment')); return; }
   const bad = a.error && h('p', { class: 'err' }, icon('warn'), h('span', {}, a.error));
   if (a.code) {
-    screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', digits(a.code), bad, loading('Waiting for your other device'), others);
+    screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', digitsOut(a.code), bad, loading('Waiting for your other device'), others);
     return;
   }
   screen(`ask:${a.error}`, 'Approve this device on one you already use', h('ol', { class: 'steps' }, h('li', {}, 'Open Burrow on that device.'), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your other device'), others);
+}
+// Only devices like a NAS are left, and those can't let anyone in.
+function nobody() {
+  screen('nobody', 'None of your devices can approve this one', h('p', {}, 'The ones still on your account, such as a NAS, can\u2019t approve others. Your recovery code gets you back in.'),
+    h('div', { class: 'actions mid' }, btn('Use recovery code', () => codeForm('recover'), { cls: 'primary big' })),
+    h('div', { class: 'other' }, btn('I have no code', lost, { cls: 'plain' }), btn('Cancel', cancel, { cls: 'plain' })));
 }
 function lost() {
   return dialog('No other device?', close => {
@@ -134,13 +151,35 @@ function lost() {
   }, { cls: 'narrow' });
 }
 
+// After a recovery the list may leave out a removal: the code can't tell, only the person
+// can. Nothing is shared with the devices on it before they say so.
+function check(s) {
+  const others = devices().filter(d => !d.this), wrong = (s.alerts || []).find(x => x.about === 'list')?.text || '', err = errorLine(), since = performance.now();
+  const remove = async d => {
+    if (!await confirm({ title: `Remove ${d.name}?`, text: 'It can\u2019t open your other devices any more, and they can\u2019t open it. Its files stay on it.', action: 'Remove device' })) return;
+    try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); toast(`${d.name} was removed`); } catch (x) { toast(x.message); }
+    refresh();
+  };
+  const mine = btn(others.length === 1 ? 'It\u2019s mine' : 'All of these are mine', () => performance.now() - since > 600 && busy(mine, async () => {
+    try { await post('/api/app/check', { devices: others.map(d => d.id) }); } catch (x) { fail(err, x); }
+    await refresh();
+  }), { cls: 'primary big' });
+  screen('check:' + wrong + others.map(d => d.id + d.name).join(), others.length === 1 ? 'Is this device still yours?' : 'Are these devices all still yours?',
+    h('p', {}, 'Your recovery code worked. The list of devices can be out of date, so look through it. Remove any that was lost, stolen or sold, or that you don\u2019t recognize. Nothing is shared with them until you answer.'),
+    wrong && h('p', { class: 'err' }, icon('warn'), h('span', {}, wrong)),
+    h('div', { class: 'left section' }, others.map(d => { const k = kindOf(d.kind); return h('div', { class: 'row' }, icon(k.icon, 'lead'),
+      h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, d.name), h('span', { class: 'note' }, d.online ? `${k.word}, on now` : d.last_seen ? `${k.word}, last seen ${when(d.last_seen)}` : k.word)),
+      btn('Remove', () => remove(d), { cls: 'danger', 'aria-label': `Remove ${d.name}` })); })),
+    err, h('div', { class: 'actions mid' }, btn('Sign out', signOut, { cls: 'plain' }), mine));
+}
+
 // ---- the steps after it ----
 
 function steps(s) {
   if (!step) {
     step = setup().step || 'folders';
     // A device that joins an account must not make a recovery code by itself: that would
-    // end the one saved on another device.
+    // end the one saved on another device. (After a recovery it is time for a new one.)
     store('setup', { joined: devices().length > 1, ...setup(), step });
   }
   if (step === 'device' && devices().length > 1) next('device');
@@ -163,7 +202,7 @@ function next(from) {
   const s = S.state;
   let to = { folders: 'device', device: 'code' }[from] || '';
   if (to === 'device' && (devices().length > 1 || s.account?.manager === false)) to = 'code';
-  if (to === 'code' && (s.account?.recovery_saved || s.account?.manager === false || setup().joined)) to = '';
+  if (to === 'code' && (s.account?.recovery_saved || s.account?.manager === false || (setup().joined && !s.account?.new_code))) to = '';
   step = to;
   store('setup', { joined: setup().joined, ...(to ? { step: to } : { done: true }) });
   if (to) steps(s); else { at = ''; done(); }
