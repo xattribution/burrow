@@ -1,0 +1,76 @@
+// The pages in order, under their sections. A line that starts with ? is a page still to
+// be written: readers don't see it, and features.txt can point to it.
+
+# Start here
+start-computer
+?start-android Get started on an Android phone
+?app-map A map of the app
+
+# Your devices
+approve-device
+?join-code Add a device with a QR code or join code
+?add-nas Add a NAS or server
+?devices Your devices and how they're connected
+?remove-device Rename or remove a device
+?recovery-code Your recovery code
+?lost-devices When you've lost a device, or all of them
+?sign-out Sign out on a device
+
+# Files and folders
+share-folder
+?open-files Open, look at and download files
+?search Search all your devices
+?upload Upload files
+?change-files Rename, move and delete
+?recently-deleted Get a deleted file back
+drive
+?drive-changes Changes from the drive that are still to send
+
+# Links for other people
+make-link
+?manage-links See who opened a link, change it or turn it off
+?open-link What the person you sent a link to sees
+
+# AI access
+ai-access
+?ai-tools What an AI can do with a key
+?ai-agents For AI agents
+
+# On your phone
+?phone-files Files on the phone
+?phone-share Send files to your devices from other apps
+?phone-sync Back up and sync folders
+?phone-settings Settings on the phone
+?phone-pair Pair the phone with a self-hosted server
+
+# Account and settings
+?settings Settings on a computer
+?plan Your plan and the data limit
+?account-page The account page on the web
+
+# Your own server
+?own-connect Run your own Connect server
+?own-connect-settings Every setting of the Connect server
+?burrow Set up the self-hosted server
+?burrow-settings Every setting of the self-hosted server
+?burrow-web The self-hosted server in the browser
+?burrow-links Links, shared folders and file drops on the self-hosted server
+?burrow-users People, folder access and two-factor sign-in
+?burrow-nas Connect another NAS
+
+# How it works
+?how-it-works How it works
+?security How it's protected, in depth
+
+# When something goes wrong
+?trouble-signin Signing in and adding devices
+?trouble-reach A device can't be reached
+?trouble-files Files, folders and uploads
+?trouble-drive The drive
+?trouble-links Links
+?trouble-server Your own server
+
+# Reference
+?shortcuts Keyboard shortcuts
+?glossary Words we use
+?api Addresses the app answers

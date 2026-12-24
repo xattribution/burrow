@@ -1,0 +1,18 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "do": [
+    { "click": "role=button[name=\"Actions for Rental agreement 2026.pdf\"]" },
+    { "click": "role=menuitem[name=\"Share link\"]" },
+    { "click": "role=switch[name=\"Password\"]" },
+    { "fill": ["role=textbox[name=\"Password for this link\"]", "plum-cake-41"] }
+  ],
+  "crop": "dialog", "pad": [24, 72, 24, 72],
+  "marks": [
+    { "target": "role=button[name=\"Make link\"]", "n": 4, "side": "right" },
+    { "target": ".opts", "n": 3 }
+  ],
+  "narrow": { "pad": [28, 12, 28, 12], "marks": [
+    { "target": "role=button[name=\"Make link\"]", "n": 4 },
+    { "target": "text=\"Ends after\"", "n": 3 }
+  ] }
+}

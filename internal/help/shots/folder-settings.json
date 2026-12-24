@@ -1,0 +1,12 @@
+{
+  "open": "#/settings",
+  "do": [{ "wait": "text=\"Folders on this device\"" }],
+  "size": [860, 900],
+  "crop": [".nav a >> nth=0", ".nav a >> nth=4", ".group:has(> h2:text(\"Folders on this device\"))"], "pad": [12, 24, 12, 0],
+  "world": { "drive": { "path": "C:\\Users\\Mara\\Netspline" } },
+  "marks": [
+    { "target": ".nav a[data-view=settings]", "n": 1 },
+    { "target": "role=button[name=\"Add folder\"]", "n": 2 }
+  ],
+  "narrow": { "crop": "body", "pad": 0, "do": [{ "wait": "text=\"Folders on this device\"" }], "size": [372, 760] }
+}

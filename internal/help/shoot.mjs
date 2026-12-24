@@ -1,0 +1,300 @@
+// Takes the wiki's pictures from the real pages and works out where the marks go.
+//
+//   node internal/help/shoot.mjs            what is new or has changed
+//   node internal/help/shoot.mjs --all      everything
+//   node internal/help/shoot.mjs share      the ones whose name has "share" in it
+//   node internal/help/shoot.mjs --check    everything, without writing: is each mark's target still there?
+//
+// A picture is described in shots/<name>.json; README.md explains it. The result is
+// img/<name>.json with the marks and up to four pictures next to it. Needs Playwright with
+// Chromium (NODE_PATH or a global install), and Go for pictures of the website.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '../..');
+const args = process.argv.slice(2), ALL = args.includes('--all'), CHECK = args.includes('--check'), PICK = args.filter(a => !a.startsWith('--'));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'help-'));
+const die = m => { throw new Error(m); };
+
+// The same moment and the same "random" names every time, so a picture only changes when
+// the app does.
+process.env.TZ = 'America/New_York';
+const NOW = Date.parse('2026-10-14T10:24:00-04:00');
+Date.now = () => NOW;
+let seed = 7;
+Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+const list = fs.readdirSync(path.join(HERE, 'shots')).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort();
+const recipeOf = n => crypto.createHash('sha256').update(fs.readFileSync(path.join(HERE, 'shots', n + '.json'))).digest('hex').slice(0, 12);
+const stale = n => { try { return JSON.parse(fs.readFileSync(path.join(HERE, 'img', n + '.json'))).recipe !== recipeOf(n); } catch { return true; } };
+const todo = list.filter(n => (PICK.length ? PICK.some(p => n.includes(p)) : ALL || CHECK || stale(n)));
+if (!todo.length) { console.log('Nothing to do. --all takes every picture again.'); process.exit(); }
+
+const pw = (() => { try { return createRequire(import.meta.url)('playwright'); } catch { return createRequire((process.env.NODE_PATH || execFileSync('npm', ['root', '-g']).toString().trim()) + '/')('playwright'); } })();
+const browser = await pw.chromium.launch();
+
+// ---- made-up photos: skies, hills and water, drawn here so none has to be kept ----
+
+async function photos(dir) {
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(HERE, 'shots/qr.png'), path.join(dir, 'qr.png'));
+  const p = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  const looks = [['#f3c9a5', '#8fa9c9', '#4c6078', '#26323f'], ['#cfe3f2', '#86aac0', '#3f6b63', '#1f3b38'], ['#e8dccb', '#b9a99a', '#6f7f63', '#38452f'], ['#263850', '#48617f', '#1c2a3c', '#0f1822'], ['#f0e2d8', '#d59b84', '#7d5a68', '#3a2f45'], ['#dbe9ee', '#a9c3cd', '#5f8797', '#2b4a57'], ['#f6e7b9', '#c9b27a', '#718a55', '#34482c']];
+  for (const [i, [sky, far, mid, near]] of looks.entries()) {
+    const hill = (y, h, n, f) => { let d = `M0 480L0 ${y}`; for (let x = 0; x <= 640; x += 40) d += `L${x} ${(y - h * Math.abs(Math.sin(x / 640 * n + i * 1.7)) - h * .3 * Math.sin(x / 47 + i)).toFixed(0)}`; return `<path d="${d}L640 480Z" fill="${f}" stroke="${f}" stroke-width="14" stroke-linejoin="round"/>`; };
+    await p.setContent(`<style>body{margin:0}</style><svg width="640" height="480"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${far}"/><stop offset=".7" stop-color="${sky}"/></linearGradient></defs><rect width="640" height="480" fill="url(#s)"/><circle cx="${150 + i * 57}" cy="${120 + (i % 3) * 30}" r="${26 + i * 2}" fill="#fff" opacity=".75"/>${hill(300, 120, 4 + i % 3, far)}${hill(350, 80, 6 + i % 2, mid)}<rect y="372" width="640" height="108" fill="${sky}" opacity=".55"/>${hill(430, 40, 3 + i % 4, near)}</svg>`);
+    await p.screenshot({ path: path.join(dir, `p${i}.jpg`), type: 'jpeg', quality: 86 });
+  }
+  await p.close();
+}
+await photos(path.join(TMP, 'media'));
+process.env.MOCK_MEDIA = path.join(TMP, 'media');
+const { serve, world } = await import(path.join(ROOT, 'web/app/test/_mock.mjs'));
+
+// ---- where a picture is taken ----
+
+const mix = (to, from) => { for (const [k, v] of Object.entries(from || {})) { if (v && typeof v === 'object' && !Array.isArray(v) && to[k] && typeof to[k] === 'object') mix(to[k], v); else to[k] = v; } return to; };
+
+// home makes the test world into a household: its files have names made to break layouts.
+function home(w) {
+  const by = Object.fromEntries(w.ds.map(d => [d.id, d])), gone = (d, re) => { for (const k of d?.tree.keys() || []) if (re.test(k)) d.tree.delete(k); };
+  if (by['d-mac']) by['d-mac'].name = 'Mara\u2019s MacBook';
+  if (by['d-phone']) by['d-phone'].name = 'Pixel 10';
+  gone(by['d-desk'], /^Documents\/(Letter to|Empty|Broken|export)|adobe_rgb/);
+  const d = by['d-desk'];
+  if (d?.tree.has('Documents')) for (const [n, size, days] of [['Insurance.pdf', 731000, 34], ['Letter to the bank.docx', 41200, 5], ['Packing list.txt', 1804, 9]]) d.tree.set('Documents/' + n, { dir: false, size, mtime: NOW / 1000 - days * 86400 });
+  return w;
+}
+
+// site runs the real Connect server, with the developer sign-in and made-up keys for the
+// others, so its pages are the ones people see.
+let siteURL;
+async function site() {
+  if (siteURL) return siteURL;
+  const key = path.join(TMP, 'apple.p8'), port = 47931;
+  fs.writeFileSync(key, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  const bin = path.join(TMP, 'connect');
+  execFileSync('go', ['build', '-o', bin, './cmd/burrow-connect'], { cwd: ROOT, stdio: 'inherit' });
+  const c = spawn(bin, { env: { PATH: process.env.PATH, HOME: TMP, BURROW_CONNECT_DEV: '1', BURROW_CONNECT_DATA: TMP, BURROW_CONNECT_HTTP_ADDR: `127.0.0.1:${port}`, BURROW_CONNECT_URL: `http://127.0.0.1:${port}`, BURROW_CONNECT_GOOGLE_CLIENT_ID: 'x', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'x', BURROW_CONNECT_APPLE_SERVICES_ID: 'x', BURROW_CONNECT_APPLE_TEAM_ID: 'x', BURROW_CONNECT_APPLE_KEY_ID: 'x', BURROW_CONNECT_APPLE_KEY_FILE: key }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = '';
+  c.stdout.on('data', b => { said += b; }); c.stderr.on('data', b => { said += b; });
+  process.on('exit', () => c.kill());
+  siteURL = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(siteURL + '/healthz')).ok) return siteURL; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 100)); }
+  die('the Connect server didn\u2019t start:\n' + said);
+}
+
+async function step(p, s, m) {
+  const [[verb, v]] = Object.entries(s);
+  switch (verb) {
+    case 'click': return p.locator(v).first().click();
+    case 'hover': return p.locator(v).first().hover();
+    case 'fill': return p.locator(v[0]).first().fill(v[1]);
+    case 'press': return p.keyboard.press(v);
+    case 'wait': return p.locator(v).first().waitFor();
+    case 'scroll': return p.locator(v).first().scrollIntoViewIfNeeded();
+    case 'world': mix(m.w, v); return m.poke();
+  }
+  die(`don\u2019t know the step ${verb}`);
+}
+
+// ---- marks ----
+
+// look runs in the page: where the targets are, and what a mark may not lie on.
+function look({ marks, crop, pad }) {
+  const r4 = r => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  const seen = (el, r) => {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (r.width < 1 || r.height < 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+    const at = document.elementFromPoint(x, y);
+    return !!at && (el.contains(at) || at.contains(el));
+  };
+  const keep = [], soft = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (!n.data.trim() || n.parentElement.closest('.sr, script, style')) continue;
+    const g = document.createRange(); g.selectNodeContents(n);
+    for (const r of g.getClientRects()) if (seen(n.parentElement, r)) keep.push(r4(r));
+  }
+  for (const el of document.querySelectorAll('svg, img, input, select, textarea')) { const r = el.getBoundingClientRect(); if (seen(el, r) || (el.matches('input') && r.width > 0 && getComputedStyle(el).opacity !== '0')) keep.push(r4(r)); }
+  for (const el of document.querySelectorAll('button, a.btn, .seg, .opts, .iconbtn')) { const r = el.getBoundingClientRect(); if (seen(el, r)) soft.push(r4(r)); }
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = '700 14px ' + getComputedStyle(document.body).fontFamily;
+  const box = crop.map(el => el.getBoundingClientRect()), P = [].concat(pad), [t, ri, b, l] = P.length === 4 ? P : [P[0], P[0], P[0], P[0]];
+  let x0 = Math.min(...box.map(r => r.left)) - l, y0 = Math.min(...box.map(r => r.top)) - t, x1 = Math.max(...box.map(r => r.right)) + ri, y1 = Math.max(...box.map(r => r.bottom)) + b;
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(innerWidth, Math.ceil(x1)); y1 = Math.min(innerHeight, Math.ceil(y1));
+  return {
+    crop: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, keep, soft,
+    marks: marks.map(({ el, text }) => { const r = el.getBoundingClientRect(); return { ...r4(r), r: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, seen: seen(el, r), tw: text ? pen.measureText(text).width : 0 }; }),
+  };
+}
+
+const over = (a, b, by = 0) => a.x < b.x + b.w + by && b.x < a.x + a.w + by && a.y < b.y + b.h + by && b.y < a.y + a.h + by;
+function crosses(l, r, by = 0) { // does the line run through the box
+  const n = Math.ceil(Math.hypot(l[2] - l[0], l[3] - l[1]) / 3);
+  for (let i = 0; i <= n; i++) { const x = l[0] + (l[2] - l[0]) * i / n, y = l[1] + (l[3] - l[1]) * i / n; if (x > r.x - by && x < r.x + r.w + by && y > r.y - by && y < r.y + r.h + by) return true; }
+  return false;
+}
+
+// place finds each number a free spot near its target: not on words or pictures, not on
+// what any mark points at, and with a clear line from one to the other.
+function place(name, seenPage, marks) {
+  const { crop } = seenPage, local = r => ({ ...r, x: r.x - crop.x, y: r.y - crop.y });
+  const keep = seenPage.keep.map(local), soft = seenPage.soft.map(local);
+  const want = seenPage.marks.map((m, i) => {
+    const t = local(m);
+    // the ring keeps off the words around its target: closer if it must
+    const strikes = g => keep.some(k => { const o = { x: t.x - g, y: t.y - g, w: t.w + 2 * g, h: t.h + 2 * g }; return over(k, o, 1.5) && !(k.x > t.x - 1 && k.y > t.y - 1 && k.x + k.w < t.x + t.w + 1 && k.y + k.h < t.y + t.h + 1) && !(k.x < t.x && k.y < t.y && k.x + k.w > t.x + t.w && k.y + k.h > t.y + t.h); });
+    const gap = [marks[i].gap ?? 4, 3, 2, 1, 0].find(g => g <= (marks[i].gap ?? 4) && !strikes(g)) ?? 0;
+    if (!m.seen) die(`${name}: ${marks[i].target} is covered or out of sight`);
+    const ring = { x: Math.round(t.x - gap), y: Math.round(t.y - gap), w: Math.round(t.w + 2 * gap), h: Math.round(t.h + 2 * gap) };
+    ring.r = Math.min(Math.round(m.r ? m.r + gap : 8), ring.h / 2, ring.w / 2);
+    // a target at the very edge of the window keeps its ring inside
+    const cut = Math.max(2 - ring.x, 2 - ring.y, ring.x + ring.w - crop.w + 2, ring.y + ring.h - crop.h + 2);
+    if (cut > Math.max(gap, 0) + 8) die(`${name}: ${marks[i].target} isn\u2019t all in the crop (${cut} pixels short); widen it`);
+    if (cut > 0) { const x = Math.max(2, ring.x), y = Math.max(2, ring.y); ring.w = Math.min(crop.w - 2, ring.x + ring.w) - x; ring.h = Math.min(crop.h - 2, ring.y + ring.h) - y; ring.x = x; ring.y = y; }
+    return { ...marks[i], ring, bw: m.tw ? Math.ceil(m.tw) + 24 : 26, bh: 26 };
+  });
+  const put = order => {
+    const done = [];
+    for (const i of order) {
+      const m = want[i], R = m.ring;
+      let best = null;
+      for (let y = 8; y + m.bh <= crop.h - 8; y += 3) for (let x = 8; x + m.bw <= crop.w - 8; x += 3) {
+        const b = { x, y, w: m.bw, h: m.bh };
+        if (over(b, R, 14)) continue;
+        // from the nearest edge of one to the nearest edge of the other, straight if it can be
+        const cx = x + m.bw / 2, cy = y + m.bh / 2, inset = Math.min(R.r, 10);
+        const ex = Math.min(Math.max(cx, R.x + Math.min(inset, R.w / 2)), R.x + R.w - Math.min(inset, R.w / 2)), ey = Math.min(Math.max(cy, R.y + Math.min(inset, R.h / 2)), R.y + R.h - Math.min(inset, R.h / 2));
+        const side = x + m.bw <= R.x ? 'left' : x >= R.x + R.w ? 'right' : y < R.y ? 'top' : 'bottom';
+        const at = side === 'left' ? [R.x - 5, ey] : side === 'right' ? [R.x + R.w + 5, ey] : side === 'top' ? [ex, R.y - 5] : [ex, R.y + R.h + 5];
+        if (m.side && m.side !== side && !(m.side === 'top' && y + m.bh <= R.y) && !(m.side === 'bottom' && y >= R.y + R.h)) continue;
+        const sx = Math.min(Math.max(at[0], x + 13), x + m.bw - 13), sy = cy, dx = at[0] - sx, dy = at[1] - sy, n = Math.hypot(dx, dy) || 1;
+        const out = side === 'left' || side === 'right' ? Math.min(13 / Math.max(Math.abs(dy / n), .001), (side === 'left' ? x + m.bw - sx : sx - x) / Math.max(Math.abs(dx / n), .001)) : 13 / Math.max(Math.abs(dy / n), .001);
+        const line = [sx + dx / n * (Math.min(out, 60) + 3), sy + dy / n * (Math.min(out, 60) + 3), ...at].map(Math.round);
+        const len = Math.hypot(line[2] - line[0], line[3] - line[1]);
+        if (len < 14 || len > 260) continue;
+        const slant = Math.min(Math.abs(dx), Math.abs(dy)) / n;
+        let cost = Math.abs(len - 24) + slant * 40;
+        if (best && cost >= best.cost) continue;
+        for (const s of soft) if (over(b, s, 2)) cost += 50;
+        if (best && cost >= best.cost) continue;
+        if (keep.some(k => over(b, k, m.tw ? 13 : 5) || (!inside(k, R) && crosses(line, k, 5)))) continue;
+        if (want.some((o, k) => k !== i && (over(b, o.ring, 6) || crosses(line, o.ring, 4)))) continue;
+        if (done.some(o => over(b, o.badge, 10) || crosses(line, o.badge, 6) || crosses(o.line, b, 6) || crosses(line, box(o.line), 0) && crosses(o.line, box(line), 0))) continue;
+        best = { cost, badge: { ...b, r: 13 }, line };
+      }
+      if (!best) return { stuck: i };
+      done.push({ i, ...best });
+    }
+    return { done: done.sort((a, b) => a.i - b.i), cost: done.reduce((n, d) => n + d.cost, 0) };
+  };
+  const inside = (k, R) => k.x >= R.x - 1 && k.y >= R.y - 1 && k.x + k.w <= R.x + R.w + 1 && k.y + k.h <= R.y + R.h + 1;
+  const box = l => ({ x: Math.min(l[0], l[2]), y: Math.min(l[1], l[3]), w: Math.abs(l[0] - l[2]), h: Math.abs(l[1] - l[3]) });
+  let order = want.map((_, i) => i), stuck;
+  for (let n = 0; n < want.length + 1; n++) { // the one without a place goes first next time
+    const v = put(order);
+    if (v.done) return want.map((m, i) => ({ n: m.n || 0, label: m.label || '', ring: m.ring, badge: v.done[i].badge, line: v.done[i].line }));
+    stuck = v.stuck;
+    order = [stuck, ...order.filter(i => i !== stuck)];
+  }
+  die(`${name}: there is no free spot near ${want[stuck].target}${want[stuck].side ? ` on the ${want[stuck].side}` : ''}. Widen the crop, or give the marks other sides`);
+}
+
+// ---- one picture ----
+
+async function take(name, cfg, size, tone) {
+  const label = `${name} (${size}, ${tone})`, slim = size === 'narrow';
+  seed = 7;
+  const [w, h] = cfg.size || (size === 'wide' ? [1120, 900] : [372, 820]);
+  const cx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: tone, reducedMotion: 'reduce', timezoneId: process.env.TZ, locale: 'en-US' });
+  const p = await cx.newPage();
+  p.setDefaultTimeout(6000);
+  await p.clock.setFixedTime(NOW);
+  let m;
+  try {
+    if (cfg.from === 'site') await p.goto(await site() + cfg.open);
+    else {
+      const wo = mix(home(world(cfg.scene || 'ready')), cfg.world);
+      if (cfg.devices) wo.ds = wo.ds.filter(d => cfg.devices.includes(d.id));
+      m = await serve(wo);
+      if (cfg.store) await p.addInitScript(v => { for (const [k, x] of Object.entries(v)) localStorage.setItem('burrow.' + k, JSON.stringify(x)); }, cfg.store);
+      await p.goto(m.url + (cfg.open || ''));
+    }
+    for (const s of cfg.do || []) await step(p, s, m);
+    const crop = [];
+    for (const c of [].concat(cfg.crop || 'body')) { const l = p.locator(c).first(); await l.waitFor(); crop.push(await l.elementHandle()); }
+    const marks = [];
+    for (const k of cfg.marks || []) {
+      const l = p.locator(k.target).first();
+      try { await l.waitFor(); } catch { die(`${label}: nothing matches ${k.target}`); }
+      marks.push({ el: await l.elementHandle(), text: [k.n, k.label].filter(Boolean).join('  ').replace(/^\d+$/, '') });
+    }
+    // a dialog stands on the plain page, not on a darkened copy of what was behind it
+    const dialog = await crop[0].evaluate(el => !!el.closest('dialog'));
+    if (dialog) await p.addStyleTag({ content: '#app, .toast { visibility: hidden } dialog::backdrop { background: var(--page) !important } .dialog { box-shadow: none !important; }' + (slim ? '.dialog { width: calc(100vw - 24px) !important; margin: auto !important; border-radius: var(--r-section) !important; }' : '') });
+    await p.mouse.move(1, 1);
+    if (cfg.css) await p.addStyleTag({ content: cfg.css });
+    await p.evaluate(async focus => { if (!focus) document.activeElement?.blur(); await document.fonts.ready; await Promise.all([...document.images].map(i => i.complete || new Promise(ok => { i.onload = i.onerror = ok; }))); }, !!cfg.focus);
+    await p.waitForTimeout(450);
+    const v = await p.evaluate(look, { marks, crop, pad: cfg.pad ?? 24 });
+    const png = await p.screenshot({ clip: { x: v.crop.x, y: v.crop.y, width: v.crop.w, height: v.crop.h } });
+    return { png, w: v.crop.w, h: v.crop.h, marks: place(label, v, cfg.marks || []) };
+  } catch (e) {
+    const f = path.join(os.tmpdir(), `help-${name}-${size}.png`);
+    await p.screenshot({ path: f }).catch(() => {});
+    throw new Error(`${label}: ${e.message}\n  what it looked like: ${f}`);
+  } finally { await cx.close(); m?.close(); }
+}
+
+// A picture from the phone app's own tests (docs in README.md): the test leaves the screen
+// and a list of what is on it, and the marks are placed on that.
+function phone(name, cfg, tone) {
+  const dir = process.env.HELP_ANDROID || path.join(ROOT, 'android/app/build/help'), at = path.join(dir, cfg.screen);
+  const png = fs.readFileSync(at + (tone === 'dark' ? '-dark' : '') + '.png'), s = JSON.parse(fs.readFileSync(at + '.json')), k = s.scale;
+  const nodes = s.nodes.map(n => ({ ...n, x: n.x / k, y: n.y / k, w: n.w / k, h: n.h / k }));
+  const find = t => { const [how, v] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]; return nodes.find(n => (how === 'text' ? n.text === v : how === 'desc' ? n.desc === v : how === 'button' ? n.click && (n.text === v || n.desc === v) : die(`${name}: a phone\u2019s target is text=, desc= or button=, not ${t}`))) || die(`${name}: nothing matches ${t}`); };
+  const [x, y, w, h] = cfg.area || [0, 0, png.readUInt32BE(16) / k, png.readUInt32BE(20) / k];
+  return { png, cut: [x * k, y * k, w * k, h * k], w, h, marks: place(name, { crop: { x, y, w, h }, keep: nodes.filter(n => (n.text || n.desc) && !n.click), soft: nodes.filter(n => n.click), marks: (cfg.marks || []).map(m => ({ ...find(m.target), r: 12, seen: true, tw: m.label ? m.label.length * 8.2 + (m.n ? 14 : 0) : 0 })) }, cfg.marks || []) };
+}
+
+const enc = await browser.newPage();
+async function webp({ png, cut }) { // the smaller of lossless and very good
+  const b64 = await enc.evaluate(async ([s, cut]) => {
+    const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode();
+    const [x, y, w, h] = cut || [0, 0, i.width, i.height], c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(i, -x, -y);
+    const get = q => new Promise(ok => c.toBlob(ok, 'image/webp', q)), [a, b] = [await get(1), await get(.9)], best = a.size < b.size * 1.15 ? a : b;
+    return new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(best); });
+  }, [png.toString('base64'), cut]);
+  return Buffer.from(b64, 'base64');
+}
+
+let bad = 0, bytes = 0;
+for (const name of todo) {
+  try {
+    const { narrow, ...cfg } = JSON.parse(fs.readFileSync(path.join(HERE, 'shots', name + '.json')));
+    const out = { name, recipe: recipeOf(name) }, files = [];
+    for (const [size, c] of cfg.from === 'android' || narrow === false ? [['wide', cfg]] : [['wide', cfg], ['narrow', { ...cfg, size: undefined, ...narrow }]]) {
+      for (const tone of ['light', 'dark']) {
+        if (CHECK && tone === 'dark') continue;
+        const v = cfg.from === 'android' ? phone(name, c, tone) : await take(name, c, size, tone);
+        out[size] ||= { w: Math.round(v.w), h: Math.round(v.h), marks: v.marks };
+        if (!CHECK) files.push([`${name}-${size}-${tone}.webp`, await webp(v)]);
+      }
+    }
+    for (const [f, b] of files) { fs.writeFileSync(path.join(HERE, 'img', f), b); bytes += b.length; }
+    if (!CHECK) fs.writeFileSync(path.join(HERE, 'img', name + '.json'), JSON.stringify(out, null, 1) + '\n');
+    console.log(`ok   ${name}${files.length ? `  ${files.map(f => (f[1].length / 1024).toFixed(0)).join(' + ')} KB` : ''}`);
+  } catch (e) { bad++; console.log(`FAIL ${e.message}`); }
+}
+// a recipe that is gone takes its pictures along
+if (!CHECK) for (const f of fs.readdirSync(path.join(HERE, 'img'))) if (!list.some(n => f === n + '.json' || new RegExp(`^${n}-(wide|narrow)-(light|dark)\\.webp$`).test(f))) { fs.rmSync(path.join(HERE, 'img', f)); console.log(`gone ${f}`); }
+await browser.close();
+fs.rmSync(TMP, { recursive: true, force: true });
+if (bytes) console.log(`${(bytes / 1024).toFixed(0)} KB written`);
+process.exit(bad ? 1 : 0);

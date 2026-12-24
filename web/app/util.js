@@ -64,6 +64,7 @@ const ICONS = {
   list: 'M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01',
   grid: 'M5 4.5h4.5V9H5zM14.5 4.5H19V9h-4.5zM5 14.5h4.5V19H5zM14.5 14.5H19V19h-4.5z',
   info: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 11v5M12 8h.01',
+  help: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM9.6 9.7a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.6M12 16.4h.01',
   sort: 'M8 5v14M4.5 15.5L8 19l3.5-3.5M16 19V5M12.5 8.5L16 5l3.5 3.5',
   lock: 'M7 10.5h10A1.5 1.5 0 0 1 18.5 12v6.5A1.5 1.5 0 0 1 17 20H7a1.5 1.5 0 0 1-1.5-1.5V12A1.5 1.5 0 0 1 7 10.5zM8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3',
   warn: 'M12 4.5l8.5 15h-17zM12 10.5v4M12 17h.01',
@@ -342,6 +343,9 @@ export async function copy(text, b, done = 'Copied') {
 
 // loading shows nothing for a moment, so quick answers never flash a spinner.
 export const loading = (text = 'Loading') => h('div', { class: 'loading', role: 'status' }, h('span', { class: 'spinner' }), h('span', {}, text));
+
+// how links to the page of the wiki that explains what is on the screen (internal/help)
+export const how = (page, text = 'How this works') => h('a', { href: '/help/' + page, target: '_blank', rel: 'noopener' }, text);
 
 export function empty(title, text, ...actions) {
   return h('div', { class: 'empty' }, h('h2', {}, title), text && h('p', {}, text), actions.some(Boolean) && h('div', { class: 'actions' }, actions));

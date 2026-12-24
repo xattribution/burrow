@@ -1,0 +1,15 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "do": [
+    { "click": "role=button[name=\"Actions for Rental agreement 2026.pdf\"]" },
+    { "click": "role=menuitem[name=\"Share link\"]" },
+    { "click": "role=button[name=\"Make link\"]" },
+    { "wait": "role=button[name=\"Copy link\"]" }
+  ],
+  "crop": "dialog", "pad": [24, 72, 24, 72],
+  "marks": [
+    { "target": ".qr", "n": 6 },
+    { "target": "role=button[name=\"Copy link\"]", "n": 5 }
+  ],
+  "narrow": { "pad": [28, 12, 28, 12] }
+}

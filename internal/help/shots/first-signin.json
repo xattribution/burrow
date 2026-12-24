@@ -1,0 +1,6 @@
+{
+  "scene": "welcome",
+  "crop": ".gate-in", "pad": [24, 64, 24, 64],
+  "marks": [{ "target": ".brands", "n": 2 }],
+  "narrow": { "pad": [24, 8, 24, 8] }
+}

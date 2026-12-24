@@ -1,0 +1,69 @@
+---
+title: Approve a new device
+about: Let another computer or phone into your account by typing six digits. Without that, signing in isn't enough.
+for: computer, android
+words: add a device, new phone, new computer, second device, six digits, verification code, confirm, pair, waiting for your other device, let in
+related: start-computer, share-folder
+---
+
+You need both devices in front of you: the new one, and one you already use. A computer or phone can approve. A NAS can't.
+
+## Approve it
+
+1. Install {app} on the new device and sign in with the same account. It says **Approve this device on one you already use** and waits.
+
+   ![The new device, waiting to be approved on one you already use](approve-wait)
+
+2. Open {app} on the device you already use. It says that a new device wants to join. Choose **Review**.
+
+   ![The message that a new device wants to join, with the button Review](approve-notice)
+
+   Six digits appear on the new device now, under **Type these digits on your other device**.
+
+   ![Six large digits on the new device](approve-digits)
+
+3. The device you already use asks **Let this Mac join?**, or whatever the new device is. Type the digits there.
+4. Choose **Approve**.
+
+   ![The question on the device you already use, with a field for the six digits](approve-type)
+
+   It says **Approved**, with the same digits.
+
+   ![The device you already use, after approving: the word Approved and the six digits](approve-done)
+
+5. Look back at the new device. If the other one says **Approved** with the same digits, choose **Yes, the same**.
+
+   ![The new device asks whether the other one says Approved with these digits](approve-same)
+
+The new device says **Joining your account** for a moment, then shows the folders of your other devices.
+
+> **Only approve a device that is yours and in front of you.** It can open, change and delete files in every shared folder on all your devices, and add or remove devices.
+
+## If you didn't ask for it
+
+If your device says that a new one wants to join and it isn't yours, choose **Review**, then **Don't allow**. It says **The device wasn't added**. Someone has signed in with your Google or Apple account, so change that password too. They couldn't see your files.
+
+## Why there are digits, and why you're asked twice
+
+Anyone who gets into your Google or Apple account could sign in. The digits make sure that the device asking is the one you're holding.
+
+They also protect you from the server. Both devices work out the digits by themselves from their keys. If something in between had swapped the keys, the digits would be different. That's why the new device asks what the other one says: only you can see both screens. A swapped device would get past this by luck once in a million attempts.
+
+## Limits
+
+- The new device waits ten minutes. After that, sign in on it again.
+- After three wrong tries the request is turned down.
+- If you can't have both devices with you, use a join code: **Devices**, then **Add device**. It lets one device in without digits, so treat it like a password.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| Those digits don't match the ones on the new device | Type them again, as the new device shows them now |
+| Those digits don't match either, so the request was turned down; start again on the new device | Choose **Try again** on the new device and type the new digits |
+| The new device didn't answer; check that {app} is open there | Open {app} on the new device and keep it on the screen, then choose **Review** again |
+| That request is gone; start again on the new device | It took too long. Sign in on the new device again |
+| **This device wasn't added** | The new device says why under it. Choose **Try again** there |
+| **That device stopped asking** | Somebody canceled on the new device, or its ten minutes were over. Sign in on it again |
+| **None of your devices can approve this one** | Only devices such as a NAS are left. Choose **Use recovery code** |
+| The new device shows other digits than the approving one | Choose **No**. Then try again. If it happens twice, don't go on: something between your devices isn't right |

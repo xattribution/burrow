@@ -1,0 +1,7 @@
+{
+  "open": "#/settings",
+  "do": [{ "click": "role=button[name=\"Stop sharing\"] >> nth=0" }],
+  "crop": "dialog", "pad": [16, 56, 16, 56],
+  "marks": [{ "target": "dialog >> role=button[name=\"Stop sharing\"]", "n": 2 }],
+  "narrow": { "pad": [28, 12, 28, 12] }
+}

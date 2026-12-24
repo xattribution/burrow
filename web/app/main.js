@@ -22,7 +22,8 @@ function shell() {
   put($('#app'),
     h('a', { class: 'skip', href: '#main', onclick: e => { e.preventDefault(); $('#main').focus(); } }, 'Skip to content'),
     h('nav', { class: 'nav', 'aria-label': 'Main' }, NAV.map(([v, t, ic]) =>
-      h('a', { href: href(v), 'data-view': v }, h('span', { class: 'nav-ic' }, icon(ic), h('span', { class: 'badge', hidden: true })), h('span', { class: 'nav-t' }, t)))),
+      h('a', { href: href(v), 'data-view': v }, h('span', { class: 'nav-ic' }, icon(ic), h('span', { class: 'badge', hidden: true })), h('span', { class: 'nav-t' }, t))),
+      h('a', { class: 'nav-help', href: '/help', target: '_blank', rel: 'noopener' }, h('span', { class: 'nav-ic' }, icon('help')), h('span', { class: 'nav-t' }, 'Help'))),
     h('div', { class: 'body' }, h('div', { id: 'notices' }), h('main', { id: 'main', tabindex: -1 })));
 }
 

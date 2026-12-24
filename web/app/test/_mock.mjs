@@ -131,9 +131,12 @@ export function serve(w, port = 0) {
     if (app === 'recovery') { send(200, { code: 'BR-4N8T-Q2XV-9KDM-7HCR-W5PA-E3JZ-YB6S' }); return poke(); }
     if (app === 'recovery/saved') { w.recovery = true; w.newCode = ''; if (/recovery code/i.test(w.alert || '')) w.alert = ''; send(200, { ok: true }); return poke(); }
     if (app === 'browse') {
-      const home = '/home/mara', at = u.searchParams.get('path') || home, places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
+      const home = '/home/mara', at = (u.searchParams.get('path') || home).replace('C:\\Users\\Mara', home).replaceAll('\\', '/'), places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
       const T = { '/': ['home', 'mnt'], '/home': ['mara'], [home]: ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Projects'], [home + '/Pictures']: ['Garden', 'Norway 2026', 'Scans from the old family albums, box three'] };
-      return send(200, { path: at, parent: at === '/' ? '' : path.dirname(at), places, dirs: (T[at] || []).map(n => ({ name: n, path: path.join(at, n) })) });
+      const dirs = (T[at] || []).map(n => ({ name: n, path: path.join(at, n) }));
+      // a Windows computer's paths, for pictures of one: C:\Users\Mara stands for the home folder
+      if (w.win) { const at2 = at.replace(/^\/home\/mara$/, 'C:\\Users\\Mara').replace(/^\/home\/mara\//, 'C:\\Users\\Mara\\').replaceAll('/', '\\'), v = x => ({ ...x, path: x.path.replace('/home/mara', 'C:\\Users\\Mara').replaceAll('/', '\\') }); return send(200, { path: at2, parent: 'C:\\Users', places: places.map(v), dirs: dirs.map(v) }); }
+      return send(200, { path: at, parent: at === '/' ? '' : path.dirname(at), places, dirs });
     }
     if (app === 'folders') { const n = body.path.split(/[\\/]/).pop(); if (w.folderPaths[n]) return err(400, `That folder is already shared as ${n}`); w.folderPaths[n] = body.path; const d = w.ds[0]; d.tree.set(n, { dir: true, size: 0, mtime: now() }); d.folders++; send(200, { name: n }); return poke(); }
     if (app.startsWith('folders/')) { const n = app.slice(8); delete w.folderPaths[n]; const d = w.ds[0]; for (const k of [...d.tree.keys()]) if (k === n || inside(k, n)) d.tree.delete(k); send(200, { ok: true }); return poke(); }

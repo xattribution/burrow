@@ -1,5 +1,5 @@
 // Devices: who is on the account and how each one is connected right now.
-import { APP, CONNECT, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut } from './util.js';
+import { APP, CONNECT, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info, digitsOut, how } from './util.js';
 import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
 import { split } from './split.js';
 import { recoveryCode } from './settings.js';
@@ -175,7 +175,7 @@ export async function reviewJoin(j) {
     h('p', {}, `It will be able to open, change and delete files in every shared folder on all your devices${j.kind === 'nas' ? '.' : ', and add or remove devices.'}`),
     h('p', {}, h('b', {}, 'Only go on if this device is yours and in front of you.')),
     h('label', { class: 'field' }, h('span', {}, 'Type the six digits it shows'), f), err,
-    h('p', { class: 'fine num' }, `Asked ${when(j.created)}${j.ip ? ` from ${j.ip}` : ''}`),
+    h('p', { class: 'fine num' }, `Asked ${when(j.created)}${j.ip ? ` from ${j.ip}` : ''}`, '. ', how('approve-device', 'Why there are digits')),
     h('div', { class: 'actions' }, btn('Don\u2019t allow', async () => { try { await api('/api/app/joins/' + j.id, { method: 'DELETE' }); await refresh(); close(); toast('The device wasn\u2019t added'); } catch (x) { fail(err, x); } }, { cls: 'danger' }), yes));
     post(`/api/app/joins/${j.id}/open`).then(() => { f.disabled = false; f.focus(); }, x => fail(err, x));
     stop = onState(() => { if (!(S.state.joins || []).some(x => x.id === j.id) && !approved && !f.value) { close(); toast('That device stopped asking'); } });

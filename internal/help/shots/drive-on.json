@@ -1,0 +1,15 @@
+{
+  "open": "#/settings",
+  "world": { "shell": true, "drive": { "path": "C:\\Users\\Mara\\Netspline" } },
+  "size": [860, 900],
+  "crop": [".nav a >> nth=0", ".nav a >> nth=4", ".group:has(> h2:text-is(\"Folders on this device\"))"], "pad": [12, 24, 0, 0],
+  "marks": [
+    { "target": ".nav a[data-view=settings]", "n": 1 },
+    { "target": "role=switch[name=\"Netspline drive\"]", "n": 2 },
+    { "target": "role=button[name=\"Open\"]", "n": 3 }
+  ],
+  "narrow": { "crop": [".top", ".group:has(> h2:text-is(\"Drive\"))"], "size": [372, 760], "pad": [12, 12, 60, 12], "marks": [
+    { "target": "role=switch[name=\"Netspline drive\"]", "n": 2 },
+    { "target": "role=button[name=\"Open\"]", "n": 3 }
+  ] }
+}

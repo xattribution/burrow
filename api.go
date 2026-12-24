@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"burrow/internal/help"
 )
 
 type App struct {
@@ -134,6 +136,10 @@ func (a *App) routes() http.Handler {
 		r.SetPathValue("file", "favicon.svg")
 		a.handleAsset(w, r)
 	})
+
+	wiki := help.Handler(help.Options{Nav: []help.Link{{Text: "Files", URL: "/"}}})
+	mux.Handle("GET /help", wiki)
+	mux.Handle("GET /help/", wiki)
 
 	// public shares
 	mux.HandleFunc("/s/{id}", a.handleShare)

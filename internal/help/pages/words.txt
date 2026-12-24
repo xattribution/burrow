@@ -1,0 +1,22 @@
+// Words that mean the same to someone who searches. One group a line, single words only;
+// put whole phrases in a page's "words". A match by one of these counts a little less.
+nas server synology truenas qnap storage
+link url address
+picture photo image
+computer pc laptop desktop
+phone android mobile cellphone
+delete remove erase trash
+folder directory
+key token apikey
+ai claude chatgpt assistant llm mcp
+password passcode passphrase
+code digits
+expire expiry end ends expiration
+allow approve accept permit
+send share
+explorer finder
+drive disk volume mount
+login signin
+quit close exit
+copy duplicate
+update upgrade
