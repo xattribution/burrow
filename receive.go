@@ -87,6 +87,7 @@ var (
 	errRxDamaged = errors.New("a piece arrived damaged")
 	errRxEnded   = errors.New("this code was turned off")
 	errRxPaused  = errors.New("paused")
+	errRxDone    = errors.New("the file is there already")
 	errRxStopped = errors.New("this transfer was stopped")
 )
 
@@ -817,11 +818,20 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 	if done {
 		return receive.PutOut{Done: true}, nil
 	}
-	p, err := os.OpenFile(x.part(f), os.O_WRONLY|oNoFollow, 0)
-	if err != nil {
-		return nil, err
+	// Opened for each piece and not kept: Windows doesn't rename a file someone has open,
+	// and a request whose sender is gone may wait here for a minute.
+	with := func(do func(p *os.File) error) error {
+		st.mu.RLock()
+		defer st.mu.RUnlock()
+		if st.done {
+			return errRxDone
+		}
+		p, err := os.OpenFile(x.part(f), os.O_WRONLY|oNoFollow, 0)
+		if err != nil {
+			return err
+		}
+		return errors.Join(do(p), p.Close())
 	}
-	defer p.Close()
 	if err := x.a.checkSpaceAt(x.abs, 0); err != nil {
 		return nil, err
 	}
@@ -833,7 +843,7 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 		if len(fresh) == 0 {
 			return nil
 		}
-		if err := p.Sync(); err != nil {
+		if err := with((*os.File).Sync); err != nil {
 			return err
 		}
 		err := x.a.st.tx(func(tx *sql.Tx) error {
@@ -868,13 +878,7 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 			fail = errRxDamaged
 			break
 		}
-		st.mu.RLock()
-		if st.done {
-			st.mu.RUnlock()
-			return receive.PutOut{Done: true}, nil
-		}
-		_, fail = p.WriteAt(b, n*receive.Unit)
-		st.mu.RUnlock()
+		fail = with(func(p *os.File) error { _, err := p.WriteAt(b, n*receive.Unit); return err })
 		if fail != nil {
 			break
 		}
@@ -884,8 +888,11 @@ func (x *rxLink) put(w http.ResponseWriter, r *http.Request) (any, error) {
 			}
 		}
 	}
-	if err := commit(); err != nil {
-		return nil, err
+	if err := commit(); fail == nil || errors.Is(err, errRxDone) {
+		fail = err
+	}
+	if errors.Is(fail, errRxDone) {
+		return receive.PutOut{Done: true}, nil
 	}
 	if fail != nil {
 		return nil, fail

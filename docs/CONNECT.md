@@ -237,7 +237,7 @@ For a person without an account who has a lot to send. The owner of a device mak
 
 **The code** is `BS-` and 24 characters: 14 random bytes and a checksum, then `@server` unless it is the build's Connect server. The link is `https://<server>/send#<code>`; what follows the `#` never reaches a server. From the secret follow a **handle** (all the Connect server learns, and it can't get the code from it) and a **key**. Both ends prove to each other that they hold the key in the channel's `hello`, so whoever is in between can pass bytes on or not, and nothing else. A device without an account puts its own address in the code and answers the same requests there.
 
-**What a code allows:** adding files to that one folder, and asking whether files one already has arrived. No list, no reading, no overwriting (a taken name gets a number, a folder never merges into one that was there before), no name that leads out of the folder. It ends by itself, a week after it was made unless told otherwise, and at once when it is turned off, in the middle of a file too.
+**What a code allows:** adding files to that one folder, and asking whether files one already has arrived. No list, no reading, no overwriting (a taken name gets a number, a folder never merges into one that was there before), no name that leads out of the folder. Whoever holds one also learns the folder's label and note and the device's own network addresses, which the shortcuts below need. It ends by itself, a week after it was made unless told otherwise, and at once when it is turned off, in the middle of a file too.
 
 **How the bytes go.** The transfer starts through the server in the code at once. Meanwhile the program looks for something shorter, and moves over without a break:
 
