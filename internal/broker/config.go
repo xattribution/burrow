@@ -38,8 +38,9 @@ type Config struct {
 
 	// Instead of all of the above, for a server inside a program that has users. host.go
 	People    People
-	LoginPage string // where to send a browser nobody is signed in to; gets ?next=<path>
-	ApproveAt string // told to a new device: where the owner can approve it
+	LoginPage string          // where to send a browser nobody is signed in to; gets ?next=<path>
+	ApproveAt string          // told to a new device: where the owner can approve it
+	Ways      func() []string // the providers its login page has, for /v1/config; nil: none
 
 	Stripe *Stripe // nil: self-hosted, no plans and no limits by plan
 

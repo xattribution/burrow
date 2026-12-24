@@ -54,6 +54,7 @@ type App struct {
 	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
 	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
 	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
+	with      *signinWith  // Google and Apple, nil unless hosting (signinwith.go)
 
 	hashing, hashStrangers chan struct{} // see hashTurn
 }
@@ -522,6 +523,9 @@ func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"setup_done": done, "signed_in": u != nil, "version": version}
 	if c := a.connectState(u); c != nil {
+		if s := a.signinState(r); s != nil {
+			c["signin"] = s
+		}
 		out["connect"] = c
 	}
 	if !done {
@@ -721,21 +725,29 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"error":"enter the code from your authenticator app","need_code":true}`))
 			return
 		}
-		// codes are limited per account, wherever the guesses come from
-		codeKey := "2fa-code:" + strconv.FormatInt(u.ID, 10) + lim.code
-		if !a.limiter.take(codeKey, lim.codes, 15*time.Minute) {
-			httpErr(w, 429, "too many codes tried; wait 15 minutes")
+		if !a.codeOK(w, u, lim, in.Code) {
 			return
 		}
-		if !a.checkSecondFactor(u, in.Code) {
-			httpErr(w, 401, "that code is wrong or was already used")
-			return
-		}
-		a.limiter.refund(codeKey)
 	}
 	a.newSession(w, r, u.ID)
 	a.rememberBrowser(w, r, u.ID)
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// codeOK checks an authenticator code, and answers for itself when it says no. Codes are
+// limited per account, wherever the guesses come from.
+func (a *App) codeOK(w http.ResponseWriter, u *User, lim loginLimit, code string) bool {
+	key := "2fa-code:" + strconv.FormatInt(u.ID, 10) + lim.code
+	if !a.limiter.take(key, lim.codes, 15*time.Minute) {
+		httpErr(w, 429, "too many codes tried; wait 15 minutes")
+		return false
+	}
+	if !a.checkSecondFactor(u, code) {
+		httpErr(w, 401, "that code is wrong or was already used")
+		return false
+	}
+	a.limiter.refund(key)
+	return true
 }
 
 // ---- browsing ----
@@ -1101,11 +1113,17 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if _, ok := a.checkPassword(u.Name, in.Current); !ok {
+	if u.pwHash == "" && a.with != nil { // their first one
+		a.limiter.refund(key)
+		if !a.passwordAgain(w, r, "") {
+			return
+		}
+	} else if _, ok := a.checkPassword(u.Name, in.Current); !ok {
 		httpErr(w, 401, "current password is wrong")
 		return
+	} else {
+		a.limiter.refund(key)
 	}
-	a.limiter.refund(key)
 	if err := checkNewPassword(in.New); err != nil {
 		httpErr(w, 400, "new "+err.Error())
 		return
@@ -1114,6 +1132,7 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err.Error())
 		return
 	}
+	a.keepLinks(u.ID, u.pwHash)
 	a.dropSessions(u.ID) // sign out everywhere else
 	a.newSession(w, r, u.ID)
 	a.rememberBrowser(w, r, u.ID)

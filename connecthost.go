@@ -104,7 +104,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	h := &hosting{a: a, url: srvURL, host: strings.TrimPrefix(srvURL, "https://"), locks: map[int64]*sync.Mutex{}, looped: make(chan struct{})}
 	conf := broker.Config{
 		URL: srvURL, DBPath: filepath.Join(h.dir(), "connect.db"), Version: version,
-		People: h, LoginPage: "/", ApproveAt: srvURL + "/?view=devices", Site: site.Default(),
+		People: h, LoginPage: "/", ApproveAt: srvURL + "/?view=devices", Ways: func() []string { return a.with.on() }, Site: site.Default(),
 	}
 	for _, n := range a.proxyNets {
 		ip, _ := netip.AddrFromSlice(n.IP)
@@ -121,6 +121,9 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	go func() { _ = h.inside.Serve(h.ln) }()
 
 	a.host, a.hosted = h, &hostedAccts{}
+	if err := a.startSigninWith(); err != nil {
+		log.Printf("connect: sign-in with Google and Apple is off: %v", err)
+	}
 	h.dropOrphans()
 	h.ensureAll(ctx)
 	lctx, cancel := context.WithCancel(ctx)
@@ -641,6 +644,7 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), connectNameKey{}, true))
 		p := r.URL.Path
 		switch {
+		case h.a.opensProvider(r):
 		case brokerPath(p):
 			h.a.clientIP(r) // notes a proxy that isn't named; the server here can't tell anyone
 			rc := http.NewResponseController(w)
@@ -717,6 +721,9 @@ func (a *App) connectState(u *User) map[string]any {
 			ds = append(ds, map[string]string{"platform": d.Platform, "version": d.Version, "url": d.URL, "size": d.Size, "sha256": d.SHA256})
 		}
 		out["downloads"] = ds
+		if u.pwHash == "" {
+			out["no_password"] = true // the page leaves out the fields for it
+		}
 	}
 	if admin {
 		if out["home"] = a.st.get("lan_url"); out["home"] == "" {
@@ -732,6 +739,7 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	if a.hosted == nil {
 		return
 	}
+	a.signinRoutes(m)
 	m.HandleFunc("POST /api/app/confirm", a.requireSession(a.apiConfirm))
 	on := func(pattern string, f func(*appServer, http.ResponseWriter, *http.Request)) {
 		m.HandleFunc(pattern, a.requireSession(func(w http.ResponseWriter, r *http.Request) {

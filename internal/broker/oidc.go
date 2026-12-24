@@ -34,6 +34,7 @@ import (
 type who struct {
 	Iss, Sub, Provider, Email string
 	hash                      string // of the password, for a login
+	auth                      int64  // when they last proved it to the provider, 0 if it didn't say
 }
 
 const (
@@ -120,6 +121,9 @@ func (p *provider) exchange(ctx context.Context, code, redirect, verifier, nonce
 		return nil, errors.New("the ID token has no subject")
 	}
 	w := &who{Iss: p.Issuer, Sub: c.Sub, Provider: p.ID}
+	if at, ok := c.AuthTime.(float64); ok && at > 0 && at < 1e12 {
+		w.auth = int64(at)
+	}
 	if c.EmailVerified == true || c.EmailVerified == "true" { // Apple has sent both
 		w.Email = c.Email
 	}
@@ -134,6 +138,7 @@ type claims struct {
 	Exp           float64         `json:"exp"`
 	Iat           float64         `json:"iat"`
 	Nonce         string          `json:"nonce"`
+	AuthTime      any             `json:"auth_time"`
 	Email         string          `json:"email"`
 	EmailVerified any             `json:"email_verified"`
 	Events        string          `json:"events"` // Apple's notifications

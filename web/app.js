@@ -81,10 +81,10 @@ async function api(path, opts = {}) {
   if (r.status === 401 && !opts.quiet && !(opts.guess && data?.error !== 'sign in required')) { boot(); throw new Error('Signed out'); }
   if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
   // what outlasts this sign-in needs the password again; asks: the caller has a field for it
-  if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword()) return api(path, { ...opts, asks: true });
+  if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword(data.need)) return api(path, { ...opts, asks: true });
   // behind Cloudflare a request can't take minutes, so the server says when to ask again
   if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
-  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
+  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code, need: data?.need });
   return data;
 }
 
@@ -162,6 +162,7 @@ async function boot() {
   if (hosting()) dressUp(); else delete document.documentElement.dataset.connect;
   if (!st.setup_done) return setupScreen(st);
   const next = hosting() ? nextStep() : null;
+  if (hosting() && location.hash.startsWith('#invite=')) return inviteScreen(location.hash.slice(8));
   if (!st.signed_in || next?.again) {
     if (hosting()) { stopConnect(); if ($('.gate .where-to')) return; } // a late 401 doesn't empty the form someone is typing in
     return loginScreen(next);
@@ -178,6 +179,8 @@ function gate(form) {
 }
 
 function loginScreen(next) {
+  const others = hosting() ? ME.connect.signin : null;
+  if (others?.code_for) return codeScreen(next, others.code_for);
   const err = h('p', { class: 'err', role: 'alert' });
   const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code'),
     h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.')); // no info button: it would open under the pointer that just pressed Sign in
@@ -188,7 +191,9 @@ function loginScreen(next) {
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })),
     codeField,
     err,
-    h('button', { class: 'btn primary', type: 'submit' }, 'Sign in'));
+    h('button', { class: 'btn primary', type: 'submit' }, 'Sign in'),
+    others ? providerButtons(others.providers, { for: 'login', next: next?.url || '/' }, err) : null);
+  if (others?.note) err.textContent = others.note;
   f.addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
@@ -1033,9 +1038,11 @@ async function openUserPanel(id) {
   role.value = u.admin ? 'admin' : 'user';
   const grantsBox = h('div', { hidden: u.admin }, grants.el);
   role.addEventListener('change', () => { grantsBox.hidden = role.value === 'admin'; });
+  const invites = isNew && hosting() ? h('select', { name: 'how' }, h('option', { value: '' }, 'A password'), h('option', { value: 'invite' }, 'Google or Apple, with an invitation link')) : null;
   const own = hosting() && u.username === ME.user; // the server refuses these two for oneself there
   const f = h('form', { class: 'stack' },
     isNew ? h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'username', required: true, autocomplete: 'off', spellcheck: 'false' })) : null,
+    invites ? h('label', { class: 'field' }, h('span', {}, 'Signs in with'), invites) : null,
     own ? h('p', { class: 'muted' }, 'This is you. Change your password and two-factor sign-in in ', h('a', { href: '?view=settings', onclick: e => { e.preventDefault(); nav({ view: 'settings', user: '' }); } }, 'Settings'), '.')
       : h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere' + (hosting() ? ', and takes their computers and phones off their account.' : '.'))),
       h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '' : 'Unchanged' })),
@@ -1050,7 +1057,9 @@ async function openUserPanel(id) {
     const body = { admin: role.value === 'admin', grants: grants.read() };
     try {
       if (isNew) {
-        const nu = await api('/api/users', { method: 'POST', body: { ...body, username: f.username.value.trim(), password: f.pw.value } });
+        const how = invites?.value ? { invite: true } : { password: f.pw.value };
+        const nu = await api('/api/users', { method: 'POST', body: { ...body, username: f.username.value.trim(), ...how } });
+        if (nu.invitation) { viewUsers(getState(), routeSeq); panelShell(nu.username, invitationBox(nu.invitation)); return; }
         nav({ tab: '', user: String(nu.id) });
         return;
       }
@@ -1062,14 +1071,19 @@ async function openUserPanel(id) {
       viewUsers(getState(), routeSeq);
     } catch (x) { err.textContent = x.message; }
   });
+  invites?.addEventListener('change', () => { f.pw.closest('.field').hidden = !!invites.value; f.pw.required = !invites.value; });
   const actErr = h('p', { class: 'err' });
   const account = isNew ? null : [
     h('h3', {}, 'Account'),
-    h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off')),
+    h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off'),
+      u.ways || u.invited ? [h('dt', {}, 'Signs in with'), h('dd', {}, u.invited ? 'Nothing yet. The invitation is open.' : u.ways.map(w => ({ password: 'Password', google: 'Google', apple: 'Apple' })[w]).join(', '))] : null),
     h('div', { class: 'row' },
       u.two_factor && !own ? h('button', { class: 'btn', type: 'button', onclick: async () => {
         try { await api('/api/users/' + u.id, { method: 'PATCH', body: { reset_2fa: true } }); openUserPanel(id); viewUsers(getState(), routeSeq); } catch (x) { actErr.textContent = x.message; }
       } }, 'Turn off two-factor') : null,
+      u.invited ? h('button', { class: 'btn', type: 'button', onclick: async ev => {
+        try { ev.target.closest('.row').after(invitationBox(await api(`/api/users/${u.id}/invite`, { method: 'POST' }))); } catch (x) { actErr.textContent = x.message; }
+      } }, 'New invitation link') : null,
       u.username !== ME.user ? h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
         const b = ev.currentTarget;
         if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Delete ${u.username}`; return; }
@@ -1254,6 +1268,7 @@ async function viewSettings(s, seq) {
   put($('#content'), h('div', { class: 'page' },
     st.unnamed_proxies ? proxyNote(st.unnamed_proxies) : null,
     admin && ME.connect ? connectSection(ME.connect) : null,
+    admin && hosting() ? providersSection() : null,
     admin ? [section('Public address', 'Share links and QR codes are built from this address.',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { public_url: f.url.value } })),
@@ -1288,11 +1303,12 @@ async function viewSettings(s, seq) {
       (() => { const devs = devicesList(false); return [devs, pairPhone(() => devs.reload())]; })(), null),
     section('MCP and API tokens', 'Tokens let an LLM client (or a script) work with your files through the MCP endpoint. A token reaches no further than your account, and only as far as you set: which tools, which folders, and whether Claude Code asks you before each call. Tokens can\u2019t change account settings. Delete one to cut its access.',
       [h('dl', { class: 'facts' }, h('dt', {}, 'MCP endpoint'), h('dd', { class: 'mono' }, mcpURL)), tokenList(tokens, tools, mcpURL)], null),
+    hosting() ? linkedSection() : null,
     section('Password', hosting() ? 'Changing it signs you out in other browsers. Your computers and phones stay signed in; remove one under Devices.' : null,
       h('div', { class: 'grid2' },
-        h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
+        ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
         h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true }))),
-      async f => { const r = await api('/api/password', { guess: true, method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); return r.note; }),
+      async f => { const r = await api('/api/password', { guess: true, method: 'POST', body: { current: f.cur?.value || '', new: f.nw.value } }); f.reset(); if (ME.connect?.no_password) boot(); return r.note; }),
     twoFactorSection(st),
     section('Appearance', null, h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
     h('h2', {}, 'Account'),
@@ -1307,12 +1323,12 @@ function twoFactorSection(st) {
     const f = h('form', { class: 'stack' },
       h('p', {}, `On. ${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.`),
       h('div', { class: 'grid2' },
-        h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true })),
+        ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true })),
         h('label', { class: 'field' }, h('span', {}, 'Current code'), h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', required: true }))),
       err, h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'submit' }, 'Turn off two-factor sign-in')));
     f.addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('/api/2fa/disable', { guess: true, method: 'POST', body: { password: f.pw.value, code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
+      try { await api('/api/2fa/disable', { guess: true, method: 'POST', body: { password: f.pw?.value || '', code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
     });
     box.append(f);
   } else {
@@ -1324,12 +1340,12 @@ function twoFactorSection(st) {
         h('details', {}, h('summary', {}, 'Enter the key by hand'), h('div', { class: 'secret' }, d.secret)),
         h('div', { class: 'grid2' },
           h('label', { class: 'field' }, h('span', {}, 'Code from the app'), h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', required: true, maxlength: 6 })),
-          h('label', { class: 'field' }, h('span', {}, 'Your password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true }))),
+          ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Your password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true }))),
         err, h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Turn on')));
       f.addEventListener('submit', async e => {
         e.preventDefault();
         try {
-          const r = await api('/api/2fa/enable', { guess: true, method: 'POST', body: { code: f.code.value, password: f.pw.value } });
+          const r = await api('/api/2fa/enable', { guess: true, method: 'POST', body: { code: f.code.value, password: f.pw?.value || '' } });
           const txt = r.recovery_codes.join('\n');
           box.replaceChildren(
             h('p', {}, h('b', {}, 'Two-factor sign-in is on. Save these recovery codes now. Each works once if you lose your phone, and they won’t be shown again.')),

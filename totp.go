@@ -140,7 +140,12 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if _, ok := a.checkPassword(u.Name, in.Password); !ok {
+	if u.pwHash == "" && a.with != nil {
+		if !a.passwordAgain(w, r, "") {
+			a.limiter.refund(key)
+			return
+		}
+	} else if _, ok := a.checkPassword(u.Name, in.Password); !ok {
 		httpErr(w, 401, "password is wrong")
 		return
 	}
@@ -174,7 +179,11 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if _, ok := a.checkPassword(u.Name, in.Password); !ok || !a.checkSecondFactor(u, in.Code) {
+	ok := u.pwHash == "" && a.with != nil // the code alone, which is what such a user is asked for elsewhere
+	if !ok {
+		_, ok = a.checkPassword(u.Name, in.Password)
+	}
+	if !ok || !a.checkSecondFactor(u, in.Code) {
 		httpErr(w, 401, "password or code is wrong")
 		return
 	}

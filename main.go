@@ -172,6 +172,7 @@ func main() {
 			_, _ = s.exec(`DELETE FROM tokens WHERE user_id=?`, u.ID)
 			_, _ = s.exec(`DELETE FROM devices WHERE user_id=?`, u.ID)
 			a.dropSessions(u.ID)
+			a.dropLinks(u.ID)
 			expel := a.markExpel(u.ID)
 			if makeAdmin {
 				_, _ = s.exec(`UPDATE users SET admin=1, disabled=0 WHERE id=?`, u.ID)
