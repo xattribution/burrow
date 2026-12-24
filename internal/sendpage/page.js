@@ -319,7 +319,12 @@
       this.total = this.files.reduce((n, f) => n + f.s, 0); this.count = this.files.length;
       this.el = h('section', { class: 'box' });
     }
-    send(method, what, body, onprogress) {
+    async send(method, what, body, onprogress) {
+      if (this.lines && !this.lines.bad && body instanceof Blob) {
+        const [a, q = ''] = what.split('?'), r = await this.lines.request({ m: method, a, q: q + (q && '&') + 't=' + this.id, c: code.key }, body, { moved: onprogress, live: this.open });
+        if (r?.status === 200 && r.d) return r.d;
+        if (r) throw Object.assign(new Error(r.d?.error || ''), { status: r.status });
+      }
       return new Promise((ok, no) => {
         const x = new XMLHttpRequest();
         x.open(method, `/send/${code.handle}/${what}${what.includes('?') ? '&' : '?'}t=${this.id}`);
@@ -364,6 +369,10 @@
       for (const f of this.files) f.k = hex((await sum(bytes([code.handle, me, f.n, f.p].join('\n')))).subarray(0, 16));
       const beat = async () => { try { const v = await this.send('POST', 'beat', JSON.stringify(this.news())); this.held = !!v.paused; } catch (e) { if (e.status === 410 && !this.end) { this.fatal = new Fatal('The other side stopped this. Ask them before you send again.'); this.stop(); } } };
       this.wake();
+      try { // where everything would go over one connection (Lines in send.js says why)
+        const { Lines, oneConnection } = await import('/assets/send.js');
+        if (window.WebSocket && oneConnection('/send/' + code.handle)) this.lines = new Lines('/send/line/' + code.handle);
+      } catch { /* then without */ }
       const tick = setInterval(() => this.draw(), 500);
       let why = null;
       try {
@@ -421,7 +430,7 @@
       const jobs = [];
       for (let i = 0; i < small.length;) { const pack = []; let n = 0; while (i < small.length && pack.length < PACKED && (n += small[i].s) <= PACK) pack.push(small[i++]); if (!pack.length) pack.push(small[i++]); jobs.push(() => this.pack(pack)); }
       for (const f of large) jobs.push(() => this.large(f, jobs));
-      await Promise.all(Array.from({ length: STREAMS }, async () => { while (jobs.length || this.opening) { const j = jobs.shift(); if (j) await j(); else await sleep(100); } }));
+      await Promise.all(Array.from({ length: this.lines && !this.lines.bad ? 2 * STREAMS : STREAMS }, async () => { while (jobs.length || this.opening) { const j = jobs.shift(); if (j) await j(); else await sleep(100); } }));
     }
     async pack(fs) {
       for (; fs.length;) {

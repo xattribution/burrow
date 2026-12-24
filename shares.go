@@ -929,6 +929,13 @@ func (a *App) handleDrop(w http.ResponseWriter, r *http.Request, s Share, action
 		return
 	}
 	if send, ok := strings.CutPrefix(action, "send-"); ok {
+		if send == "line" && r.Method == http.MethodGet {
+			a.serveLine(w, r, func(w http.ResponseWriter, r *http.Request, action string) {
+				r.SetPathValue("action", "send-"+action)
+				a.handleShare(w, r)
+			})
+			return
+		}
 		a.handleFolderSend(w, r, a.shareDest(s, true), send)
 		return
 	}

@@ -6,7 +6,9 @@
 // Builds Burrow with go, or uses the program in BURROW_BIN. Needs Playwright with Chromium.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http2 from 'node:http2';
 import https from 'node:https';
+import tls from 'node:tls';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -230,6 +232,38 @@ await test('a proxy that fails is asked again, but not hammered', {}, async ({ p
   x.broken = false;
   await sentAll(p);
   assert.deepEqual(tree(t.in), tree(src));
+  x.close();
+});
+// A proxy that speaks HTTP/2 to the browser, as most do, and passes WebSockets on or not.
+async function http2Proxy(b, sockets) {
+  await (await between(b)).close(); // makes the certificate
+  const x = { put: 0, opened: 0, streams: 0 }, target = new URL(b.url);
+  const srv = http2.createSecureServer({ key: fs.readFileSync(path.join(tmp, 'key.pem')), cert: fs.readFileSync(path.join(tmp, 'cert.pem')), allowHTTP1: true }, (q, r) => {
+    if (q.method === 'PUT' || /bundle|pack/.test(q.url)) x.put++;
+    const h = Object.fromEntries(Object.entries(q.headers).filter(([k]) => k[0] !== ':'));
+    const out = https.request(b.url + q.url, { method: q.method, headers: { ...h, host: q.headers[':authority'] || h.host } }, a => { const y = { ...a.headers }; for (const k of ['connection', 'keep-alive', 'transfer-encoding']) delete y[k]; r.writeHead(a.statusCode, y); a.pipe(r); });
+    out.on('error', () => { r.writeHead(502); r.end(); }); q.pipe(out);
+  });
+  srv.on('upgrade', (q, s, first) => {
+    x.opened++;
+    if (!sockets) { s.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
+    const out = tls.connect({ host: target.hostname, port: target.port, rejectUnauthorized: false }, () => { out.write(`${q.method} ${q.url} HTTP/1.1\r\n` + q.rawHeaders.map((v, i) => (i % 2 ? v + '\r\n' : v + ': ')).join('') + '\r\n'); out.write(first); s.pipe(out); out.pipe(s); });
+    x.last = s; for (const e of [s, out]) e.on('error', () => { s.destroy(); out.destroy(); });
+  });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  x.url = `https://127.0.0.1:${srv.address().port}`; x.close = () => srv.close();
+  return x;
+}
+for (const sockets of [true, false]) for (const rx of [false, true]) await test(`${rx ? 'code: ' : ''}behind a proxy with HTTP/2, ${sockets ? 'files take lines of their own' : 'and without WebSockets it goes as before'}`, rx ? { link: { mode: 'receive', path: 'DOCS', label: 'For me' } } : { link: { password: 'hunter22' } }, async ({ p, put, src, btn, s, b, ...t }) => {
+  put('F/one.bin', rnd(70 * M + 7)); put('F/empty.txt'); for (let i = 0; i < 300; i++) put(`F/s/${i}.txt`, rnd(3000));
+  const x = await http2Proxy(b, sockets);
+  if (rx) { await p.goto(`${x.url}/send#${s.code.split('@')[0]}`); await p.getByLabel(/Your name/).fill('Bob'); } else { await p.goto(`${x.url}/s/${s.id}`); await p.fill('#pw', 'hunter22'); await btn('Open').click(); }
+  await drop(p, '.zone', [src + '/F']);
+  await (rx ? p.getByRole('button', { name: /^Send 302/ }) : btn('Send')).click();
+  if (sockets) { await until(() => x.opened > 3, 'lines'); x.last.destroy(); }
+  if (rx) await p.getByRole('heading', { name: 'Everything is sent' }).waitFor({ timeout: 60000 }); else await sentAll(p);
+  assert.deepEqual(tree(rx ? path.join(b.dir, 'data', 'DOCS') : t.in), tree(src));
+  if (sockets) assert.equal(x.put, 0, 'nothing over the one connection'); else assert.ok(x.put > 5);
   x.close();
 });
 await test('a file that changes on the way starts over and says so', {}, async ({ p, put, src, btn, s, b, ...t }) => {

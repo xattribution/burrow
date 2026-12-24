@@ -113,6 +113,66 @@ export class Sha256 {
   }
 }
 
+// ---- lines ----
+
+// Something on the way that speaks HTTP/2 puts all requests on one connection, where one
+// lost packet holds up everything. A WebSocket always gets a connection of its own, so
+// files go through several of them, one request after another on each (lines.go).
+export const oneConnection = at => /^h[23]/.test(performance.getEntriesByType('resource').filter(e => e.name.includes(at)).at(-1)?.nextHopProtocol || '');
+export class Lines {
+  constructor(path) { this.url = new URL(path, location.href).href.replace(/^http/, 'ws'); this.free = []; this.worked = this.bad = false; }
+  open() {
+    for (let w; (w = this.free.pop());) if (w.readyState === 1) return w;
+    return new Promise(ok => {
+      const w = new WebSocket(this.url), t = setTimeout(() => w.close(), 15000);
+      w.binaryType = 'arraybuffer';
+      w.onopen = () => { clearTimeout(t); this.worked = true; ok(w); };
+      w.onclose = () => { clearTimeout(t); ok(null); };
+    });
+  }
+  // As a request: { status, d }, with status 0 for a line that broke. null: there are no
+  // lines to be had here.
+  async request(head, body, { moved, live }) {
+    let w;
+    try { w = await this.open(); } catch { /* not allowed */ }
+    if (!w) { this.bad = !this.worked; return this.bad ? null : { status: 0, d: null }; }
+    return new Promise(ok => {
+      let at = 0, last = -1, quiet = 0, over = false, got = new Uint8Array(0);
+      const end = (status, d = null) => {
+        if (over) return;
+        over = true; clearInterval(watch); live.delete(x); w.onmessage = w.onclose = null;
+        if (status && status !== 401) this.free.push(w); else w.close();
+        ok({ status, d });
+      };
+      const x = { abort: () => end(0) }, watch = setInterval(() => {
+        const out = at - w.bufferedAmount;
+        if (out !== last) { last = out; quiet = 0; moved?.(Math.max(0, out)); } else if ((quiet += 500) > (out < body.size ? STALL : ANSWER)) end(0);
+      }, 500);
+      live.add(x);
+      w.onclose = x.abort;
+      w.onmessage = e => {
+        const b = new Uint8Array(got.length + e.data.byteLength);
+        b.set(got); b.set(new Uint8Array(e.data), got.length); got = b;
+        if (b.length < 4) return;
+        const n = new DataView(b.buffer).getUint32(0);
+        if (b.length < 4 + n) return;
+        try { const v = JSON.parse(new TextDecoder().decode(b.subarray(4))); end(v.s, v.d); } catch { end(0); }
+      };
+      (async () => {
+        const h = new TextEncoder().encode(JSON.stringify({ ...head, n: body.size })), n = new Uint8Array(4);
+        new DataView(n.buffer).setUint32(0, h.length);
+        w.send(n); w.send(h);
+        while (at < body.size && !over) {
+          if (w.bufferedAmount > 4 * MB) { await new Promise(go => setTimeout(go, 30)); continue; }
+          const b = await body.slice(at, at + MB / 4).arrayBuffer();
+          if (over) return;
+          w.send(b); at += b.byteLength;
+        }
+      })().catch(x.abort);
+    });
+  }
+}
+
 // ---- sending ----
 
 class Gone extends Error {}
@@ -130,7 +190,7 @@ export class Send {
   // to draw; who marks this browser, so a file that changed replaces what it had begun.
   // single({ dev, dir, url }) is where a device takes files one at a time (uploads in
   // writes.go), for those that don't know more yet, and for folders on a connected NAS.
-  constructor({ url, headers = {}, who = '', changed = () => {}, old = () => '', single = null }) {
+  constructor({ url, headers = {}, who = '', changed = () => {}, old = () => '', single = null, line = '' }) {
     Object.assign(this, { url, headers, who, changed, old, single });
     this.items = []; this.dirs = []; this.lost = [];
     this.state = 'idle'; // idle | listing | sending | paused | done | failed
@@ -141,6 +201,7 @@ export class Send {
     this.most = 100 * MB; // smaller once something on the way refuses a request
     this.piece = 4 * MB;
     this.live = new Set();
+    this.line = line; this.lines = null; // where lines are opened, and Lines while they are used
     this.hurries = new Set();
     this.marks = [];
   }
@@ -188,6 +249,7 @@ export class Send {
 
   // resolves to { status, d }; status 0 is a lost connection, d is null for an answer that isn't JSON
   request(method, action, q, body, moved) {
+    if (this.lines && !this.lines.bad && body instanceof Blob) return this.lines.request({ m: method, a: action, q: String(new URLSearchParams(q)) }, body, { moved, live: this.live }).then(r => r || this.request(method, action, q, body, moved));
     return new Promise(ok => {
       const x = new XMLHttpRequest();
       let t;
@@ -335,6 +397,7 @@ export class Send {
     const little = i => !i.got && !i.alone && i.file.size <= Math.min(SMALL, this.most / 2);
     this.small = todo.filter(little); this.big = todo.filter(i => !little(i));
     this.now = []; // big files being sent
+    if (this.line && !this.lines && window.WebSocket && oneConnection(this.url('', {}))) this.lines = new Lines(this.line);
     let stop = null;
     const lane = async n => {
       while (!stop) {
@@ -344,7 +407,7 @@ export class Send {
         this.changed();
       }
     };
-    await Promise.all(Array.from({ length: LANES }, (_, n) => lane(n).catch(e => { stop ||= e; this.live.forEach(x => x.abort()); this.hurry(); })));
+    await Promise.all(Array.from({ length: this.lines && !this.lines.bad ? 2 * LANES : LANES }, (_, n) => lane(n).catch(e => { stop ||= e; this.live.forEach(x => x.abort()); this.hurry(); })));
     if (stop) throw stop;
     if (this.items.some(i => i.state === 'new')) { await this.list(); await this.work(); }
   }

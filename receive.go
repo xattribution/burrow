@@ -350,6 +350,12 @@ func (a *App) sendRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /send/{handle}", a.handleSend)
 	mux.HandleFunc("POST /send/{handle}/{action}", a.handleSend)
 	mux.HandleFunc("PUT /send/{handle}/{action}", a.handleSend)
+	mux.HandleFunc("GET /send/line/{handle}", func(w http.ResponseWriter, r *http.Request) {
+		a.serveLine(w, r, func(w http.ResponseWriter, r *http.Request, action string) {
+			r.SetPathValue("action", action)
+			a.handleSend(w, r)
+		})
+	})
 }
 
 // sendPage is the page behind a code's link.

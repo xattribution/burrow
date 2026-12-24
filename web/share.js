@@ -18,7 +18,7 @@ function page() {
   store('burrow-who', who);
   const oldKey = i => ['burrow-up', form.action, i.path, i.file.size, i.file.lastModified].join('|'); // from the page before this one
   let send, est = '', reading = '', wake = null, said = '';
-  const fresh = () => { send = new Send({ who, url: (a, q) => base + a + (q && Object.keys(q).length ? '?' + new URLSearchParams(q) : ''), changed: draw, old: i => store(oldKey(i)) }); est = ''; };
+  const fresh = () => { send = new Send({ who, line: base + 'line', url: (a, q) => base + a + (q && Object.keys(q).length ? '?' + new URLSearchParams(q) : ''), changed: draw, old: i => store(oldKey(i)) }); est = ''; };
 
   // ---- choosing ----
   let turn = Promise.resolve();
