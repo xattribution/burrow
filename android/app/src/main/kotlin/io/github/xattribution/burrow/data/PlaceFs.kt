@@ -18,6 +18,8 @@ import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
 import io.github.xattribution.burrow.core.Uploader
+import io.github.xattribution.burrow.core.safeName
+import io.github.xattribution.burrow.core.safePath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -167,7 +169,8 @@ class SmbFs(override val id: String, private val s: SmbSettings) : PlaceFs {
         }
     }
 
-    private fun full(p: String): String = listOf(s.folder.trim('/', '\\'), p.trim('/')).filter { it.isNotEmpty() }.joinToString("/").replace('/', '\\')
+    /** The share's own spelling of [p]. A name with a backslash would be a path there, and could leave the folder. */
+    private fun full(p: String): String = if (p.trim('/').let { it.isNotEmpty() && !safePath(it) }) throw IOException("The share can't have a file with that name.") else listOf(s.folder.trim('/', '\\'), p.trim('/')).filter { it.isNotEmpty() }.joinToString("/").replace('/', '\\')
 
     override suspend fun ls(path: String): Listing = withShare { d ->
         // Samba 4.23 hands a session the same listing again when a folder is reopened with
@@ -176,7 +179,7 @@ class SmbFs(override val id: String, private val s: SmbSettings) : PlaceFs {
         val out = listed.filter { f ->
             val n = f.fileName
             val hidden = f.fileAttributes and (FileAttributes.FILE_ATTRIBUTE_HIDDEN.value or FileAttributes.FILE_ATTRIBUTE_SYSTEM.value) != 0L
-            n != "." && n != ".." && !hidden && !n.startsWith(".burrow-") && !n.startsWith("~$")
+            safeName(n) && !hidden && !n.startsWith(".burrow-") && !n.startsWith("~$")
         }.map { f ->
             val dir = f.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value != 0L
             entryOf(join(path, f.fileName), f.fileName, dir, f.endOfFile, f.lastWriteTime.toEpochMillis() / 1000)

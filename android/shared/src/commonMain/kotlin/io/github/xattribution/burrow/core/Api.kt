@@ -23,7 +23,21 @@ data class Entry(
     val ext: String = "",
     val shared: Int = 0,
     val fav: Boolean = false,
-)
+    /** [mtime] in milliseconds; 0 from places and older Burrows that don't say. */
+    @SerialName("mtime_ms") val ms: Long = 0,
+) {
+    val stamp get() = Stamp(size, if (ms != 0L) ms else mtime * 1000)
+
+    internal val sound get() = safeName(name) && safePath(path)
+}
+
+/**
+ * Whether [n] can be a file's name. Names come from other devices, and one that climbs
+ * out of its folder must never get near this phone's own files.
+ */
+fun safeName(n: String) = n.isNotEmpty() && n != "." && n != ".." && n.none { it == '/' || it == '\\' || it == '\u0000' }
+
+fun safePath(p: String) = p.split('/').all(::safeName)
 
 @Serializable
 data class Listing(
@@ -175,8 +189,14 @@ class BurrowApi(val channel: BurrowChannel) {
     private fun <T> decode(r: Response, ser: KSerializer<T>): T {
         val text = r.text()
         if (!r.ok) throw ApiException(r.status, errorText(text.encodeToByteArray(), "Burrow answered ${r.status}."), text)
-        return json.decodeFromString(ser, text)
+        return try {
+            json.decodeFromString(ser, text)
+        } catch (e: IllegalArgumentException) {
+            throw ApiException(502, "Burrow's answer couldn't be read.")
+        }
     }
+
+    private fun Entry.checked() = takeIf { it.sound } ?: throw ApiException(502, "That file has a name that can't be right.")
 
     private fun q(vararg kv: Pair<String, Any?>) = kv.filter { it.second != null && it.second != "" }
         .joinToString("&") { "${it.first}=${percentEncode(it.second.toString())}" }
@@ -213,14 +233,29 @@ class BurrowApi(val channel: BurrowChannel) {
     /** Adds a connected NAS to this Burrow (admins); [config] is what Settings, Connected NAS takes. */
     suspend fun addRemote(config: JsonObject): RemoteView = send("POST", "/api/remotes", config, RemoteView.serializer())
 
-    suspend fun ls(path: String): Listing = get("/api/ls?" + q("path" to path), Listing.serializer())
+    suspend fun ls(path: String): Listing =
+        get("/api/ls?" + q("path" to path), Listing.serializer()).let { l -> l.copy(entries = l.entries.filter { it.sound }) }
 
-    suspend fun info(path: String): Info = get("/api/info?" + q("path" to path), Info.serializer())
+    suspend fun info(path: String): Info = get("/api/info?" + q("path" to path), Info.serializer()).also { it.entry.checked() }
+
+    /** The file at [path] with its exact version, or null when nothing is there. */
+    suspend fun look(path: String): Entry? {
+        val e = try {
+            info(path).entry
+        } catch (x: ApiException) {
+            if (x.status == 404) return null
+            throw x
+        }
+        if (e.dir || e.ms != 0L) return e
+        // an older Burrow says it only here; a connected NAS doesn't at all
+        return e.copy(ms = try { syncHash(path).mtime } catch (x: ApiException) { 0 })
+    }
 
     suspend fun search(text: String, kind: String? = null, root: String? = null, sort: String? = null, limit: Int = 200): SearchResult =
         get("/api/search?" + q("q" to text, "kind" to kind, "root" to root, "sort" to sort, "limit" to limit), SearchResult.serializer())
+            .let { r -> r.copy(entries = r.entries.filter { it.sound }) }
 
-    suspend fun favorites(): List<Entry> = get("/api/favorites", ListSerializer(Entry.serializer()))
+    suspend fun favorites(): List<Entry> = get("/api/favorites", ListSerializer(Entry.serializer())).filter { it.sound }
 
     suspend fun setFavorite(path: String, on: Boolean) {
         val r = if (on) channel.call("POST", "/api/favorites", body = RequestBody.json(buildJsonObject { put("path", path) }.toString()))
@@ -269,7 +304,7 @@ class BurrowApi(val channel: BurrowChannel) {
     }
 
     suspend fun mkdir(path: String, parents: Boolean = false): Entry =
-        send("POST", "/api/fs/mkdir", buildJsonObject { put("path", path); put("parents", parents) }, Entry.serializer())
+        send("POST", "/api/fs/mkdir", buildJsonObject { put("path", path); put("parents", parents) }, Entry.serializer()).checked()
 
     /** Moves or renames; returns the new path. */
     suspend fun move(from: String, to: String): String =
@@ -323,7 +358,8 @@ class BurrowApi(val channel: BurrowChannel) {
 
     // ---- sync ----
 
-    suspend fun syncList(path: String): SyncListing = get("/api/sync/list?" + q("path" to path), SyncListing.serializer())
+    suspend fun syncList(path: String): SyncListing =
+        get("/api/sync/list?" + q("path" to path), SyncListing.serializer()).let { l -> l.copy(entries = l.entries.filter { safePath(it.path) }) }
 
     suspend fun syncChanged(path: String, since: Long): SyncChanged = get("/api/sync/changed?" + q("path" to path, "since" to since), SyncChanged.serializer())
 

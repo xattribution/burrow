@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.test.core.app.ActivityScenario
@@ -326,6 +327,42 @@ class UiTest {
             locked.deleteRecursively()
             File(top, "Download").deleteRecursively()
             app.allFiles = false
+        }
+    }
+
+    /** A change the NAS won't take stays on the phone, with everything one can do about it in Settings. */
+    @Test
+    fun aChangeThatCouldntBeSavedIsKept() {
+        pairAt(PHONE)
+        val g = ApplicationProvider.getApplicationContext<TestApp>().graph
+        val home = io.github.xattribution.burrow.data.Place.HOME
+        fun drain() = runBlocking { androidx.work.testing.TestListenableWorkerBuilder<io.github.xattribution.burrow.work.TransferWorker>(g.app).build().doWork() }
+        g.transfers.upload(g.outbox.stage("plans.txt") { it.write("big plans".toByteArray()) }, "DOCS/Gone", home)
+        g.transfers.upload(g.outbox.stage("list.txt") { it.write("milk".toByteArray()) }, "DOCS/Gone", home)
+        drain()
+        compose.onNodeWithText("Settings").performClick()
+        waitFor("Not on the other device yet")
+        waitFor("Couldn't be saved there: the folder this file belongs in is gone.")
+        shot("phone-kept-changes")
+        // cleared lists don't take it along
+        g.db.transferQueries.clearDone()
+        assertEquals(2, g.db.transferQueries.kept().executeAsList().size)
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(hasText("list.txt", substring = true))
+        compose.onAllNodesWithText("Discard").run { get(fetchSemanticsNodes().size - 1) }.performClick()
+        waitFor("Discard list.txt?")
+        shot("phone-discard-change")
+        compose.onNodeWithText("Discard file").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("list.txt").fetchSemanticsNodes().isEmpty() }
+        val gone = File(server.lib, "DOCS/Gone").apply { mkdirs() }
+        try {
+            Thread.sleep(2600) // the server notices
+            compose.onNodeWithText("Try again").performClick()
+            drain()
+            assertEquals("big plans", File(gone, "plans.txt").readText())
+            assertEquals(0, g.db.transferQueries.kept().executeAsList().size)
+            assertEquals(0, File(g.app.filesDir, "outbox").list()!!.size)
+        } finally {
+            gone.deleteRecursively()
         }
     }
 

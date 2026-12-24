@@ -14,7 +14,6 @@ import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.data.RemoteFileProvider
 import io.github.xattribution.burrow.graph
-import io.github.xattribution.burrow.work.stageForUpload
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -143,7 +142,7 @@ class DragDrop(
         // copied off the main thread, while the grant from the other app still holds
         scope.launch(Dispatchers.IO) {
             try {
-                uris.forEach { u -> runCatching { ctx.graph.transfers.upload(stageForUpload(ctx, u), dir, place = place) } }
+                uris.forEach { u -> runCatching { ctx.graph.transfers.upload(ctx.graph.outbox.stage(u), dir, place) } }
             } finally {
                 perms?.release()
             }

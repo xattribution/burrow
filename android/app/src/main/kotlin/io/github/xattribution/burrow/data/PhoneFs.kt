@@ -11,6 +11,7 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.core.safeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Source
@@ -118,6 +119,7 @@ class PhoneFs(override val id: String, val root: File, private val access: () ->
 
     override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit): String = withContext(Dispatchers.IO) {
         check()
+        if (!safeName(name)) throw IOException("A file can't have that name here.")
         val parent = file(dir)
         parent.mkdirs()
         val ext = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }

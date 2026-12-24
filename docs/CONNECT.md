@@ -172,3 +172,5 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 | `GET /api/app/search?q=` | all devices at once: `{results:[{device, …Entry}], missing:[id]}` |
 | `POST /api/app/signout` | takes this device off the account |
 | `ANY /api/peer/{device}/api/…` | any phone-channel call (`deviceRoutes` in `api.go`: ls, raw, thumb, search, shares, uploads, fs, trash…) on any device, this one included |
+
+**The phone's outbox.** The phone app keeps the same promises for what other apps change through the system picker, or share to a device: the file lies in the app's own storage under a fixed name (never one that came from elsewhere), waits as long as the device is away, goes only over the version it was made from, and otherwise becomes "report (from Phone).docx" next to it. Until it has arrived, the phone itself reads the new version. Settings lists what waits or failed, with Try again, Save to phone and Discard.

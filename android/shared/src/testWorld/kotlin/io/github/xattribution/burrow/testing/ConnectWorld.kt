@@ -75,7 +75,10 @@ class ConnectWorld : AutoCloseable {
     /** A computer running Burrow. [lan] false: its home address answers nobody, like being away. */
     fun node(name: String, lan: Boolean = true) = Node(name, lan)
 
-    inner class Node internal constructor(val name: String, private val lan: Boolean) {
+    /** A device someone took over: it says evil.txt is called [lie], and that a synced folder holds [lie] too. */
+    fun hostile(name: String, lie: String) = Node(name, true, lie)
+
+    inner class Node internal constructor(val name: String, private val lan: Boolean, private val lie: String? = null) {
         val home = File(dir, "node-${name.filter(Char::isLetterOrDigit)}").apply { mkdirs() }
         private val state = File(home, "state").apply { mkdirs() }
         val files = File(home, "files").apply { mkdirs() }
@@ -98,13 +101,14 @@ class ConnectWorld : AutoCloseable {
 
         fun start() {
             File(state, "app.json").delete()
-            val pb = ProcessBuilder(burrow.absolutePath, "app")
+            val pb = ProcessBuilder((if (lie == null) burrow else liar).absolutePath, "app")
             pb.environment().apply {
                 keys.removeIf { it.startsWith("BURROW_") }
                 put("BURROW_STATE", state.absolutePath)
                 put("BURROW_CONNECT_URL", url)
                 put("BURROW_ADDR", "127.0.0.1:$lanPort")
                 put("HOME", home.absolutePath)
+                lie?.let { put("TEST_LIE", it) }
                 put("PATH", "/nonexistent") // no system browser to open
             }
             proc = pb.redirectErrorStream(true).redirectOutput(nodeLog).start().also { procs += it }
@@ -117,7 +121,7 @@ class ConnectWorld : AutoCloseable {
             waitFor(name, nodeLog) {
                 runCatching {
                     val n = "interop-test-" + System.nanoTime()
-                    val ask = Request.Builder().url("$base/ticket").header("X-Burrow-Nonce", n).header("X-Burrow-Proof", hmac(secret, "burrow app ticket $n")).post("{}".toRequestBody()).build()
+                    val ask = Request.Builder().url("$base/ticket").header("X-Burrow-Nonce", n).header("X-Burrow-Proof", hmac(secret, "burrow app\u0000ticket\u0000$n")).post("{}".toRequestBody()).build()
                     val ticket = http.newCall(ask).execute().use { r -> r.body.string().also { check(r.code == 200) { "${r.code} $it" } } }
                     val u = Regex("\"url\":\"([^\"]+)\"").find(ticket)!!.groupValues[1].replace("\\u0026", "&")
                     http.newCall(Request.Builder().url(u).build()).execute().use { check(it.code == 303) { "open: ${it.code}" } }
@@ -173,10 +177,10 @@ class ConnectWorld : AutoCloseable {
     companion object {
         private val repo = File(System.getProperty("burrow.repo") ?: "../..")
 
-        private fun build(name: String, pkg: String): File {
+        private fun build(name: String, pkg: String, vararg flags: String): File {
             val out = File(repo, "android/build/$name")
             out.parentFile.mkdirs()
-            val p = ProcessBuilder("go", "build", "-o", out.absolutePath, pkg).directory(repo).redirectErrorStream(true).start()
+            val p = ProcessBuilder("go", "build", *flags, "-o", out.absolutePath, pkg).directory(repo).redirectErrorStream(true).start()
             val log = p.inputStream.bufferedReader().readText()
             check(p.waitFor() == 0) { "go build $pkg failed: $log" }
             return out
@@ -185,6 +189,23 @@ class ConnectWorld : AutoCloseable {
         /** Built once per test run. */
         val connect: File by lazy { build("burrow-connect-test", "./cmd/burrow-connect") }
         val burrow: File by lazy { build("burrow-test-server", ".") }
+        /** Burrow with two lines changed on the way into the compiler; see [ConnectWorld.hostile]. */
+        private val liar: File by lazy {
+            val tmp = Files.createTempDirectory("burrow-liar").toFile()
+            fun patched(file: String, old: String, new: String): String {
+                val src = File(repo, file).canonicalFile
+                val text = src.readText()
+                check(old in text) { "$file has changed: $old" }
+                val out = File(tmp, file).apply { writeText(text.replace(old, new)) }
+                return "\"${src.path}\":\"${out.path}\""
+            }
+            val overlay = File(tmp, "overlay.json")
+            overlay.writeText("{\"Replace\":{" + listOf(
+                patched("api.go", "	es := []Entry{e}\n", "	if e.Name == \"evil.txt\" {\n		e.Name = os.Getenv(\"TEST_LIE\")\n	}\n	es := []Entry{e}\n"),
+                patched("writes.go", "	out := []syncEntry{}\n", "	out := []syncEntry{{Path: os.Getenv(\"TEST_LIE\"), Size: 23, Mtime: 1}}\n"),
+            ).joinToString(",") + "}}")
+            build("burrow-test-liar", ".", "-overlay", overlay.path)
+        }
         val interop: File by lazy { build("burrow-interop-test", "./android/shared/src/jvmTest/interop") }
 
         private fun hmac(key: String, text: String): String = javax.crypto.Mac.getInstance("HmacSHA256").run {

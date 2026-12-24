@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.core.safeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Source
@@ -97,6 +98,7 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
     }
 
     override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit): String = withContext(Dispatchers.IO) {
+        if (!safeName(name)) throw IOException("A file can't have that name here.")
         val parent = doc(idOf(dir))
         val made = DocumentsContract.createDocument(cr, parent, RemoteFileProvider.mimeOf(name), name)
             ?: throw IOException("The app that holds this folder didn't make the file.")

@@ -244,6 +244,73 @@ class SyncTest {
     }
 
     @Test
+    fun aNameFromAnotherDeviceStaysInItsFolder() = runBlocking {
+        for (bad in listOf("", ".", "..", "a/b", "a\\b", "../x", "x\u0000")) assertFalse(safeName(bad), bad)
+        for (good in listOf("a.txt", "...", ".bashrc", "Ann's (2).txt")) assertTrue(safeName(good), good)
+        for (bad in listOf("../a", "a/../../b", "/etc/passwd", "a//b", "a/.")) assertFalse(safePath(bad), bad)
+        // the phone's side refuses by itself too
+        val dir = Files.createTempDirectory("phone").toFile()
+        val inner = File(dir, "inner").apply { mkdirs() }
+        assertFailsWith<IllegalArgumentException> { FileTree(inner).write("../out.txt", 0) { it.writeUtf8("x") } }
+        assertFalse(File(dir, "out.txt").exists())
+    }
+
+    @Test
+    fun whatThePhoneLeavesOutIsntDeletedOnBurrow() = runBlocking {
+        val fx = fixture(SyncMode.TWO_WAY, "SYNC/hidden")
+        write(File(fx.remote, ".gitignore"), "build")
+        write(File(fx.remote, "a.txt"), "a")
+        settle()
+        val noHidden = object : LocalTree by fx.tree {
+            override fun leavesOut(path: String) = path.split('/').any { it.startsWith(".") }
+            override suspend fun list() = fx.tree.list().filterNot { leavesOut(it.path) }
+        }
+        repeat(3) { fx.engine.sync(fx.db.pairQueries.byId(fx.pairId).executeAsOne(), noHidden) }
+        assertEquals("build", File(fx.remote, ".gitignore").readText())
+        assertEquals("a", File(fx.dir, "a.txt").readText())
+    }
+
+    // ---- edits ----
+
+    private suspend fun edit(text: String, mtime: Long, base: Stamp?, tried: Stamp? = null, name: String = "note.txt") =
+        Uploader(api).deliver("DOCS", name, Stamp(text.length.toLong(), mtime), base, tried, "Ann's phone", { okio.Buffer().writeUtf8(text) })
+
+    @Test
+    fun anEditNeverReplacesWhatSomeoneElseWrote() = runBlocking {
+        val f = File(server.lib, "DOCS/note.txt")
+        write(f, "one")
+        val base = api.look("DOCS/note.txt")!!.stamp
+        assertEquals(f.lastModified(), base.mtime)
+        val two = edit("two", 1_700_000_001_234, base)
+        assertEquals("two", f.readText())
+        assertEquals(1_700_000_001_234, two.mtime)
+        // the answer got lost: the same edit again is recognized, and one made from it goes over it
+        assertEquals("DOCS/note.txt", edit("two", 1_700_000_001_234, base).path)
+        assertEquals("DOCS/note.txt", edit("three", 1_700_000_002_000, base, tried = Stamp(3, 1_700_000_001_234)).path)
+        assertEquals("three", f.readText())
+        // changed there meanwhile: both stay
+        write(f, "an hour of work")
+        assertEquals("DOCS/note (from Ann's phone).txt", edit("mine", 1_700_000_003_000, base).path)
+        assertEquals("DOCS/note (from Ann's phone 2).txt", edit("mine too", 1_700_000_004_000, base).path)
+        assertEquals("DOCS/note (from Ann's phone).txt", edit("mine", 1_700_000_003_000, base).path)
+        assertEquals("an hour of work", f.readText())
+        // a new file finds someone else's there; a deleted one comes back
+        assertEquals("DOCS/note (from Ann's phone 3).txt", edit("new", 1_700_000_005_000, null).path)
+        f.delete()
+        assertEquals("DOCS/note.txt", edit("back", 1_700_000_006_000, base).path)
+        assertEquals("back", f.readText())
+    }
+
+    @Test
+    fun copiesAreNamedAsTheComputerDriveDoes() {
+        assertEquals("report (from Laptop).docx", Uploader.fromName("report.docx", "Laptop"))
+        assertEquals("report (from Laptop 2).docx", Uploader.fromName("report.docx", "Laptop", 2))
+        assertEquals(".bashrc (from a-b)", Uploader.fromName(".bashrc", "a/b"))
+        assertEquals("README (from another device)", Uploader.fromName("README", ""))
+        assertEquals(255, Uploader.fromName("x".repeat(255), "Laptop").length)
+    }
+
+    @Test
     fun globMatchesLikeTheServer() {
         assertTrue(SyncEngine.excluded("a/._foo/b", listOf("._*")))
         assertTrue(SyncEngine.excluded("Thumbs.DB", listOf("thumbs.db")))

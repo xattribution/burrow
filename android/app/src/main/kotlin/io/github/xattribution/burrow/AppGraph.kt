@@ -15,11 +15,13 @@ import io.github.xattribution.burrow.data.Connection
 import io.github.xattribution.burrow.data.DeviceStore
 import io.github.xattribution.burrow.data.Documents
 import io.github.xattribution.burrow.data.KeyWrapper
+import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.Places
 import io.github.xattribution.burrow.data.Tether
 import io.github.xattribution.burrow.media.FileImageFetcher
 import io.github.xattribution.burrow.media.ThumbFetcher
 import io.github.xattribution.burrow.work.Notifications
+import io.github.xattribution.burrow.work.Outbox
 import io.github.xattribution.burrow.work.SyncScheduler
 import io.github.xattribution.burrow.work.Transfers
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +45,12 @@ class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val pho
     val notifications = Notifications(app)
     val scheduler = SyncScheduler(app) { db }
     val transfers = Transfers(app) { db }
+    val outbox = Outbox(app, { db }) { transfers.kick() }
     val documents = Documents.of(this)
+
+    /** What this phone is called at a place, for the names of copies made there. */
+    fun nameAt(place: String): String =
+        (if (place.startsWith(Place.DEVICE)) account.state.value.name else device.current?.info?.deviceName)?.ifBlank { null } ?: Build.MODEL
 
     fun imageLoader(): ImageLoader = ImageLoader.Builder(app)
         .components {

@@ -30,6 +30,9 @@ data class LocalEntry(val path: String, val dir: Boolean, val size: Long, val mt
 
 /** The phone side of a pair: a folder (Storage Access Framework) or the photo library. */
 interface LocalTree {
+    /** Paths [list] leaves out. They stay out on both sides: not seeing a file here must not read as a delete. */
+    fun leavesOut(path: String): Boolean = false
+
     /** Everything under the root, recursively, as '/'-separated relative paths. */
     suspend fun list(): List<LocalEntry>
     suspend fun stat(path: String): LocalEntry?
@@ -119,10 +122,10 @@ class SyncEngine(
             }
             excludes = l.excludes
             writable = l.writable
-            remote = l.entries.filterNot { excluded(it.path, excludes) }.associate { it.path to Remote(it.dir, Stamp(it.size, it.mtime), it.hash) }
+            remote = l.entries.filterNot { excluded(it.path, excludes) || local.leavesOut(it.path) }.associate { it.path to Remote(it.dir, Stamp(it.size, it.mtime), it.hash) }
             q.setCursor(l.cursor, now(), pair.id)
         } else {
-            remote = base.mapValues { Remote(it.value.dir, it.value.r, it.value.hash) }
+            remote = base.filterKeys { !local.leavesOut(it) }.mapValues { Remote(it.value.dir, it.value.r, it.value.hash) }
         }
 
         progress(SyncProgress("Checking the phone", 0, 0, 0, 0, ""))
@@ -222,7 +225,7 @@ class SyncEngine(
                         progress(SyncProgress("Downloading", done, total, bytes, totalBytes, p))
                         val re = remote.getValue(p)
                         // don't overwrite a local file that changed since it was looked at
-                        if (a.replace != null && local.stat(p)?.stamp != a.replace) throw IllegalStateException("changed on the phone during the sync; next time")
+                        if (local.stat(p)?.stamp != a.replace) throw IllegalStateException("changed on the phone during the sync; next time")
                         val got = download(root, p, re, local)
                         bytes += re.stamp.size
                         done++

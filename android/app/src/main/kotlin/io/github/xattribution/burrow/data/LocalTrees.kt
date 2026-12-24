@@ -41,9 +41,11 @@ class PhoneTree(private val root: java.io.File, private val volumeTop: Boolean, 
 
     override suspend fun list(): List<LocalEntry> {
         check()
-        // at the top of a volume, Android/ holds apps' own folders, which aren't the user's to sync
-        return files.list().filter { e -> e.path.split('/').none { it.startsWith(".") } && !(volumeTop && (e.path == "Android" || e.path.startsWith("Android/"))) }
+        return files.list().filterNot { leavesOut(it.path) }
     }
+
+    /** Hidden files; and at the top of a volume Android/, which holds apps' own folders and isn't the user's to sync. */
+    override fun leavesOut(path: String) = path.split('/').any { it.startsWith(".") } || (volumeTop && (path == "Android" || path.startsWith("Android/")))
 
     override suspend fun stat(path: String): LocalEntry? = files.stat(path)
     override fun open(path: String): Source = files.open(path)

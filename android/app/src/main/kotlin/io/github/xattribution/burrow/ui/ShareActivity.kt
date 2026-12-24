@@ -79,12 +79,10 @@ import io.github.xattribution.burrow.ui.links.copy
 import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
 import io.github.xattribution.burrow.ui.theme.BurrowTheme
-import io.github.xattribution.burrow.work.stageForUpload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** What another app handed over: files, a link, or some text. */
 sealed interface Shared {
@@ -352,19 +350,14 @@ class ShareActivity : ComponentActivity() {
     /** Copies what was shared into the app and queues it for upload into [dir]. */
     private suspend fun queue(shared: Shared, dir: String, place: String) = withContext(Dispatchers.IO) {
         when (shared) {
-            is Shared.Files -> shared.uris.forEach { graph.transfers.upload(stageForUpload(this@ShareActivity, it), dir, place = place) }
-            is Shared.Note -> graph.transfers.upload(writeOut(noteName(shared), shared.text), dir, place = place)
-            is Shared.Link -> graph.transfers.upload(writeOut(linkName(shared), "[InternetShortcut]\r\nURL=${shared.url}\r\n"), dir, place = place)
+            is Shared.Files -> shared.uris.forEach { graph.transfers.upload(graph.outbox.stage(it), dir, place) }
+            is Shared.Note -> graph.transfers.upload(writeOut(noteName(shared), shared.text), dir, place)
+            is Shared.Link -> graph.transfers.upload(writeOut(linkName(shared), "[InternetShortcut]\r\nURL=${shared.url}\r\n"), dir, place)
             Shared.Nothing -> {}
         }
     }
 
-    private fun writeOut(name: String, body: String): Uri {
-        val dir = File(cacheDir, "outbox/${System.nanoTime()}").apply { mkdirs() }
-        val f = File(dir, name)
-        f.writeText(body)
-        return Uri.fromFile(f)
-    }
+    private fun writeOut(name: String, body: String) = graph.outbox.stage(name) { it.write(body.toByteArray()) }
 
     private fun clean(s: String) = s.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), " ").trim().take(80)
 
