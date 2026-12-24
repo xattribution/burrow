@@ -1,7 +1,6 @@
-// burrow-send sends files and folders to someone who gave you a code for it. Nothing to
-// install and no account: open it, or run it in a terminal. It is built under the
-// product's name, netspline-send.
-package main
+// Package term is the sending program in a terminal (cmd/burrow-send). The one with a
+// window (desktop/send) is this as well where it can't open one.
+package term
 
 import (
 	"bufio"
@@ -21,11 +20,6 @@ import (
 	"burrow/internal/send"
 )
 
-var (
-	version    = "dev"
-	connectURL = "" // the server of codes that name none; set with -ldflags as in the app
-)
-
 const usage = `Sends files and folders to the person who gave you a code.
 
   %[1]s CODE FILE-OR-FOLDER...
@@ -35,18 +29,18 @@ A link works in place of a code; put it in quotes. If this stops for any reason,
 it again with the same files: it goes on where it stopped, for a week.
 `
 
-func main() {
+// Main is the whole program. connectURL is the server of codes that name none.
+func Main(version, connectURL string) {
+	stdin = bufio.NewReader(os.Stdin) // which may only just have been opened
 	var paths []string
 	var code *receive.Code
 	who, alone := "", len(os.Args) == 1
 	for i := 1; i < len(os.Args); i++ {
 		switch a := os.Args[i]; {
 		case a == "-h" || a == "--help" || a == "/?":
-			console()
 			fmt.Printf(usage, filepath.Base(os.Args[0]))
 			return
 		case a == "--version":
-			console()
 			fmt.Println(product.Name, "Send", version)
 			return
 		case a == "--as" && i+1 < len(os.Args):
@@ -58,23 +52,23 @@ func main() {
 					code = &c
 					continue
 				} else if strings.HasPrefix(a, "https://") || strings.HasPrefix(strings.ToUpper(a), receive.Prefix+"-") {
-					console()
 					fail(err)
 				}
 			}
 			paths = append(paths, a)
 		}
 	}
-	if (code == nil || len(paths) == 0) && window(code, paths) {
-		return
-	}
-	console()
-	if l, ok := send.Recall(); ok && alone && yes(fmt.Sprintf("Last time this didn't finish: %s. Go on with it?", what(l.Paths))) {
+	if l, ok := send.Recall(); ok && alone && yes(fmt.Sprintf("Last time this didn't finish: %s. Go on with it?", What(l.Paths))) {
 		if c, err := receive.ParseCode(l.Code); err == nil {
 			code, paths, who = &c, l.Paths, l.Who
 		}
 	}
 	asked := code == nil || len(paths) == 0
+	if code == nil {
+		if c, ok := receive.InName(os.Args[0]); ok {
+			code = &c
+		}
+	}
 	code, paths = ask(code, paths)
 	if code.Server == "" {
 		if code.Server = connectURL; code.Server == "" {
@@ -82,7 +76,7 @@ func main() {
 		}
 	}
 	if who == "" {
-		who = userName()
+		who = UserName()
 		if asked {
 			if s := line(fmt.Sprintf("Your name, for the other side [%s]: ", who)); s != "" {
 				who = s
@@ -103,7 +97,8 @@ func fail(err error) {
 	os.Exit(1)
 }
 
-func userName() string {
+// UserName is what this computer calls the person using it.
+func UserName() string {
 	u, err := user.Current()
 	if err != nil {
 		h, _ := os.Hostname()
@@ -115,7 +110,8 @@ func userName() string {
 	return u.Username[strings.LastIndex(u.Username, `\`)+1:]
 }
 
-func what(paths []string) string {
+// What names what was picked: "Trip and 2 more".
+func What(paths []string) string {
 	s := filepath.Base(paths[0])
 	if n := len(paths) - 1; n > 0 {
 		s += fmt.Sprintf(" and %d more", n)
@@ -123,7 +119,7 @@ func what(paths []string) string {
 	return s
 }
 
-var stdin = bufio.NewReader(os.Stdin)
+var stdin *bufio.Reader
 
 func line(q string) string {
 	fmt.Print(q)
