@@ -117,7 +117,7 @@ class ConnectWorld : AutoCloseable {
             waitFor(name, nodeLog) {
                 runCatching {
                     val n = "interop-test-" + System.nanoTime()
-                    val ask = Request.Builder().url("$base/ticket").header("X-Burrow-Nonce", n).header("X-Burrow-Proof", hmac(secret, "burrow app ticket $n")).post("{}".toRequestBody()).build()
+                    val ask = Request.Builder().url("$base/ticket").header("X-Burrow-Nonce", n).header("X-Burrow-Proof", hmac(secret, "burrow app\u0000ticket\u0000$n")).post("{}".toRequestBody()).build()
                     val ticket = http.newCall(ask).execute().use { r -> r.body.string().also { check(r.code == 200) { "${r.code} $it" } } }
                     val u = Regex("\"url\":\"([^\"]+)\"").find(ticket)!!.groupValues[1].replace("\\u0026", "&")
                     http.newCall(Request.Builder().url(u).build()).execute().use { check(it.code == 303) { "open: ${it.code}" } }
