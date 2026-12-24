@@ -97,6 +97,7 @@ type Roster struct {
 	anchor   string // id of the first device
 	ts       int64  // of the last entry
 	recBy    string // the device that made the recovery key
+	recShown bool   // it was made for the person to write down, not just to start the list
 	keys     map[int]map[string][]byte
 	removed  map[string]bool
 }
@@ -123,6 +124,10 @@ func (r *Roster) Root() string {
 // HasRecovery: there is a recovery key. RecoveryBy is the device that made it.
 func (r *Roster) HasRecovery() bool  { return len(r.Recovery.Sign) > 0 }
 func (r *Roster) RecoveryBy() string { return r.recBy }
+
+// HasCode: someone was given a recovery code for this list. (The key a list starts with
+// is never shown to anyone.)
+func (r *Roster) HasCode() bool { return r.HasRecovery() && r.recShown }
 
 // Contains reports whether entry seq of the list has this hash.
 func (r *Roster) Contains(seq int, hash string) bool {
@@ -350,7 +355,7 @@ func (r *Roster) apply(e Entry) error {
 			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, r.anchor, seq, b.Prev), b.Proof) {
 			return bad(seq, "bad recovery key")
 		}
-		r.recBy = b.By
+		r.recBy, r.recShown = b.By, true
 		r.Recovery = *b.Recover
 		r.keys[r.Epoch][b.Recover.ID()] = b.Keys[b.Recover.ID()]
 	case OpVoid:

@@ -83,10 +83,10 @@ export async function renameThis() {
 }
 async function removeDevice(d) {
   if (!await confirm({ title: `Remove ${d.name}?`, text: ['It can\u2019t open your other devices any more, and they can\u2019t open it. Its files stay on it.', 'Anything it has already copied stays there too.'], action: 'Remove device', typed: d.name })) return;
-  const had = S.state.account?.recovery_saved;
+  const had = S.state.account?.recovery_exists;
   try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await refresh(); toast(`${d.name} was removed`); go(href('devices'), true); } catch (x) { toast(x.message); return; }
   // removing a device can end the recovery code, when that device had made it
-  if (had && !S.state.account?.recovery_saved) await newCode();
+  if (had && !S.state.account?.recovery_exists) await newCode();
 }
 async function newCode() {
   await dialog('Save a new recovery code', close => h('div', {}, h('p', {}, 'Removing that device ended the code you had. Without a new one there\u2019s no way back if you lose every device.'), recoveryCode(() => { close(); toast('Recovery code saved'); }, () => close())), { cls: 'printable' });

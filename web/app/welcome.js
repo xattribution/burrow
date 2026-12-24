@@ -137,7 +137,12 @@ function lost() {
 // ---- the steps after it ----
 
 function steps(s) {
-  if (!step) { step = setup().step || 'folders'; store('setup', { step }); }
+  if (!step) {
+    step = setup().step || 'folders';
+    // A device that joins an account must not make a recovery code by itself: that would
+    // end the one saved on another device.
+    store('setup', { joined: devices().length > 1, ...setup(), step });
+  }
   if (step === 'device' && devices().length > 1) next('device');
   ({ folders, device: another, code: codeStep })[step]?.(s);
   asking(s);
@@ -158,9 +163,9 @@ function next(from) {
   const s = S.state;
   let to = { folders: 'device', device: 'code' }[from] || '';
   if (to === 'device' && (devices().length > 1 || s.account?.manager === false)) to = 'code';
-  if (to === 'code' && (s.account?.recovery_saved || s.account?.manager === false)) to = '';
+  if (to === 'code' && (s.account?.recovery_saved || s.account?.manager === false || setup().joined)) to = '';
   step = to;
-  store('setup', to ? { step: to } : { done: true });
+  store('setup', { joined: setup().joined, ...(to ? { step: to } : { done: true }) });
   if (to) steps(s); else { at = ''; done(); }
 }
 function folders() {

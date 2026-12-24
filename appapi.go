@@ -100,6 +100,16 @@ func (s *appServer) routes() http.Handler {
 		},
 		"POST /api/app/recovery":           s.recovery,
 		"POST /api/app/recovery/saved":     s.recoverySaved,
+		"DELETE /api/app/notice": func(w http.ResponseWriter, r *http.Request) { // read; only the one about links can be put away
+			s.c.mu.Lock()
+			if s.c.s.About == "links" {
+				s.c.s.Notice, s.c.s.About = "", ""
+				_ = s.c.save()
+			}
+			s.c.mu.Unlock()
+			s.c.changed()
+			ok(w)
+		},
 		"GET /api/app/browse":              s.browse,
 		"POST /api/app/folders":            s.addFolder,
 		"DELETE /api/app/folders/{name}":   s.removeFolder,
@@ -287,7 +297,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": c.alert}
 	if c.alert == "" {
-		out["alert"] = c.s.Notice
+		out["alert"], out["alert_about"] = c.s.Notice, c.s.About
 	}
 	dev := map[string]any{"name": c.s.Name, "kind": c.kind, "id": ""}
 	if c.me != nil {
@@ -304,6 +314,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	}
 	devices := []map[string]any{}
 	if ready {
+		acc["recovery_exists"] = roster.HasCode()
 		acc["manager"] = roster.Devices[me.ID()].Manager
 		for id, m := range roster.Devices {
 			d := map[string]any{"id": id, "kind": m.Kind, "manager": m.Manager, "this": id == me.ID(), "online": false, "link": "offline", "name": "", "last_seen": 0, "folders": 0}
@@ -525,7 +536,7 @@ func (s *appServer) recovery(w http.ResponseWriter, r *http.Request) {
 
 func (s *appServer) recoverySaved(w http.ResponseWriter, r *http.Request) {
 	s.c.mu.Lock()
-	s.c.s.Recovery, s.c.s.Notice = true, ""
+	s.c.s.Recovery, s.c.s.Notice, s.c.s.About = true, "", ""
 	_ = s.c.save()
 	s.c.mu.Unlock()
 	s.c.changed()

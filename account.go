@@ -67,6 +67,7 @@ type acctSaved struct {
 	JoinBy string            `json:"join_by,omitempty"`
 	Names  map[string]string `json:"names,omitempty"` // last known names of the other devices
 	Notice string            `json:"notice,omitempty"`
+	About  string            `json:"about,omitempty"` // what Notice is about: recovery or links
 }
 
 type plan struct {
@@ -463,6 +464,9 @@ func (c *acct) addNotice(s string) {
 	c.mu.Lock()
 	if !strings.Contains(c.s.Notice, s) {
 		c.s.Notice = strings.TrimSpace(c.s.Notice + " " + s)
+		if c.s.About == "" {
+			c.s.About = "links"
+		}
 		_ = c.save()
 	}
 	c.mu.Unlock()
@@ -484,15 +488,15 @@ func (c *acct) adopt(n *account.Roster) {
 	c.mu.Lock()
 	epochChanged := c.roster == nil || c.roster.Epoch != n.Epoch
 	if c.roster != nil && c.roster.Recovery.ID() != n.Recovery.ID() {
-		had := c.s.Recovery
-		c.s.Recovery = false // the code someone wrote down no longer works
+		had := c.s.Recovery || c.roster.HasCode()
+		c.s.Recovery, c.s.About = false, "recovery" // the code someone wrote down no longer works
 		switch {
 		case n.HasRecovery() && c.me != nil && n.RecoveryBy() != c.me.ID():
 			c.s.Notice = "The recovery code was replaced on " + c.nameLocked(n.RecoveryBy()) + ". If that wasn't you, remove that device now."
 		case !n.HasRecovery() && had:
 			c.s.Notice = "Your recovery code stopped working, because the device that made it was removed. Make a new one in Settings."
 		default:
-			c.s.Notice = ""
+			c.s.Notice, c.s.About = "", ""
 		}
 	}
 	c.roster = n
@@ -945,7 +949,13 @@ func (c *acct) confirm(ctx context.Context, n *account.Roster, rd redeemed, srv 
 		if ctx.Err() != nil {
 			return true
 		}
-		return !c.again(ctx, "Then this device was shown a device list that isn't yours, and it isn't using it. Someone may be interfering with the connection. Try again on another network, or use a join code from your other device.")
+		// this key may be on a list by now, a false one or the real one: never use it again
+		c.mu.Lock()
+		c.signin = &signinFlow{Err: "Then this device wasn't approved, or was shown a device list that isn't yours, so it isn't using it. Look at Devices on your other device and remove anything you don't recognize. Then try again on another network, or use a join code."}
+		c.phase, c.digits, c.digitsErr = phaseSignin, "", ""
+		c.mu.Unlock()
+		c.changed()
+		return true
 	}
 	if err := c.enter(n, rd.Email, rd.Provider, srv); err != nil {
 		return !c.again(ctx, sentence(err))

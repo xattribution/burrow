@@ -44,7 +44,7 @@ export function settingsScreen(main) {
           h('div', { class: 'meter' + (r.used >= r.limit ? ' full' : ''), role: 'meter', 'aria-label': 'Data through Burrow Connect this month', 'aria-valuemin': 0, 'aria-valuemax': r.limit, 'aria-valuenow': Math.min(r.used, r.limit), 'aria-valuetext': `${size(r.used)} of ${size(r.limit)}` }, h('span', { style: `width:${Math.min(100, 100 * r.used / r.limit).toFixed(1)}%` })),
           r.used >= r.limit && h('span', { class: 'note' }, 'Used up. Same-network and direct connections aren\u2019t limited.'))
           : r.used > 0 && row('Through Burrow Connect this month', h('span', { class: 'value num' }, size(r.used))),
-        row('Recovery code', btn(a.recovery_saved ? 'Make a new one' : 'Make recovery code', () => recovery(), { 'data-k': 'rec' }), { note: a.recovery_saved ? 'Saved. Making a new one ends the old one.' : 'Not saved. If you lose every device, there\u2019s no other way back into this account.', cls: a.recovery_saved ? '' : 'attn' })),
+        row('Recovery code', btn(a.recovery_saved ? 'Make a new one' : 'Make recovery code', () => recovery(), { 'data-k': 'rec' }), { note: a.recovery_saved ? 'Saved. Making a new one ends the old one.' : a.recovery_exists ? 'None made on this device. A code saved on another device still works. Making one here ends it.' : 'Not saved. If you lose every device, there\u2019s no other way back into this account.', cls: a.recovery_saved || a.recovery_exists ? '' : 'attn' })),
       section('This app',
         row('Name of this device', h('span', { class: 'value' }, here().name, btn('Rename', renameThis, { 'data-k': 'name' }))),
         h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Appearance')), segmented('Appearance', [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']], document.documentElement.dataset.theme || 'system', setTheme)),
@@ -63,7 +63,7 @@ export function settingsScreen(main) {
   }
   async function signOut() {
     const last = devices().length < 2;
-    if (!await confirm({ title: 'Sign out on this device?', text: ['This device leaves the account. Your other devices can\u2019t open its files, and its links stop working. No file is moved or deleted.', last && !S.state.account?.recovery_saved && 'This is the only device on the account and you have no recovery code, so the next sign-in starts a new device list.'].filter(Boolean), action: 'Sign out' })) return;
+    if (!await confirm({ title: 'Sign out on this device?', text: ['This device leaves the account. Your other devices can\u2019t open its files, and its links stop working. No file is moved or deleted.', last && !S.state.account?.recovery_exists && 'This is the only device on the account and you have no recovery code, so the next sign-in starts a new device list.'].filter(Boolean), action: 'Sign out' })) return;
     try { const v = await post('/api/app/signout'); store('setup', null); if (v?.note) toast(v.note, null, null, 15000); await refresh(); } catch (x) { toast(x.message); }
   }
   return { show: draw, update: draw };
@@ -90,6 +90,6 @@ export function recoveryCode(after, skip) {
   return box;
 }
 export async function recovery() {
-  if (S.state.account?.recovery_saved && !await confirm({ title: 'Make a new recovery code?', text: 'The one you saved stops working.', action: 'Make new code', danger: false })) return;
+  if ((S.state.account?.recovery_saved || S.state.account?.recovery_exists) && !await confirm({ title: 'Make a new recovery code?', text: 'The one you saved before stops working, also if it was made on another device.', action: 'Make new code', danger: false })) return;
   await dialog('Your recovery code', close => recoveryCode(() => { close(); toast('Recovery code saved'); }), { cls: 'printable' });
 }

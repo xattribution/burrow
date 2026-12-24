@@ -1,5 +1,5 @@
 // The frame: navigation, notices, and which screen is showing.
-import { $, h, put, icon, btn, loading, date, store, toast, post } from './util.js';
+import { $, h, api, put, icon, btn, loading, date, store, toast, post } from './util.js';
 import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
 import { filesScreen, searchScreen, trashScreen } from './files.js';
 import { linksScreen } from './links.js';
@@ -44,9 +44,10 @@ function notices() {
     }
     if (s.alert) {
       // about the recovery code there is something to do; the notice ends once a new one is saved
-      const code = /recovery code/i.test(s.alert);
-      out.push(notice('warn', code ? 'Check your recovery code.' : 'Something is wrong with your device list.', s.alert,
-        /remove (that|devices)/i.test(s.alert) && route().view !== 'devices' && h('a', { class: 'btn', href: href('devices') }, 'Show devices'), code && a?.manager !== false && btn('Make a new code', recovery, { cls: 'primary' })));
+      const code = s.alert_about === 'recovery', links = s.alert_about === 'links';
+      out.push(notice('warn', code ? 'Check your recovery code.' : links ? 'Check your links.' : 'Something is wrong with your device list.', s.alert,
+        /remove (that|devices)/i.test(s.alert) && route().view !== 'devices' && h('a', { class: 'btn', href: href('devices') }, 'Show devices'), code && a?.manager !== false && btn('Make a new code', recovery, { cls: 'primary' }),
+        links && h('a', { class: 'btn', href: href('links') }, 'Show links'), links && btn('Done', () => api('/api/app/notice', { method: 'DELETE' }).then(refresh, x => toast(x.message)))));
     }
     if (!s.online && others) out.push(notice('warn', 'Burrow Connect can\u2019t be reached.', 'Devices on the same network still work.'));
     if (route().view !== 'devices') for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', '', btn('Review', () => reviewJoin(j), { cls: 'primary' })));

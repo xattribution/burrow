@@ -89,10 +89,18 @@ await test('a device that asks to join during setup is shown on every step', { s
   await btn('Review').click();
   await p.locator('.digits').fill('482913'); await btn('Approve').click();
   await p.getByRole('heading', { name: 'Save your recovery code' }).waitFor(); // moved on by itself
-  await until(async () => !await p.locator('dialog').count(), 'the question closes');
+  await btn('Done').click(); await until(async () => !await p.locator('dialog').count(), 'the question closes');
   await btn('I saved it').waitFor();
   ask('j3'); await note.waitFor(); await btn('Review').waitFor();
   assert.equal(w.log.filter(l => l === 'POST /api/app/recovery').length, 1);
+});
+await test('a second device never replaces the recovery code during setup', { scene: 'alone', before: w => { w.elsewhere = true; w.folderPaths = {}; w.ds[0].tree = new Map(); w.ds.push(world().ds[1]); } }, async ({ p, w, btn, go }) => {
+  await btn('Not now').click();
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  await go('#/settings');
+  await p.getByText('A code saved on another device still works.', { exact: false }).waitFor();
+  await btn('Make recovery code').click(); await p.getByText('stops working').waitFor(); await btn('Cancel').click();
+  assert.ok(!w.log.includes('POST /api/app/recovery'));
 });
 await test('a join code that is not one is explained without asking the server', { scene: 'welcome' }, async ({ p, w, btn }) => {
   await btn('Use a join code').click();
@@ -103,6 +111,61 @@ await test('a join code that is not one is explained without asking the server',
   await p.getByRole('textbox', { name: 'Join code' }).fill('BJ-7Q2M-XK9D-4TWA@abc');
   await btn('Join').click();
   await p.getByText('Suggested').waitFor();
+});
+await test('being approved: the person confirms on this device, nothing goes on by itself', { scene: 'approve' }, async ({ p, w, btn, poke }) => {
+  await p.locator('.digits-out').waitFor();
+  w.approve = { code: '482913', opened: true, error: '', ask: 'confirm' }; poke();
+  await p.getByRole('heading', { name: 'Does your other device say it was approved?' }).waitFor();
+  assert.equal((await p.locator('.digits-out').innerText()).replace(/\s/g, ''), '482913', 'the digits stay');
+  const [no, yes] = [await btn('No').boundingBox(), await btn('Yes, it does').boundingBox()];
+  assert.ok(Math.abs(no.width - yes.width) < 1 && no.height === yes.height, 'both answers are as easy to hit');
+  assert.equal(await btn('No').evaluate(e => getComputedStyle(e).backgroundColor), await btn('Yes, it does').evaluate(e => getComputedStyle(e).backgroundColor));
+  await btn('Yes, it does').click(); await p.keyboard.press('Enter'); // a tap or key meant for the screen before
+  await p.waitForTimeout(700); assert.equal(w.answers, undefined);
+  await btn('No').click();
+  await until(() => w.answers?.[0] === 'no', 'no is sent');
+  w.approve = { code: '', opened: false, error: 'Someone may be interfering with the connection.', ask: 'again' }; poke();
+  await p.getByText('Someone may be interfering').waitFor();
+  await p.waitForTimeout(400); assert.equal(w.answers.length, 1, 'it never tries again by itself');
+  await btn('Try again').click();
+  await until(() => w.answers[1] === 'again', 'again is sent');
+  w.approve = { code: '771204', opened: true, error: '', ask: 'confirm' }; poke();
+  await btn('Yes, it does').waitFor(); await p.waitForTimeout(700); await btn('Yes, it does').click();
+  await p.getByRole('heading', { name: 'Joining your account' }).waitFor();
+  assert.equal(w.answers[2], 'yes');
+  w.phase = 'ready'; poke(); await p.getByText('Suggested').waitFor();
+});
+await test('a recovery code that stopped working is asked for again', { hash: '#/files', before: w => { w.recovery = true; w.alert = 'The recovery code was replaced on Attic NAS. If that wasn\u2019t you, remove that device now.'; w.codeBy = 'd-lap'; } }, async ({ p, w, btn, go }) => {
+  await p.getByRole('link', { name: 'Show devices' }).waitFor();
+  w.recovery = false;
+  await p.reload();
+  await btn('Make a new code').click();
+  await btn('I saved it').click();
+  await until(async () => !await p.getByText('Check your recovery code.').count(), 'the notice ends');
+  assert.equal(w.recovery, true);
+  await go('#/devices/d-lap');
+  await btn('Remove from account').click(); await p.getByLabel(/^Type /).fill('Kitchen laptop'); await btn('Remove device').click();
+  await p.getByRole('heading', { name: 'Save a new recovery code' }).waitFor();
+  await btn('I saved it').click();
+  await until(() => w.recovery, 'the new code is saved');
+});
+await test('a notice with two buttons stays readable on a folded phone', { size: [412, 915], touch: true, before: w => { w.alert = 'The recovery code was replaced on Attic NAS. If that wasn\u2019t you, remove that device now.'; } }, async ({ p, btn }) => {
+  await btn('Make a new code').waitFor();
+  const b = await p.locator('.notice p').boundingBox();
+  assert.ok(b.width > 250 && b.height < 120, `the text is ${Math.round(b.width)} by ${Math.round(b.height)}`);
+});
+await test('drive: changes that could not be saved elsewhere', { hash: '#/settings', before: w => { w.outbox = [{ id: 'a1', path: 'Attic NAS/Music/Trio/notes.txt', size: 2100, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The folder this file belongs in is gone' }, { id: 'b2', path: 'Attic NAS/Films/cover.jpg', size: 2e6, mtime: w.t * 1000, sent: 0, state: 'failed', error: 'The disk of that device is full. Burrow tries again every few minutes' }, { id: 'c3', path: 'Kitchen laptop/Recipes/Plum cake.pdf', size: 3e5, mtime: w.t * 1000, sent: 0, state: 'waiting' }]; } }, async ({ p, w, btn }) => {
+  await p.getByText('1 change still to send').waitFor();
+  await btn('Show changes that couldn\u2019t be saved').click();
+  await p.getByText('The folder this file belongs in is gone.').waitFor(); await p.getByText('Waiting for Kitchen laptop').waitFor();
+  await btn('Discard: notes.txt').click();
+  await p.getByRole('heading', { name: 'Discard notes.txt?' }).waitFor();
+  await btn('Cancel').click(); assert.equal(w.settled, undefined);
+  await btn('Discard: notes.txt').click(); await btn('Discard change').click();
+  await until(() => w.settled?.[0] === 'discard a1', 'it is discarded');
+  await btn('Save to Downloads: Plum cake.pdf').click(); await until(() => w.settled[1] === 'save c3', 'a copy is saved');
+  await btn('Try again: cover.jpg').click(); await p.getByText('Sending', { exact: true }).waitFor();
+  assert.equal(w.settled[2], 'retry b2');
 });
 await test('removed from the account', { scene: 'removed' }, async ({ p, btn }) => {
   await p.getByRole('heading', { name: 'This device was removed from your account' }).waitFor();
@@ -304,8 +367,11 @@ await test('devices: approve by six digits, wrong ones first', { hash: '#/files'
   await f.fill('000 000'); await btn('Approve').click();
   await p.getByText('don\u2019t match').waitFor();
   await f.fill('482 913'); await btn('Approve').click();
-  await p.getByText('is on your account').waitFor();
+  const said = p.getByRole('heading', { name: 'Approved. Now tap Yes on the new device.' });
+  await said.waitFor();
   assert.equal(w.joins.length, 0);
+  await p.waitForTimeout(400); assert.ok(await said.isVisible(), 'it stays until it is dismissed');
+  await btn('Done').click(); await until(async () => !await said.count(), 'it closes');
 });
 await test('devices: removing one takes its name typed', { hash: '#/devices/d-lap' }, async ({ p, w, btn }) => {
   await btn('Remove from account').click();
