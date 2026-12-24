@@ -579,6 +579,9 @@ func TestMount(t *testing.T) {
 			t.Fatalf("%d bytes, hash %s, want %s, error %q", r.Size, r.Text, want, r.Err)
 		}
 		t.Logf("200 MB in %d ms", r.Ms)
+		if r.Ms > 40_000 { // the other device is this computer: anything near this is the drive's own doing
+			t.Fatalf("200 MB took %d ms", r.Ms)
+		}
 	})
 	step("device goes away while reading", func(t *testing.T) {
 		fill(t, x.own("PC/Photos/film.bin"), 64<<20, 5)

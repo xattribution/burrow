@@ -46,6 +46,7 @@ type DataWriter struct {
 	transfer func(offset int64, b []byte) error
 	err      error
 	closed   bool
+	must     int64 // end of what the program waits for: sent as soon as it is there
 }
 
 // NewDataWriter is the writer for [offset, offset+length) of a file of
@@ -103,7 +104,8 @@ func (w *DataWriter) Write(p []byte) (int, error) {
 		w.buf = append(w.buf, p[:take]...)
 		p = p[take:]
 		n += take
-		if len(w.buf) == w.block {
+		waited := w.must > w.next && w.Offset() >= w.must && (len(w.buf)%Alignment == 0 || w.Offset() == w.fileSize)
+		if len(w.buf) == w.block || waited {
 			if err := w.flush(); err != nil {
 				w.err = err
 				return n, err

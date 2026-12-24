@@ -197,3 +197,24 @@ func TestPlaceholderValidate(t *testing.T) {
 		t.Fatal("placeholder without a name accepted")
 	}
 }
+
+// What the program waits for goes first; the rest follows in whole blocks.
+func TestDataWriterSendsWhatIsAwaitedFirst(t *testing.T) {
+	var log transferLog
+	w, err := newDataWriter(0, 4<<20, 8<<20, 1<<20, log.transfer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.must = Alignment
+	for range 64 {
+		if _, err := w.Write(make([]byte, 64<<10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if log.lens[0] != 64<<10 || log.lens[1] != 1<<20 || log.got.Len() != 4<<20 {
+		t.Fatalf("transfers %v", log.lens)
+	}
+}

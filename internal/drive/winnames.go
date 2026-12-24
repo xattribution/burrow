@@ -70,3 +70,29 @@ func winNames(list []Info) map[string]Info {
 	}
 	return out
 }
+
+// ---------- how much to send ----------
+
+type sequence struct{ from, next, window int64 }
+
+const (
+	widenFirst = 4 * blockSize  // 2 MB, once a second question follows the first
+	widenMost  = 64 * blockSize // 32 MB
+)
+
+// widen decides how much of a file to send when a program asks for length bytes at
+// off: the rest of the block, or a growing window when it goes on where the last
+// answer ends. s is what is known about the reader, updated.
+func (s *sequence) widen(off, length int64) int64 {
+	n := (off+length+blockSize-1)/blockSize*blockSize - off
+	if s.next > 0 && off > s.from && off+n < s.next {
+		return n // on its way already, just not here yet: nothing more is needed
+	}
+	window := int64(0)
+	if s.next > 0 && off > s.from && off <= s.next {
+		window = min(max(s.window*2, widenFirst), widenMost)
+		n = max(n, window)
+	}
+	*s = sequence{off, off + n, window}
+	return n
+}

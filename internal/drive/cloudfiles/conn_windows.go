@@ -472,6 +472,10 @@ func (c *Conn) fetchData(ctx context.Context, req *Request, offset, length int64
 	if rest := length % Alignment; length > 0 && rest != 0 {
 		length += Alignment - rest // NewDataWriter stops at the end of the file
 	}
+	must := offset + length
+	if x, ok := c.p.(Widener); ok && length > 0 {
+		length = max(length, x.Widen(req, offset, length))
+	}
 	transfers := 0
 	w, err := newDataWriter(offset, length, req.FileSize, c.opt.Block, func(off int64, b []byte) error {
 		if err := ctx.Err(); err != nil {
@@ -496,13 +500,24 @@ func (c *Conn) fetchData(ctx context.Context, req *Request, offset, length int64
 		}
 		return
 	}
+	if length > 0 {
+		w.must = min(must, req.FileSize)
+	}
 	err = c.p.FetchData(ctx, req, w.Offset(), w.Remaining(), w)
 	if err == nil {
 		err = w.Close()
 	}
+	if err != nil && w.must > 0 && w.failFrom() >= w.must {
+		return // the program has what it asked for; the rest was a bonus
+	}
 	if err != nil {
 		c.log("fetch_data_failed", "path", req.Path, "offset", w.failFrom(), "err", err.Error())
-		c.failData(req, w.failFrom(), w.failEnd()-w.failFrom(), statusOf(err))
+		end := w.failEnd()
+		if w.must > 0 {
+			end = w.must + (Alignment-w.must%Alignment)%Alignment // only what was asked for
+			end = min(end, w.failEnd())
+		}
+		c.failData(req, w.failFrom(), end-w.failFrom(), statusOf(err))
 		return
 	}
 	c.log("fetch_data_done", "path", req.Path, "transfers", transfers)

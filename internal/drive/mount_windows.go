@@ -33,6 +33,8 @@ import (
 func NewMounter() Mounter { return &mounter{make: func() adapter { return newCloud() }} }
 
 type cloudAdapter struct {
+	seqMu sync.Mutex
+	seq   map[string]*sequence // by path: who reads from front to back
 	cloudfiles.NopProvider
 	d    *Drive
 	root string
@@ -411,6 +413,22 @@ func (a *cloudAdapter) FetchPlaceholders(ctx context.Context, req *cloudfiles.Re
 	return out, nil
 }
 
+// Widen sends whole blocks, since those are what is fetched from the other device,
+// and more and more ahead of a program that reads a file from front to back.
+func (a *cloudAdapter) Widen(req *cloudfiles.Request, off, length int64) int64 {
+	a.seqMu.Lock()
+	defer a.seqMu.Unlock()
+	if a.seq == nil || len(a.seq) > 1000 {
+		a.seq = map[string]*sequence{}
+	}
+	s := a.seq[req.Path]
+	if s == nil {
+		s = &sequence{}
+		a.seq[req.Path] = s
+	}
+	return s.widen(off, length)
+}
+
 func (a *cloudAdapter) FetchData(ctx context.Context, req *cloudfiles.Request, off, length int64, w *cloudfiles.DataWriter) error {
 	id, ok := parseID(req.Identity)
 	if !ok {
@@ -420,6 +438,9 @@ func (a *cloudAdapter) FetchData(ctx context.Context, req *cloudfiles.Request, o
 	// Exactly the version the placeholder stands for, and from its device: an edit
 	// of this file that waits to be sent is the very file Windows is filling.
 	f := &File{d: a.d, path: p, ver: id.Version}
+	if length > blockSize {
+		a.d.readAhead(p, id.Version, off/blockSize, (length+blockSize-1)/blockSize)
+	}
 	buf := make([]byte, blockSize)
 	for left := length; left > 0; {
 		n, err := f.readRemote(ctx, p, buf[:min(left, blockSize)], off)

@@ -173,6 +173,15 @@ type NopProvider struct{}
 func (NopProvider) FetchPlaceholders(context.Context, *Request) ([]Placeholder, error) {
 	return nil, nil
 }
+
+// Widener is a Provider that sends more than a program asked for. Windows often asks
+// for 4 KB at a time, and every question costs a round trip through the kernel, so
+// answering with exactly that reads a large file at a crawl.
+type Widener interface {
+	// Widen returns how many bytes to send from offset on, at least length.
+	Widen(req *Request, offset, length int64) int64
+}
+
 func (NopProvider) FetchData(context.Context, *Request, int64, int64, *DataWriter) error {
 	return errors.New("cloudfiles: no data")
 }
