@@ -144,6 +144,16 @@ type approving struct {
 }
 
 // acct is this Burrow's membership of an account.
+// meReply is /v1/me: what the server says about the account and this device.
+type meReply struct {
+	Plan  plan `json:"plan"`
+	Relay struct {
+		Used  int64 `json:"used"`
+		Limit int64 `json:"limit"`
+	} `json:"relay"`
+	Host string `json:"host"`
+}
+
 type acct struct {
 	a    *App
 	dir  string
@@ -151,19 +161,12 @@ type acct struct {
 	kind string // what this device is: windows, mac, linux, nas
 	port string // of the LAN listener, for the addresses others are given
 
-	mu     sync.Mutex
-	s      acctSaved
-	roster *account.Roster
-	phase  string
-	online bool
-	me2    struct { // from /v1/me
-		Plan  plan `json:"plan"`
-		Relay struct {
-			Used  int64 `json:"used"`
-			Limit int64 `json:"limit"`
-		} `json:"relay"`
-		Host string `json:"host"`
-	}
+	mu        sync.Mutex
+	s         acctSaved
+	roster    *account.Roster
+	phase     string
+	online    bool
+	me2       meReply
 	devices   map[string]*acctDevice
 	joins     []joinReq
 	approvals map[string]*approving
@@ -377,8 +380,13 @@ func isStatus(err error, status int) bool {
 var errConnectDown = errors.New("can't reach " + product.Connect + "; check the internet connection")
 
 // call sends a signed request to this account's server. in and out may be nil.
+// call asks the server of the account this device is on.
 func (c *acct) call(ctx context.Context, by *account.Identity, method, path string, in, out any) error {
-	return c.callOn(ctx, c.server(), by, method, path, in, out)
+	srv := c.serverFor(by)
+	if srv == "" {
+		return account.ErrNotIn
+	}
+	return c.callOn(ctx, srv, by, method, path, in, out)
 }
 
 func (c *acct) callOn(ctx context.Context, srv string, by *account.Identity, method, path string, in, out any) error {
@@ -748,6 +756,7 @@ func (c *acct) enter(r *account.Roster, w way) error {
 		return err
 	}
 	c.me, c.signin, c.alert, c.forks = w.me, nil, "", map[string]bool{}
+	c.me2, c.devices, c.joins = meReply{}, map[string]*acctDevice{}, nil // of the account before, maybe on another server
 	if c.phase = phaseReady; c.s.Check {
 		c.phase = phaseCheck
 	}
@@ -849,9 +858,9 @@ func without(l []*left, me *account.Identity) []*left {
 }
 
 // tellLeft takes this device's former keys off the lists nobody else could take them off,
-// on one account ("" for all). Without it, the next sign-in would wait for a device that no
-// longer exists, and keep starting over from working for a day.
-func (c *acct) tellLeft(ctx context.Context, acctID string) error {
+// on one account of srv ("" for all). Without it, the next sign-in would wait for a device
+// that no longer exists, and keep starting over from working for a day.
+func (c *acct) tellLeft(ctx context.Context, srv, acctID string) error {
 	for !c.leftMu.TryLock() { // a canceled sign-in doesn't wait for a slow server
 		if !sleep(ctx, 50*time.Millisecond) {
 			return ctx.Err()
@@ -861,7 +870,7 @@ func (c *acct) tellLeft(ctx context.Context, acctID string) error {
 	c.mu.Lock()
 	var todo []*left
 	for _, l := range c.s.Left {
-		if !l.busy && (acctID == "" || l.Account == acctID) {
+		if !l.busy && (acctID == "" || l.Account == acctID && l.Server == srv) {
 			todo = append(todo, l)
 		}
 	}
@@ -939,7 +948,7 @@ func (c *acct) leftSoon() {
 		defer cancel()
 		wait := time.Second
 		for sleep(ctx, jitter(wait)) {
-			err := c.tellLeft(ctx, "")
+			err := c.tellLeft(ctx, "", "")
 			if wait = min(wait*2, time.Minute); err != nil && !passing(err) && ctx.Err() == nil {
 				log.Printf("account: could not take a former key of this device off its list: %v", err)
 				wait = time.Hour
@@ -1153,7 +1162,7 @@ func (c *acct) getOn(ctx context.Context, f *signinFlow) {
 	id := f.me.ID()
 	for ctx.Err() == nil {
 		// this device may be the one it would wait for, under the key it signed out with
-		if err := c.tellLeft(ctx, f.rd.Account); passing(err) {
+		if err := c.tellLeft(ctx, f.srv, f.rd.Account); passing(err) {
 			c.waitFor(f, waitConnect, sentence(err))
 			sleep(ctx, 3*time.Second)
 			continue
@@ -1995,8 +2004,10 @@ func (c *acct) catchUp(ctx context.Context, what string) {
 		c.mu.Unlock()
 		if err := c.call(ctx, me, "GET", "/v1/me", nil, &m); err == nil {
 			c.mu.Lock()
-			hostChanged := m.Host != c.me2.Host
-			c.me2 = m
+			hostChanged := c.me == me && m.Host != c.me2.Host
+			if c.me == me {
+				c.me2 = m
+			}
 			c.mu.Unlock()
 			if hostChanged {
 				c.publishSoon()
@@ -2133,7 +2144,11 @@ func (c *acct) listen(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", c.server()+"/v1/events", nil)
+	srv := c.serverFor(me)
+	if srv == "" {
+		return account.ErrNotIn
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", srv+"/v1/events", nil)
 	if err != nil {
 		return err
 	}

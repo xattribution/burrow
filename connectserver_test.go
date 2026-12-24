@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -71,7 +72,9 @@ func TestServerURL(t *testing.T) {
 		"a.test:443": "https://a.test", "a.test:8443": "https://a.test:8443", "https://a.test:8443/": "https://a.test:8443",
 		"http://127.0.0.1:47834": "http://127.0.0.1:47834", "http://localhost:80": "http://localhost", "http://[::1]:1": "http://[::1]:1", "192.168.1.5:47833": "https://192.168.1.5:47833",
 		"http://evil.test": "", "http://192.168.1.5": "", "http://127.0.0.1.evil.test": "", "ftp://x": "", "a b": "", "a.test/path": "", "me@a.test": "", "https://a.test@b.test": "",
-		"a.test?x": "", "a.test#x": "", "a.test\n": "https://a.test", "a.\ntest": "", "a.test:": "", "a.test:123456": "", "https://": "", "": "", "javascript:alert(1)": "", "a.test\\@b": "",
+		"a.test?x": "", "a.test#x": "", "a.test\n": "https://a.test", "a.\ntest": "", "a.test:": "", "a.test:123456": "", "a.test:0": "", "a.test:65536": "", "a.test:0443": "https://a.test", "a.test:08443": "https://a.test:8443",
+		"HTTPS://A.test": "https://a.test", "HTTP://LocalHost:1": "http://localhost:1", "a.test.": "", "a..test": "", ".a.test": "", "..": "", "b\u00fccher.test": "", "a\uff0etest": "", "[FE80::1]:8443": "https://[fe80::1]:8443", "[fe80::1%25eth0]": "", "fe80::1": "",
+		"me:pw@a.test": "", "https://a.test//": "https://a.test", "https://https://a.test": "", "a.test:443:443": "", "https://": "", "": "", "javascript:alert(1)": "", "a.test\\@b": "",
 	} {
 		if got, ok := serverURL(in); got != want || ok != (want != "") {
 			t.Errorf("%q: got %q, %v", in, got, ok)
@@ -231,15 +234,17 @@ func TestLeftKeysStayWithTheirServer(t *testing.T) {
 	mine, other := brokertest.NewTest(t), brokertest.NewTest(t)
 	d := newDevice(t, mine, "PC", "windows", true)
 	builtFor(t, "")
-	d.use(mine.URL, 200)
-	d.signIn(mine, "ann@example.test")
-	d.ready()
+	var busy atomic.Bool
 	d.through(func(r *http.Request) (*http.Response, error) {
-		if r.Method == "POST" && r.URL.Path == "/v1/roster" {
+		if busy.Load() && r.Method == "POST" && r.URL.Path == "/v1/roster" {
 			return answer(503, map[string]string{"error": "Busy."})
 		}
 		return http.DefaultTransport.RoundTrip(r)
 	})
+	d.use(mine.URL, 200)
+	d.signIn(mine, "ann@example.test")
+	d.ready()
+	busy.Store(true)
 	d.do("POST", "/api/app/signout", nil, 200, nil)
 	d.use(other.URL, 200)
 	c := d.n.a.acct
@@ -285,6 +290,9 @@ func TestServerIsAskedFirst(t *testing.T) {
 		{"other JSON", sends(200, `{"name":"X","version":"1"}`), else_},
 		{"no end", sends(200, good+strings.Repeat(" ", 70<<10)), else_},
 		{"a redirect", serve(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL+"/v1/config", 302) }).URL, else_},
+		{"not the web", talks(t, "SSH-2.0-OpenSSH_9.6\r\n"), else_},
+		{"not the web, asked with https", strings.Replace(talks(t, "SSH-2.0-OpenSSH_9.6\r\n"), "http://", "", 1), else_},
+		{"hangs up", talks(t, ""), cant},
 		{"http on an https port", strings.Replace(sends(200, good), "http://", "", 1), else_},
 		{"a certificate nobody vouches for", shown(mine.TLSURL), "The certificate of "},
 	} {
@@ -391,5 +399,137 @@ func TestRecoveryOnOwnServer(t *testing.T) {
 	}
 	if !strings.HasPrefix(rec.Code, account.RecoveryPrefix) {
 		t.Fatal(rec.Code)
+	}
+}
+
+// talks is the address of something that isn't a web server: it says this and hangs up.
+func talks(t *testing.T, say string) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Read(make([]byte, 4096))
+			_, _ = io.WriteString(c, say)
+			_ = c.Close()
+		}
+	}()
+	return "http://" + ln.Addr().String()
+}
+
+// Work that was under way for an account must not turn up, signed, at the server chosen after it.
+func TestOldAccountStaysOffTheNewServer(t *testing.T) {
+	mine, other := brokertest.NewTest(t), brokertest.NewTest(t)
+	d := newDevice(t, mine, "PC", "windows", true)
+	builtFor(t, "")
+	d.use(mine.URL, 200)
+	d.signIn(mine, "ann@example.test")
+	d.ready()
+	c := d.n.a.acct
+	_, old, _ := c.listed()
+	d.do("POST", "/api/app/signout", nil, 200, nil)
+	d.use(other.URL, 200)
+	d.through(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.Header.Get("Authorization"), old.ID()) {
+			t.Errorf("%s %s with the old key", r.Method, r.URL)
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	if err := c.call(context.Background(), old, "GET", "/v1/me", nil, nil); err != account.ErrNotIn {
+		t.Error("off any account:", err)
+	}
+	d.signIn(other, "ann@example.test")
+	d.ready()
+	if err := c.call(context.Background(), old, "GET", "/v1/me", nil, nil); err != account.ErrNotIn {
+		t.Error("on the next one:", err)
+	}
+}
+
+// What one server said about its account isn't shown, or used for links, on the next.
+func TestNextAccountStartsClean(t *testing.T) {
+	mine, other := brokertest.NewTest(t), brokertest.NewTest(t)
+	d := newDevice(t, mine, "PC", "windows", true)
+	builtFor(t, "")
+	d.use(mine.URL, 200)
+	d.signIn(mine, "ann@example.test")
+	d.ready()
+	d.do("POST", "/api/app/signout", nil, 200, nil)
+	c := d.n.a.acct
+	c.mu.Lock()
+	c.me2.Host = "abc.links.test"
+	c.joins = []joinReq{{ID: "old"}}
+	c.mu.Unlock()
+	d.use(other.URL, 200)
+	d.through(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/v1/me" || r.URL.Path == "/v1/joins" {
+			return answer(503, map[string]string{"error": "Busy."})
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	d.signIn(other, "ann@example.test")
+	if s := d.ready(); c.shareHost() != "" || len(s.Joins) != 0 {
+		t.Fatalf("host %q, joins %+v", c.shareHost(), s.Joins)
+	}
+}
+
+// A server that moved keeps its accounts. A key left at its old address, where nothing
+// answers any more, doesn't hold up signing in at the new one.
+func TestKeyLeftElsewhereHoldsNothingUp(t *testing.T) {
+	mine := brokertest.NewTest(t)
+	a, b := newDevice(t, mine, "A", "windows", true), newDevice(t, mine, "B", "mac", true)
+	a.signIn(mine, "ann@example.test")
+	a.ready()
+	r, _, _ := a.n.a.acct.listed()
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	c := b.n.a.acct
+	c.mu.Lock()
+	c.s.Left = []*left{{Server: gone.URL, Account: r.Account, Seed: account.NewIdentity().Seed()}}
+	c.mu.Unlock()
+	b.signIn(mine, "ann@example.test")
+	b.until("it waits for approval", func(s appState) bool { return s.Approve.Waiting == waitDevice })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.s.Left) != 1 {
+		t.Fatal("the key was given up")
+	}
+}
+
+// A code for a third server ends a sign-in elsewhere, and the choice stays as it was.
+func TestJoinCodeForAThirdServer(t *testing.T) {
+	home, mine, third := brokertest.NewTest(t), brokertest.NewTest(t), brokertest.NewTest(t)
+	a, b, x := newDevice(t, third, "A", "windows", true), newDevice(t, home, "B", "mac", true), newDevice(t, mine, "X", "windows", true)
+	builtFor(t, home.URL)
+	a.use(third.URL, 200)
+	a.signIn(third, "ann@example.test")
+	a.ready()
+	x.use(mine.URL, 200)
+	x.signIn(mine, "ann@example.test")
+	x.ready()
+	b.use(mine.URL, 200)
+	b.signIn(mine, "ann@example.test")
+	b.until("it waits for approval", func(s appState) bool { return s.Approve.Waiting == waitDevice })
+	b.use(third.URL, 400)
+	b.do("DELETE", "/api/app/server", nil, 400, nil)
+	var inv struct{ Code string }
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &inv)
+	b.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 200, nil)
+	b.ready()
+	if s := b.server(); s.Address != third.URL || !s.Own {
+		t.Fatalf("on the account: %+v", s)
+	}
+	if again, err := newAcct(b.n.a, "mac"); err != nil || again.server() != third.URL {
+		t.Fatal("after a restart:", err, again.server())
+	}
+	b.do("POST", "/api/app/signout", nil, 200, nil)
+	if s := b.server(); s.Address != mine.URL {
+		t.Fatalf("after it: %+v", s)
 	}
 }

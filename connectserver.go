@@ -12,15 +12,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"burrow/internal/account"
 	"burrow/internal/product"
 )
 
-var serverRE = regexp.MustCompile(`^(https?)://([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(:[0-9]{1,5})?$`)
+var serverRE = regexp.MustCompile(`^(https?)://([a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:]+\])(?::([0-9]{1,5}))?$`)
 
 // serverURL reads a Connect server's address as a person or a join code gives it. Plain
 // http is only for this machine. It is the same rule as serverUrl in the phone app
@@ -30,19 +34,29 @@ func serverURL(s string) (string, bool) {
 	if !strings.Contains(s, "://") {
 		s = "https://" + s
 	}
-	m := serverRE.FindStringSubmatch(strings.TrimRight(s, "/"))
+	m := serverRE.FindStringSubmatch(strings.ToLower(strings.TrimRight(s, "/")))
 	if m == nil {
 		return "", false
 	}
-	scheme, host, port := m[1], strings.ToLower(m[2]), m[3]
+	scheme, host := m[1], m[2]
 	if scheme == "http" && host != "127.0.0.1" && host != "localhost" && host != "[::1]" {
 		return "", false
 	}
-	// the default port isn't part of the Host a signature covers
-	if scheme == "https" && port == ":443" || scheme == "http" && port == ":80" {
-		port = ""
+	usual := 443
+	if scheme == "http" {
+		usual = 80
 	}
-	return scheme + "://" + host + port, true
+	port := usual
+	if m[3] != "" {
+		port, _ = strconv.Atoi(m[3])
+	}
+	switch {
+	case port < 1 || port > 65535:
+		return "", false
+	case port == usual: // it isn't part of the Host a signature covers
+		return scheme + "://" + host, true
+	}
+	return scheme + "://" + host + ":" + strconv.Itoa(port), true
 }
 
 // setServer tidies an address from a build or the environment. Those may name a server
@@ -77,6 +91,17 @@ func (c *acct) serverLocked() string {
 	return setServer(env("BURROW_CONNECT_URL", connectURL))
 }
 
+// serverFor is the account's server while this device is on it as me, else "". Work for an
+// account can outlast it, and must not go to the server that is on by then.
+func (c *acct) serverFor(me *account.Identity) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.onLocked() || me != nil && me != c.me {
+		return ""
+	}
+	return c.serverLocked()
+}
+
 // useServer keeps the server a person typed, once it has answered like one.
 func (c *acct) useServer(ctx context.Context, address string) error {
 	if c.on() {
@@ -84,7 +109,7 @@ func (c *acct) useServer(ctx context.Context, address string) error {
 	}
 	srv, ok := serverURL(address)
 	if !ok {
-		if strings.HasPrefix(strings.TrimSpace(address), "http://") {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(address)), "http://") {
 			return errors.New("http:// only works for a server on this computer. Use https:// instead")
 		}
 		return errors.New("type only the server's name, like connect.example.com")
@@ -153,7 +178,9 @@ func (c *acct) askServer(ctx context.Context, srv string) ([]string, error) {
 	other := fmt.Errorf("something else answers at %s, not a %s server. Check the address", host, product.Connect)
 	within, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(within, "GET", srv+"/v1/config", nil)
+	var answered atomic.Bool
+	trace := &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(within, trace), "GET", srv+"/v1/config", nil)
 	if err != nil {
 		return nil, away
 	}
@@ -163,12 +190,15 @@ func (c *acct) askServer(ctx context.Context, srv string) ([]string, error) {
 	resp, err := hc.Do(req)
 	if err != nil {
 		var cert *tls.CertificateVerificationError
+		var notTLS tls.RecordHeaderError
 		switch {
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
 		case errors.As(err, &cert):
 			return nil, fmt.Errorf("the certificate of %s isn't trusted on this computer. Give the server a trusted one, for example from Let's Encrypt", host)
-		case errors.Is(err, http.ErrSchemeMismatch):
+		case within.Err() != nil:
+			return nil, away
+		case errors.Is(err, http.ErrSchemeMismatch), errors.As(err, &notTLS), answered.Load(): // not the web at all
 			return nil, other
 		}
 		return nil, away

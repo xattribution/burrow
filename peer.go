@@ -205,7 +205,11 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 	if !serverUp {
 		return nil, errPeerOffline
 	}
-	return &peerRoute{linkRelay, c.server() + "/r/" + p.id, relayClient}, nil
+	srv := c.serverFor(nil)
+	if srv == "" {
+		return nil, errPeerGone
+	}
+	return &peerRoute{linkRelay, srv + "/r/" + p.id, relayClient}, nil
 }
 
 var relayClient = &http.Client{
