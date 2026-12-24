@@ -45,6 +45,7 @@ type transfer struct {
 	Updated int64    `json:"updated"`        // when the sender last said something
 	Saved   []string `json:"saved"`          // names in the code's folder, the first few
 	hold    string   // the owner's Pause or Stop
+	room    string   // the folder in which the disk has room for all of it, see heldSpace
 	seen    time.Time
 	wrote   time.Time
 }
@@ -218,7 +219,7 @@ func (x *rxLink) beat(r *http.Request) (any, error) {
 		c.Saved = slices.Clone(t.Saved)
 		keep = &c
 	}
-	hold := t.hold
+	hold, fits := t.hold, t.room != "" || in.State != receive.Sending
 	if !l.watch && t.moving() {
 		l.watch = true
 		go x.a.watchReceives()
@@ -235,6 +236,14 @@ func (x *rxLink) beat(r *http.Request) (any, error) {
 	}
 	if hold == stopped {
 		return nil, errRxStopped
+	}
+	if !fits && hold == "" {
+		if err := x.a.checkSpaceAt(x.abs, max(in.Bytes-in.BytesDone, 0)+x.a.heldSpace(x.abs, "")); err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		t.room = x.abs
+		l.mu.Unlock()
 	}
 	return receive.BeatOut{Paused: hold == paused}, nil
 }

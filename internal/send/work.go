@@ -215,9 +215,7 @@ func (s *Sender) again(ctx, c context.Context, err error, try int, refusals *int
 		switch r.Code {
 		case 413:
 			return false, &Fatal{"This code has taken as much as it may. Ask the person who gave it to you to raise the limit."}
-		case 507:
-			return false, &Fatal{"The other side is out of space. Start this again once there is room; it goes on where it stopped."}
-		case 503, 409, 422, 428:
+		case 507, 503, 409, 422, 428:
 		default:
 			if *refusals++; *refusals >= fileTries {
 				return true, nil

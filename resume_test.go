@@ -554,6 +554,11 @@ func TestHostedCopyOutlivesARestart(t *testing.T) {
 		return off
 	}
 	for _, way := range [][4]string{{"", "Music/Trip", pc, "Docs/Trip"}, {pc, "Docs/Trip", "", "Music/Back"}, {pc, "Docs/Trip", pc2, "Docs/Trip"}} {
+		for _, d := range []string{way[0], way[2]} {
+			if d != "" {
+				b.reaches(d) // it was just restarted
+			}
+		}
 		id := b.copyTo(200, way[0], way[1], way[2], way[3])
 		kept := restart(id)
 		j := b.copied(id, "done")

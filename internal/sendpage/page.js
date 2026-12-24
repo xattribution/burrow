@@ -4,7 +4,7 @@
 (() => {
   const main = document.getElementById('main'), NAME = main.dataset.name, HERE = 'here' in main.dataset;
   const programs = [...main.querySelectorAll('data')].map(d => ({ file: d.value, system: d.dataset.system, size: +d.dataset.size }));
-  const UNIT = 2 << 20, PACK = 4 << 20, PACKED = 200, STREAMS = 5; // a browser opens six connections; one is for news
+  const UNIT = 2 << 20, END = 64 << 10, PACK = 4 << 20, PACKED = 200, STREAMS = 5; // a browser opens six connections; one is for news
 
   // ---- small things ----
   const ICONS = { check: 'M4.5 10.5l3.6 3.6 7.4-8.2', warn: 'M10 3.2L18 16.8H2zM10 8.4v3.6m0 2.2v.1', x: 'M5.5 5.5l9 9m0-9l-9 9', file: 'M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15', folder: 'M2.8 15.2V5.6c0-.6.4-1 1-1h4l1.8 2h6.6c.6 0 1 .4 1 1v7.6c0 .6-.4 1-1 1H3.8c-.6 0-1-.4-1-1z', down: 'M10 3.5v9m-3.8-3.6L10 12.7l3.8-3.8M4 16.5h12', up: 'M10 12.5v-9M6.2 7.1L10 3.3l3.8 3.8M4 16.5h12' };
@@ -197,6 +197,43 @@
     check();
   }
 
+  // ---- what was picked: files, folders with nothing in them, and what can't be read ----
+  const CANT = 'it can\u2019t be read';
+  // has to be called from the drop event itself: the browser takes the list back afterwards
+  function readDrop(dt) {
+    const tops = [...dt.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean), out = { files: [], dirs: [], bad: [] };
+    const file = en => new Promise((ok, no) => en.file(ok, no));
+    const walk = async (en, at) => {
+      const path = at + en.name;
+      if (en instanceof File) { // no telling whether it is a folder but by reading it
+        try { await en.slice(0, 1).arrayBuffer(); out.files.push({ path, file: en }); } catch { out.bad.push([path, CANT]); }
+        return;
+      }
+      if (en.isFile) { try { out.files.push({ path, file: await file(en), again: () => file(en) }); } catch { out.bad.push([path, CANT]); } return; }
+      const kids = [], rd = en.createReader();
+      try { for (let b; (b = await new Promise((ok, no) => rd.readEntries(ok, no))).length;) kids.push(...b); } catch { out.bad.push([path, CANT]); return; }
+      if (!kids.length) out.dirs.push(path);
+      for (const k of kids) await walk(k, path + '/');
+    };
+    return (async () => { for (const t of tops) await walk(t, ''); return out; })();
+  }
+  // from showDirectoryPicker, which unlike the file input knows about empty folders
+  async function readFolder(dir) {
+    const out = { files: [], dirs: [], bad: [] };
+    const walk = async (d, path) => {
+      const kids = [];
+      try { for await (const k of d.values()) kids.push(k); } catch { out.bad.push([path, CANT]); return; }
+      if (!kids.length) out.dirs.push(path);
+      for (const k of kids) {
+        const p = path + '/' + k.name;
+        if (k.kind === 'directory') { await walk(k, p); continue; }
+        try { out.files.push({ path: p, file: await k.getFile(), again: () => k.getFile() }); } catch { out.bad.push([p, CANT]); }
+      }
+    };
+    await walk(dir, dir.name);
+    return out;
+  }
+
   // ---- sending from here ----
   let up = null;
   function here(info) {
@@ -206,49 +243,51 @@
     main.append(...[open && h('p', { class: 'box' }, 'This page isn\u2019t encrypted. Someone on the same network could see what you send.'), info.note && h('p', { class: 'box' }, info.note), p, form(info)].filter(Boolean));
   }
   function form(info) {
-    const picked = []; // {path, file}
+    const picked = []; // {path, file, again}, or {path, dir}
+    let bad = [];
     const list = h('ul', { class: 'picks' }), err = h('p', { class: 'err', role: 'alert' });
     const who = h('input', { type: 'text', maxlength: 60, autocomplete: 'name' });
     try { who.value = localStorage.getItem('burrow.send.name') || ''; } catch { /* storage can be off */ }
     const go = btn('Send', () => begin(), 'main big');
     const input = dir => { const i = h('input', { type: 'file', class: 'sr', tabindex: -1, 'aria-hidden': 'true', multiple: true, webkitdirectory: dir, onchange: () => { add([...i.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f }))); i.value = ''; } }); return i; };
     const one = input(false), dir = input(true);
-    const zone = h('div', { class: 'zone' }, icon('up'), !phone && h('p', {}, 'Drop files or folders here'), h('div', { class: 'acts' }, btn('Choose files', () => one.click()), !phone && btn('Choose a folder', () => dir.click())), info.left >= 0 && h('p', { class: 'fine' }, `Up to ${size(info.left)}.`));
+    const folder = async () => {
+      if (!window.showDirectoryPicker) return dir.click();
+      try { take(await readFolder(await window.showDirectoryPicker())); } catch (e) { if (e.name !== 'AbortError') dir.click(); }
+    };
+    const zone = h('div', { class: 'zone' }, icon('up'), !phone && h('p', {}, 'Drop files or folders here'), h('div', { class: 'acts' }, btn('Choose files', () => one.click()), !phone && btn('Choose a folder', folder)), info.left >= 0 && h('p', { class: 'fine' }, `Up to ${size(info.left)}.`));
     const top = p => p.split('/')[0];
+    const same = x => `${x.path}\n${x.dir ? 'dir' : `${x.file.size} ${x.file.lastModified}`}`;
+    function take(got) {
+      bad = [...bad.filter(b => !got.files.some(f => f.path === b[0])), ...got.bad];
+      add([...got.files, ...got.dirs.map(path => ({ path, dir: true }))]);
+    }
     function add(more) {
-      put(err);
-      for (const x of more) if (!picked.some(y => y.path === x.path && y.file.size === x.file.size && y.file.lastModified === x.file.lastModified)) picked.push(x);
+      put(err, bad.length > 0 && [icon('warn'), h('span', {}, `Can\u2019t be read and won\u2019t be sent: ${bad.slice(0, 5).map(b => b[0]).join(', ')}${bad.length > 5 ? ` and ${(bad.length - 5).toLocaleString('en-US')} more` : ''}`)]);
+      const have = new Set(picked.map(same));
+      for (const x of more) if (!have.has(same(x))) { have.add(same(x)); picked.push(x); }
       const groups = new Map();
-      for (const x of picked) { const k = x.path.includes('/') ? top(x.path) + '/' : x.path, g = groups.get(k) || { n: 0, size: 0 }; g.n++; g.size += x.file.size; groups.set(k, g); }
+      for (const x of picked) { const k = x.dir || x.path.includes('/') ? top(x.path) + '/' : x.path, g = groups.get(k) || { n: 0, size: 0 }; if (!x.dir) { g.n++; g.size += x.file.size; } groups.set(k, g); }
       const shown = [...groups].slice(0, 100);
       put(list, shown.map(([k, g]) => h('li', {}, icon(k.endsWith('/') ? 'folder' : 'file'), h('span', { title: k }, k.replace(/\/$/, '')), h('small', { class: 'fine num' }, k.endsWith('/') ? `${plural(g.n, 'file')}, ${size(g.size)}` : size(g.size)),
-        h('button', { type: 'button', class: 'x', 'aria-label': `Leave out ${k.replace(/\/$/, '')}`, onclick: () => { for (let i = picked.length; i--;) if (picked[i].path === k || (k.endsWith('/') && picked[i].path.startsWith(k))) picked.splice(i, 1); add([]); } }, icon('x')))),
+        h('button', { type: 'button', class: 'x', 'aria-label': `Leave out ${k.replace(/\/$/, '')}`, onclick: () => { for (let i = picked.length; i--;) if (picked[i].path === k || (k.endsWith('/') && (picked[i].path + '/').startsWith(k))) picked.splice(i, 1); bad = bad.filter(b => !(b[0] + '/').startsWith(k.replace(/\/?$/, '/'))); add([]); } }, icon('x')))),
       groups.size > 100 && h('li', {}, h('span', {}, `and ${plural(groups.size - 100, 'more')}`.replace('mores', 'more'))));
       list.hidden = !picked.length; go.disabled = !picked.length; zone.classList.toggle('small', !!picked.length);
-      if (picked.length) go.textContent = `Send ${plural(picked.length, 'file')}, ${size(picked.reduce((n, x) => n + x.file.size, 0))}`; else go.textContent = 'Send';
+      const fs = picked.filter(x => !x.dir);
+      if (picked.length) go.textContent = fs.length ? `Send ${plural(fs.length, 'file')}, ${size(fs.reduce((n, x) => n + x.file.size, 0))}` : 'Send'; else go.textContent = 'Send';
     }
     for (const t of ['dragenter', 'dragover']) zone.addEventListener(t, e => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('over'); });
     zone.addEventListener('drop', async e => {
       e.preventDefault(); zone.classList.remove('over');
-      // the entries have to be taken before this handler gives way
-      const items = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean), out = [];
-      const walk = async (en, at) => {
-        if (en instanceof File) out.push({ path: en.name, file: en });
-        else if (en.isFile) out.push({ path: at + en.name, file: await new Promise((ok, no) => en.file(ok, no)) });
-        else { const rd = en.createReader(); for (let b; (b = await new Promise((ok, no) => rd.readEntries(ok, no))).length;) for (const c of b) await walk(c, at + en.name + '/'); }
-      };
-      try { for (const i of items) await walk(i, ''); add(out); } catch { put(err, icon('warn'), h('span', {}, 'What you dropped couldn\u2019t be read. Choose it with the buttons.')); }
+      take(await readDrop(e.dataTransfer));
     });
     const sec = h('section', { class: 'box' }, programs.length && !phone ? h('h2', {}, 'Or send in the browser') : null, zone, one, dir, list, err,
       h('label', { class: 'field' }, h('span', {}, 'Your name, so they know who it\u2019s from'), who), go);
     async function begin() {
       if (!who.value.trim()) { put(err, icon('warn'), h('span', {}, 'Type your name first.')); who.focus(); return; }
       try { localStorage.setItem('burrow.send.name', who.value.trim()); } catch { /* storage can be off */ }
-      up = new Upload(picked.slice(), who.value.trim());
-      put(main, h('h1', { tabindex: -1 }), up.el);
-      up.draw(); main.querySelector('h1').focus();
-      await up.run();
+      await go2(picked.slice(), who.value.trim(), bad);
     }
     add([]);
     return sec;
@@ -256,14 +295,23 @@
   addEventListener('dragover', e => e.preventDefault()); // a missed drop would open the file in place of the page
   addEventListener('drop', e => e.preventDefault());
 
+  async function go2(picked, who, bad) {
+    up = new Upload(picked, who, bad);
+    put(main, h('h1', { tabindex: -1 }), up.el);
+    up.draw(); main.querySelector('h1').focus();
+    await up.run();
+  }
+
   class Fatal extends Error {}
-  const about = f => ({ p: f.p, s: f.s, m: f.m, k: f.k });
+  const about = f => ({ p: f.p, s: f.s, m: f.m, k: f.k, x: f.x });
   const NEVER = ['.ds_store', 'thumbs.db', 'desktop.ini']; // the system makes these by itself
 
   class Upload {
-    constructor(picked, who) {
-      this.who = who; this.busy = true; this.state = 'looking'; this.done = 0; this.sent = 0; this.moving = new Map(); this.failed = []; this.marks = [];
-      this.files = picked.filter(x => !NEVER.includes(x.path.split('/').pop().toLowerCase())).map(x => ({ p: x.path.normalize('NFC'), s: x.file.size, m: x.file.lastModified, file: x.file }));
+    constructor(picked, who, bad) {
+      this.picked = picked;
+      this.who = who; this.busy = true; this.state = 'looking'; this.done = 0; this.sent = 0; this.moving = new Map(); this.failed = [...bad]; this.marks = [];
+      this.dirs = picked.filter(x => x.dir).map(x => x.path.normalize('NFC'));
+      this.files = picked.filter(x => !x.dir && !NEVER.includes(x.path.split('/').pop().toLowerCase())).map(x => ({ p: x.path.normalize('NFC'), s: x.file.size, m: x.file.lastModified, file: x.file }));
       // files of the same name from different folders are told apart by their place in this order
       const same = new Map();
       for (const f of [...this.files].sort((a, b) => a.s - b.s || a.m - b.m)) { f.n = same.get(f.p) || 0; same.set(f.p, f.n + 1); }
@@ -286,7 +334,7 @@
       });
     }
     // keep tries until it works or can't. Everything that arrived counts, so asking again is cheap.
-    async keep(f) {
+    async keep(f, more) {
       for (let n = 0; ; n++) {
         while (this.paused || this.held) { if (this.over) throw new Fatal(''); await sleep(300); }
         if (this.over) throw new Fatal('');
@@ -295,6 +343,7 @@
           if (e.status === 423) { this.held = true; continue; }
           if (e.status === 410) throw new Fatal('The other side stopped this. Ask them before you send again.');
           if (e.status === 404 || e.status === 401) throw new Fatal('This link doesn\u2019t work any more. Ask for a new one.');
+          if (e.status === 413 && !e.message && more) { this.little = true; throw e; } // a proxy: smaller from now on
           if (e.status === 413) throw new Fatal(e.message ? 'This link has taken as much as it may. Ask for a new one, or for a higher limit.' : 'Something on the way doesn\u2019t let this much through at once. Use the program instead.');
           if (e.status === 409) throw e;
           if (this.paused || this.over) continue;
@@ -306,7 +355,7 @@
     }
     async run() {
       this.open = new Set();
-      const tops = [...new Set(this.files.map(f => f.p.split('/')[0]))].sort();
+      const tops = [...new Set([...this.files.map(f => f.p), ...this.dirs].map(p => p.split('/')[0]))].sort();
       this.id = hex((await sum(bytes(code.handle + '\n' + this.who + '\n' + tops.join('\n')))).subarray(0, 8)); // the same when it is started again
       // what only this browser knows about a file: nobody else's of the same name is taken for it
       let me = '';
@@ -323,6 +372,10 @@
         for (let n = 0, open = await this.missing(); open.length; open = await this.missing()) {
           if (n++ === 4) { for (const f of open) this.lose(f, 'it didn\u2019t arrive; send it again'); break; }
           await this.all(open);
+        }
+        for (let i = 0; i < this.dirs.length; i += 1000) {
+          const part = this.dirs.slice(i, i + 1000), { errs } = await this.keep(() => this.send('POST', 'dirs', JSON.stringify({ dirs: part })));
+          for (const [p, e] of Object.entries(errs || {})) this.failed.push([p, e]);
         }
       } catch (e) { why = this.fatal || e; this.over = true; }
       clearInterval(tick); clearInterval(this.beats);
@@ -341,13 +394,25 @@
     }
     // missing asks which files are there, counts those and returns the others.
     async missing() {
-      const all = this.files.filter(f => !f.lost), open = []; let done = 0, sent = 0;
+      const all = this.files.filter(f => !f.lost); let open = [], busy = [], done = 0, sent = 0;
       for (let i = 0; i < all.length; i += 1000) {
         const part = all.slice(i, i + 1000), got = (await this.keep(() => this.send('POST', 'check', JSON.stringify({ files: part.map(about) })))).files;
         part.forEach((f, k) => { if (got[k].err) this.lose(f, got[k].err); else if (got[k].done) { sent += f.s; done++; } else open.push(f); });
       }
-      this.sent = sent; this.done = done; this.state = 'sending';
-      return open;
+      this.sent = sent; this.done = done;
+      if (this.state !== 'looking') return open;
+      // Files that aren't known from this browser may have come from another one, or before
+      // its storage was cleared. Shown what is in the file, the other side says so.
+      for (const f of open) try { f.x = hex(await sum(join(bytes(`burrow-v1 receive same\n${code.handle}\n`), await this.read(f, 0, Math.min(f.s, END)), await this.read(f, Math.max(Math.min(f.s, END), f.s - END), f.s)))); } catch { /* sending it says why */ }
+      const left = [];
+      for (let n = 0; open.length; n++) {
+        const part = open.splice(0, 1000), got = (await this.keep(() => this.send('POST', 'check', JSON.stringify({ files: part.map(about) })))).files;
+        part.forEach((f, k) => { if (got[k].k) f.k = got[k].k; if (got[k].done) { this.sent += f.s; this.done++; } else if (got[k].again && n < 20) busy.push(f); else left.push(f); });
+        if (!open.length && busy.length) { await sleep(1000); open = busy; busy = []; } // another browser is sending them, or was until just now
+      }
+      this.state = 'sending';
+      await this.keep(() => this.send('POST', 'beat', JSON.stringify(this.news()))); // is there room for all of it?
+      return left;
     }
     async all(files) {
       const small = files.filter(f => f.s <= UNIT), large = files.filter(f => f.s > UNIT);
@@ -369,7 +434,12 @@
         }
         fs = fs.filter(f => !bad.has(f));
         if (!fs.length) return;
-        const body = new Blob(parts), got = (await this.keep(() => this.send('POST', 'pack', body, x => this.moving.set(key, Math.min(x, n))).finally(() => this.moving.delete(key)))).files;
+        const body = new Blob(parts); let got;
+        try { got = (await this.keep(() => this.send('POST', 'pack', body, x => this.moving.set(key, Math.min(x, n))).finally(() => this.moving.delete(key)), fs.length > 1)).files; } catch (e) {
+          if (e.status !== 413 || fs.length < 2) throw e;
+          for (const f of fs) await this.pack([f]);
+          return;
+        }
         const again = [];
         fs.forEach((f, i) => { const r = got[i] || { again: true }; if (r.err) this.lose(f, r.err); else if (r.again) again.push(f); else { this.sent += f.s; this.done++; } });
         fs = again;
@@ -387,26 +457,32 @@
         for (const [a, b] of o.have || []) for (let i = a; i < b; i++) have.add(i);
         this.sent += o.got || 0;
         for (let i = 0; i < units; i++) if (!have.has(i)) { const l = run[run.length - 1]; if (l && l[1] === i && l[1] - l[0] < 4) l[1]++; else run.push([i, i + 1]); }
-        f.todo = run.length;
         jobs.unshift(...run.map(([a, b]) => () => this.piece(f, o.id, a, b, jobs)));
       } finally { this.opening--; }
     }
     async piece(f, id, a, b, jobs) {
       if (f.off) return;
+      if (this.little && b - a > 1) { for (let i = a; i < b; i++) await this.piece(f, id, i, i + 1, jobs); return; }
       const key = {}; let n = 0;
       try {
         const parts = [];
         for (let i = a; i < b; i++) { const u = await this.read(f, i * UNIT, Math.min((i + 1) * UNIT, f.s)); n += u.length; parts.push(await sum(u), u); }
-        const body = new Blob(parts), r = await this.keep(() => this.send('PUT', `put?f=${id}&k=${f.k}&n=${a}`, body, x => this.moving.set(key, Math.min(x, n))).finally(() => this.moving.delete(key)));
+        const body = new Blob(parts), r = await this.keep(() => this.send('PUT', `put?f=${id}&k=${f.k}&n=${a}`, body, x => this.moving.set(key, Math.min(x, n))).finally(() => this.moving.delete(key)), b - a > 1);
         if (f.off) return;
         this.sent += n; f.part = (f.part || 0) + n;
         if (r.done && !f.over) { f.over = true; this.done++; }
       } catch (e) {
+        if (e.status === 413 && b - a > 1) return this.piece(f, id, a, b, jobs);
         if (!e.file && e.status !== 409) throw e;
         if (f.off) return;
         f.off = true; this.sent -= f.part || 0;
         if (e.file) this.lose(f, e.message); // else the look at the end finds it missing
       }
+    }
+    // everything once more, as it is now: what is there already isn't sent again
+    async retry() {
+      const bad = this.failed.filter(([p]) => !this.picked.some(x => x.path === p || x.path.normalize('NFC') === p));
+      await go2(await Promise.all(this.picked.map(async x => { try { return x.again ? { ...x, file: await x.again() } : x; } catch { return x; } })), this.who, bad);
     }
     async wake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed now */ } }
     title() {
@@ -435,7 +511,8 @@
           this.failed.length > 0 && this.end && h('ul', { class: 'bad-list' }, this.failed.slice(0, 200).map(([p, why]) => h('li', {}, h('b', {}, p), h('span', {}, why)))),
           live && h('p', { class: 'fine' }, 'Keep this page open and your device awake. If it closes, open the link again and choose the same files: it goes on where it stopped.'),
           h('div', { class: 'acts' }, live && btn(this.paused ? 'Go on' : 'Pause', () => { this.paused = !this.paused; if (this.paused) for (const x of this.open) x.abort(); this.draw(); }), live && btn('Stop', () => this.stop()),
-            !live && btn('Send more', () => { up = null; document.title = 'Send files'; start(); }, 'main')));
+            !live && (this.failed.length > 0 || this.state === 'stopped') && btn('Retry', () => this.retry(), 'main'),
+            !live && btn('Send more', () => { up = null; document.title = 'Send files'; start(); }, this.failed.length || this.state === 'stopped' ? '' : 'main')));
       }
       if (this.end) return;
       const bar = this.el.querySelector('progress');

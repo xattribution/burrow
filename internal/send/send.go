@@ -327,20 +327,27 @@ func (s *Sender) run(ctx context.Context) error {
 		go func() { defer side.Done(); f(sctx) }()
 	}
 	var all []item
+	var empty []string
 	s.items = map[string]item{}
 	if err := scan(ctx, s.paths, func(it item) {
 		it.Key = s.key(it)
 		all = append(all, it)
 		s.items[it.at()] = it
 		s.set(func(p *Progress) { p.Files++; p.Bytes += it.Size })
-	}, func(f Failure) { s.fail(f.Path, f.Why) }); err != nil {
+	}, func(f Failure) { s.fail(f.Path, f.Why) }, func(d string) { empty = append(empty, d) }); err != nil {
 		return err
 	}
 	todo, err := s.check(ctx, all)
+	if err == nil {
+		todo, err = s.known(ctx, todo)
+	}
 	if err != nil {
 		return err
 	}
 	s.set(func(p *Progress) { p.Before, p.Phase = s.sent.Load(), Sending })
+	if err := s.keep(ctx, s.beat); err != nil { // is there room for all of it?
+		return err
+	}
 	side.Add(1)
 	go func() { defer side.Done(); s.tune(sctx) }()
 
@@ -389,6 +396,19 @@ func (s *Sender) run(ctx context.Context) error {
 			break
 		}
 	}
+	for part := range slices.Chunk(empty, receive.MaxCheck) {
+		if err != nil {
+			break
+		}
+		var out receive.DirsOut
+		if err = s.keep(ctx, func(ctx context.Context) error {
+			return s.call(ctx, "dirs", receive.DirsIn{Dirs: part}, &out)
+		}); err == nil {
+			for _, d := range slices.Sorted(maps.Keys(out.Errs)) {
+				s.fail(d, out.Errs[d])
+			}
+		}
+	}
 	close(s.jobs)
 	close(fed)
 	s.active.Wait()
@@ -403,6 +423,74 @@ func (s *Sender) run(ctx context.Context) error {
 func (s *Sender) key(it item) string {
 	h := sha256.Sum256([]byte(s.me + it.src))
 	return hex.EncodeToString(h[:16])
+}
+
+// known asks again about files that the other side doesn't know from this computer, with a
+// proof of what is in them: they may have been sent from another one, or from a browser.
+func (s *Sender) known(ctx context.Context, todo []item) ([]item, error) {
+	var wg sync.WaitGroup
+	next := atomic.Int64{}
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := next.Add(1) - 1; i < int64(len(todo)) && ctx.Err() == nil; i = next.Add(1) - 1 {
+				todo[i].Proof = s.proof(todo[i])
+			}
+		}()
+	}
+	wg.Wait()
+	var left, busy []item
+	for try := 0; ; try++ {
+		var err error
+		if left, busy, err = s.claim(ctx, todo, left); err != nil || len(busy) == 0 || try >= 20 {
+			return append(left, busy...), err
+		}
+		todo = busy
+		if wait(ctx, 2); ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// claim sorts files into those that have to be sent, and those another sender is busy with.
+func (s *Sender) claim(ctx context.Context, todo, left []item) (_, busy []item, err error) {
+	for part := range slices.Chunk(todo, receive.MaxCheck) {
+		var got []receive.Status
+		if err := s.keep(ctx, func(ctx context.Context) (err error) { got, err = s.ask(ctx, part); return }); err != nil {
+			return nil, nil, err
+		}
+		for i, it := range part {
+			if got[i].Key != "" {
+				it.Key = got[i].Key
+			}
+			s.set(func(p *Progress) {
+				if s.items[it.at()] = it; got[i].Done {
+					p.FilesDone++
+				}
+			})
+			switch {
+			case got[i].Done:
+				s.sent.Add(it.Size)
+			case got[i].Again:
+				busy = append(busy, it)
+			default:
+				left = append(left, it)
+			}
+		}
+	}
+	return left, busy, ctx.Err()
+}
+
+// proof is "" for a file that can't be read; sending it finds out why.
+func (s *Sender) proof(it item) string {
+	f, err := os.Open(it.src)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	p, _ := receive.Same(s.c.code.Handle(), f, it.Size)
+	return p
 }
 
 // missing asks once more about everything and lists what isn't there.
@@ -440,6 +528,7 @@ func (s *Sender) changedNow() (todo []item) {
 		} else {
 			it.Size, it.Mtime = size, mtime
 			it.changes++
+			it.Proof = s.proof(it)
 		}
 		if it.changes >= rounds {
 			s.fail(it.Path, "it kept changing while it was being sent")

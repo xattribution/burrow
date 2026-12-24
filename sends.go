@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"burrow/internal/receive"
 )
 
 const sendSchema = `
@@ -462,21 +464,49 @@ func isFile(p string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
-// heldSpace is the room that other sends to the same volume still need.
+// heldSpace is the room that everything else on its way to the same volume still needs:
+// sends, transfers by code, uploads of the app and the drive, and those of older pages.
 func (a *App) heldSpace(dir, except string) int64 {
 	rows, err := a.st.db.Query(`SELECT s.root, sum(f.size-f.got) FROM sends s JOIN send_files f ON f.send=s.id AND f.done=0 WHERE s.done=0 AND s.updated>? AND s.id<>? GROUP BY s.root`, now()-sendHold, except)
 	if err != nil {
 		return 0
 	}
-	defer rows.Close()
+	need := map[string]int64{}
+	read := func(rows *sql.Rows, folder func(string) string) {
+		defer rows.Close()
+		for rows.Next() {
+			var at string
+			var n int64
+			if rows.Scan(&at, &n) == nil && n > 0 {
+				if at = folder(at); at != "" {
+					need[at] += n
+				}
+			}
+		}
+	}
+	read(rows, func(p string) string { return p })
+	if rows, err := a.st.db.Query(`SELECT dir, sum(size-off) FROM uploads WHERE done='' AND updated>? GROUP BY dir`, now()-sendHold); err == nil {
+		read(rows, func(p string) string { abs, _, _ := a.resolve(p); return abs })
+	}
+	if rows, err := a.st.db.Query(`SELECT share_id, sum(size-off) FROM drop_uploads WHERE saved='' AND updated>? GROUP BY share_id`, now()-sendHold); err == nil {
+		read(rows, func(id string) string {
+			s, err := a.getShare(id)
+			if err != nil {
+				return ""
+			}
+			return a.uploadDir(s)
+		})
+	}
+	a.rx.live.mu.Lock()
+	for _, t := range a.rx.live.m {
+		if t.room != "" && t.State != receive.Done && t.State != receive.Stopped && t.hold != stopped && time.Since(t.seen) < sendHold*time.Second {
+			need[t.room] += max(t.Bytes-t.BytesDone, 0)
+		}
+	}
+	a.rx.live.mu.Unlock()
 	_, total, _ := freeSpace(dir)
 	var held int64
-	for rows.Next() {
-		var root string
-		var n int64
-		if rows.Scan(&root, &n) != nil {
-			continue
-		}
+	for root, n := range need {
 		if _, t, err := freeSpace(root); err == nil && t == total { // as good as the same volume
 			held += n
 		}

@@ -34,7 +34,7 @@ var junk = map[string]bool{".ds_store": true, "thumbs.db": true, "desktop.ini": 
 
 // scan lists the files at paths, folders with everything in them. Each keeps its name
 // and, below a folder that was picked, its place in it.
-func scan(ctx context.Context, paths []string, found func(item), failed func(Failure)) error {
+func scan(ctx context.Context, paths []string, found func(item), failed func(Failure), empty func(string)) error {
 	seen := map[string]string{} // files of the same name, picked in different places, and where each was
 	add := func(rel, src string, fi fs.FileInfo) {
 		f := receive.File{Path: rel, Size: fi.Size(), Mtime: fi.ModTime().UnixMilli()}
@@ -79,6 +79,8 @@ func scan(ctx context.Context, paths []string, found func(item), failed func(Fai
 			}
 			continue
 		}
+		full := map[string]bool{} // folders with something in them
+		var dirs []string
 		err = filepath.WalkDir(p, func(at string, d fs.DirEntry, err error) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -101,8 +103,11 @@ func scan(ctx context.Context, paths []string, found func(item), failed func(Fai
 				return nil
 			}
 			if d.IsDir() {
+				dirs = append(dirs, at)
+				full[filepath.Dir(at)] = true
 				return nil
 			}
+			full[filepath.Dir(at)] = true
 			if !fi.Mode().IsRegular() {
 				failed(Failure{at, "it only points somewhere else"})
 				return nil
@@ -116,6 +121,11 @@ func scan(ctx context.Context, paths []string, found func(item), failed func(Fai
 		})
 		if err != nil {
 			return err
+		}
+		for _, d := range dirs {
+			if rel, err := filepath.Rel(p, d); err == nil && !full[d] {
+				empty(strings.TrimSuffix(top+"/"+filepath.ToSlash(rel), "/."))
+			}
 		}
 	}
 	return nil

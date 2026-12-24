@@ -308,6 +308,58 @@ await test('web UI: Add files in a shared folder, and what is arriving through a
   await p.getByText('Complete: 2 files').waitFor();
 });
 
+// ---- the page behind a code ----
+const RX = { link: { mode: 'receive', path: 'DOCS', label: 'For me' } };
+const codePage = async (p, base, s, name = 'Bob') => { await p.goto(`${base}/send#${s.code.split('@')[0]}`); await p.getByLabel(/Your name/).fill(name); };
+const sent = p => p.getByRole('heading', { name: 'Everything is sent' }).waitFor({ timeout: 90000 }).catch(async () => assert.fail('not all sent; the page says: ' + (await p.locator('main').innerText()).replace(/\n+/g, ' | ')));
+await test('code: a folder arrives whole, and what can\u2019t be read is named and can be retried', RX, async ({ p, put, src, btn, s, b }) => {
+  const into = path.join(b.dir, 'data', 'DOCS');
+  put('Trip/a.txt', 'a'); put('Trip/sub/deep/b.bin', rnd(3 * M)); put('Trip/sub/empty.txt'); put('Trip/.hidden', 'h'); put('Trip/big.bin', rnd(37 * M + 5));
+  for (let i = 0; i < 30; i++) put(`Trip/s/${i}.txt`, rnd(3000));
+  fs.mkdirSync(src + '/Trip/nothing/here', { recursive: true }); put('Trip/gone.bin', rnd(9 * M)); put('Trip/gone.txt', 'x');
+  await codePage(p, b.url, s);
+  await drop(p, '.zone', [src + '/Trip']);
+  await p.getByRole('button', { name: /^Send 37 files/ }).waitFor();
+  const back = ['gone.bin', 'gone.txt'].map(n => [n, fs.readFileSync(src + '/Trip/' + n), fs.rmSync(src + '/Trip/' + n)]);
+  await p.getByRole('button', { name: /^Send 37 files/ }).click();
+  await p.getByRole('heading', { name: 'Sent, except 2 files' }).waitFor({ timeout: 60000 });
+  assert.match(await p.locator('main').innerText(), /Trip\/gone.bin/);
+  assert.deepEqual(Object.fromEntries(Object.entries(tree(into)).filter(([n]) => !n.startsWith('.burrow-'))), tree(src));
+  for (const [n, body] of back) put('Trip/' + n, body);
+  await btn('Retry').click();
+  await sent(p);
+  assert.deepEqual(tree(into), tree(src));
+});
+await test('code: on from another browser at another address, nothing doubled, and the same again sends nothing', RX, async ({ p, put, src, s, b, cx }) => {
+  const into = path.join(b.dir, 'data', 'DOCS');
+  for (let i = 0; i < 300; i++) put(`F/s/${i}.txt`, rnd(3000));
+  put('F/one.bin', rnd(90 * M));
+  const x = await between(b, { rate: 5 * M }), got = async () => (await (await b.api('GET', '/api/receives')).json()).receives[0].transfers[0]?.bytes_done || 0;
+  await codePage(p, x.url, s);
+  await drop(p, '.zone', [src + '/F']); await p.getByRole('button', { name: /^Send 301/ }).click();
+  await until(async () => await got() > 30 * M, 'the first 30 MB');
+  await p.close({ runBeforeUnload: false }); x.close();
+  let bytes = 0;
+  for (const again of [false, true]) {
+    const c2 = await cx.browser().newContext({ ignoreHTTPSErrors: true }), q = await c2.newPage();
+    bytes = 0; q.on('request', r => { if (/\/(put|pack)\?/.test(r.url())) bytes += r.postDataBuffer()?.length || 0; });
+    await codePage(q, `https://localhost:${b.port}`, s, 'Bob at home');
+    await drop(q, '.zone', [src + '/F']); await q.getByRole('button', { name: /^Send 301/ }).click();
+    await sent(q);
+    assert.deepEqual(tree(into), tree(src));
+    assert.ok(again ? bytes === 0 : bytes < 75 * M, `${bytes} bytes were sent`);
+    await c2.close();
+  }
+});
+await test('code: something between that refuses large requests, and something that buffers', RX, async ({ p, put, src, s, b }) => {
+  put('F/one.bin', rnd(40 * M)); for (let i = 0; i < 20; i++) put(`F/${i}.bin`, rnd(900000));
+  const x = await between(b, { max: 3 * M, buffer: true });
+  await codePage(p, x.url, s);
+  await drop(p, '.zone', [src + '/F']); await p.getByRole('button', { name: /^Send 21/ }).click(); await sent(p);
+  assert.deepEqual(tree(path.join(b.dir, 'data', 'DOCS')), tree(src));
+  x.close();
+});
+
 await browser?.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${ran - failed} of ${ran} passed`);

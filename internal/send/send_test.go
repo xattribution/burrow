@@ -48,12 +48,19 @@ func TestScan(t *testing.T) {
 		fi, _ := os.Stat(one)
 		_ = os.Chtimes(filepath.Join(d, p), fi.ModTime(), fi.ModTime())
 	}
+	if err := os.MkdirAll(filepath.Join(d, "A", "nothing", "here"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	var got []string
 	bad := 0
-	err := scan(context.Background(), []string{filepath.Join(d, "A"), one, filepath.Join(d, "b", "A"), filepath.Join(d, "nope")}, func(it item) { got = append(got, it.Path) }, func(Failure) { bad++ })
+	var empty []string
+	err := scan(context.Background(), []string{filepath.Join(d, "A"), one, filepath.Join(d, "b", "A"), filepath.Join(d, "nope")}, func(it item) { got = append(got, it.Path) }, func(Failure) { bad++ }, func(d string) { empty = append(empty, d) })
 	sort.Strings(got)
 	if want := []string{"A/.hidden", "A/x/1 (2).txt", "A/x/1.txt", "one.txt"}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(err, got)
+	}
+	if !reflect.DeepEqual(empty, []string{"A/nothing/here"}) {
+		t.Fatal(empty)
 	}
 	if want := 2; bad != want && runtime.GOOS != "windows" {
 		t.Fatal(bad)

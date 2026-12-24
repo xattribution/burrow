@@ -16,6 +16,7 @@
 //	POST check  CheckIn, CheckOut   which files are there already
 //	POST open   CheckIn, OpenOut    files larger than one unit: which units are missing
 //	POST prove  ProveIn, OpenOut    units that came before the file was touched: are they still right
+//	POST dirs   DirsIn, DirsOut     folders with nothing in them
 //	PUT  put    ?f=<id>&k=<file's key>&n=<first unit>, then units one after another, each after its SHA-256
 //	POST pack   small files one after another, each after its PackHead; PackOut
 //	POST punch  PunchIn, PunchOut   a direct connection through both routers
@@ -23,7 +24,8 @@
 // All but punch take ?t=<transfer>, and what writes only works once a beat has said who
 // that is. A file is known by its path, size and time and by a key only its sender knows,
 // so a sender that starts over goes on where it stopped, and two files of the same name
-// never get in each other's way.
+// never get in each other's way. A sender that lost its keys, or goes on from another
+// computer or browser, shows with a Proof that it has the file, and is told the key.
 package receive
 
 import (
@@ -35,6 +37,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -59,6 +62,26 @@ type File struct {
 	// State changes whenever the system says the file was touched, also when its time was put
 	// back. Only for files larger than one unit, and "" where it can't be told.
 	State string `json:"v,omitempty"`
+	Proof string `json:"x,omitempty"` // see Same
+}
+
+const sameEnd = 64 << 10
+
+// Same is a file's Proof: a SHA-256 over the start and the end of what is in it, which
+// only someone who has the file can tell.
+func Same(handle string, r io.ReaderAt, size int64) (string, error) {
+	h := sha256.New()
+	_, _ = io.WriteString(h, "burrow-v1 receive same\n"+handle+"\n")
+	head := min(size, sameEnd)
+	tail := max(head, size-sameEnd)
+	for _, p := range [][2]int64{{0, head}, {tail, size - tail}} {
+		if n, err := io.Copy(h, io.NewSectionReader(r, p[0], p[1])); err != nil {
+			return "", err
+		} else if n != p[1] {
+			return "", io.ErrUnexpectedEOF
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // Units is how many pieces a file has.
@@ -96,10 +119,21 @@ type Status struct {
 	Done bool   `json:"done,omitempty"`
 	Got  int64  `json:"got,omitempty"`
 	Err  string `json:"err,omitempty"`
+	Key  string `json:"k,omitempty"` // the one it has here, in answer to a Proof
+	// Again: someone else is sending it, or was until seconds ago. Ask once more.
+	Again bool `json:"again,omitempty"`
 }
 
 type CheckOut struct {
 	Files []Status `json:"files"`
+}
+
+type DirsIn struct {
+	Dirs []string `json:"dirs"` // like the path of a file; MaxCheck at most
+}
+
+type DirsOut struct {
+	Errs map[string]string `json:"errs,omitempty"`
 }
 
 type OpenOut struct {

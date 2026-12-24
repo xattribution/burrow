@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS receive_files (
   mtime INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT '',
   target TEXT NOT NULL DEFAULT '',
+  proof TEXT NOT NULL DEFAULT '',
   done INTEGER NOT NULL DEFAULT 0,
   updated INTEGER NOT NULL,
   UNIQUE(share_id, path, key, size, mtime)
@@ -474,7 +475,7 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 	x.abs, x.folders = abs, map[string]string{}
 	var out any
 	switch what {
-	case "open", "prove", "put", "pack":
+	case "open", "prove", "put", "pack", "dirs":
 		x.writes = true
 	}
 	if err := x.may(); err != nil && what != "beat" {
@@ -492,6 +493,8 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 		out, err = x.open(w, r)
 	case "POST prove":
 		out, err = x.prove(w, r)
+	case "POST dirs":
+		out, err = x.dirs(w, r)
 	case "PUT put":
 		out, err = x.put(w, r)
 	case "POST pack":
@@ -562,7 +565,7 @@ func (x *rxLink) part(f receive.File) string { return filepath.Join(x.abs, rxPar
 
 // names turns the sender's path into names this server can have.
 func (x *rxLink) names(f receive.File) ([]string, error) {
-	if len(f.Path) > receivePathMax || f.Size < 0 || len(f.Key) > receiveKeyMax || len(f.State) > receiveKeyMax {
+	if len(f.Path) > receivePathMax || f.Size < 0 || len(f.Key) > receiveKeyMax || len(f.Proof) > receiveKeyMax || len(f.State) > receiveKeyMax {
 		return nil, errBadName
 	}
 	if f.Size > receiveSizeMax {
@@ -727,12 +730,61 @@ func (x *rxLink) check(w http.ResponseWriter, r *http.Request) (any, error) {
 			continue
 		}
 		row, ok := x.row(f)
+		if !ok && f.Proof != "" && x.a.st.db.QueryRow(`SELECT key FROM receive_files WHERE share_id=? AND path=? AND size=? AND mtime=? AND proof=? ORDER BY done DESC, updated DESC`, x.s.ID, f.Path, f.Size, f.Mtime, f.Proof).Scan(&f.Key) == nil {
+			if row, ok = x.row(f); ok && !row.done && x.others() {
+				st.Again = true // two at once would only undo each other's work
+				continue
+			}
+			st.Key = f.Key
+		}
 		if !ok {
 			continue
 		}
 		if st.Done = row.done; !st.Done && f.Size > receive.Unit {
 			st.Got = min(rangesLen(x.have(row.id, true))*receive.Unit, f.Size)
 		}
+	}
+	return out, nil
+}
+
+// others reports whether someone else is sending with this code right now.
+func (x *rxLink) others() bool {
+	l := &x.a.rx.live
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, t := range l.m {
+		if strings.HasPrefix(k, x.s.ID+"/") && t.ID != x.t && t.moving() {
+			return true
+		}
+	}
+	return false
+}
+
+// dirs makes folders that have nothing in them.
+func (x *rxLink) dirs(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in receive.DirsIn
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in) != nil || len(in.Dirs) > receive.MaxCheck {
+		return nil, errChFrame
+	}
+	out := receive.DirsOut{Errs: map[string]string{}}
+	made, tops := map[string]bool{}, map[string]bool{}
+	for _, d := range in.Dirs {
+		segs, err := x.names(receive.File{Path: d})
+		var rel string
+		if err == nil {
+			rel, err = x.folder(append(segs, ""))
+		}
+		if err != nil {
+			out.Errs[d] = "this server couldn't make the folder"
+			continue
+		}
+		made[path.Dir(path.Join(x.s.Path, rel))] = true
+		top, _, _ := strings.Cut(rel, "/")
+		tops[top] = true
+	}
+	x.a.rx.live.saved(x, tops)
+	for d := range made {
+		x.a.idx.Touch(d)
 	}
 	return out, nil
 }
@@ -817,7 +869,7 @@ func (x *rxLink) openOne(out *receive.Opened, f receive.File, r *http.Request) e
 		if err := x.a.checkSpaceAt(x.abs, f.Size); err != nil {
 			return err
 		}
-		res, err := x.a.st.exec(`INSERT INTO receive_files(share_id,path,key,size,mtime,state,updated) VALUES(?,?,?,?,?,?,?)`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.State, now())
+		res, err := x.a.st.exec(`INSERT INTO receive_files(share_id,path,key,size,mtime,state,proof,updated) VALUES(?,?,?,?,?,?,?,?)`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.State, f.Proof, now())
 		if err != nil {
 			return err
 		}
@@ -875,7 +927,7 @@ func (x *rxLink) touched(row *rxRow, f receive.File) error {
 		if _, err := tx.Exec(`DELETE FROM receive_files WHERE id=?`, old); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,key,size,mtime,state,updated) VALUES(?,?,?,?,?,?,?) RETURNING id`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.State, now()).Scan(&row.id); err != nil {
+		if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,key,size,mtime,state,proof,updated) VALUES(?,?,?,?,?,?,?,?) RETURNING id`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.State, f.Proof, now()).Scan(&row.id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`UPDATE receive_units SET file=?, sure=0 WHERE file=?`, row.id, old)
@@ -1342,8 +1394,8 @@ func (g *rxGroup) commit() (files, bytes int64, err error) {
 	if err = x.room(int64(len(g.files)), counted); err == nil {
 		err = x.a.st.tx(func(tx *sql.Tx) error {
 			for i, f := range g.files {
-				if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,key,size,mtime,updated) VALUES(?,?,?,?,?,?)
-					ON CONFLICT(share_id,path,key,size,mtime) DO UPDATE SET updated=excluded.updated RETURNING id`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, now()).Scan(&ids[i]); err != nil {
+				if err := tx.QueryRow(`INSERT INTO receive_files(share_id,path,key,size,mtime,proof,updated) VALUES(?,?,?,?,?,?,?)
+					ON CONFLICT(share_id,path,key,size,mtime) DO UPDATE SET updated=excluded.updated RETURNING id`, x.s.ID, f.Path, f.Key, f.Size, f.Mtime, f.Proof, now()).Scan(&ids[i]); err != nil {
 					return err
 				}
 			}
