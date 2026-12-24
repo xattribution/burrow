@@ -2,7 +2,7 @@
 title: One server for your files and all your devices
 about: One more line turns your {server} into the server your computers and phones sign in to. Same container, same username and password, and every device's folders in one place.
 for: server, computer, android
-words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, websockets support, migrate, switch from burrow-connect, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
+words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, websockets support, migrate, switch from burrow-connect, client id, client secret, redirect address, invitation, link google, unlink, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
 related: burrow, burrow-web, burrow-devices, burrow-users, trouble-signin
 ---
 
@@ -33,6 +33,42 @@ You need a name for it that's different from the one your share links have, such
 
 Now open `https://netspline.example.com` and sign in with the username and password you have. You see [all your files](burrow-web). Next, [add a computer or a phone](burrow-devices).
 
+## Google and Apple for usernames
+
+An admin sets this up once, under **Settings**, **Sign-in with Google and Apple**:
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of the type **Web application**.
+2. Copy the redirect address from Settings into **Authorized redirect URIs**. It looks like `https://netspline.example.com/signin/google/callback`.
+3. Put the client ID and the client secret into Settings and choose **Save**. The secret is stored encrypted and never shown again.
+
+For Apple you need a paid developer membership, a services ID with the redirect address, a team ID, a key ID and the key file. The lines `BURROW_CONNECT_GOOGLE_CLIENT_ID` and so on from the [separate server](own-connect-settings) work here too, in the container's settings. They come before what is in Settings.
+
+A Google or Apple account opens nothing by itself, whatever its email address is. There are two ways to give someone theirs:
+
+- **You have a username already:** sign in with your password and choose **Link Google** in Settings.
+- **For a new user:** under **Users**, make the user with **Google or Apple, with an invitation link** and send them the link. It works once, for seven days. They have no password.
+
+With two-factor sign-in on, you're asked for the code after Google too. {server} can't see whether Google asked for a second step. You can choose **Skip the code with Google** in Settings, which takes a code once.
+
+Adding a device still asks for your password when you came in with Google: a browser someone borrows is often signed in to Google as well. Without a password you enter the code from your authenticator app. Without that either, you sign in with Google again, and Google has to say that you did it a moment ago. It doesn't always say so. So turn on two-factor sign-in or set a password right after you took the invitation.
+
+A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) also unlinks Google and Apple. Unlinking signs you out in all other browsers. The last way to sign in can't be removed.
+
+| Message | What to do |
+|---|---|
+| Google needs both the client ID and the client secret | Fill in both |
+| Apple needs the services ID, the team ID, the key ID and the key | Fill in all four |
+| what was saved can't be read any more. Enter it again | The file `remotes.key` in the state folder is gone or another one. Enter the values again |
+| This comes from the container's settings. Change it there. | A `BURROW_CONNECT_` line sets it |
+| … has no other way to sign in than …. Set a password for them first. | Turning it off would lock that person out |
+| This is your only way to sign in. Set a password first. | Set one in Settings, then unlink |
+| … can sign in already. If they lost their way in, set a new password. | Invitations are only for people who haven't used theirs |
+| This way to sign in isn't set up on this server. | An admin has to set it up, as above |
+| … only works at …. Open that address first. | You're at the home address. Google sends people back to the other one |
+| That isn't linked. | It was unlinked in another window. Load the page again |
+| Enter your password instead. | You have a password, so Google can't stand in for it |
+| Two-factor sign-in is off. | There is no code to skip |
+
 ## If you ran a separate Connect server before
 
 Accounts don't move over. Sign out on each device, stop the old server, lead its name to port 47824 with scheme `https` as above, and sign in again. Your files aren't touched. A device you forgot says that the server doesn't recognize it: sign out and in there. Keep the old server's data until everything works.
@@ -43,7 +79,7 @@ The [separate server](own-connect) is still the right one if you have no NAS, or
 
 Take the line out and start the container again. Devices then can't sign in here any more, and everything else goes on. The accounts wait in the state folder until you add the line again.
 
-Going back to an older version of {server} works too. It ignores the line. Computers and phones that were on your account show up there as paired phones. Remove the ones you don't want to have access.
+Going back to an older version of {server} works too. It ignores the line. Computers and phones that were on your account show up there as paired phones. Remove the ones you don't want to have access. Nobody can sign in with Google or Apple there, so give people without a password one first. If a password changes there, link Google again afterwards.
 
 ## Back it up
 
@@ -70,7 +106,7 @@ The page that signs in a device says so: **This server is a NAS. Whoever runs it
 ## Limits
 
 - Links are made for files on the NAS. To share something from a computer, copy it to the NAS first, or make the link in {app} on that computer.
-- Google and Apple can't be used to sign in here.
+- Google and Apple work only at the address of the Connect server, not at the home address.
 - Two people can't share one account or see each other's devices. Give both [access to the same folders](burrow-users#folder-access) on the NAS.
 - It can't be on another server's account at the same time.
 - Away from home, files go through the NAS and your internet connection there.

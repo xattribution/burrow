@@ -242,6 +242,7 @@ With `BURROW_SERVE_CONNECT` the Connect server runs inside Burrow (`connecthost.
 - Whoever controls the NAS, or has its state folder, can add a device to any user's account and reach what that person shares from their computers.
 - An admin has no button for that, but can reset a user's password and sign in as them.
 - A stolen web password opens the NAS from the internet and can let devices in.
+- Google and Apple (`signinwith.go`) only stand in for the password. An identity `(iss, sub)` belongs to one user, by linking while signed in or by an admin's invitation; an email address decides nothing and nobody is made a user by signing in. A user with two-factor sign-in is still asked for the code, unless they chose to trust that provider, because its own second step can't be seen. What outlives a session asks for the password again: a session that came from a provider counts as old unless its `auth_time` is recent or a code was typed. People without a password show a code, or a recent `auth_time`. Rows are tied to the password hash, so a reset under an older version, which doesn't know them, ends them too.
 
 **Signing in.** The Connect name has a session cookie only that name can set. What outlasts a session asks for the password again when the sign-in is older than ten minutes. Wrong tries are counted apart for:
 

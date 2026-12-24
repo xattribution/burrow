@@ -708,3 +708,10 @@ func TestNoGoogleWithoutHosting(t *testing.T) {
 		t.Fatal(n, string(b))
 	}
 }
+
+func TestHostedGoogleThroughCloudflare(t *testing.T) {
+	throughCloudflare.Store(true)
+	defer throughCloudflare.Store(false)
+	t.Run("Device", TestHostedGoogleForADevice)
+	t.Run("Providers", TestHostedGoogleAndApple)
+}

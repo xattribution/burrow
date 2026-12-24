@@ -446,6 +446,7 @@ burrow-users | An admin deletes this user on the NAS.
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
 trouble-signin | Another device changed the device list first.
 trouble-signin | Another device is already approving this one.
+burrow-connect | Apple needs the services ID, the team ID, the key ID and the key
 burrow-devices | Approve this device on your NAS.
 trouble-server | BURROW_CONNECT_DEV is 1 or empty
 trouble-server#the-server-doesnt-start | BURROW_CONNECT_PASSWORDS is 1, 0 or empty
@@ -459,6 +460,8 @@ burrow-settings | Burrow doesn't know an address your phone can use. Set the pub
 burrow-users | Change your own password and two-factor sign-in under Settings.
 burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
+burrow-connect | Enter your password instead.
+burrow-connect | Google needs both the client ID and the client secret
 trouble-server | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY
 never: programs tell each other this, people see something else | No device has opened this request yet.
 never: programs tell each other this, people see something else | No device has that address.
@@ -484,6 +487,7 @@ trouble-files | That folder isn't shared
 trouble-signin | That form came from another website.
 never: only a broken or foreign program gets to see it | That is too large.
 trouble-signin | That isn't a web address
+burrow-connect | That isn't linked.
 account-page | That isn't this account's …. Nothing was deleted.
 trouble-signin | That join code was already used, has expired or belongs to another server.
 password#if-something-goes-wrong | That key isn't right, was already used or has expired.
@@ -525,6 +529,7 @@ password#if-something-goes-wrong | This account already has a username.
 account-page | This account has no billing yet.
 trouble-signin | This account has no devices yet, so there is nobody to approve this one.
 never: programs tell each other this, people see something else | This address only opens tunnels, over HTTP/1.1.
+burrow-connect | This comes from the container's settings. Change it there.
 trouble-drive | This device can't show the drive
 never: programs tell each other this, people see something else | This device has too many event streams open.
 trouble-signin | This device is already on the account.
@@ -536,6 +541,7 @@ trouble-signin | This device isn't signed in.
 trouble-signin | This device was removed from the account.
 trouble-signin | This device was removed from the account. It has to join again as a new device.
 trouble-signin | This device's clock is wrong. Set the time and try again.
+burrow-connect | This is your only way to sign in. Set a password first.
 trouble-signin | This isn't the kind of device that was approved.
 trouble-signin | This page is out of date. Go back, reload it and try again.
 never: programs tell each other this, people see something else | This request was already answered.
@@ -544,9 +550,11 @@ never: programs tell each other this, people see something else | This request w
 start-computer | This sign-in has expired. Start again from the app.
 trouble-signin | This sign-in link isn't complete. Start again from the app.
 burrow-users | This username is turned off on the NAS.
+burrow-connect | This way to sign in isn't set up on this server.
 burrow-devices | Too many attempts. Wait 15 minutes.
 trouble-signin | Too many requests. Wait a moment and try again.
 password#if-something-goes-wrong | Too many tries. Wait a minute and try again.
+burrow-connect | Two-factor sign-in is off.
 trouble-drive | Windows didn't take the drive: …
 account-page | You don't have a … account yet. Install the app and sign in there first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
@@ -648,6 +656,7 @@ burrow-settings | give the device a name
 burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
+never: inside the program | has one
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
 never: only between two servers, which ask again by themselves | it isn't done yet
@@ -688,6 +697,7 @@ own-logins#if-something-goes-wrong | nobody has the username … here
 trouble-drive | not a folder
 burrow-users | not a library folder: …
 never: only a broken or foreign program gets to see it | not a signed token
+never: inside the program | not all of the values are there
 burrow-users | not an IP address or range: …
 burrow-settings | not available from this network
 trouble-files | not found
@@ -903,6 +913,7 @@ approve-device | those digits don't match either, so the request was turned down
 approve-device | those digits don't match the ones on the new device
 burrow-nas | those two folders are on different mounts; move it from the NAS instead
 burrow | tls certificate: …
+never: inside the program | too late
 trouble-files | too many at once (1000 at most)
 burrow-users | too many attempts; wait 15 minutes
 burrow-users | too many attempts; wait a few minutes
@@ -924,6 +935,7 @@ trouble-files | use zip for folders
 burrow-users | user not found
 burrow-users | username: 1-64 characters, no spaces, slashes, colons or @
 trouble-reach | what answered isn't that device, so nothing was sent
+burrow-connect | what was saved can't be read any more. Enter it again
 trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments
 burrow-users | wrong username or password
@@ -940,9 +952,12 @@ trouble-reach | {app} stopped
 trouble-server | … already exists
 trouble-server | … also needs …
 trouble-server | … answered … … to the code
+burrow-connect | … can sign in already. If they lost their way in, set a new password.
+burrow-connect | … has no other way to sign in than …. Set a password for them first.
 ai-tools | … isn't a folder you can see
 burrow-web | … isn't on your account any more
 never: only the program itself can cause it | … isn't the server in this process
+burrow-connect | … only works at …. Open that address first.
 burrow-web | … was away for too long
 trouble-signin | …: this device's clock is off
 trouble-drive | …: … … still in …
