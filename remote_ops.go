@@ -448,6 +448,7 @@ func (a *App) finishRemoteUpload(w http.ResponseWriter, u *User, up *upload, sum
 	if errors.Is(err, fs.ErrExist) {
 		switch up.Conflict {
 		case "skip":
+			l.forget(src)
 			a.dropUpload(up.ID, up.Dir)
 			writeJSON(w, map[string]any{"skipped": true, "path": dirRel + "/" + name})
 			return

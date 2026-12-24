@@ -189,6 +189,23 @@ func (l *remoteLib) put(ctx context.Context, p string, src *upSource, mtime time
 	})
 }
 
+// forget deletes the part of a file that isn't going to be finished. If that fails, the
+// other Burrow clears it away after a week.
+func (l *remoteLib) forget(src *upSource) {
+	l.mu.Lock()
+	b, ok := l.conn.(*burrowFS)
+	l.mu.Unlock()
+	if !ok || src.mark.ID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if resp, err := b.do(ctx, "DELETE", "/api/uploads/"+url.PathEscape(src.mark.ID), nil, 0, nil); err == nil {
+		resp.Body.Close()
+	}
+	src.forget()
+}
+
 func (l *remoteLib) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()

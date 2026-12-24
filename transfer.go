@@ -360,7 +360,10 @@ func (s remoteSide) put(ctx context.Context, rel string, src *upSource, mtime ti
 	if err != nil {
 		return err
 	}
-	return s.l.put(ctx, in, src, mtime, 30*time.Minute)
+	if err = s.l.put(ctx, in, src, mtime, 30*time.Minute); err != nil && !putOff(ctx) {
+		s.l.forget(src)
+	}
+	return err
 }
 
 func (s remoteSide) mkdir(rel string) error {

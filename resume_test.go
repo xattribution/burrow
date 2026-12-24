@@ -632,6 +632,33 @@ func TestRemoteBurrowOverABadLine(t *testing.T) {
 		t.Fatal("came back damaged")
 	}
 
+	// what can't be finished leaves nothing over there
+	old := freeSpace
+	var asked atomic.Int64
+	freeSpace = func(dir string) (uint64, uint64, error) {
+		if strings.HasPrefix(dir, b.data) && asked.Add(1) > 3 {
+			return 1 << 30, 10 << 30, nil
+		}
+		return 10 << 40, 20 << 40, nil
+	}
+	if code, out = e.moveTo("PROJECTS/back.bin", "Office/full.bin"); code != 202 {
+		t.Fatal(code, out)
+	}
+	if err := soon(func() error {
+		var j job
+		if _ = json.Unmarshal(e.do("GET", "/api/jobs/"+out["job"], nil, 200), &j); j.State != "failed" {
+			return errors.New(j.State)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	freeSpace = old
+	nothingLeft(t, b.data)
+	if hashOf(filepath.Join(e.data, "PROJECTS/back.bin")) != want {
+		t.Fatal("the original is gone")
+	}
+
 	// an upload in the browser to it: the last step is asked for again, over there it goes on
 	var up struct{ ID string }
 	body := bytes.Repeat([]byte("0123456789abcdef"), 1<<20)
