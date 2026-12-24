@@ -8,6 +8,7 @@
 package account
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -22,6 +23,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+
+	"filippo.io/edwards25519"
 )
 
 const (
@@ -108,6 +112,9 @@ func signed(label string, msg []byte) []byte {
 	return append([]byte("burrow-account-v1 "+label+"\x00"), msg...)
 }
 
+// Valid refuses keys no honest device has. Libraries disagree about odd ones (points of
+// small order, points written two ways), and a key one device takes and another doesn't
+// would split the account.
 func (p Public) Valid() error {
 	if len(p.Sign) != ed25519.PublicKeySize || len(p.KEM) != mlkem.EncapsulationKeySize768 || len(p.X) != 32 {
 		return ErrKey
@@ -115,7 +122,43 @@ func (p Public) Valid() error {
 	if _, err := mlkem.NewEncapsulationKey768(p.KEM); err != nil {
 		return ErrKey
 	}
+	if xp, err := ecdh.X25519().NewPublicKey(p.X); err != nil {
+		return ErrKey
+	} else if _, err := anyX().ECDH(xp); err != nil { // gives the same secret with everyone
+		return ErrKey
+	}
+	if !primePoint(p.Sign) {
+		return ErrKey
+	}
 	return nil
+}
+
+var anyX = sync.OnceValue(func() *ecdh.PrivateKey {
+	k, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{9}, 32))
+	if err != nil {
+		panic(err)
+	}
+	return k
+})
+
+// lessOne is the order of the curve's main group, minus one.
+var lessOne = sync.OnceValue(func() *edwards25519.Scalar {
+	one, err := edwards25519.NewScalar().SetCanonicalBytes(append([]byte{1}, make([]byte, 31)...))
+	if err != nil {
+		panic(err)
+	}
+	return edwards25519.NewScalar().Negate(one)
+})
+
+// primePoint reports whether b is the one spelling of a point of the main group, other
+// than the neutral one. Every honest public key and signature half is.
+func primePoint(b []byte) bool {
+	p, err := new(edwards25519.Point).SetBytes(b)
+	if err != nil || !bytes.Equal(p.Bytes(), b) || p.Equal(edwards25519.NewIdentityPoint()) == 1 {
+		return false
+	}
+	q := new(edwards25519.Point).VarTimeDoubleScalarBaseMult(lessOne(), p, edwards25519.NewScalar())
+	return q.Add(q, p).Equal(edwards25519.NewIdentityPoint()) == 1
 }
 
 func (p Public) bytes() []byte {
@@ -129,7 +172,7 @@ func (p Public) ID() string {
 }
 
 func (p Public) Verify(label string, msg, sig []byte) bool {
-	return len(p.Sign) == ed25519.PublicKeySize && ed25519.Verify(p.Sign, signed(label, msg), sig)
+	return len(p.Sign) == ed25519.PublicKeySize && len(sig) == ed25519.SignatureSize && primePoint(p.Sign) && primePoint(sig[:32]) && ed25519.Verify(p.Sign, signed(label, msg), sig)
 }
 
 // ---- encryption to an identity, and under a shared key ----

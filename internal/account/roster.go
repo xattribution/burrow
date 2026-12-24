@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -92,7 +91,7 @@ type Roster struct {
 	Entries  []Entry
 	Devices  map[string]Member
 	Invites  map[string]Invite // open ones
-	Recovery Public            // empty: there is none (its maker was removed)
+	Recovery Public            // empty: there is none (it ended with its maker)
 	Epoch    int
 	head     string
 	anchor   string // id of the first device
@@ -100,7 +99,7 @@ type Roster struct {
 	recBy    string // the device that made the recovery key
 	recShown bool   // it was made for the person to write down, not just to start the list
 	keys     map[int]map[string][]byte
-	removed  map[string]bool
+	removed  map[string]bool // ids that had a role and lost it: devices, used and ended codes
 }
 
 var (
@@ -133,6 +132,16 @@ func (r *Roster) HasCode() bool { return r.HasRecovery() && r.recShown }
 // Contains reports whether entry seq of the list has this hash.
 func (r *Roster) Contains(seq int, hash string) bool {
 	return seq >= 1 && seq <= len(r.Entries) && r.Entries[seq-1].Hash() == hash
+}
+
+// HasManager: some device can approve, invite and remove others.
+func (r *Roster) HasManager() bool {
+	for _, m := range r.Devices {
+		if m.Manager {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Roster) Has(id string) bool     { _, ok := r.Devices[id]; return ok }
@@ -220,57 +229,106 @@ func (r *Roster) clone() *Roster {
 	return &n
 }
 
-// plain reports whether raw says exactly what b does, with every name once and spelled
-// as here. Go's reader is generous (it takes "TS" for "ts", the last of two equal names,
-// and base64 with line breaks), other languages' aren't, and an entry that computers
-// accept and phones refuse would split an account in two.
-func plain(raw []byte, b body) bool {
-	if !onceEach(json.NewDecoder(bytes.NewReader(raw))) {
-		return false
+// An entry has exactly one spelling: what json.Marshal makes of body, with only ids,
+// hex, base64 and known words as text, so nothing ever needs escaping. Readers differ
+// (Go's takes "TS" for "ts", broken Unicode, the last of two equal names, base64 with
+// line breaks), and one entry that computers accept and phones refuse would split an
+// account: phones could never read a removal that comes after it. Comparing bytes
+// leaves nothing to interpret.
+func read(raw []byte) (b body, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields() // a rule this version doesn't know can't be skipped silently
+	if dec.Decode(&b) != nil {
+		return b, false
 	}
 	again, err := json.Marshal(b)
-	if err != nil {
-		return false
-	}
-	read := func(b []byte) (v any) {
-		d := json.NewDecoder(bytes.NewReader(b))
-		d.UseNumber()
-		_ = d.Decode(&v)
-		return v
-	}
-	return reflect.DeepEqual(read(raw), read(again))
+	return b, err == nil && bytes.Equal(raw, again) && b.words()
 }
 
-// onceEach reads one value and reports whether no object in it repeats a name.
-func onceEach(d *json.Decoder) bool {
-	t, err := d.Token()
-	if err != nil {
+// words reports whether every text in b is an id, a hash or a known word.
+func (b body) words() bool {
+	if !accountID(b.Account) || b.Prev != "" && !isHex(b.Prev, 64) || !isHex(b.By, 2*IDLen) {
 		return false
 	}
-	switch t {
-	case json.Delim('{'):
-		seen := map[string]bool{}
-		for d.More() {
-			k, err := d.Token()
-			name, ok := k.(string)
-			if err != nil || !ok || seen[name] {
-				return false
-			}
-			seen[name] = true
-			if !onceEach(d) {
-				return false
-			}
+	for _, t := range b.Targets {
+		if !isHex(t, 2*IDLen) {
+			return false
 		}
-		_, err = d.Token()
-	case json.Delim('['):
-		for d.More() {
-			if !onceEach(d) {
-				return false
-			}
-		}
-		_, err = d.Token()
 	}
-	return err == nil
+	for id := range b.Keys {
+		if !isHex(id, 2*IDLen) {
+			return false
+		}
+	}
+	return b.Device == nil || validKind(b.Device.Kind)
+}
+
+func accountID(s string) bool {
+	if len(s) < 1 || len(s) > 128 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func isHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// only reports whether b has just the parts its op uses. What an op ignores, nobody
+// checks, and that is where two versions start to disagree.
+func (b body) only() bool {
+	device, targets, invite, recovery, proof, keys := b.Device != nil, len(b.Targets) > 0, b.Invite != nil, b.Recover != nil, len(b.Proof) > 0, len(b.Keys) > 0
+	switch b.Op {
+	case OpStart:
+		return device && !targets && !invite && recovery && proof && keys
+	case OpAdd:
+		return device && !targets && !invite && !recovery && !proof && keys
+	case OpRemove:
+		return !device && targets && !invite && !recovery && !proof // keys: maybe nobody stays
+	case OpInvite:
+		return !device && !targets && invite && !recovery && proof && keys
+	case OpRecover:
+		return !device && !targets && !invite && recovery && proof && keys
+	case OpVoid:
+		return !device && targets && !invite && !recovery && !proof && !keys
+	}
+	return false
+}
+
+// fresh reports whether id was never on this list in any role. One key in two roles
+// would be counted once by some and twice by others.
+func (r *Roster) fresh(id string) bool {
+	_, invited := r.Invites[id]
+	return !r.Has(id) && !invited && !r.removed[id] && !(r.HasRecovery() && r.Recovery.ID() == id)
+}
+
+// recoveryStays reports whether the recovery key outlives the removal of ids. Whoever
+// has a removed device may know the code it made, so that code ends with it, unless no
+// manager is left: then the code is the only way back in, and nobody who could be
+// protected from it remains.
+func (r *Roster) recoveryStays(ids []string) bool {
+	if !r.HasRecovery() {
+		return false
+	}
+	for id, m := range r.Devices {
+		if m.Manager && !slices.Contains(ids, id) {
+			return r.Has(r.recBy) && !slices.Contains(ids, r.recBy)
+		}
+	}
+	return true
 }
 
 // apply checks one entry against everything before it. Nothing changes on error
@@ -280,10 +338,8 @@ func (r *Roster) apply(e Entry) error {
 	if seq > MaxEntries || len(e.Body) > MaxEntrySize {
 		return bad(seq, "too large")
 	}
-	var b body
-	dec := json.NewDecoder(bytes.NewReader(e.Body))
-	dec.DisallowUnknownFields() // a rule this version doesn't know can't be skipped silently
-	if err := dec.Decode(&b); err != nil || dec.More() || !plain(e.Body, b) {
+	b, ok := read(e.Body)
+	if !ok {
 		return bad(seq, "unreadable")
 	}
 	if b.V != 1 || b.Account != r.Account || b.Seq != seq || b.Prev != r.head {
@@ -292,7 +348,10 @@ func (r *Roster) apply(e Entry) error {
 	if b.TS < r.ts { // so an expired join code can't be used by dating the entry back
 		return bad(seq, "dated before the one it follows")
 	}
-	if b.Device != nil && (b.Device.Valid() != nil || !validKind(b.Device.Kind)) {
+	if b.Epoch < 1 || !b.only() {
+		return bad(seq, "not what this kind of entry says")
+	}
+	if b.Device != nil && b.Device.Valid() != nil {
 		return bad(seq, "bad device")
 	}
 
@@ -300,7 +359,7 @@ func (r *Roster) apply(e Entry) error {
 	var signer Public
 	var isManager, viaInvite, viaRecovery bool
 	if b.Op == OpStart {
-		if seq != 1 || b.Device == nil || b.By != b.Device.ID() || !b.Device.Manager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != 1 ||
+		if seq != 1 || b.Device == nil || b.By != b.Device.ID() || !b.Device.Manager || b.Recover == nil || b.Recover.ID() == b.By || b.Recover.Valid() != nil || b.Epoch != 1 ||
 			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, b.By, 1, ""), b.Proof) {
 			return bad(seq, "bad start")
 		}
@@ -352,7 +411,7 @@ func (r *Roster) apply(e Entry) error {
 			return bad(seq, "bad add")
 		}
 		id := b.Device.ID()
-		if r.Has(id) || r.removed[id] || len(r.Devices) >= MaxDevices {
+		if !r.fresh(id) || len(r.Devices) >= MaxDevices {
 			return bad(seq, "device can't be added")
 		}
 		switch {
@@ -362,6 +421,7 @@ func (r *Roster) apply(e Entry) error {
 				return bad(seq, "join code expired or not allowed")
 			}
 			delete(r.Invites, b.By) // one device each
+			r.removed[b.By] = true
 		case viaRecovery, isManager:
 		default:
 			return bad(seq, "not a manager")
@@ -376,7 +436,7 @@ func (r *Roster) apply(e Entry) error {
 			return bad(seq, "bad invite")
 		}
 		id := b.Invite.ID()
-		if _, dup := r.Invites[id]; dup || r.Has(id) || r.removed[id] || b.Invite.Expires > b.TS+int64(InviteMax/time.Second) || len(b.Keys[id]) == 0 || len(b.Keys) != 1 ||
+		if !r.fresh(id) || b.Invite.Expires > b.TS+int64(InviteMax/time.Second) || len(b.Keys[id]) == 0 || len(b.Keys) != 1 ||
 			!b.Invite.Verify(anchorLabel, anchorMsg(r.Account, r.anchor, seq, b.Prev), b.Proof) {
 			return bad(seq, "bad invite")
 		}
@@ -387,6 +447,7 @@ func (r *Roster) apply(e Entry) error {
 		if !(isManager || viaRecovery || self) || len(b.Targets) == 0 || b.Epoch != r.Epoch+1 {
 			return bad(seq, "bad remove")
 		}
+		stays := r.recoveryStays(b.Targets)
 		for _, t := range b.Targets {
 			if !r.Has(t) {
 				return bad(seq, "no such device")
@@ -398,16 +459,20 @@ func (r *Roster) apply(e Entry) error {
 			delete(r.Invites, id)
 			r.removed[id] = true
 		}
-		if r.removed[r.recBy] { // whoever has the removed device may know its recovery code
+		if r.HasRecovery() && !stays {
+			r.removed[r.Recovery.ID()] = true
 			r.Recovery, r.recBy = Public{}, ""
 		}
 		if err := newKeys(); err != nil {
 			return err
 		}
 	case OpRecover:
-		if !isManager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != r.Epoch || len(b.Keys) != 1 || len(b.Keys[b.Recover.ID()]) == 0 ||
+		if !isManager || b.Recover == nil || b.Recover.Valid() != nil || !r.fresh(b.Recover.ID()) || b.Epoch != r.Epoch || len(b.Keys) != 1 || len(b.Keys[b.Recover.ID()]) == 0 ||
 			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, r.anchor, seq, b.Prev), b.Proof) {
 			return bad(seq, "bad recovery key")
+		}
+		if r.HasRecovery() {
+			r.removed[r.Recovery.ID()] = true
 		}
 		r.recBy, r.recShown = b.By, true
 		r.Recovery = *b.Recover
@@ -539,7 +604,7 @@ func (r *Roster) Remove(by *Identity, ids ...string) (*Roster, Entry, error) {
 	key := Random(KeyLen)
 	b := body{Op: OpRemove, Targets: ids, Epoch: r.Epoch + 1, Keys: map[string][]byte{}}
 	to := map[string]Public{}
-	if r.HasRecovery() && !slices.Contains(ids, r.recBy) {
+	if r.recoveryStays(ids) {
 		to[r.Recovery.ID()] = r.Recovery
 	}
 	for id, m := range r.Devices {

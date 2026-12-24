@@ -15,6 +15,8 @@ import org.bouncycastle.crypto.params.MLKEMKeyGenerationParameters
 import org.bouncycastle.crypto.params.MLKEMParameters
 import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters
 import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters
+import org.bouncycastle.math.ec.rfc7748.X25519
+import org.bouncycastle.math.ec.rfc8032.Ed25519
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
@@ -91,6 +93,10 @@ internal actual object Crypto {
             false // not a point on the curve
         }
     }
+
+    actual fun ed25519Prime(point: ByteArray): Boolean = point.size == 32 && Ed25519.validatePublicKeyFull(point, 0)
+
+    actual fun x25519Usable(publicKey: ByteArray): Boolean = publicKey.size == 32 && X25519.calculateAgreement(ByteArray(32) { 9 }, 0, publicKey, 0, ByteArray(32), 0)
 
     private fun mlkemKey(seed: ByteArray): MLKEMPrivateKeyParameters {
         require(seed.size == 64)

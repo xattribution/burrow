@@ -22,6 +22,12 @@ internal expect object Crypto {
     fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray
     fun ed25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean
 
+    /** Whether these 32 bytes are the one spelling of a point of the curve's main group, other than the neutral one. */
+    fun ed25519Prime(point: ByteArray): Boolean
+
+    /** Whether a key exchange with this key gives a secret (some keys give everyone the same one). */
+    fun x25519Usable(publicKey: ByteArray): Boolean
+
     /** The ML-KEM-768 encapsulation key of a 64-byte seed (d then z, FIPS 203). */
     fun mlkemPublic(seed: ByteArray): ByteArray
 

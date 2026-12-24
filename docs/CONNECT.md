@@ -56,15 +56,15 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 ## 3. Trust (`internal/account`)
 
 - **Identity.** One 32-byte seed per device; Ed25519, ML-KEM-768 and X25519 keys derive from it. The id is a hash of the public keys.
-- **Device list (roster).** An append-only chain of signed entries: `start`, `add`, `remove`, `invite`, `recover`, `void`. Each names the hash of the one before. Every device verifies the whole chain and remembers its length and head, so the server can't roll it back, swap it or fork it for a device that has seen more.
+- **Device list (roster).** An append-only chain of signed entries: `start`, `add`, `remove`, `invite`, `recover`, `void`. Each names the hash of the one before. An entry has exactly one spelling (the bytes Go's `json.Marshal` makes; ids, hex, base64 and known words only) and carries only the fields its kind uses, so Go and Kotlin can't read one differently. A key has one role on a list, ever. Odd curve points are refused in keys and signatures. Every device verifies the whole chain and remembers its length and head, so the server can't roll it back, swap it or fork it for a device that has seen more.
 - **Managers.** Computers and phones can add and remove devices. A NAS can't.
 - **Account key.** Shared by current devices only, sealed to each. Encrypts device names and addresses on the server. Replaced on every removal.
 - **Approval by six digits.** Commit, challenge, reveal (`join.go`). A server in the middle has one chance in a million per attempt, and each attempt needs a person to go through an approval.
 - **Join code** (`BJ-…`). The seed of a one-use invite signed into the list. Whoever has it can add one device, so no approval is needed. For NAS boxes, QR codes and AI agents that set up a machine.
 - **Recovery code** (`BR-…`). The seed of the recovery key. Adds a device when all others are gone.
-- **The last word is the person's.** The digits are computed over the head of the list each side sees. Only the approving device can tell that they were equal, and anything it sends passes through the server. So the new device asks "Does your other device say it was approved?" and uses no list, and shares nothing, before the answer is yes. An attempt that broke off after the reveal is used up; only the person starts another.
-- **Codes vouch for the list.** A recovery key and an invite each sign the account, its first device and their own place in the list when they are made. Someone who holds only a code can tell the real list from one the server made up, or one that hides a removal.
-- **A removed device takes its secrets with it.** Its recovery key, if it made the current one, and all open join codes stop working. Devices are told when the recovery code changes. Entry times never go back, and a manager cancels expired join codes, so an old one can't be dated back.
+- **The last word is the person's.** The digits are computed over the head of the list each side sees. Only the approving device can tell that they were equal, and anything it sends passes through the server. So the approving device keeps showing the digits it accepted, and the new device asks whether it says "Approved" with these same digits. It uses no list, and shares nothing, before the answer is yes. The digits tie the answer to this attempt: "Approved" may still be on the other screen from an earlier one. An attempt that broke off after the reveal is used up; only the person starts another.
+- **Codes vouch for the list.** A recovery key and an invite each sign the account, its first device and their own place in the list when they are made. Someone who holds only a code can tell the real list from one the server made up, or one that hides a removal made before the code. A removal made after it can still be hidden from someone who recovers, so a recovered device shows the list and shares nothing until the person says every device on it is theirs.
+- **A removed device takes its secrets with it.** Its recovery key, if it made the current one, and all open join codes stop working. One exception: when no manager is left (the only computer signed out, a NAS stayed), the recovery code keeps working, because it is the only way back in. Devices are told when the recovery code changes. Entry times never go back, and a manager cancels expired join codes, so an old one can't be dated back.
 - **Devices tell each other.** When two lists differ in length, the shorter one is brought up to date over the devices' own channel (`/api/device/roster`), so a server can't hide a removal from devices that still talk to each other. If that fails they stop talking and say why.
 - **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop.
 - **Signatures are Ed25519.** Key exchange and sealing are hybrid post-quantum now, because recorded traffic can be attacked later. Signatures can't be attacked retroactively; the entry version (`v`) leaves room for ML-DSA.
@@ -143,7 +143,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 ```json
 { "version":"", "platform":"windows|mac|linux|nas", "online":true,
-  "phase":"welcome|signin|approve|ready|removed",
+  "phase":"welcome|signin|approve|check|ready|removed",
   "device":{"id":"","name":"","kind":""},
   "signin":{"url":"","user_code":"","error":""},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again"},

@@ -3,6 +3,7 @@ module burrow
 go 1.26.9
 
 require (
+	filippo.io/edwards25519 v1.2.0
 	github.com/cloudsoda/go-smb2 v0.0.0-20260918041005-0c5d69b69701
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-git/go-billy/v5 v5.9.2

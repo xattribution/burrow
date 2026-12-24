@@ -45,9 +45,15 @@ class PublicKeys(
 
     val id: String by lazy { Crypto.sha256(tagged("id", bytes)).copyOf(ID_LEN).hex() }
 
-    val valid: Boolean by lazy { sign.size == 32 && x.size == 32 && validKem(kem) }
+    /**
+     * Refuses keys no honest device has, the same ones Go does. Libraries disagree about
+     * odd keys (points of small order, points written two ways), and a key one device
+     * takes and another doesn't would split the account.
+     */
+    val valid: Boolean by lazy { sign.size == 32 && x.size == 32 && validKem(kem) && Crypto.x25519Usable(x) && Crypto.ed25519Prime(sign) }
 
-    fun verify(label: String, msg: ByteArray, sig: ByteArray): Boolean = sign.size == 32 && Crypto.ed25519Verify(sign, tagged(label, msg), sig)
+    fun verify(label: String, msg: ByteArray, sig: ByteArray): Boolean =
+        sign.size == 32 && sig.size == 64 && Crypto.ed25519Prime(sign) && Crypto.ed25519Prime(sig.copyOf(32)) && Crypto.ed25519Verify(sign, tagged(label, msg), sig)
 
     /**
      * Encrypts to these keys with ML-KEM-768 and X25519 together, so both would have

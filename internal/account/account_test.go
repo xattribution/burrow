@@ -2,12 +2,16 @@ package account
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"filippo.io/edwards25519"
 )
 
 const acct = "acct1"
@@ -350,6 +354,12 @@ func TestEntriesAreWrittenOneWay(t *testing.T) {
 		"a line break in base64": good[:i] + `\n` + good[i:],
 		"an empty extra":         strings.Replace(good, `"op":"add"`, `"op":"add","targets":[]`, 1),
 		"something after it":     good + "{}",
+		"a space":                strings.Replace(good, `"op":"add"`, `"op": "add"`, 1),
+		"another order":          strings.Replace(good, `"v":1,"account":"`+acct+`"`, `"account":"`+acct+`","v":1`, 1),
+		"an escape":              strings.Replace(good, `"op":"add"`, `"op":"\u0061dd"`, 1),
+		"half a surrogate":       strings.Replace(good, `"op":"add"`, `"op":"add","targets":["\ud800"]`, 1),
+		"broken UTF-8":           strings.Replace(good, `"op":"add"`, "\"op\":\"add\",\"targets\":[\"\xff\"]", 1),
+		"a part it doesn't use":  strings.Replace(good, `,"epoch"`, `,"targets":["`+pc.ID()+`"],"epoch"`, 1),
 	} {
 		if b == good {
 			t.Fatal("nothing changed: ", what)
@@ -357,5 +367,121 @@ func TestEntriesAreWrittenOneWay(t *testing.T) {
 		if try(b) == nil {
 			t.Error("accepted: ", what)
 		}
+	}
+}
+
+// The last manager signs out while a NAS stays: the recovery code is the only way back.
+func TestCodeOutlivesTheLastManager(t *testing.T) {
+	pc, phone, nas, back := NewIdentity(), NewIdentity(), NewIdentity(), NewIdentity()
+	r, _, _ := Start(acct, pc, "windows")
+	x, _, err := r.Add(pc, nas.Public, "nas", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, rec, err := x.NewRecovery(pc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, _, err := r.Remove(pc, pc.ID())
+	if err != nil || !one.HasCode() || one.HasManager() {
+		t.Fatal("the code ended with the last manager", err)
+	}
+	two, _, err := one.Add(rec, back.Public, "windows", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// with a manager back, the next removal ends the code of a device that is gone
+	three, _, err := two.Remove(back, nas.ID())
+	if err != nil || three.HasRecovery() {
+		t.Fatal("the old code still counts", err)
+	}
+	// while another manager stays, it ends at once
+	r, _, _ = r.Add(pc, phone.Public, "android", true)
+	if four, _, err := r.Remove(pc, pc.ID()); err != nil || four.HasRecovery() {
+		t.Fatal("a device that is gone kept its code", err)
+	}
+	// and the only device can sign itself off
+	r, _, _ = Start(acct, pc, "windows")
+	if five, _, err := r.Remove(pc, pc.ID()); err != nil || len(five.Devices) != 0 {
+		t.Fatal(err)
+	}
+}
+
+// One key, one role.
+func TestKeysHaveOneRole(t *testing.T) {
+	pc, two := NewIdentity(), NewIdentity()
+	r, first, _ := Start(acct, pc, "windows")
+	r, _, inv, _ := r.NewInvite(pc, true, time.Hour)
+	r, _, rec, _ := r.NewRecovery(pc)
+	used, _, err := r.Add(inv, two.Public, "mac", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, k := range map[string]*Identity{"an open join code": inv, "the recovery key": rec, "a replaced recovery key": first} {
+		if _, _, err := r.Add(pc, k.Public, "mac", true); err == nil {
+			t.Error("became a device: ", what)
+		}
+	}
+	if _, _, err := used.Add(pc, inv.Public, "mac", true); err == nil {
+		t.Error("a used join code became a device")
+	}
+	for what, k := range map[string]*Identity{"a device": two, "a used join code": inv, "itself": rec} {
+		key, _ := used.Key(pc, 0)
+		s, _ := k.SealTo(key, keyCtx(acct, used.Epoch))
+		_, h := used.Head()
+		b := body{Op: OpRecover, Recover: &k.Public, Epoch: used.Epoch, Keys: map[string][]byte{k.ID(): s},
+			Proof: k.SignMsg(anchorLabel, anchorMsg(acct, pc.ID(), len(used.Entries)+1, h))}
+		if _, _, err := used.sign(pc, b); err == nil {
+			t.Error("became the recovery key: ", what)
+		}
+	}
+}
+
+// Keys and signatures other libraries judge differently are refused outright.
+func TestOddKeys(t *testing.T) {
+	pc, dev := NewIdentity(), NewIdentity()
+	r, _, _ := Start(acct, pc, "windows")
+	hx := func(s string) []byte { b, _ := hex.DecodeString(s); return b }
+	order8 := hx("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a")
+	pt, _ := new(edwards25519.Point).SetBytes(dev.Sign)
+	tor, err := new(edwards25519.Point).SetBytes(order8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, k := range map[string][]byte{
+		"neutral":           append([]byte{1}, make([]byte, 31)...),
+		"zero":              make([]byte, 32),
+		"order 8":           order8,
+		"a mix":             pt.Add(pt, tor).Bytes(),
+		"neutral, unusual":  hx("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+		"not on the curve":  append([]byte{2}, make([]byte, 31)...),
+		"neutral, negative": append(append([]byte{1}, make([]byte, 30)...), 0x80),
+	} {
+		p := dev.Public
+		p.Sign = k
+		if p.Valid() == nil {
+			t.Error("signing key accepted: ", what)
+		}
+		if _, _, err := r.Add(pc, p, "mac", true); err == nil {
+			t.Error("device added: ", what)
+		}
+	}
+	p := dev.Public
+	p.X = make([]byte, 32)
+	if p.Valid() == nil {
+		t.Error("a key that gives everyone the same secret was accepted")
+	}
+	if dev.Valid() != nil {
+		t.Error("an honest key was refused")
+	}
+	// anyone can sign for the neutral key
+	msg := signed(signLabel, []byte("x"))
+	sig := append(append([]byte{1}, make([]byte, 31)...), make([]byte, 32)...)
+	neutral := append([]byte{1}, make([]byte, 31)...)
+	if !ed25519.Verify(neutral, msg, sig) {
+		t.Fatal("this test's signature doesn't show the problem")
+	}
+	if (Public{Sign: neutral}).Verify(signLabel, []byte("x"), sig) {
+		t.Error("a signature by nobody was accepted")
 	}
 }

@@ -39,7 +39,7 @@ class Roster private constructor(val account: String) {
     private val list = ArrayList<RosterEntry>()
     private val members = LinkedHashMap<String, Member>()
     private val open = LinkedHashMap<String, Invite>()
-    private val gone = HashSet<String>()
+    private val gone = HashSet<String>() // ids that had a role and lost it: devices, used and ended codes
     private val keys = HashMap<Int, HashMap<String, ByteArray>>()
     private var anchor = "" // id of the first device
     private var ts = 0L // of the last entry
@@ -48,7 +48,7 @@ class Roster private constructor(val account: String) {
     val devices: Map<String, Member> get() = members
     val invites: Map<String, Invite> get() = open
 
-    /** The recovery key; null when there is none, because the device that made it was removed. */
+    /** The recovery key; null when there is none, because it ended with the device that made it. */
     var recovery: PublicKeys? = null
         private set
 
@@ -108,24 +108,37 @@ class Roster private constructor(val account: String) {
 
     // ---- checking ----
 
-    private class Body(
-        val v: Long, val account: String, val seq: Long, val prev: String, val ts: Long, val op: String, val by: String,
-        val device: Member?, val targets: List<String>, val invite: Invite?, val recovery: PublicKeys?, val proof: ByteArray,
-        val epoch: Long, val keys: Map<String, ByteArray>,
-    )
+    /** A key may only ever have one role on a list: one in two roles would be counted once by some and twice by others. */
+    private fun fresh(id: String) = id !in members && id !in open && id !in gone && id != recovery?.id
+
+    /**
+     * Whether the recovery key outlives the removal of [ids]. Whoever has a removed
+     * device may know the code it made, so that code ends with it, unless no manager is
+     * left: then the code is the only way back in, and nobody who could be protected
+     * from it remains.
+     */
+    private fun recoveryStays(ids: List<String>): Boolean {
+        if (recovery == null) return false
+        if (members.values.none { it.manager && it.id !in ids }) return true
+        return recoveryBy in members && recoveryBy !in ids
+    }
+
+    /** Some device can approve, invite and remove others. */
+    val hasManager: Boolean get() = members.values.any { it.manager }
 
     private fun apply(e: RosterEntry) {
         val seq = list.size + 1
         fun bad(why: String): Nothing = throw RosterException(seq, why)
         if (seq > MAX_ENTRIES || e.body.size > MAX_ENTRY) bad("too large")
         val b = try {
-            read(StrictJson.parse(e.body))
+            Body.read(e.body)
         } catch (x: StrictJson.Bad) {
             bad("unreadable")
         }
         if (b.v != 1L || b.account != account || b.seq != seq.toLong() || b.prev != head) bad("doesn't follow the one before")
         if (b.ts < ts) bad("dated before the one it follows") // so an expired join code can't be used by dating the entry back
-        if (b.device != null && (!b.device.keys.valid || b.device.kind !in KINDS)) bad("bad device")
+        if (b.epoch < 1 || !b.only()) bad("not what this kind of entry says")
+        if (b.device != null && !b.device.keys.valid) bad("bad device")
 
         // who signed it, and may they do this
         val signer: PublicKeys
@@ -138,7 +151,7 @@ class Roster private constructor(val account: String) {
             b.op == "start" -> {
                 val d = b.device
                 val r = b.recovery
-                if (seq != 1 || d == null || b.by != d.id || !d.manager || r == null || !r.valid || b.epoch != 1L || !r.verify(ANCHOR, anchorMsg(b.by, 1, ""), b.proof)) bad("bad start")
+                if (seq != 1 || d == null || b.by != d.id || !d.manager || r == null || !r.valid || r.id == b.by || b.epoch != 1L || !r.verify(ANCHOR, anchorMsg(b.by, 1, ""), b.proof)) bad("bad start")
                 signer = d.keys
             }
             m != null -> { signer = m.keys; isManager = m.manager }
@@ -149,7 +162,7 @@ class Roster private constructor(val account: String) {
         if (!signer.verify(SIGN, e.body, e.sig)) bad("bad signature")
 
         fun newKeys() { // the entry must carry the account key for everyone who stays
-            val need = members.keys + listOfNotNull(recovery?.id)
+            val need = members.keys + listOfNotNull(recovery?.id) // never the same id twice: see fresh
             if (b.keys.size != need.size || need.any { b.keys[it]?.isNotEmpty() != true }) bad("account key not shared with everyone")
             epoch = b.epoch.toInt()
             keys[epoch] = HashMap(b.keys)
@@ -169,10 +182,11 @@ class Roster private constructor(val account: String) {
             "add" -> {
                 val d = b.device
                 if (d == null || !sameEpoch) bad("bad add")
-                if (d.id in members || d.id in gone || members.size >= MAX_DEVICES) bad("device can't be added")
+                if (!fresh(d.id) || members.size >= MAX_DEVICES) bad("device can't be added")
                 if (viaInvite) {
                     if (b.ts > inv!!.expires || (d.manager && !inv.manager)) bad("join code expired or not allowed")
                     open.remove(b.by) // one device each
+                    gone += b.by
                 } else if (!viaRecovery && !isManager) bad("not a manager")
                 val k = keyFor(d.id) ?: bad("account key missing")
                 members[d.id] = d
@@ -183,20 +197,22 @@ class Roster private constructor(val account: String) {
                 if (!isManager || n == null || !n.keys.valid || !sameEpoch) bad("bad invite")
                 val id = n.keys.id
                 val k = keyFor(id)
-                if (id in open || id in members || id in gone || n.expires > b.ts + INVITE_MAX || k == null || !n.keys.verify(ANCHOR, anchorMsg(anchor, seq, b.prev), b.proof)) bad("bad invite")
+                if (!fresh(id) || n.expires > b.ts + INVITE_MAX || k == null || !n.keys.verify(ANCHOR, anchorMsg(anchor, seq, b.prev), b.proof)) bad("bad invite")
                 open[id] = n
                 keys.getValue(epoch)[id] = k
             }
             "remove" -> {
                 val self = b.targets.size == 1 && b.targets[0] == b.by && !viaInvite
                 if (!(isManager || viaRecovery || self) || b.targets.isEmpty() || b.epoch != epoch + 1L) bad("bad remove")
+                val stays = recoveryStays(b.targets)
                 for (t in b.targets) {
                     if (members.remove(t) == null) bad("no such device")
                     gone += t
                 }
                 gone += open.keys // the removed device may know open join codes
                 open.clear()
-                if (recoveryBy in gone) { // whoever has the removed device may know its recovery code
+                recovery?.takeIf { !stays }?.let {
+                    gone += it.id
                     recovery = null
                     recoveryBy = ""
                 }
@@ -204,9 +220,10 @@ class Roster private constructor(val account: String) {
             }
             "recover" -> {
                 val r = b.recovery
-                if (!isManager || r == null || !r.valid || !sameEpoch) bad("bad recovery key")
+                if (!isManager || r == null || !r.valid || !fresh(r.id) || !sameEpoch) bad("bad recovery key")
                 val k = keyFor(r.id)
                 if (k == null || !r.verify(ANCHOR, anchorMsg(anchor, seq, b.prev), b.proof)) bad("bad recovery key")
+                recovery?.let { gone += it.id }
                 recovery = r
                 recoveryBy = b.by
                 recoveryShown = true
@@ -241,30 +258,19 @@ class Roster private constructor(val account: String) {
     /** Now, or the last entry's time if that device's clock was ahead. */
     private fun stamp() = maxOf(nowSeconds(), ts)
 
-    private fun sign(by: Identity, op: String, epoch: Int, keys: Map<String, ByteArray>, ts: Long = stamp(), made: Identity? = null, fields: StringBuilder.() -> Unit): Change {
-        // in the order Go writes them; readers don't depend on it
-        val text = buildString {
-            append("""{"v":1,"account":"$account","seq":${seq + 1},"prev":"$head","ts":$ts,"op":"$op","by":"${by.id}"""")
-            fields()
-            append(""","epoch":$epoch""")
-            if (keys.isNotEmpty()) append(keys.entries.sortedBy { it.key }.joinToString(",", ""","keys":{""", "}") { (id, k) -> "\"$id\":\"${Base64.encode(k)}\"" })
-            append("}")
-        }
-        val body = text.encodeToByteArray()
+    private fun sign(by: Identity, b: Body, made: Identity? = null): Change {
+        val body = b.copy(account = account, seq = seq + 1L, prev = head, by = by.id).write()
         val e = RosterEntry(body, by.sign(SIGN, body))
         return Change(extend(listOf(e)), e, made)
     }
 
-    private fun json(p: PublicKeys) = """"sign":"${Base64.encode(p.sign)}","kem":"${Base64.encode(p.kem)}","x":"${Base64.encode(p.x)}""""
-    private fun proof(by: Identity, first: String) = ""","proof":"${Base64.encode(by.sign(ANCHOR, anchorMsg(first, seq + 1, head)))}""""
-    private fun targets(ids: List<String>) = ids.joinToString(",", ""","targets":[""", "]") { "\"$it\"" }
+    private fun proof(by: Identity, first: String) = by.sign(ANCHOR, anchorMsg(first, seq + 1, head))
+    private fun body(op: String, epoch: Int = this.epoch) = Body(op = op, epoch = epoch.toLong(), ts = stamp())
 
     /** Signs a device onto the list. [by] is a manager, a join code's identity or the recovery identity. */
     fun add(by: Identity, dev: PublicKeys, kind: String, manager: Boolean): Change {
         val sealed = dev.sealTo(key(by), keyContext(account, epoch))
-        return sign(by, "add", epoch, mapOf(dev.id to sealed)) {
-            append(""","device":{${json(dev)},"kind":"$kind","manager":$manager}""")
-        }
+        return sign(by, body("add").copy(device = Member(dev, kind, manager), keys = mapOf(dev.id to sealed)))
     }
 
     /** Makes a join code that adds one device without anyone approving it again. */
@@ -272,34 +278,26 @@ class Roster private constructor(val account: String) {
         if (members[by.id]?.manager != true) throw NotManagerException()
         val inv = Identity.random()
         val sealed = inv.public.sealTo(key(by), keyContext(account, epoch))
-        val ts = stamp()
-        return sign(by, "invite", epoch, mapOf(inv.id to sealed), ts, inv) {
-            append(""","invite":{${json(inv.public)},"manager":$manager,"expires":${ts + minOf(ttlSeconds, INVITE_MAX)}}""")
-            append(proof(inv, anchor))
-        }
+        val b = body("invite")
+        return sign(by, b.copy(invite = Invite(inv.public, manager, b.ts + minOf(ttlSeconds, INVITE_MAX)), proof = proof(inv, anchor), keys = mapOf(inv.id to sealed)), inv)
     }
 
     /** Takes devices off the list and gives everyone who stays a new account key. */
     fun remove(by: Identity, vararg ids: String): Change {
         val key = Crypto.random(32)
-        val to = members.values.filter { it.id !in ids }.map { it.keys } + listOfNotNull(recovery.takeIf { recoveryBy !in ids })
+        val to = members.values.filter { it.id !in ids }.map { it.keys } + listOfNotNull(recovery.takeIf { recoveryStays(ids.asList()) })
         val next = epoch + 1
-        return sign(by, "remove", next, to.associate { it.id to it.sealTo(key, keyContext(account, next)) }) {
-            append(targets(ids.asList()))
-        }
+        return sign(by, body("remove", next).copy(targets = ids.asList(), keys = to.associate { it.id to it.sealTo(key, keyContext(account, next)) }))
     }
 
     /** Cancels open join codes. */
-    fun void(by: Identity, ids: List<String>): Change = sign(by, "void", epoch, emptyMap()) { append(targets(ids)) }
+    fun void(by: Identity, ids: List<String>): Change = sign(by, body("void").copy(targets = ids))
 
     /** Replaces the recovery key; the old code stops working. */
     fun newRecovery(by: Identity): Change {
         val rec = Identity.random()
         val sealed = rec.public.sealTo(key(by), keyContext(account, epoch))
-        return sign(by, "recover", epoch, mapOf(rec.id to sealed), made = rec) {
-            append(""","recovery":{${json(rec.public)}}""")
-            append(proof(rec, anchor))
-        }
+        return sign(by, body("recover").copy(recovery = rec.public, proof = proof(rec, anchor), keys = mapOf(rec.id to sealed)), rec)
     }
 
     companion object {
@@ -326,49 +324,119 @@ class Roster private constructor(val account: String) {
             val rec = Identity.random()
             val key = Crypto.random(32)
             val r = Roster(account)
-            return r.sign(first, "start", 1, listOf(first.public, rec.public).associate { it.id to it.sealTo(key, keyContext(account, 1)) }, made = rec) {
-                append(""","device":{${r.json(first.public)},"kind":"$kind","manager":true}""")
-                append(""","recovery":{${r.json(rec.public)}}""")
-                append(r.proof(rec, first.id))
+            return r.sign(first, r.body("start", 1).copy(
+                device = Member(first.public, kind, true), recovery = rec.public, proof = r.proof(rec, first.id),
+                keys = listOf(first.public, rec.public).associate { it.id to it.sealTo(key, keyContext(account, 1)) },
+            ), rec)
+        }
+    }
+
+    /**
+     * What an entry says. It has exactly one spelling, the one [write] and Go's
+     * json.Marshal make: only ids, hex, base64 and known words as text, so nothing ever
+     * needs escaping. [read] takes nothing else. An entry one side accepts and the other
+     * refuses would split an account, and hide every removal after it.
+     */
+    private data class Body(
+        val op: String, val epoch: Long, val ts: Long,
+        val v: Long = 1, val account: String = "", val seq: Long = 0, val prev: String = "", val by: String = "",
+        val device: Member? = null, val targets: List<String> = emptyList(), val invite: Invite? = null, val recovery: PublicKeys? = null,
+        val proof: ByteArray = ByteArray(0), val keys: Map<String, ByteArray> = emptyMap(),
+    ) {
+        /**
+         * Whether this has just the parts its op uses. What an op ignores, nobody
+         * checks, and that is where two versions start to disagree.
+         */
+        fun only(): Boolean {
+            val has = buildSet {
+                if (device != null) add("device")
+                if (targets.isNotEmpty()) add("targets")
+                if (invite != null) add("invite")
+                if (recovery != null) add("recovery")
+                if (proof.isNotEmpty()) add("proof")
+                if (keys.isNotEmpty()) add("keys")
+            }
+            return when (op) {
+                "start" -> has == setOf("device", "recovery", "proof", "keys")
+                "add" -> has == setOf("device", "keys")
+                "remove" -> has - "keys" == setOf("targets") // maybe nobody stays
+                "invite" -> has == setOf("invite", "proof", "keys")
+                "recover" -> has == setOf("recovery", "proof", "keys")
+                "void" -> has == setOf("targets")
+                else -> false
             }
         }
 
-        // ---- reading a body: every field known, each of its own type ----
+        fun write(): ByteArray = buildString {
+            fun PublicKeys.put() = append(""""sign":"${Base64.encode(sign)}","kem":"${Base64.encode(kem)}","x":"${Base64.encode(x)}"""")
+            append("""{"v":$v,"account":"$account","seq":$seq,"prev":"$prev","ts":$ts,"op":"$op","by":"$by"""")
+            device?.let {
+                append(""","device":{""")
+                it.keys.put()
+                append(""","kind":"${it.kind}","manager":${it.manager}}""")
+            }
+            if (targets.isNotEmpty()) append(targets.joinToString(",", ""","targets":[""", "]") { "\"$it\"" })
+            invite?.let {
+                append(""","invite":{""")
+                it.keys.put()
+                append(""","manager":${it.manager},"expires":${it.expires}}""")
+            }
+            recovery?.let {
+                append(""","recovery":{""")
+                it.put()
+                append("}")
+            }
+            if (proof.isNotEmpty()) append(""","proof":"${Base64.encode(proof)}"""")
+            if (epoch != 0L) append(""","epoch":$epoch""")
+            if (keys.isNotEmpty()) append(keys.entries.sortedBy { it.key }.joinToString(",", ""","keys":{""", "}") { (id, k) -> "\"$id\":\"${Base64.encode(k)}\"" })
+            append("}")
+        }.encodeToByteArray()
 
-        private class Fields(v: Any?, vararg known: String) {
-            @Suppress("UNCHECKED_CAST")
-            private val m = (v as? Map<String, Any?>) ?: throw StrictJson.Bad()
+        /** Every text is an id, a hash or a known word. */
+        private fun words() = accountId.matches(account) && (prev.isEmpty() || hash.matches(prev)) && ID.matches(by) && targets.all(ID::matches) &&
+            keys.keys.all(ID::matches) && (device == null || device.kind in KINDS)
 
-            init {
-                // a rule this version doesn't know can't be skipped silently
-                if (m.keys.any { it !in known }) throw StrictJson.Bad()
+        companion object {
+            private val hash = Regex("[0-9a-f]{64}")
+            private val ID = Regex("[0-9a-f]{32}")
+
+            fun read(raw: ByteArray): Body {
+                val b = read(StrictJson.parse(raw))
+                if (!b.words() || !b.write().contentEquals(raw)) throw StrictJson.Bad()
+                return b
             }
 
-            operator fun get(k: String): Any? = m[k]
-            fun long(k: String): Long = if (k in m) m[k] as? Long ?: throw StrictJson.Bad() else 0
-            fun text(k: String): String = if (k in m) m[k] as? String ?: throw StrictJson.Bad() else ""
-            fun flag(k: String): Boolean = if (k in m) m[k] as? Boolean ?: throw StrictJson.Bad() else false
-            fun bytes(k: String): ByteArray = decode(text(k))
-            fun keys() = PublicKeys(bytes("sign"), bytes("kem"), bytes("x"))
-        }
+            private fun decode(s: String): ByteArray = try {
+                Base64.decode(s)
+            } catch (e: IllegalArgumentException) {
+                throw StrictJson.Bad()
+            }
 
-        private fun decode(s: String): ByteArray = try {
-            Base64.decode(s)
-        } catch (e: IllegalArgumentException) {
-            throw StrictJson.Bad()
-        }
+            private class Fields(v: Any?) {
+                @Suppress("UNCHECKED_CAST")
+                private val m = (v as? Map<String, Any?>) ?: throw StrictJson.Bad()
 
-        private fun read(v: Any?): Body {
-            val f = Fields(v, "v", "account", "seq", "prev", "ts", "op", "by", "device", "targets", "invite", "recovery", "proof", "epoch", "keys")
-            return Body(
-                v = f.long("v"), account = f.text("account"), seq = f.long("seq"), prev = f.text("prev"), ts = f.long("ts"), op = f.text("op"), by = f.text("by"),
-                device = f["device"]?.let { d -> Fields(d, "sign", "kem", "x", "kind", "manager").run { Member(keys(), text("kind"), flag("manager")) } },
-                targets = f["targets"]?.let { l -> (l as? List<*> ?: throw StrictJson.Bad()).map { it as? String ?: throw StrictJson.Bad() } }.orEmpty(),
-                invite = f["invite"]?.let { d -> Fields(d, "sign", "kem", "x", "manager", "expires").run { Invite(keys(), flag("manager"), long("expires")) } },
-                recovery = f["recovery"]?.let { d -> Fields(d, "sign", "kem", "x").keys() },
-                proof = f.bytes("proof"), epoch = f.long("epoch"),
-                keys = f["keys"]?.let { d -> (d as? Map<*, *> ?: throw StrictJson.Bad()).entries.associate { (id, k) -> id as String to decode(k as? String ?: throw StrictJson.Bad()) } }.orEmpty(),
-            )
+                operator fun get(k: String): Any? = m[k]
+                fun long(k: String): Long = if (k in m) m[k] as? Long ?: throw StrictJson.Bad() else 0
+                fun text(k: String): String = if (k in m) m[k] as? String ?: throw StrictJson.Bad() else ""
+                fun flag(k: String): Boolean = if (k in m) m[k] as? Boolean ?: throw StrictJson.Bad() else false
+                fun bytes(k: String): ByteArray = decode(text(k))
+                fun keys() = PublicKeys(bytes("sign"), bytes("kem"), bytes("x"))
+            }
+
+            // lenient about what's missing or unknown: the comparison in read(raw) isn't
+            private fun read(v: Any?): Body {
+                val f = Fields(v)
+                return Body(
+                    v = f.long("v"), account = f.text("account"), seq = f.long("seq"), prev = f.text("prev"), ts = f.long("ts"), op = f.text("op"), by = f.text("by"),
+                    device = f["device"]?.let { d -> Fields(d).run { Member(keys(), text("kind"), flag("manager")) } },
+                    targets = f["targets"]?.let { l -> (l as? List<*> ?: throw StrictJson.Bad()).map { it as? String ?: throw StrictJson.Bad() } }.orEmpty(),
+                    invite = f["invite"]?.let { d -> Fields(d).run { Invite(keys(), flag("manager"), long("expires")) } },
+                    recovery = f["recovery"]?.let { d -> Fields(d).keys() },
+                    proof = f.bytes("proof"), epoch = f.long("epoch"),
+                    keys = f["keys"]?.let { d -> (d as? Map<*, *> ?: throw StrictJson.Bad()).entries.associate { (id, k) -> id as String to decode(k as? String ?: throw StrictJson.Bad()) } }.orEmpty(),
+                )
+            }
         }
     }
 }

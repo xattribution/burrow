@@ -248,9 +248,30 @@ class AccountInteropTest {
         refused("not a manager", r.entries + signed(b, byManager.replace("\"by\":\"${a.id}\"", "\"by\":\"${b.id}\"").replace("\"targets\":[\"${b.id}\"]", "\"targets\":[\"${a.id}\"]").replace("\"${a.id}\":\"", "\"${b.id}\":\"")))
         assertFailsWith<AccountException> { r.remove(b, a.id) }
 
-        // only an attacker writes these; Go's parser is more forgiving, Kotlin refuses to guess
-        for (body in listOf(text.replace("\"kind\":\"mac\"", "\"kind\":\"nas\",\"kind\":\"mac\""), text.replace("\"op\":", "\"OP\":")))
-            assertFailsWith<AccountException> { Roster.verify(ACCT, listOf(s.entries[0], signed(a, body))) }
+        // one spelling, and only the parts an op uses
+        val t = ",\"epoch\""
+        for ((what, body) in listOf(
+            "a name twice" to text.replace("\"kind\":\"mac\"", "\"kind\":\"nas\",\"kind\":\"mac\""), "other capitals" to text.replace("\"op\":", "\"OP\":"),
+            "half a surrogate" to text.replace(t, ",\"targets\":[\"\\ud800\"]$t"), "null" to text.replace(t, ",\"invite\":null$t"), "an empty list" to text.replace(t, ",\"targets\":[]$t"),
+            "an empty proof" to text.replace(t, ",\"proof\":\"\"$t"), "a part it doesn't use" to text.replace(t, ",\"targets\":[\"${a.id}\"]$t"),
+            "manager left out" to text.replace(",\"manager\":false", ""), "a space" to text.replace("\"op\":", "\"op\": "), "an escape" to text.replace("\"add\"", "\"\\u0061dd\""),
+        )) {
+            assertTrue(body != text, what)
+            refused(what, listOf(s.entries[0], signed(a, body)))
+        }
+        val broken = text.replace(t, ",\"targets\":[\"#\"]$t").encodeToByteArray().also { it[it.indexOf('#'.code.toByte())] = -1 }
+        refused("broken UTF-8", listOf(s.entries[0], RosterEntry(broken, a.sign("roster", broken))))
+
+        // keys and signatures libraries judge differently: the neutral point, order 8, off the curve
+        val fixed = ByteArray(64).also { it[0] = 1 } // anyone's signature for the neutral key
+        for (k in listOf("01" + "00".repeat(31), "00".repeat(32), "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a", "02" + "00".repeat(31), "ee" + "ff".repeat(30) + "7f")) {
+            val odd = PublicKeys(unhex(k), b.public.kem, b.public.x)
+            assertTrue(!odd.valid && !odd.verify("roster", ByteArray(1), fixed), k)
+            val swapped = text.replace(Base64.encode(b.public.sign), Base64.encode(odd.sign)).replace(b.id, odd.id)
+            refused("signing key $k", listOf(s.entries[0], signed(a, swapped)))
+        }
+        val flat = PublicKeys(b.public.sign, b.public.kem, ByteArray(32))
+        refused("a flat exchange key", listOf(s.entries[0], signed(a, text.replace("\"x\":\"${Base64.encode(b.public.x)}\"", "\"x\":\"${Base64.encode(flat.x)}\"").replace(b.id, flat.id))))
 
         // a list the server made up for someone who holds only a code: the code's anchor gives it away
         val fake = Roster.start(ACCT, other, "windows")
@@ -279,6 +300,66 @@ class AccountInteropTest {
         assertFailsWith<RollbackException> { r.update(s.entries) }
         assertFailsWith<RollbackException> { r.update(Roster.start(ACCT, a, "windows").roster.add(a, b.public, "mac", false).roster.entries) }
         assertEquals(r.head, r.update(r.entries).head)
+    }
+
+    /** The last manager leaves a NAS behind: the recovery code is the only way back in, on both sides. */
+    @Test
+    fun codeOutlivesTheLastManager() {
+        val (a, nas, c) = List(3) { Identity.random() }
+        val made = Roster.start(ACCT, a, "windows").roster.add(a, nas.public, "nas", false).roster.newRecovery(a)
+        val rec = made.made!!
+        val alone = made.roster.remove(a, a.id).roster
+        assertTrue(alone.hasCode && !alone.hasManager)
+        assertEquals(alone.head, ok(Msg("remove", account = ACCT, entries = alone.entries, seed = nas.seed(), ids = listOf(nas.id))).entries!!.let { Roster.verify(ACCT, it.dropLast(1)).head })
+        val back = Roster.verify(ACCT, ok(Msg("add", account = ACCT, entries = alone.entries, seed = rec.seed(), public = c.public, kind = "mac", manager = true)).entries!!)
+        val next = back.remove(c, nas.id).roster
+        assertEquals(null, next.recovery)
+        same(next, ok(Msg("verify", account = ACCT, entries = next.entries)))
+        // a key keeps to one role
+        assertFailsWith<AccountException> { made.roster.add(a, rec.public, "mac", true) }
+        assertTrue(go(Msg("add", account = ACCT, entries = made.roster.entries, seed = a.seed(), public = rec.public, kind = "mac", manager = true)).error.isNotEmpty())
+        // the only device signs itself off
+        val one = Roster.start(ACCT, a, "windows").roster.remove(a, a.id).roster
+        same(one, ok(Msg("verify", account = ACCT, entries = one.entries)))
+    }
+
+    /** Thousands of small changes to real entries, signed for real: whatever one side takes, the other takes too. */
+    @Test
+    fun bothSidesJudgeAlike() {
+        val seed = System.nanoTime()
+        val rnd = kotlin.random.Random(seed)
+        val a = Identity.random()
+        val b = Identity.random()
+        val s = Roster.start(ACCT, a, "windows").roster.add(a, b.public, "mac", true).roster.newRecovery(b).roster.invite(a, true, 3600).roster
+        val open = s.invites.keys.toList()
+        val real = listOf(s.add(a, Identity.random().public, "nas", false), s.invite(b, false, 60), s.remove(a, b.id), s.remove(b, b.id), s.newRecovery(a), s.void(a, open)).map { it.entry.body.decodeToString() }
+        val field = Regex("\"(\\w+)\":(\\[[^]]*]|\\{[^}]*}|\"[^\"]*\"|\\w+)")
+        val odd = listOf("null", "\"\"", "[]", "{}", "0", "-0", "1", "2", "3", "true", "false", "\"${a.id}\"", "[\"${a.id}\"]", "[\"${a.id}\",\"${b.id}\"]", "[\"${open[0]}\"]", "\"\\ud800\"", "1e0", "9223372036854775808", "\"add\"", "\"remove\"", "\"void\"", "\"invite\"")
+        var taken = 0
+        repeat(1500) {
+            var t = real.random(rnd)
+            repeat(rnd.nextInt(3)) {
+                val fs = (real.flatMap { field.findAll(it) } + field.findAll(t)).toList()
+                val mine = field.findAll(t).toList()
+                val f = if (mine.isEmpty()) return@repeat else mine.random(rnd)
+                t = when (rnd.nextInt(6)) {
+                    0 -> t.replaceRange(f.range, "\"${f.groupValues[1]}\":${odd.random(rnd)}")
+                    1 -> t.removeRange(f.range).replace(",,", ",").replace("{,", "{").replace(",}", "}")
+                    2 -> t.replaceRange(f.range, f.value + "," + fs.random(rnd).value)
+                    3 -> t.replaceRange(f.range, fs.random(rnd).value)
+                    4 -> rnd.nextInt(t.length).let { i -> t.replaceRange(i, i + 1, " {}[],:\"\\\u00e9<&0Aa=".random(rnd).toString()) }
+                    else -> t.replaceRange(f.range, "\"${f.groupValues[1]}\":${fs.random(rnd).groupValues[2]}")
+                }
+            }
+            val by = listOf(a, b).random(rnd)
+            val body = t.encodeToByteArray()
+            val all = s.entries + RosterEntry(body, by.sign("roster", body))
+            val g = go(Msg("verify", account = ACCT, entries = all))
+            val k = runCatching { Roster.verify(ACCT, all) }
+            assertEquals(g.error.isEmpty(), k.isSuccess, "seed $seed: Go says '${g.error}', Kotlin '${k.exceptionOrNull()}' about $t")
+            k.onSuccess { taken++; same(it, g) }
+        }
+        assertTrue(taken in 200..1400, "$taken of 1500 taken: the changes don't test much")
     }
 
     @Test
