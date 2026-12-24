@@ -270,6 +270,56 @@ class SyncTest {
         assertEquals("a", File(fx.dir, "a.txt").readText())
     }
 
+    @Test
+    fun aFolderWithFilesThePhoneDoesntShowStaysOnBurrow() = runBlocking {
+        val fx = fixture(SyncMode.TWO_WAY, "SYNC/site")
+        write(File(fx.remote, "site/index.html"), "x")
+        write(File(fx.remote, "site/.env"), "secret")
+        write(File(fx.remote, "plain/a.txt"), "a")
+        settle()
+        val noHidden = object : LocalTree by fx.tree {
+            override fun leavesOut(path: String) = path.split('/').any { it.startsWith(".") }
+            override suspend fun list() = fx.tree.list().filterNot { leavesOut(it.path) }
+        }
+        suspend fun go() = fx.engine.sync(fx.db.pairQueries.byId(fx.pairId).executeAsOne(), noHidden).also { assertEquals(emptyList(), it.errors) }
+        go()
+        File(fx.dir, "site").renameTo(File(fx.dir, "website"))
+        File(fx.dir, "plain").renameTo(File(fx.dir, "other"))
+        go() // the files move; both folders are left behind
+        repeat(2) { go() } // with nothing new in Burrow's log, or with it
+        settle()
+        repeat(2) { go() }
+        assertEquals("secret", File(fx.remote, "site/.env").readText())
+        assertEquals("x", File(fx.remote, "website/index.html").readText())
+        assertFalse(File(fx.remote, "plain").exists(), "an empty one goes")
+        assertFalse(File(fx.dir, "site").exists(), "and it doesn't come back to the phone")
+    }
+
+    @Test
+    fun aNameThePhoneCantUseIsNotADeletedFile() = runBlocking {
+        for (mode in listOf(SyncMode.TWO_WAY, SyncMode.DOWNLOAD, SyncMode.BACKUP)) {
+            val fx = fixture(mode, "SYNC/names-$mode")
+            val time = 1_700_000_000_000
+            val name = "AC\\DC.txt"
+            write(File(fx.remote, name), "live", time)
+            write(File(fx.dir, name), "live", time)
+            write(File(fx.remote, "other.txt"), "o")
+            settle()
+            // as an earlier version of the app left it after a good sync
+            fx.db.pairQueries.putBase(fx.pairId, name, 0, 4, time, 4, time, "")
+            val r = fx.engine.sync(fx.db.pairQueries.byId(fx.pairId).executeAsOne(), fx.tree)
+            assertEquals(listOf("$name: left alone, because this phone can't use such a name"), r.errors)
+            assertEquals("live", File(fx.dir, name).readText())
+            assertEquals("live", File(fx.remote, name).readText())
+            // gone from Burrow for real: then it goes here too
+            if (mode != SyncMode.BACKUP) {
+                File(fx.remote, name).delete()
+                settle()
+                assertEquals(1, fx.sync().deletedLocal)
+            }
+        }
+    }
+
     // ---- edits ----
 
     private suspend fun edit(text: String, mtime: Long, base: Stamp?, tried: Stamp? = null, name: String = "note.txt") =

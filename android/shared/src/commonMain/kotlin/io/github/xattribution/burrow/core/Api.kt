@@ -4,6 +4,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -45,7 +46,13 @@ data class Listing(
     val entries: List<Entry>,
     @SerialName("can_share") val canShare: Boolean = false,
     @SerialName("can_write") val canWrite: Boolean = false,
-)
+    /** How many more are in the folder under names this phone can't use. */
+    @Transient val skipped: Int = 0,
+) {
+    val note get() = if (skipped == 0) null else skippedText(skipped)
+}
+
+fun skippedText(n: Int) = if (n == 1) "1 item here has a name this phone can't use." else "$n items here have names this phone can't use."
 
 @Serializable
 data class SearchResult(val entries: List<Entry>, val total: Int = 0, @SerialName("took_ms") val tookMs: Double = 0.0)
@@ -122,6 +129,8 @@ data class SyncListing(
     val entries: List<SyncEntry>,
     val excludes: List<String> = emptyList(),
     val writable: Boolean = false,
+    /** Paths that are there under names this phone can't use. */
+    @Transient val refused: List<String> = emptyList(),
 )
 
 @Serializable
@@ -234,7 +243,7 @@ class BurrowApi(val channel: BurrowChannel) {
     suspend fun addRemote(config: JsonObject): RemoteView = send("POST", "/api/remotes", config, RemoteView.serializer())
 
     suspend fun ls(path: String): Listing =
-        get("/api/ls?" + q("path" to path), Listing.serializer()).let { l -> l.copy(entries = l.entries.filter { it.sound }) }
+        get("/api/ls?" + q("path" to path), Listing.serializer()).let { l -> l.entries.filter { it.sound }.let { l.copy(entries = it, skipped = l.entries.size - it.size) } }
 
     suspend fun info(path: String): Info = get("/api/info?" + q("path" to path), Info.serializer()).also { it.entry.checked() }
 
@@ -359,7 +368,10 @@ class BurrowApi(val channel: BurrowChannel) {
     // ---- sync ----
 
     suspend fun syncList(path: String): SyncListing =
-        get("/api/sync/list?" + q("path" to path), SyncListing.serializer()).let { l -> l.copy(entries = l.entries.filter { safePath(it.path) }) }
+        get("/api/sync/list?" + q("path" to path), SyncListing.serializer()).let { l ->
+            val (good, bad) = l.entries.partition { safePath(it.path) }
+            l.copy(entries = good, refused = bad.map { it.path })
+        }
 
     suspend fun syncChanged(path: String, since: Long): SyncChanged = get("/api/sync/changed?" + q("path" to path, "since" to since), SyncChanged.serializer())
 
