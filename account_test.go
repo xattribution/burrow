@@ -227,6 +227,20 @@ func (d *device) approveOn(srv *brokertest.Server, by *device, email string) {
 	}
 	d.do("POST", "/api/app/approval", map[string]string{"answer": "yes"}, 200, nil)
 	d.ready()
+	// each hears a moment later that the other one is on; before that it counts as asleep
+	d.until("the approving device is on", hasOn(by.id()))
+	by.until("the new device is on", hasOn(d.id()))
+}
+
+func hasOn(id string) func(appState) bool {
+	return func(s appState) bool {
+		for _, d := range s.Devices {
+			if d.ID == id {
+				return d.Online
+			}
+		}
+		return false
+	}
 }
 
 func TestAccountEndToEnd(t *testing.T) {
