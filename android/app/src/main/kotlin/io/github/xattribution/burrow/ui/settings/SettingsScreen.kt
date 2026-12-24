@@ -60,7 +60,6 @@ import io.github.xattribution.burrow.ui.UpdatePrompt
 import io.github.xattribution.burrow.core.TrashItem
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.RoutePreference
-import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.work.unplace
@@ -291,15 +290,15 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
         AlertDialog(
             onDismissRequest = onLinkUsed,
             title = { Text("Join with this code?") },
-            text = { Text(if (account.phase == AccountPhase.READY) "This phone is already on an account. Sign out first, then open the code again." else "This phone joins the account the code belongs to. Your pairing with your own Burrow stays.") },
+            text = { Text(if (account.onAccount) "This phone is already on an account. Sign out first, then open the code again." else "This phone joins the account the code belongs to. Your pairing with your own Burrow stays.") },
             confirmButton = {
                 TextButton(onClick = {
                     val l = pairLink
                     onLinkUsed()
-                    if (account.phase != AccountPhase.READY) scope.launch { message = try { g.account.join(l); "This phone joined the account" } catch (e: Exception) { friendly(e) } }
-                }) { Text(if (account.phase == AccountPhase.READY) "OK" else "Join") }
+                    if (!account.onAccount) scope.launch { message = try { g.account.join(l); "This phone joined the account" } catch (e: Exception) { friendly(e) } }
+                }) { Text(if (account.onAccount) "OK" else "Join") }
             },
-            dismissButton = if (account.phase == AccountPhase.READY) null else ({ TextButton(onClick = onLinkUsed) { Text("Cancel") } }),
+            dismissButton = if (account.onAccount) null else ({ TextButton(onClick = onLinkUsed) { Text("Cancel") } }),
         )
     } else if (pairLink != null && p == null) {
         // no Burrow of its own to pair with here: it goes beside the account's devices
