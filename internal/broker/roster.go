@@ -286,6 +286,11 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 					return err
 				}
 			}
+			if !next.HasManager() { // nobody is left to answer: whoever asks finds out at once
+				if _, err := t.Exec(`DELETE FROM joins WHERE account=?`, in.Account); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
@@ -366,14 +371,15 @@ func (s *Server) resetRoster(c *call) error {
 	if devs[c.id] == nil {
 		return fail(401, "unknown_device", "This device isn't signed in.")
 	}
-	// Starting over is for someone who lost every device. While one is still around, a
-	// sign-in alone (which a person can be tricked into) must not cut it off.
+	// Starting over is for someone who lost every device that could let them in. While one
+	// is still around, a sign-in alone (which a person can be tricked into) must not cut it
+	// off. A NAS can't approve anyone, so it doesn't stand in the way.
 	if old, err := s.roster(id); err != nil {
 		return err
 	} else if old != nil && !old.Has(c.id) {
 		for other, d := range devs {
-			if s.cfg.Quiet > 0 && old.Has(other) && (s.online(other) || s.lastSeen(d) > now-int64(s.cfg.Quiet/time.Second)) {
-				return fail(409, "still_used", "Another of your devices was on in the last day. Approve this one there. If you no longer have it, delete the account on the website and sign up again; no files are lost.")
+			if s.cfg.Quiet > 0 && old.Devices[other].Manager && (s.online(other) || s.lastSeen(d) > now-int64(s.cfg.Quiet/time.Second)) {
+				return fail(409, "still_used", "Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.")
 			}
 		}
 	}
@@ -459,8 +465,11 @@ func (s *Server) postJoin(c *call) error {
 	if c.read(&in) != nil || len(in.Commit) != 32 {
 		return errBad
 	}
-	if c.roster == nil {
+	if c.roster == nil || len(c.roster.Devices) == 0 {
 		return fail(409, "no_devices", "This account has no devices yet, so there is nobody to approve this one.")
+	}
+	if !c.roster.HasManager() {
+		return fail(409, "no_manager", "None of the devices on this account can approve another one. Use the recovery code, or start over.")
 	}
 	if c.roster.Has(c.id) {
 		return fail(409, "already_on_list", "This device is already on the account.")

@@ -3,7 +3,7 @@
 //
 //   node _mock.mjs [port] [scene]      MOCK_MEDIA=<folder> serves real pictures and clips
 //
-// Scenes: ready, welcome, approve, removed, ended, empty, alone.
+// Scenes: ready, welcome, approve, check, removed, ended, empty, alone.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,6 +62,7 @@ export function world(scene = 'ready') {
   w.tokens.push({ id: 1, name: 'Claude on Studio PC', created: t - 6 * DAY, last_used: t - 5400, last_ip: '127.0.0.1', expires: t + 24 * DAY, scope: { tools: { search_files: 'on', read_text_file: 'on', list_directory: 'on' }, folders: ['Documents', 'Projects'], devices: { 'd-nas': ['Films', 'Music'], 'd-lap': ['Recipes'] }, api: false }, act: [{ ts: t - 5200, tool: 'list_directory', device: 'Attic NAS', path: 'Films', ok: true }, { ts: t - 5300, tool: 'search_files', device: 'all', path: 'budget', ok: true }, { ts: t - 5350, tool: 'list_devices', path: '', ok: true }, { ts: t - 5400, tool: 'read_text_file', path: 'Projects/Lamp/README.md', ok: true }, { ts: t - 5460, tool: 'search_files', path: '', ok: true }, { ts: t - 9000, tool: 'read_text_file', path: 'Photos/Cover.jpg', ok: false }] });
   if (scene === 'welcome' || scene === 'approve' || scene === 'removed') { w.phase = scene; w.ds = [desk]; desk.tree = new Map(); desk.shares = []; desk.folders = 0; w.folderPaths = {}; w.tokens = []; }
   if (scene === 'approve') w.approve = { code: '482913', opened: true, error: '' };
+  if (scene === 'check') { w.phase = scene; w.newCode = 'used'; w.folderPaths = {}; desk.tree = new Map(); desk.shares = []; w.ds = [desk, nas, lap]; }
   if (scene === 'ended') { w.plan = { state: 'ended', until: t - 22 * DAY }; for (const d of [mac, phone]) Object.assign(d, { link: 'offline' }); }
   if (scene === 'alone') w.ds = [desk];
   if (scene === 'empty') { w.ds = [desk, nas]; desk.tree = new Map(); desk.shares = []; nas.shares = []; desk.folders = 0; w.folderPaths = {}; w.tokens = []; }
@@ -76,9 +77,9 @@ export function serve(w, port = 0) {
   const entry = (d, p) => { const f = d.tree.get(p), name = p.split('/').pop(), ext = f.dir ? '' : extOf(name); return { path: p, name, dir: f.dir, size: f.size, mtime: f.mtime, kind: f.dir ? 'folder' : KIND[ext] || '', ext, shared: d.shares.filter(s => s.path === p && !s.revoked && (!s.expires || s.expires > now())).length || undefined }; };
   const inside = (p, dir) => p.startsWith(dir + '/');
   const kids = (d, dir) => [...d.tree.keys()].filter(p => (dir ? inside(p, dir) && !p.slice(dir.length + 1).includes('/') : !p.includes('/'))).map(p => entry(d, p)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
-  const state = () => ({ version: '2.0.0', platform: 'windows', online: w.online, phase: w.phase, alert: w.alert || '', alert_about: w.about || (/recovery code/i.test(w.alert || '') ? 'recovery' : ''), device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
-    account: { email: w.email, provider: 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, url: 'https://connect.example/account' },
-    shell: !!w.shell, saves: w.saves || [], devices: w.phase === 'ready' ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders }) => ({ id, name: me ? w.name : name, kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
+  const state = () => ({ version: '2.0.0', platform: 'windows', online: w.online, phase: w.phase, leaving: !!w.leaving, alerts: [w.alert && { about: w.about || (/recovery code/i.test(w.alert) ? 'recovery' : 'list'), text: w.alert }, w.links && { about: 'links', text: w.links }].filter(Boolean), device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
+    account: { email: w.email, provider: 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: 'https://connect.example/account' },
+    shell: !!w.shell, saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders }) => ({ id, name: me ? w.name : name, kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
     folders: Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
   const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: `https://quiet-otter-41.links.example/s/${s.id}` });
@@ -103,7 +104,8 @@ export function serve(w, port = 0) {
     const app = p.startsWith('/api/app/') ? p.slice(9) : '';
     if (app === 'signin' && m === 'POST') { w.phase = 'signin'; w.signin = { url: 'https://connect.example/signin?device=x', user_code: '', error: '' }; send(200, { url: w.signin.url }); return poke(); }
     if (app === 'signin') { w.phase = 'welcome'; w.signin = {}; send(200, { ok: true }); return poke(); }
-    if (app === 'join' || app === 'recover') { if (!/^B[JR]-[A-Z0-9-]{8,}/.test(body.code)) return err(400, 'That code isn\u2019t right. Check it and try again.'); w.phase = 'ready'; send(200, { ok: true }); return poke(); }
+    if (app === 'join' || app === 'recover') { if (!/^B[JR]-[A-Z0-9-]{8,}/.test(body.code)) return err(400, 'That code isn\u2019t right. Check it and try again.'); w.phase = app === 'recover' ? 'check' : 'ready'; send(200, { ok: true }); return poke(); }
+    if (app === 'check') { const o = w.ds.filter(d => !d.this).map(d => d.id); if (`${[...body.devices].sort()}` !== `${o.sort()}`) return err(409, 'The list of devices just changed. Look at it again.'); w.phase = 'ready'; send(200, { ok: true }); return poke(); }
     if (app === 'startover') { w.phase = 'ready'; send(200, { ok: true }); return poke(); }
     if (app.startsWith('joins/')) {
       const [, id, verb] = app.split('/'), j = w.joins.find(x => x.id === id);
@@ -116,9 +118,9 @@ export function serve(w, port = 0) {
     }
     if (app === 'invites') return send(200, { code: 'BJ-7Q2M-XK9D-4TWA-HN5R-C8VE-30PZ-6JYB@a4f19c02d7e8', expires: now() + 3600 * (body.hours || 1), qr: 'data:image/png;base64,' + qr().toString('base64') });
     if (app === 'device') { w.name = body.name; send(200, { ok: true }); return poke(); }
-    if (app.startsWith('devices/')) { w.ds = w.ds.filter(d => d.id !== app.slice(8)); if (app.slice(8) === w.codeBy) w.recovery = false; send(200, { ok: true }); return poke(); }
+    if (app.startsWith('devices/')) { w.ds = w.ds.filter(d => d.id !== app.slice(8)); if (app.slice(8) === w.codeBy) w.recovery = false; if (w.phase === 'check' && w.ds.length < 2) w.phase = 'ready'; send(200, { ok: true }); return poke(); }
     if (app === 'recovery') { send(200, { code: 'BR-4N8T-Q2XV-9KDM-7HCR-W5PA-E3JZ-YB6S' }); return poke(); }
-    if (app === 'recovery/saved') { w.recovery = true; w.alert = ''; send(200, { ok: true }); return poke(); }
+    if (app === 'recovery/saved') { w.recovery = true; w.newCode = ''; if (/recovery code/i.test(w.alert || '')) w.alert = ''; send(200, { ok: true }); return poke(); }
     if (app === 'browse') {
       const home = '/home/mara', at = u.searchParams.get('path') || home, places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
       const T = { '/': ['home', 'mnt'], '/home': ['mara'], [home]: ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Projects'], [home + '/Pictures']: ['Garden', 'Norway 2026', 'Scans from the old family albums, box three'] };
@@ -134,7 +136,8 @@ export function serve(w, port = 0) {
     if (app === 'drive/outbox') return send(200, w.outbox);
     if (app.startsWith('drive/outbox/')) { const o = w.outbox.find(x => x.id === app.slice(13)); if (!o) return err(400, 'that change is gone'); (w.settled ||= []).push(`${body.action} ${o.id}`); if (body.action === 'retry') Object.assign(o, { state: 'sending', error: '' }); else w.outbox = w.outbox.filter(x => x !== o); count(); send(200, { ok: true }); return poke(); }
     if (app === 'drive') { w.drive.on = body.on; send(200, { ok: true }); return poke(); }
-    if (app === 'signout') { w.phase = 'welcome'; send(200, { ok: true }); return poke(); }
+    if (app === 'notice') { w.links = ''; send(200, { ok: true }); return poke(); }
+    if (app === 'signout') { w.out = body; if (!body.last_manager && state().account.last_manager) return err(409, 'No other device can approve new ones', { code: 'last_manager' }); w.phase = 'welcome'; send(200, { ok: true }); return poke(); }
     if (app === 'search') {
       const ws = u.searchParams.get('q').toLowerCase().split(/\s+/), out = [], missing = [];
       for (const d of w.ds) { if (!d.this && d.link === 'offline') { missing.push(d.id); continue; } let n = 0; for (const k of d.tree.keys()) if (n < 100 && ws.every(x => k.toLowerCase().includes(x))) { out.push({ device: d.id, ...entry(d, k) }); n++; } }

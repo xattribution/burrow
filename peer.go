@@ -79,7 +79,8 @@ type peer struct {
 	upgr  bool
 	dead  bool
 
-	theirs    int // length of the other device's list when it differs from ours, else 0
+	even      sync.Mutex // one exchange of lists at a time; requests wait for it
+	theirs    int        // length of the other device's list when it differs from ours, else 0
 	theirHead string
 }
 
@@ -351,8 +352,10 @@ func (p *peer) compare(ctx context.Context, info peerInfo) error {
 		n, _ = r.Head()
 	}
 	if seq <= n && !r.Contains(seq, head) {
-		p.c.setAlert("One of your devices was given a different device list than this one. Burrow stopped connecting them. Remove devices you don't recognize, or sign out and in again.")
-		return errFork
+		return p.forked()
+	}
+	if seq <= n {
+		p.c.setFork(p.id, false)
 	}
 	p.mu.Lock()
 	p.theirs = 0
@@ -363,33 +366,75 @@ func (p *peer) compare(ctx context.Context, info peerInfo) error {
 	return nil
 }
 
+// forked: the two lists contradict each other. Without its session every request
+// begins by comparing them again, so none gets through until they agree.
+func (p *peer) forked() error {
+	p.mu.Lock()
+	p.sess = nil
+	p.mu.Unlock()
+	p.c.setFork(p.id, true)
+	return errFork
+}
+
 // evenOut exchanges what one of the two lists is missing, over the channel itself.
+// While the other one is ahead nothing else goes through: what is missing here may be a
+// removal. Trouble on the way there is only that, and the next request tries again.
 func (p *peer) evenOut(ctx context.Context) error {
+	p.even.Lock()
+	defer p.even.Unlock()
 	p.mu.Lock()
 	seq, head := p.theirs, p.theirHead
-	p.theirs = 0
 	p.mu.Unlock()
+	if seq == 0 {
+		return nil
+	}
 	r, _, ok := p.c.ready()
-	if seq == 0 || !ok {
-		return nil
-	}
-	n, _ := r.Head()
-	if seq < n { // a courtesy to them; nothing here depends on it
-		_ = p.json(ctx, "POST", "/api/device/roster", map[string]any{"after": seq, "entries": r.Entries[seq:]}, nil)
-		return nil
-	}
-	var got struct{ Entries []account.Entry }
-	err := p.json(ctx, "GET", "/api/device/roster?after="+strconv.Itoa(n), nil, &got)
-	if err == nil {
-		err = p.c.takeIn(n, got.Entries)
-	}
-	if r, _, ok = p.c.ready(); !ok || !r.Has(p.id) {
+	if !ok {
 		return errPeerGone
 	}
-	if err != nil || !r.Contains(seq, head) {
-		p.c.setAlert("One of your devices has a newer device list, and it can't be brought over here. Burrow stopped connecting the two until that's settled.")
-		return errFork
+	n, _ := r.Head()
+	if seq > n {
+		var got struct{ Entries []account.Entry }
+		err := p.jsonAs(ctx, false, "GET", "/api/device/roster?after="+strconv.Itoa(n), nil, &got)
+		var es *errStatus
+		switch {
+		case errors.As(err, &es) && es.Status < 500 && es.Status != 429:
+			return errPeerGone // it doesn't list this device
+		case err != nil && ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, errFork), errors.Is(err, errPeerGone):
+			return err
+		case err != nil:
+			return errPeerOffline
+		}
+		err = p.c.takeIn(n, got.Entries)
+		if r, _, ok = p.c.ready(); !ok || !r.Has(p.id) {
+			return errPeerGone
+		}
+		if err != nil {
+			return p.forked()
+		}
+		n, _ = r.Head()
 	}
+	if !r.Contains(seq, head) {
+		return p.forked()
+	}
+	p.c.setFork(p.id, false)
+	if seq < n { // a courtesy to them; nothing here depends on it
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := p.jsonAs(cctx, false, "POST", "/api/device/roster", map[string]any{"after": seq, "entries": r.Entries[seq:]}, nil); err != nil {
+			var es *errStatus
+			if !errors.As(err, &es) || es.Status >= 500 {
+				return nil // didn't arrive: the next request tells them
+			}
+		}
+	}
+	p.mu.Lock()
+	if p.theirs == seq { // unless a new session has seen a longer one by now
+		p.theirs = 0
+	}
+	p.mu.Unlock()
 	return nil
 }
 
@@ -463,9 +508,14 @@ func (e *errStatus) Error() string { return e.Msg }
 // in. A body can be sent only once, so a request that has one isn't repeated after
 // it started; those without are tried again on a fresh path or session.
 func (p *peer) do(ctx context.Context, method, uri string, hdr map[string]string, body io.Reader, length int64) (*peerResp, error) {
+	return p.doAs(ctx, true, method, uri, hdr, body, length)
+}
+
+// doAs is do; even is false for the requests that exchange the lists themselves.
+func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[string]string, body io.Reader, length int64) (*peerResp, error) {
 	for try := 0; ; try++ {
 		rt, s, err := p.session(ctx)
-		if err == nil {
+		if err == nil && even {
 			err = p.evenOut(ctx)
 		}
 		if err != nil {
@@ -575,6 +625,10 @@ func (c *countReader) count() int64 {
 
 // json sends a request with a JSON body and reads a JSON reply.
 func (p *peer) json(ctx context.Context, method, uri string, in, out any) error {
+	return p.jsonAs(ctx, true, method, uri, in, out)
+}
+
+func (p *peer) jsonAs(ctx context.Context, even bool, method, uri string, in, out any) error {
 	var body io.Reader
 	var n int64
 	hdr := map[string]string{}
@@ -583,7 +637,7 @@ func (p *peer) json(ctx context.Context, method, uri string, in, out any) error 
 		body, n = bytes.NewReader(b), int64(len(b))
 		hdr["Content-Type"] = "application/json"
 	}
-	resp, err := p.do(ctx, method, uri, hdr, body, n)
+	resp, err := p.doAs(ctx, even, method, uri, hdr, body, n)
 	if err != nil {
 		return err
 	}
