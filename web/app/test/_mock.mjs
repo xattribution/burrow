@@ -301,7 +301,7 @@ const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok({ ur
 // otherwise a Connect server in front of one. s: { here, programs, online, page, state,
 // info, got: Map of path to bytes, beats, drop: how many requests to break off }
 export function sendPage(s) {
-  Object.assign(s, { got: new Map(), open: new Map(), beats: [], log: [] });
+  Object.assign(s, { got: new Map(), of: new Map(), open: new Map(), beats: [], log: [] });
   const sha = b => crypto.createHash('sha256').update(b).digest(), UNIT = 2 << 20;
   return listen(http.createServer(async (q, r) => {
     const u = new URL(q.url, 'http://x'), parts = u.pathname.split('/').slice(1), chunks = [];
@@ -323,19 +323,20 @@ export function sendPage(s) {
     if (parts[2] === 'beat') { const v = JSON.parse(b); s.beats.push(v); return s.stop ? send(410, { error: 'stopped' }) : send(200, { paused: !!s.paused }); }
     if (s.paused) return send(423, { error: 'paused' });
     if (s.drop > 0 && ['put', 'pack'].includes(parts[2])) { s.drop--; return q.socket.destroy(); }
-    const has = f => s.got.get(f.p)?.length === f.s;
+    const name = f => { for (let n = 1; ; n++) { const p = n > 1 ? `${f.p} (${n})` : f.p; if ((s.of.get(p) ?? f.k) === f.k) return p; } }; // by path and key, like receive.go
+    const has = f => s.got.get(name(f))?.length === f.s, keep = (f, d) => { const p = name(f); s.of.set(p, f.k); s.got.set(p, d); };
     if (parts[2] === 'check') return send(200, { files: JSON.parse(b).files.map(f => (/~/.test(f.p) ? { err: 'can\u2019t have that name' } : { done: has(f) })) });
     if (parts[2] === 'open') return send(200, { files: JSON.parse(b).files.map(f => { const id = s.open.size + 1; s.open.set(id, { f, units: new Map() }); return { id, have: [] }; }) });
     if (parts[2] === 'put') {
-      const x = s.open.get(+u.searchParams.get('f')); let n = +u.searchParams.get('n');
+      const x = s.open.get(+u.searchParams.get('f')); if (x?.f.k !== u.searchParams.get('k')) return send(409, { error: 'open it again' }); let n = +u.searchParams.get('n');
       for (let at = 0; at < b.length; n++) { const len = Math.min(UNIT, x.f.s - n * UNIT), d = b.subarray(at + 32, at + 32 + len); if (!sha(d).equals(b.subarray(at, at + 32))) return send(422, { error: 'damaged' }); x.units.set(n, d); at += 32 + len; }
       const done = x.units.size === Math.ceil(x.f.s / UNIT);
-      if (done) s.got.set(x.f.p, Buffer.concat([...x.units].sort((p, o) => p[0] - o[0]).map(y => y[1])));
+      if (done) keep(x.f, Buffer.concat([...x.units].sort((p, o) => p[0] - o[0]).map(y => y[1])));
       return send(200, { done });
     }
     if (parts[2] === 'pack') {
       const out = [];
-      for (let at = 0; at < b.length;) { const n = b.readUInt32BE(at), h = JSON.parse(b.subarray(at + 4, at + 4 + n)); at += 4 + n; const d = b.subarray(at, at + h.s); at += h.s; if (sha(d).toString('hex') !== h.h) return send(422, { error: 'damaged' }); s.got.set(h.p, d); out.push({}); }
+      for (let at = 0; at < b.length;) { const n = b.readUInt32BE(at), h = JSON.parse(b.subarray(at + 4, at + 4 + n)); at += 4 + n; const d = b.subarray(at, at + h.s); at += h.s; if (sha(d).toString('hex') !== h.h) return send(422, { error: 'damaged' }); keep(h, d); out.push({}); }
       return send(200, { files: out });
     }
     return send(404, {});

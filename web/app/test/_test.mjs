@@ -759,6 +759,13 @@ for (const slow of [false, true]) await page(`link: the browser sends, a broken 
   assert.deepEqual((({ who, files, files_done, bytes, bytes_done, failed }) => ({ who, files, files_done, bytes, bytes_done, failed }))(s.beats.at(-1)), { who: 'Bob', files: 4, files_done: 4, bytes: 70001 + (2 << 20) + (9 << 20) + 5, bytes_done: 70001 + (2 << 20) + (9 << 20) + 5, failed: 1 });
   await btn('Send more').click(); await p.getByText('Drop files or folders here').waitFor();
 });
+await page('link: files of the same name from the browser all arrive', sendPage, { here: true }, { hash: '#' + CODE }, async ({ p, s }) => {
+  const pick = async (n, seed) => p.locator('input[type=file]').first().setInputFiles([{ name: 'clip.mov', mimeType: 'x/y', buffer: bytesOf(n, seed) }]);
+  const send = async () => { await p.getByLabel(/Your name/).fill('Bob'); await p.getByRole('button', { name: /^Send 4 files/ }).click(); await p.getByRole('heading', { name: 'Everything is sent' }).waitFor({ timeout: 15000 }); };
+  await pick((5 << 20) + 1, 1); await pick(5 << 20, 2); await pick(10, 3); await pick(11, 4); await send();
+  assert.deepEqual([...s.got.values()].map(b => b.length).sort((a, b) => a - b), [10, 11, 5 << 20, (5 << 20) + 1]);
+  assert.equal(s.beats.at(-1).files_done, 4);
+});
 await page('link: the owner pauses and stops the browser', sendPage, { here: true, paused: true }, { hash: '#' + CODE }, async ({ p, s }) => {
   await p.locator('input[type=file]').first().setInputFiles([{ name: 'a.bin', mimeType: 'x/y', buffer: bytesOf(5 << 20, 1) }]);
   await p.getByLabel(/Your name/).fill('Bob'); await p.getByRole('button', { name: /^Send 1 file/ }).click();

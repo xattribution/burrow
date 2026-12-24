@@ -112,7 +112,7 @@ function receiving(r) {
     title: x => x.who || 'Someone', state: x => (x.state === 'done' && x.failed ? { text: `Arrived, except ${plural(x.failed, 'file')}`, bad: true } : RX[x.state] || { text: '' }),
     buttons: x => [
       ['looking', 'sending', 'waiting'].includes(x.state) && act(x, 'pause', 'Pause'), x.state === 'paused' && act(x, 'resume', 'Go on', { cls: 'primary' }),
-      isMoving(x) && act(x, 'stop', 'Stop', { cls: 'danger' }, { title: `Stop ${x.who || 'this transfer'}?`, text: 'What arrived so far stays in the folder. You can let it go on later.', action: 'Stop' }),
+      isMoving(x) && act(x, 'stop', 'Stop', { cls: 'danger' }, { title: `Stop ${x.who || 'this transfer'}?`, text: 'What arrived so far stays in the folder. You can let it go on later. To keep everyone with this link out, turn the link off.', action: 'Stop' }),
       x.state === 'stopped' && act(x, 'resume', 'Let it go on'),
       x.saved?.length > 0 && show(r, x.saved[0]),
       !isMoving(x) && act(x, 'forget', 'Remove from list')],

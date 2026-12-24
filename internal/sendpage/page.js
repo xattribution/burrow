@@ -202,7 +202,8 @@
   function here(info) {
     tell('check', 'ok', info.name ? `The files go into \u201c${info.name}\u201d.` : 'The other computer is on and ready.');
     const p = programs.length && !phone && programBox();
-    main.append(...[info.note && h('p', { class: 'box' }, info.note), p, form(info)].filter(Boolean));
+    const open = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    main.append(...[open && h('p', { class: 'box' }, 'This page isn\u2019t encrypted. Someone on the same network could see what you send.'), info.note && h('p', { class: 'box' }, info.note), p, form(info)].filter(Boolean));
   }
   function form(info) {
     const picked = []; // {path, file}
@@ -256,12 +257,16 @@
   addEventListener('drop', e => e.preventDefault());
 
   class Fatal extends Error {}
+  const about = f => ({ p: f.p, s: f.s, m: f.m, k: f.k });
   const NEVER = ['.ds_store', 'thumbs.db', 'desktop.ini']; // the system makes these by itself
 
   class Upload {
     constructor(picked, who) {
       this.who = who; this.busy = true; this.state = 'looking'; this.done = 0; this.sent = 0; this.moving = new Map(); this.failed = []; this.marks = [];
       this.files = picked.filter(x => !NEVER.includes(x.path.split('/').pop().toLowerCase())).map(x => ({ p: x.path.normalize('NFC'), s: x.file.size, m: x.file.lastModified, file: x.file }));
+      // files of the same name from different folders are told apart by their place in this order
+      const same = new Map();
+      for (const f of [...this.files].sort((a, b) => a.s - b.s || a.m - b.m)) { f.n = same.get(f.p) || 0; same.set(f.p, f.n + 1); }
       this.total = this.files.reduce((n, f) => n + f.s, 0); this.count = this.files.length;
       this.el = h('section', { class: 'box' });
     }
@@ -303,6 +308,10 @@
       this.open = new Set();
       const tops = [...new Set(this.files.map(f => f.p.split('/')[0]))].sort();
       this.id = hex((await sum(bytes(code.handle + '\n' + this.who + '\n' + tops.join('\n')))).subarray(0, 8)); // the same when it is started again
+      // what only this browser knows about a file: nobody else's of the same name is taken for it
+      let me = '';
+      try { me = localStorage.getItem('burrow.send.id') || ''; if (!me) localStorage.setItem('burrow.send.id', me = hex(crypto.getRandomValues(new Uint8Array(16)))); } catch { me ||= this.id; }
+      for (const f of this.files) f.k = hex((await sum(bytes([code.handle, me, f.n, f.p].join('\n')))).subarray(0, 16));
       const beat = async () => { try { const v = await this.send('POST', 'beat', JSON.stringify(this.news())); this.held = !!v.paused; } catch (e) { if (e.status === 410 && !this.end) { this.fatal = new Fatal('The other side stopped this. Ask them before you send again.'); this.stop(); } } };
       this.wake();
       const tick = setInterval(() => this.draw(), 500);
@@ -310,7 +319,11 @@
       try {
         await this.keep(() => this.send('POST', 'beat', JSON.stringify(this.news())));
         this.beats = setInterval(beat, 2000);
-        await this.all();
+        // the other side has the last word on what is there
+        for (let n = 0, open = await this.missing(); open.length; open = await this.missing()) {
+          if (n++ === 4) { for (const f of open) this.lose(f, 'it didn\u2019t arrive; send it again'); break; }
+          await this.all(open);
+        }
       } catch (e) { why = this.fatal || e; this.over = true; }
       clearInterval(tick); clearInterval(this.beats);
       this.end = true; this.busy = false; this.state = why ? 'stopped' : 'done'; this.why = why?.message || '';
@@ -322,18 +335,23 @@
     stop() { this.over = true; this.hurry?.(); for (const x of this.open) x.abort(); }
     news() { return { who: this.who, state: this.state, files: this.count, bytes: this.total, files_done: this.done, bytes_done: Math.min(this.now(), this.total), failed: this.failed.length, speed: Math.round(this.speed || 0) }; }
     now() { let n = this.sent; for (const v of this.moving.values()) n += v; return n; }
-    lose(f, why) { this.failed.push([f.p, why]); this.count--; this.total -= f.s; }
+    lose(f, why) { f.lost = true; this.failed.push([f.p, why]); this.count--; this.total -= f.s; }
     async read(f, a, b) {
       try { return new Uint8Array(await f.file.slice(a, b).arrayBuffer()); } catch { throw Object.assign(new Error('it changed or can\u2019t be read any more'), { file: true }); }
     }
-    async all() {
-      const small = [], large = [];
-      const ask = f => ({ p: f.p, s: f.s, m: f.m });
-      for (let i = 0; i < this.files.length; i += 1000) {
-        const part = this.files.slice(i, i + 1000), got = (await this.keep(() => this.send('POST', 'check', JSON.stringify({ files: part.map(ask) })))).files;
-        part.forEach((f, k) => { if (got[k].err) this.lose(f, got[k].err); else if (got[k].done) { this.sent += f.s; this.done++; } else (f.s > UNIT ? large : small).push(f); });
+    // missing asks which files are there, counts those and returns the others.
+    async missing() {
+      const all = this.files.filter(f => !f.lost), open = []; let done = 0, sent = 0;
+      for (let i = 0; i < all.length; i += 1000) {
+        const part = all.slice(i, i + 1000), got = (await this.keep(() => this.send('POST', 'check', JSON.stringify({ files: part.map(about) })))).files;
+        part.forEach((f, k) => { if (got[k].err) this.lose(f, got[k].err); else if (got[k].done) { sent += f.s; done++; } else open.push(f); });
       }
-      this.state = 'sending';
+      this.sent = sent; this.done = done; this.state = 'sending';
+      return open;
+    }
+    async all(files) {
+      const small = files.filter(f => f.s <= UNIT), large = files.filter(f => f.s > UNIT);
+      for (const f of large) { f.over = f.off = false; f.part = 0; }
       const jobs = [];
       for (let i = 0; i < small.length;) { const pack = []; let n = 0; while (i < small.length && pack.length < PACKED && (n += small[i].s) <= PACK) pack.push(small[i++]); if (!pack.length) pack.push(small[i++]); jobs.push(() => this.pack(pack)); }
       for (const f of large) jobs.push(() => this.large(f, jobs));
@@ -345,7 +363,7 @@
         for (const f of fs) {
           let b;
           try { b = await this.read(f, 0, f.s); } catch (e) { this.lose(f, e.message); bad.add(f); continue; }
-          const head = bytes(JSON.stringify({ p: f.p, s: f.s, m: f.m, h: hex(await sum(b)) })), len = new Uint8Array(4);
+          const head = bytes(JSON.stringify({ ...about(f), h: hex(await sum(b)) })), len = new Uint8Array(4);
           new DataView(len.buffer).setUint32(0, head.length);
           parts.push(len, head, b); n += f.s;
         }
@@ -362,7 +380,7 @@
     async large(f, jobs) {
       this.opening = (this.opening || 0) + 1;
       try {
-        const o = (await this.keep(() => this.send('POST', 'open', JSON.stringify({ files: [{ p: f.p, s: f.s, m: f.m }] })))).files[0];
+        const o = (await this.keep(() => this.send('POST', 'open', JSON.stringify({ files: [about(f)] })))).files[0];
         if (o.err) return this.lose(f, o.err);
         if (o.done) { this.sent += f.s; this.done++; return; }
         const units = Math.ceil(f.s / UNIT), have = new Set(), run = [];
@@ -379,7 +397,7 @@
       try {
         const parts = [];
         for (let i = a; i < b; i++) { const u = await this.read(f, i * UNIT, Math.min((i + 1) * UNIT, f.s)); n += u.length; parts.push(await sum(u), u); }
-        const body = new Blob(parts), r = await this.keep(() => this.send('PUT', `put?f=${id}&n=${a}`, body, x => this.moving.set(key, Math.min(x, n))).finally(() => this.moving.delete(key)));
+        const body = new Blob(parts), r = await this.keep(() => this.send('PUT', `put?f=${id}&k=${f.k}&n=${a}`, body, x => this.moving.set(key, Math.min(x, n))).finally(() => this.moving.delete(key)));
         if (f.off) return;
         this.sent += n; f.part = (f.part || 0) + n;
         if (r.done && !f.over) { f.over = true; this.done++; }
@@ -387,7 +405,7 @@
         if (!e.file && e.status !== 409) throw e;
         if (f.off) return;
         f.off = true; this.sent -= f.part || 0;
-        this.lose(f, e.file ? e.message : 'the other side let it go; send it again');
+        if (e.file) this.lose(f, e.message); // else the look at the end finds it missing
       }
     }
     async wake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed now */ } }
