@@ -1,0 +1,253 @@
+package account
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const acct = "acct1"
+
+func must[T any](t *testing.T) func(T, error) T {
+	return func(v T, err error) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+func TestSealing(t *testing.T) {
+	a, b := NewIdentity(), NewIdentity()
+	s := must[[]byte](t)(a.SealTo([]byte("hi"), []byte("ctx")))
+	if p, err := a.Open(s, []byte("ctx")); err != nil || string(p) != "hi" {
+		t.Fatal(p, err)
+	}
+	if _, err := b.Open(s, []byte("ctx")); err == nil {
+		t.Fatal("someone else opened it")
+	}
+	if _, err := a.Open(s, []byte("other")); err == nil {
+		t.Fatal("context not bound")
+	}
+	for _, i := range []int{0, 1090, len(s) - 1} {
+		c := bytes.Clone(s)
+		c[i] ^= 1
+		if _, err := a.Open(c, []byte("ctx")); err == nil {
+			t.Fatalf("byte %d changed and it still opened", i)
+		}
+	}
+	again := must[*Identity](t)(IdentityFromSeed(a.Seed()))
+	if again.ID() != a.ID() {
+		t.Fatal("a seed must always give the same identity")
+	}
+}
+
+func TestCodes(t *testing.T) {
+	seed := Random(SeedLen)
+	c := EncodeCode(RecoveryPrefix, seed)
+	loose := strings.ToLower(strings.ReplaceAll(c, "-", " "))
+	loose = strings.NewReplacer("0", "o", "1", "l").Replace(loose)
+	if got, err := DecodeCode(RecoveryPrefix, loose); err != nil || !bytes.Equal(got, seed) {
+		t.Fatal("a code typed loosely should work", err)
+	}
+	if _, err := DecodeCode(JoinPrefix, c); err == nil {
+		t.Fatal("a recovery code isn't a join code")
+	}
+	typo := []byte(c)
+	if typo[8]++; typo[8] > 'Z' || typo[8] == '9'+1 {
+		typo[8] = '2'
+	}
+	if string(typo) != c {
+		if _, err := DecodeCode(RecoveryPrefix, string(typo)); err == nil {
+			t.Fatal("typo accepted")
+		}
+	}
+}
+
+func TestRosterLife(t *testing.T) {
+	pc, phone, nas := NewIdentity(), NewIdentity(), NewIdentity()
+	r, rec, err := Start(acct, pc, "windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, _, err := r.Add(pc, phone.Public, "android", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r3, _, inv, err := r2.NewInvite(phone, false, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r3.Add(inv, nas.Public, "nas", true); err == nil {
+		t.Fatal("a join code made a manager without permission")
+	}
+	r4, _, err := r3.Add(inv, nas.Public, "nas", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r4.Add(inv, NewIdentity().Public, "nas", false); err == nil {
+		t.Fatal("a join code worked twice")
+	}
+	if _, _, err := r4.Add(nas, NewIdentity().Public, "linux", false); err == nil {
+		t.Fatal("a device that isn't a manager added another")
+	}
+	if _, _, err := r4.Remove(nas, pc.ID()); err == nil {
+		t.Fatal("a device that isn't a manager removed another")
+	}
+	// all three share the key
+	k := must[[]byte](t)(r4.Key(pc, 0))
+	for _, d := range []*Identity{phone, nas, rec} {
+		if !bytes.Equal(k, must[[]byte](t)(r4.Key(d, 0))) {
+			t.Fatal("keys differ")
+		}
+	}
+	// a verified copy says the same
+	v := must[*Roster](t)(Verify(acct, r4.Entries))
+	if _, h := v.Head(); h != r4.head || len(v.Devices) != 3 {
+		t.Fatal("verify disagrees")
+	}
+
+	r5, _, err := r4.Remove(pc, phone.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r5.Key(phone, 0); err == nil {
+		t.Fatal("the removed phone still has the account key")
+	}
+	if bytes.Equal(k, must[[]byte](t)(r5.Key(nas, 0))) {
+		t.Fatal("the account key didn't change")
+	}
+	if _, _, err := r5.Add(phone, NewIdentity().Public, "mac", true); err == nil {
+		t.Fatal("a removed phone signed something")
+	}
+	if _, _, err := r5.Add(pc, phone.Public, "android", true); err == nil {
+		t.Fatal("a removed identity came back")
+	}
+	// lost everything: the recovery code adds a new device and removes the rest
+	mac := NewIdentity()
+	r6, _, err := r5.Add(rec, mac.Public, "mac", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r7, _, err := r6.Remove(mac, pc.ID(), nas.ID())
+	if err != nil || len(r7.Devices) != 1 {
+		t.Fatal(err)
+	}
+	r8, _, rec2, err := r7.NewRecovery(mac)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r8.Add(rec, NewIdentity().Public, "mac", true); err == nil {
+		t.Fatal("the old recovery code still works")
+	}
+	if _, _, err := r8.Add(rec2, NewIdentity().Public, "mac", true); err != nil {
+		t.Fatal(err)
+	}
+	// a device can take itself off
+	if _, _, err := r4.Remove(nas, nas.ID()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRosterRefusesTampering(t *testing.T) {
+	pc, phone := NewIdentity(), NewIdentity()
+	r, _, _ := Start(acct, pc, "windows")
+	r2, _, _ := r.Add(pc, phone.Public, "android", true)
+	evil := NewIdentity()
+	other, _, _ := Start(acct, evil, "linux")
+
+	if _, err := Verify("acct2", r2.Entries); err == nil {
+		t.Fatal("another account's list accepted")
+	}
+	if _, err := r2.Update(r.Entries); !errors.Is(err, ErrRollback) {
+		t.Fatal("rollback accepted", err)
+	}
+	evil2, _, _ := other.Add(evil, phone.Public, "android", true)
+	if _, err := r2.Update(evil2.Entries); !errors.Is(err, ErrRollback) {
+		t.Fatal("a swapped list was accepted", err)
+	}
+	// the server signs a device in with its own key
+	raw, _ := json.Marshal(body{V: 1, Account: acct, Seq: 3, Prev: r2.head, TS: 1, Op: OpAdd, By: evil.ID(), Device: &Member{Public: evil.Public, Kind: "linux"}, Epoch: 1, Keys: map[string][]byte{evil.ID(): {1}}})
+	if _, err := r2.Extend([]Entry{{Body: raw, Sig: evil.SignMsg(signLabel, raw)}}); err == nil {
+		t.Fatal("the server added a device")
+	}
+	// ... or claims a manager did
+	raw = bytes.Replace(raw, []byte(`"by":"`+evil.ID()), []byte(`"by":"`+pc.ID()), 1)
+	if _, err := r2.Extend([]Entry{{Body: raw, Sig: evil.SignMsg(signLabel, raw)}}); err == nil {
+		t.Fatal("forged signature accepted")
+	}
+	// unknown fields are a rule we don't know
+	raw = []byte(strings.Replace(string(r.Entries[0].Body), `{"v":1`, `{"new":1,"v":1`, 1))
+	if _, err := Verify(acct, []Entry{{Body: raw, Sig: pc.SignMsg(signLabel, raw)}}); err == nil {
+		t.Fatal("unknown field accepted")
+	}
+	// a remove that keeps the new key from someone
+	b := body{V: 1, Account: acct, Seq: 3, Prev: r2.head, TS: 1, Op: OpRemove, By: pc.ID(), Targets: []string{phone.ID()}, Epoch: 2, Keys: map[string][]byte{pc.ID(): {1}}}
+	raw, _ = json.Marshal(b)
+	if _, err := r2.Extend([]Entry{{Body: raw, Sig: pc.SignMsg(signLabel, raw)}}); err == nil {
+		t.Fatal("a remove without everyone's key was accepted")
+	}
+	if len(r2.Devices) != 2 || len(r2.Entries) != 2 {
+		t.Fatal("a refused entry changed the roster")
+	}
+}
+
+func TestApprovalDigits(t *testing.T) {
+	pc, phone, evil := NewIdentity(), NewIdentity(), NewIdentity()
+	r, _, _ := Start(acct, pc, "windows")
+	rN, rM := Random(NonceN), Random(NonceN)
+	c := Commit(phone.Public, rN)
+	if !CheckCommit(c, phone.Public, rN) || CheckCommit(c, evil.Public, rN) || CheckCommit(c, phone.Public, rM) {
+		t.Fatal("commitment")
+	}
+	a := SAS(acct, r.Root(), phone.Public, rN, rM)
+	if !SameSAS(a, SAS(acct, r.Root(), phone.Public, rN, rM)) || SameSAS("", "") {
+		t.Fatal("digits")
+	}
+	same := 0
+	for range 200 {
+		if SameSAS(a, SAS(acct, r.Root(), evil.Public, Random(NonceN), rM)) {
+			same++
+		}
+	}
+	if same > 1 {
+		t.Fatal("digits don't depend on the keys")
+	}
+}
+
+func TestSignedRequests(t *testing.T) {
+	d, other := NewIdentity(), NewIdentity()
+	req := httptest.NewRequest("POST", "https://connect.example/v1/roster?x=1", nil)
+	d.SignRequest(req, []byte("body"), false)
+	h, err := ParseAuth(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Check(d.Public, req, []byte("body"), false); err != nil {
+		t.Fatal(err)
+	}
+	if h.Check(other.Public, req, []byte("body"), false) == nil || h.Check(d.Public, req, []byte("bodY"), false) == nil || h.Check(d.Public, req, []byte("body"), true) == nil {
+		t.Fatal("wrong key, body or mode accepted")
+	}
+	req.URL.RawQuery = "x=2"
+	if h.Check(d.Public, req, []byte("body"), false) == nil {
+		t.Fatal("changed query accepted")
+	}
+}
+
+// FuzzRoster: nothing a server sends may crash a device.
+func FuzzRoster(f *testing.F) {
+	pc := NewIdentity()
+	r, _, _ := Start(acct, pc, "windows")
+	f.Add(r.Entries[0].Body, r.Entries[0].Sig)
+	f.Fuzz(func(t *testing.T, b, s []byte) {
+		_, _ = Verify(acct, []Entry{{b, s}})
+		_, _ = r.Extend([]Entry{{b, s}})
+		_, _ = r.Extend([]Entry{{b, pc.SignMsg(signLabel, b)}})
+	})
+}

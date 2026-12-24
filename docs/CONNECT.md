@@ -1,0 +1,167 @@
+# Burrow Connect: design and contracts
+
+The consumer edition. Install Burrow, sign in, choose folders. Every device's folders show up as one drive on your other devices. Files go from device to device. Nothing is uploaded to us.
+
+This lives on its own branch. The self-hosted Burrow on `main` keeps working as it does, and a Burrow without an account behaves as before.
+
+---
+
+## 1. What the person gets
+
+| Moment | What happens |
+|---|---|
+| Install | One app on Windows, Mac or Linux. One container on a NAS. One Android app |
+| Sign in | Google or Apple, in the system browser |
+| Second device | Sign in there too. It shows six digits, you type them on the first device. Or scan a QR code / paste a join code |
+| Choose folders | Nothing is preselected. Files stay where they are |
+| Use it | A **Burrow** drive in Explorer, Finder and Files, with a folder per device. The same in the app and on the phone |
+| Share | A link or QR code for anyone, with expiry, password and limits, served by the device that has the file |
+| AI | A key for one AI, limited to the folders you pick, read-only unless you say otherwise |
+
+### What we can honestly promise
+1. We don't store your files, thumbnails or file names.
+2. We can't read what passes through the relay. Two of your devices encrypt to each other with keys we never have.
+3. We can't add a device to your account. Only a device you already have, or your recovery code, can.
+4. We do see: your email, how many devices you have and what kind, their IP addresses, when they're online, how much was relayed, and billing. Device names and home addresses are stored encrypted with a key only your devices have.
+5. Files are available while their device is on. Burrow isn't a backup.
+6. If you stop paying, everything on your home network keeps working. Reaching devices from outside stops.
+7. An AI sees only the folders you give it. What it reads goes to that AI's company.
+8. Share links: TLS ends on your device, not with us. We control the domain, so an attack by us is possible in theory, and would leave a public certificate record. Everything else in this list holds even against a hostile Connect server; this one item doesn't.
+
+---
+
+## 2. Parts
+
+```
+ phone ──┐                                     ┌── NAS (container, headless)
+ laptop ─┼── same network, or direct (tethersys) ──┼── PC (app + drive)
+         └────────── Connect relay ────────────┘
+                (only sealed bytes, only if needed)
+```
+
+| Part | Where | Job |
+|---|---|---|
+| Trust core | `internal/account` | identities, the signed device list, approval digits, codes, request signatures |
+| Connect server | `internal/broker`, `cmd/burrow-connect` | sign-in, device list storage, presence, relay, share hostnames, billing. Self-hostable |
+| Node | root package, `account.go`, `peer.go`, `appapi.go` | the Burrow that has files. Joins the account, answers peers |
+| Drive | `internal/drive` | the OS drive on top of the peer client |
+| App UI | `web/app/` | the consumer UI, served by the node on loopback |
+| Desktop shell | `desktop/` | window, tray, autostart, installers. Runs the node as its own process |
+| Site | `internal/broker/site` | landing, sign-in, link and account pages |
+
+**One protocol.** Devices talk through the phone channel that already exists (`devchan.go`: ML-KEM-768 + X25519, AES-256-GCM, replay protection). An account adds two things: a way to set up its device key from the device list instead of a QR code (`/api/d/enroll`, section 5), and one more address to reach a device at (the relay).
+
+---
+
+## 3. Trust (`internal/account`)
+
+- **Identity.** One 32-byte seed per device; Ed25519, ML-KEM-768 and X25519 keys derive from it. The id is a hash of the public keys.
+- **Device list (roster).** An append-only chain of signed entries: `start`, `add`, `remove`, `invite`, `recover`. Each names the hash of the one before. Every device verifies the whole chain and remembers its length and head, so the server can't roll it back, swap it or fork it for a device that has seen more. Devices compare heads whenever they talk.
+- **Managers.** Computers and phones can add and remove devices. A NAS can't.
+- **Account key.** Shared by current devices only, sealed to each. Encrypts device names and addresses on the server. Replaced on every removal.
+- **Approval by six digits.** Commit, challenge, reveal (`join.go`). A server in the middle has one chance in a million per attempt, and each attempt needs a person to go through an approval.
+- **Join code** (`BJ-…`). The seed of a one-use invite signed into the list. Whoever has it can add one device, so no approval is needed. For NAS boxes, QR codes and AI agents that set up a machine.
+- **Recovery code** (`BR-…`). The seed of the recovery key. Adds a device when all others are gone.
+- **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop.
+- **Signatures are Ed25519.** Key exchange and sealing are hybrid post-quantum now, because recorded traffic can be attacked later. Signatures can't be attacked retroactively; the entry version (`v`) leaves room for ML-DSA.
+
+---
+
+## 4. Connect server API
+
+JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"plain sentence","code":"machine_word"}`. Unless marked, requests are signed by the device (`account.SignRequest`), and the device must be on the account's list. "Pending" means a signed-in device that isn't on the list yet may call it too.
+
+| Call | Does |
+|---|---|
+| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"], self_hosted}` |
+| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>` (browser) | sign-in page. `redirect` is `http://127.0.0.1:<port>/…` or `burrow://signin`. Ends with `redirect?code=…&state=…` |
+| `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
+| `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
+| `POST /v1/signin/device/poll` `{user_code}` (signed) | `202` while waiting, else as `redeem` |
+| `GET /v1/roster?after=<n>` (pending) | `{account, entries:[Entry]}` from entry n+1 |
+| `POST /v1/roster` `{account, entry}` (pending) | appends one entry. The server verifies the chain itself. `409 {"code":"behind"}` if someone else was first. An `add` signed by an invite may come from a device the server doesn't know yet: the entry itself names it |
+| `GET /v1/invite?account=<a>` (signed by the invite's identity) | roster for someone holding a join code |
+| `POST /v1/roster/reset` `{entry}` (pending, signed in within 10 minutes) | starts over with a new `start` entry |
+| `GET /v1/me` | `{account, email, provider, plan, relay:{used,limit}, host}` where `plan` is `{state:"trial\|active\|past_due\|ended\|self_hosted", until}` and `host` is this device's share hostname |
+| `GET /v1/devices` | `[{id, kind, online, last_seen, epoch, sealed}]` |
+| `PUT /v1/presence` `{epoch, sealed}` | this device's `Presence`, sealed with the account key |
+| `GET /v1/events` | server-sent events: `roster`, `joins`, `presence`, `plan`. Data is `{}`; a client refetches. A comment every 20 s |
+| `POST /v1/joins` `{commit}` (pending) | asks to be approved. `{id, expires}`; ten minutes |
+| `GET /v1/joins` (manager) | `[{id, device:Public, kind, commit, created, ip, challenge, reveal}]` |
+| `GET /v1/joins/{id}` (its device, or a manager) | the same for one |
+| `POST /v1/joins/{id}/challenge` `{nonce}` (manager) | once. Fails if one is set |
+| `POST /v1/joins/{id}/reveal` `{nonce}` (its device) | once, only after the challenge |
+| `DELETE /v1/joins/{id}` | deny or withdraw |
+| `GET /v1/tunnel` (`Upgrade: burrow-tunnel/1`) | section 6 |
+| `ANY /r/{device}/api/d…` (signed as `stream`) | relays to that device of the same account |
+| `POST /v1/billing/checkout`, `/portal` | `{url}` for Stripe |
+| `DELETE /v1/account` (signed in within 10 minutes) | deletes everything |
+
+**Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server.
+
+`Presence`, sealed with label `presence`: `{name, model, version, lan:["https://192.168.1.5:47823"], public, pins:[…], tether, host, folders, files}`.
+
+---
+
+## 5. Channel enrollment (`POST /api/d/enroll`)
+
+Sets up a device key (`DK`, as in `devchan.go`) between two devices on the same list. Like pairing, with signatures in place of the QR secret.
+
+```
+request  1 ver | 16 client id | 16 server id | 8 unix ms | 32 nonce | 1184 ek | 32 x25519 | 64 sig("enroll", all before)
+reply    1 ver | 16 device id | 32 nonce | 1088 ct | 32 x25519 | 64 sig("enrolled", sha256(request | reply so far)) | sealed payload
+DK       chExpand(chPRK(psk = "", ss, request, reply head incl. sig), "burrow-v1 device key")
+payload  serverInfo JSON, sealed with chExpand(prk, "burrow-v1 pair payload"), aad = transcript hash
+```
+
+The server looks the client up in its list (refreshing it once if unknown), checks the time is newer than the last enrollment of that client, and creates or replaces its `devices` row, bound to the account id of the client and acting as the account's owner. When a device leaves the list, its row and sessions are deleted.
+
+`serverInfo` gains `roster: {seq, head}`. A head that conflicts with one's own list stops the connection.
+
+---
+
+## 6. Tunnel
+
+A device keeps one outgoing connection open. After `101 Switching Protocols` both sides speak yamux; the Connect server opens streams, the device accepts them. Each stream starts with one JSON line:
+
+- `{"kind":"api","from":"<device id>"}`: HTTP/1.1 requests for `/api/d…`, nothing else is served
+- `{"kind":"tls","from":"<visitor ip>"}`: a visitor's TLS connection for this device's share hostname, from the first byte
+
+A second tunnel from the same device replaces the first. Streams and bytes are limited per device and per account.
+
+**Share hostnames.** `<random>.<links_domain>`. The Connect server reads the name in the TLS ClientHello (which can span several packets) and passes the connection through. The device gets its own certificate with ACME TLS-ALPN-01, which arrives through the same path. Links people get are `https://<server>/l#<host>/<id>`: that page checks the device is online, then forwards. The part after `#` never reaches the server. If the device is asleep the page says so.
+
+---
+
+## 7. App API (node, loopback only)
+
+Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
+
+```json
+{ "version":"", "platform":"windows|mac|linux|nas", "online":true,
+  "phase":"welcome|signin|approve|ready|removed",
+  "device":{"id":"","name":"","kind":""},
+  "signin":{"url":"","user_code":"","error":""},
+  "approve":{"code":"482913","opened":true,"error":""},
+  "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"manager":true},
+  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|direct|relay|offline","folders":3}],
+  "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
+  "folders":[{"name":"Photos","path":"C:\\Users\\…","ok":true,"files":0,"bytes":0}],
+  "drive":{"available":true,"on":true,"path":"","error":""} }
+```
+
+| Call | Does |
+|---|---|
+| `GET /api/app/events` | SSE; `state` when something changed |
+| `POST /api/app/signin` / `DELETE` | start or cancel; opens the system browser, state carries the URL too |
+| `POST /api/app/join` `{code}`, `/recover` `{code}`, `/startover` | the other ways in |
+| `POST /api/app/joins/{id}/open`, `/approve` `{code}`, `DELETE /api/app/joins/{id}` | approve or deny a new device. Opening it makes the digits appear there |
+| `POST /api/app/invites` `{hours}` | `{code, expires, qr}` (`qr` is a data URL) |
+| `PATCH /api/app/device` `{name}`, `DELETE /api/app/devices/{id}` | |
+| `POST /api/app/recovery` | makes a new recovery code: `{code}`. `POST /api/app/recovery/saved` |
+| `GET /api/app/browse?path=` | `{path, parent, places:[{name,path}], dirs:[{name,path}]}` for choosing a folder |
+| `POST /api/app/folders` `{path}`, `DELETE /api/app/folders/{name}` | share or stop sharing a folder |
+| `POST /api/app/drive` `{on}` | |
+| `GET /api/app/search?q=` | all devices at once: `{results:[{device, …Entry}], missing:[id]}` |
+| `POST /api/app/signout` | takes this device off the account |
+| `ANY /api/peer/{device}/api/…` | any phone-channel call (`deviceRoutes` in `api.go`: ls, raw, thumb, search, shares, uploads, fs, trash…) on any device, this one included |

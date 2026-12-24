@@ -1,0 +1,46 @@
+/* The consumer edition's design tokens, shared by the app (web/app) and the site
+   (internal/broker/site keeps an identical copy; a test compares them).
+   Every hue has one job: --accent is what you can tap or have chosen; --ok, --warn
+   and --bad are status only. Everything else is neutral. */
+:root {
+  color-scheme: light dark;
+  --page: #f2f2f7;        /* the page */
+  --surface: #ffffff;     /* sections on it */
+  --fill: #ececf1;        /* fills and fields inside a section */
+  --fill-2: #dedee4;      /* pressed, hovered, tracks */
+  --ink: #111114;
+  --ink-2: #5f5f68;       /* secondary text, 4.5:1 on page and surface */
+  --rule: #d9d9df;
+  --accent: #0066d6;
+  --accent-press: #0052ad;
+  --on-accent: #ffffff;
+  --ok: #1c7c36;
+  --warn: #b8450a;        /* true orange, never gold */
+  --bad: #c9261d;
+  --on-status: #ffffff;
+  --shadow: 0 12px 40px rgb(0 0 0 / .22);  /* true overlays only */
+  --r-section: 16px;
+  --r-fill: 12px;
+  --r-small: 8px;
+  --s: 8px;               /* spacing unit */
+  --font: -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, Cantarell, "Noto Sans", sans-serif; /* ledger: the platform's own font, a standing rule for native-feeling apps */
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", monospace; /* ledger: codes compared character by character */
+  --t-s: 13px; --t-m: 15px; --t-l: 17px; --t-xl: 22px; --t-xxl: 34px;
+  --fast: 160ms ease-out;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #000000; --surface: #1c1c1e; --fill: #2c2c2e; --fill-2: #3a3a3c;
+    --ink: #f5f5f7; --ink-2: #a1a1a8; --rule: #38383a;
+    --accent: #2f8fff; --accent-press: #5aa6ff; --on-accent: #00112b;
+    --ok: #3ccb5d; --warn: #ff7a2f; --bad: #ff5c52; --on-status: #000000;
+    --shadow: 0 12px 40px rgb(0 0 0 / .7);
+  }
+}
+:root[data-theme="dark"] {
+  --page: #000000; --surface: #1c1c1e; --fill: #2c2c2e; --fill-2: #3a3a3c;
+  --ink: #f5f5f7; --ink-2: #a1a1a8; --rule: #38383a;
+  --accent: #2f8fff; --accent-press: #5aa6ff; --on-accent: #00112b;
+  --ok: #3ccb5d; --warn: #ff7a2f; --bad: #ff5c52; --on-status: #000000;
+  --shadow: 0 12px 40px rgb(0 0 0 / .7);
+}
