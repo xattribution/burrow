@@ -229,7 +229,7 @@ func main() {
 	defer app.acct.stop()
 
 	newServer := func(h http.Handler) *http.Server {
-		return &http.Server{
+		srv := &http.Server{
 			Handler:           h,
 			ReadHeaderTimeout: 15 * time.Second,
 			IdleTimeout:       120 * time.Second,
@@ -237,6 +237,8 @@ func main() {
 			ErrorLog:          quietLog,
 			HTTP2:             uploadWindow,
 		}
+		srv.RegisterOnShutdown(app.stopUploads)
+		return srv
 	}
 	type listener struct {
 		name, addr string

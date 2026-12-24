@@ -11,7 +11,7 @@ const aKind = k => (/^[aeiou]/i.test(kindWord(k)) ? 'An ' : 'A ') + kindWord(k);
 const kindOf = k => (Object.hasOwn(KIND, k) ? KIND[k][1] : 'desk');
 const count = (n, one) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
 
-const fresh = () => ({ state: null, error: '', folders: new Map(), seen: '', drawn: false, reading: null, again: false, stop: new AbortController() });
+const fresh = () => ({ copies: new Map(), state: null, error: '', folders: new Map(), seen: '', drawn: false, reading: null, again: false, stop: new AbortController() });
 let C = fresh(); // a new one for each sign-in, so a late answer never reaches the next person
 const devices = () => C.state?.devices || [];
 const deviceOf = id => devices().find(d => d.id === id);
@@ -72,7 +72,7 @@ async function startConnect() {
   const c = C = fresh(), first = readConnect();
   const listen = () => {
     stream = new EventSource('/api/app/events');
-    stream.addEventListener('state', readConnect);
+    stream.addEventListener('state', () => { readConnect(); readCopies(); });
   };
   listen();
   // a stream can end quietly (sleep, a restart), so the state is also read now and then
@@ -80,6 +80,7 @@ async function startConnect() {
     if (stream.readyState === EventSource.CLOSED) listen();
     if (!document.hidden) readConnect();
   }, 20000);
+  first.then(readCopies);
   await Promise.race([first, new Promise(r => setTimeout(r, 1500))]); // the NAS's files don't wait longer than this
   c.drawn = true;
 }
@@ -88,6 +89,8 @@ function stopConnect() {
   clearInterval(poll);
   stream = null;
   C.stop.abort();
+  clearTimeout(C.copyTimer);
+  $('#tray')?.remove();
   $('dialog[open]')?.close(); // or it lies over the sign-in form
 }
 function readConnect() {
@@ -163,11 +166,12 @@ function deviceNav(link, s) {
         h('span', { class: 'onoff ' + (isOn(d) ? 'on' : 'off'), title: linkText(d) }, h('span', { class: 'sr' }, isOn(d) ? 'On' : 'Off')));
       const all = isOn(d) ? foldersOf(d) : [], here = f => s.view === 'browse' && s.dev === d.id && (s.path === f.path || s.path.startsWith(f.path + '/'));
       // with many devices their folders would push Links and Settings out of sight
-      const open = all.length > 0 && (localGet('fold.' + d.id) || (list.length > 2 && s.dev !== d.id ? 'shut' : 'open')) === 'open';
-      const shown = !open ? [] : all.length > 7 ? all.filter((f, i) => i < 6 || here(f)) : all;
+      const held = unfolded === d.id; // something is dragged over it
+      const open = all.length > 0 && (held ? 'open' : localGet('fold.' + d.id) || (list.length > 2 && s.dev !== d.id ? 'shut' : 'open')) === 'open';
+      const shown = !open ? [] : all.length > 7 && !held ? all.filter((f, i) => i < 6 || here(f)) : all;
       const fold = all.length ? h('button', { type: 'button', class: 'iconbtn fold', 'aria-expanded': String(open), 'aria-label': `Folders on ${d.name}`, onclick: () => { localSet('fold.' + d.id, open ? 'shut' : 'open'); loadNav(); } }, icon('chevron')) : null;
-      return h('div', { class: 'lib dev' + (isOn(d) ? '' : ' away') }, h('div', { class: 'devrow' }, a, fold),
-        shown.map(f => link(f.name, 'folder', { view: 'browse', dev: d.id, path: f.path }, here(f))),
+      return h('div', { class: 'lib dev' + (isOn(d) ? '' : ' away'), 'data-unfold': d.id }, h('div', { class: 'devrow' }, a, fold),
+        shown.map(f => takesDrops(link(f.name, 'folder', { view: 'browse', dev: d.id, path: f.path }, here(f)), f.path, d.id)),
         open && shown.length < all.length ? link(`${all.length - shown.length} more`, 'plus', { view: 'browse', dev: d.id }, false) : null);
     })];
 }
@@ -200,10 +204,180 @@ function deviceCrumb(s) {
 }
 const onDevice = dev => [h('dt', {}, 'On'), h('dd', {}, nameOf(dev))];
 
-// Copying between devices (package F in the plan) gets its button here, under a file's own
-// actions, and its folder picker in dialog() below. Dropping a row on another device's
-// folder is refused until then: dragover in app.js.
-const copyControl = () => null;
+// ---------- copying to another device ----------
+// The server does it, so the page can be closed. Every open page shows the same copies.
+const copyControl = e => h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => pickPlace(e) }, icon('folder'), 'Copy to…'));
+
+async function copyInto(from, to) {
+  try { await api('/api/app/copy', { method: 'POST', body: { from, to } }); } catch (x) {
+    uploadTray().append(h('li', { class: 'copy' }, h('b', { class: 'label' }, from.path.split('/').pop()), h('p', { class: 'err' }, x.message)));
+    return;
+  }
+  readCopies();
+}
+
+// Dragging something over a device in the side bar for a moment shows its folders.
+let unfolded = '', over = '', overSince = null;
+document.addEventListener('dragover', ev => {
+  const id = ev.target.closest?.('[data-unfold]')?.dataset.unfold || '';
+  if (id === over) return;
+  over = id;
+  clearTimeout(overSince);
+  if (id && id !== unfolded) overSince = setTimeout(() => { unfolded = id; loadNav(); }, 500);
+});
+for (const end of ['drop', 'dragend']) document.addEventListener(end, () => { clearTimeout(overSince); over = ''; if (unfolded) { unfolded = ''; loadNav(); } });
+
+const isOver = j => ['done', 'failed', 'canceled'].includes(j.state);
+async function readCopies() {
+  const c = C;
+  if (!c.state) return; // the devices' names come with it
+  clearTimeout(c.copyTimer);
+  const turn = c.copyTurn = (c.copyTurn || 0) + 1; // only the newest answer counts
+  let list = null;
+  try { list = await api('/api/app/copy', { quiet: true, signal: c.stop.signal }); } catch { /* asked again below */ }
+  if (c !== C || turn !== c.copyTurn) return;
+  for (const j of (list || []).reverse()) drawCopy(j);
+  if (list) for (const [id, r] of c.copies) if (!isOver(r.j) && !list.some(j => j.id === id)) drawCopy({ ...r.j, state: 'failed', error: 'The NAS was restarted, which ended this copy.' });
+  if ([...c.copies.values()].some(r => !isOver(r.j))) c.copyTimer = setTimeout(readCopies, list ? 800 : 4000);
+}
+function trayClosed() {
+  for (const [id, r] of C.copies) {
+    if (isOver(r.j)) { C.copies.delete(id); api('/api/app/copy/' + encodeURIComponent(id), { method: 'DELETE', quiet: true }).catch(() => {}); } else r.hidden = true; // comes back when it ends
+  }
+}
+function drawCopy(j) {
+  let r = C.copies.get(j.id);
+  if (!r) {
+    r = { j: {}, el: h('li', { class: 'copy' }), marks: [] };
+    const place = (dev, path) => [nameOf(dev || ''), ...path.split('/')].join(' / ');
+    r.bar = h('progress', { max: 1, value: 0, 'aria-label': 'Copied so far' });
+    r.text = h('p', {});
+    r.stop = h('button', { class: 'btn', type: 'button', 'aria-label': `Cancel copying ${j.from.split('/').pop()}`, onclick: async () => {
+      r.stop.disabled = true;
+      try { await api('/api/app/copy/' + encodeURIComponent(j.id), { method: 'DELETE' }); } catch { r.stop.disabled = false; }
+      readCopies();
+    } }, 'Cancel');
+    r.el.append(h('b', { class: 'label' }, j.to.split('/').pop()), r.stop, h('p', { class: 'muted' }, `From ${place(j.from_device, parentOf(j.from))} to ${place(j.to_device, parentOf(j.to))}`), r.bar, r.text);
+    C.copies.set(j.id, r);
+  }
+  const was = r.j, over = isOver(j);
+  r.j = j;
+  if (r.hidden && !over) return;
+  r.hidden = false;
+  if (!r.el.isConnected) uploadTray().append(r.el);
+  if (was.state && isOver(was)) return;
+  r.bar.max = j.total || 1; r.bar.value = j.state === 'done' ? r.bar.max : j.done;
+  r.bar.hidden = r.stop.hidden = over;
+  const text = copyText(j, r);
+  r.text.setAttribute('aria-live', j.state === 'copying' ? 'off' : 'polite'); // or every step is read out
+  r.text.className = j.state === 'failed' ? 'err' : j.state === 'waiting' ? '' : 'muted';
+  if (r.text.textContent !== text) r.text.textContent = text;
+  if (!over) return;
+  if (j.problems?.length) {
+    const more = j.skipped - j.problems.length;
+    r.el.append(h('details', {}, h('summary', {}, 'What was left out'), h('ul', {}, j.problems.map(p => h('li', {}, h('b', {}, p.path || j.from.split('/').pop()), ' ', p.error)), more > 0 ? h('li', { class: 'muted' }, `and ${count(more, 'more file')}`) : null)));
+  }
+  if (!was.state) return; // it ended before this page was opened
+  searchAgain();
+  const s = getState();
+  if (s.view === 'browse' && s.dev === (j.to_device || '') && s.path === parentOf(j.to)) route();
+}
+function copyText(j, r) {
+  const stays = j.files_done ? ` ${count(j.files_done, 'file')} already copied ${j.files_done === 1 ? 'stays' : 'stay'} there.` : '';
+  switch (j.state) {
+    case 'queued': return 'Waits for other copies to finish';
+    case 'counting': return 'Counting files';
+    case 'waiting': return `${nameOf(j.away)} is away. This goes on when it’s back.`;
+    case 'done': return `Copied ${count(j.files_done, 'file')}, ${fmtSize(j.done)}${j.skipped ? `. ${count(j.skipped, 'file')} left out` : ''}`;
+    case 'canceled': return 'Canceled.' + stays;
+    case 'failed': return j.error + stays;
+  }
+  if (j.total && j.done === j.total) return 'Finishing';
+  return `${fmtSize(j.done)} of ${fmtSize(j.total)}${j.files > 1 ? `, ${j.files_done.toLocaleString('en-US')} of ${count(j.files, 'file')}` : ''}${timeLeft(j, r)}`;
+}
+// timeLeft goes by the last 15 seconds.
+function timeLeft(j, r) {
+  const t = Date.now();
+  r.marks = r.marks.filter(m => t - m[0] < 15000 && m[1] <= j.done);
+  r.marks.push([t, j.done]);
+  const [t0, d0] = r.marks[0];
+  if (t - t0 < 4000 || j.done <= d0) return '';
+  const s = (j.total - j.done) / ((j.done - d0) / (t - t0)) / 1000;
+  return s < 60 ? ', less than a minute left' : s < 5400 ? `, ${count(Math.round(s / 60), 'minute')} left` : `, ${count(Math.round(s / 3600), 'hour')} left`;
+}
+
+// pickPlace asks for the folder e is copied into, on any device.
+function pickPlace(e) {
+  const from = { device: e.dev || '', path: e.path };
+  dialog(`Copy ${e.name}`, close => {
+    let at0 = null, seq = 0; // the place shown: { dev, path }, null for the list of devices
+    const where = h('div', { class: 'pick-at' }), list = h('div', { class: 'pick' }), note = h('p', { class: 'muted', role: 'status' }), err = h('p', { class: 'err', role: 'alert' });
+    const name = h('input', { name: 'as', autocomplete: 'off', spellcheck: 'false' }), as = h('label', { class: 'field', hidden: true }, h('span', {}, 'Something with that name is already there. Copy it as'), name);
+    const go = h('button', { class: 'btn primary', type: 'submit', disabled: true }, 'Copy here');
+    const make = h('button', { class: 'btn', type: 'button', onclick: newFolder }, icon('plus'), 'New folder');
+    const line = (ic, text, extra, onclick) => h('button', { type: 'button', onclick, disabled: !onclick }, icon(ic, ic === 'folder' ? 'k-folder' : ''), h('span', { class: 'label' }, text), extra);
+    const top = () => {
+      at0 = null; seq++;
+      put(where, h('b', {}, 'Choose a device'));
+      put(note); put(err);
+      go.disabled = as.hidden = make.hidden = true;
+      const all = [devices().find(d => d.this) || { name: nasName(), kind: 'nas', this: true }, ...others().filter(withFiles)];
+      put(list, all.map(d => line(kindOf(d.kind), d.name, isOn(d) ? null : h('span', { class: 'muted' }, 'Off'), isOn(d) ? () => open(d.this ? '' : d.id, '') : null)));
+    };
+    const free = (n, taken) => { // "Notes (2).txt"
+      const dot = e.dir ? -1 : n.lastIndexOf('.'), [a, b] = dot > 0 ? [n.slice(0, dot), n.slice(dot)] : [n, ''];
+      for (let i = 2; ; i++) if (!taken.has(`${a} (${i})${b}`.toLowerCase())) return `${a} (${i})${b}`;
+    };
+    async function open(dev, path) {
+      const mine = ++seq;
+      at0 = { dev, path };
+      go.disabled = as.hidden = make.hidden = true;
+      put(err); put(note, 'Opening…');
+      const up = h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Back', onclick: () => (path ? open(dev, parentOf(path)) : top()) }, icon('chevron', 'back'));
+      put(where, up, h('b', {}, [nameOf(dev), ...path.split('/').filter(Boolean)].join(' / ')));
+      up.focus();
+      let d;
+      try { d = await api(at(dev, '/api/ls?path=' + encodeURIComponent(path))); } catch (x) {
+        if (mine === seq) { put(list); put(note); put(err, x.message); }
+        return;
+      }
+      if (mine !== seq) return;
+      const inside = dev === from.device && (path === from.path || path.startsWith(from.path + '/')), dirs = d.entries.filter(x => x.dir);
+      const taken = new Set(d.entries.map(x => x.name.toLowerCase()));
+      put(list, dirs.map(x => line('folder', x.name, null, () => open(dev, x.path))));
+      go.disabled = !path || !d.can_write || inside;
+      make.hidden = !path || !d.can_write;
+      as.hidden = go.disabled || !taken.has(e.name.toLowerCase());
+      name.value = as.hidden ? e.name : free(e.name, taken);
+      put(note, inside ? 'This is inside the folder you’re copying.' : path && !d.can_write ? 'You can’t change this folder.' : dirs.length ? null : path ? 'No folders in here.' : 'No folders are shared here.');
+    }
+    function newFolder() {
+      const n = h('input', { 'aria-label': 'New folder name', placeholder: 'Folder name', autocomplete: 'off' });
+      const { dev, path } = at0;
+      const save = async () => {
+        if (!n.value.trim()) return;
+        try { open(dev, (await api(at(dev, '/api/fs/mkdir'), { method: 'POST', body: { path: path + '/' + n.value.trim() } })).path); } catch (x) { put(err, x.message); }
+      };
+      n.addEventListener('keydown', k => { if (k.key === 'Enter') { k.preventDefault(); save(); } });
+      put(note, h('span', { class: 'row' }, n, h('button', { class: 'btn', type: 'button', onclick: save }, 'Create')));
+      make.hidden = true;
+      n.focus();
+    }
+    const f = h('form', { class: 'dstack' }, where, list, note, as, err, h('div', { class: 'row' }, go, make, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel')));
+    f.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      if (go.disabled || !at0) return;
+      go.disabled = true; put(err);
+      try {
+        await api('/api/app/copy', { method: 'POST', body: { from, to: { device: at0.dev, path: at0.path + '/' + name.value.trim() } } });
+        close();
+        readCopies();
+      } catch (x) { put(err, x.message); go.disabled = false; if (x.status === 409) as.hidden = false; }
+    });
+    top();
+    return f;
+  });
+}
 
 function deviceAway(s, e) {
   put($('#sub'), s.view === 'browse' ? crumbBar(s) : [h('b', {}, 'Recently deleted'), trashDevice(s)]);

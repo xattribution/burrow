@@ -488,7 +488,8 @@ func (a *App) heldSpace(dir, except string) int64 {
 // haven't been compared with anything yet, so the sender's checksum of each block is
 // asked for before it counts.
 func (a *App) adoptDropUp(d *sendDest, it sendItem, id string) int64 {
-	defer a.takeDropUp(it.Old)()
+	_, unlock := a.takeDropUp(it.Old)
+	defer unlock()
 	up, ok := a.loadDropUp(*d.share, it.Old)
 	if !ok || up.Saved != "" || up.Size != it.Size || up.Off == 0 || os.Rename(d.part(up.ID), d.part(id)) != nil {
 		return 0
@@ -513,14 +514,6 @@ func (a *App) adoptDropUp(d *sendDest, it sendItem, id string) int64 {
 
 func blockLen(size, n int64) int64 { return min(size-n*sendBlock, sendBlock) }
 
-// takeSendBlock is takeDropUp for a block: the newest request wins.
-func (a *App) takeSendBlock(key string) func() {
-	if c, ok := a.dropConns.Load(key); ok {
-		c.(*idleReader).stop()
-	}
-	return a.uploadLock(key)
-}
-
 // sendState says what is there of a file, or with b of one block of it.
 func (a *App) sendState(w http.ResponseWriter, r *http.Request, d *sendDest) error {
 	id := r.URL.Query().Get("f")
@@ -530,7 +523,9 @@ func (a *App) sendState(w http.ResponseWriter, r *http.Request, d *sendDest) err
 	}
 	if b := r.URL.Query().Get("b"); b != "" {
 		n, _ := strconv.ParseInt(b, 10, 64)
-		defer a.takeSendBlock(sendKey(id, n))()
+		key := sendKey(id, n)
+		_, unlock := a.takeUpload(key, key)
+		defer unlock()
 		off, ok := a.sendBlockAt(id, n)
 		if f, _ = a.sendFileBy(`id=?`, id); f.Done {
 			off, ok = blockLen(f.Size, n), true
@@ -598,7 +593,10 @@ func (a *App) sendPiece(w http.ResponseWriter, r *http.Request, d *sendDest) err
 	}
 	size := blockLen(f.Size, n)
 	key := sendKey(id, n)
-	defer a.takeSendBlock(key)()
+	turn, unlock := a.takeUpload(key, key)
+	defer unlock()
+	a.storing.Add(1)
+	defer a.storing.Add(-1)
 	if f, ok = a.sendFileBy(`id=?`, id); !ok {
 		return errSendGone
 	}
@@ -637,7 +635,7 @@ func (a *App) sendPiece(w http.ResponseWriter, r *http.Request, d *sendDest) err
 			return errSendWrite
 		}
 	}
-	body := &idleReader{r: r.Body, rc: http.NewResponseController(w)}
+	body := &idleReader{r: r.Body, rc: http.NewResponseController(w), turn: turn}
 	a.dropConns.Store(key, body)
 	bp := copyBufs.Get().(*[]byte)
 	got, cerr := io.CopyBuffer(io.MultiWriter(io.NewOffsetWriter(file, n*sendBlock+off), h), io.LimitReader(body, size-off), *bp)
@@ -817,7 +815,11 @@ func (a *App) sendBundle(w http.ResponseWriter, r *http.Request, d *sendDest) er
 	if err := a.checkSpaceAt(d.root, max(r.ContentLength, 0)); err != nil {
 		return err
 	}
+	a.storing.Add(1)
+	defer a.storing.Add(-1)
 	body := &idleReader{r: r.Body, rc: http.NewResponseController(w)}
+	a.dropConns.Store(body, body) // for stopUploads
+	defer a.dropConns.Delete(body)
 	br := bufio.NewReaderSize(body, 256<<10)
 	var head [][2]string
 	line, err := br.ReadSlice('\n')

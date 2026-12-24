@@ -168,6 +168,16 @@ func (s *Server) hostDevice(acct string) (id string, err error) {
 	return id, err
 }
 
+// isHost: d is the program's own device. It speaks for a person's browsers and copies
+// whole folders, which is far more requests than a device makes, and it is in this process.
+func (s *Server) isHost(d *device) bool {
+	if s.cfg.People == nil {
+		return false
+	}
+	own, err := s.hostDevice(d.Account)
+	return err == nil && own == d.ID
+}
+
 // CatchUp takes over a list of an account that goes on where this server's ends, for when
 // an older database was put back. Everything on it is signed. The program's own device has
 // to be on it.

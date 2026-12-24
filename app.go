@@ -336,6 +336,7 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 }
 
 func (n *node) close() {
+	n.a.stopUploads()
 	n.a.acct.stop()
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -343,6 +344,7 @@ func (n *node) close() {
 		_ = s.Shutdown(sctx)
 	}
 	n.a.tether.stop()
+	n.a.stopUploads()
 	_ = n.st.db.Close()
 }
 
