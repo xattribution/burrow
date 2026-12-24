@@ -20,6 +20,9 @@ interface ConnectHttp {
 
     /** Reads a stream of lines until it ends or goes quiet for [quietMs]. Returns the status. */
     suspend fun lines(url: String, headers: Map<String, String>, quietMs: Long, onOpen: suspend () -> Unit, onLine: suspend (String) -> Unit): ConnectReply
+
+    /** A GET to an address someone just typed, where anything may answer: ten seconds and 64 KB at most, no redirects. Status 0: it isn't a web server like that. */
+    suspend fun peek(url: String): ConnectReply
 }
 
 class ConnectReply(val status: Int, val body: ByteArray)
@@ -27,7 +30,10 @@ class ConnectReply(val status: Int, val body: ByteArray)
 /** The Connect server said no: [code] is its machine word, [message] a sentence for the person. */
 class ConnectException(val status: Int, val code: String, message: String) : AccountException(message)
 
-class ConnectDownException(cause: Throwable? = null) : Exception("Can't connect. Check the internet connection.", cause)
+open class ConnectDownException(cause: Throwable? = null, message: String = "Can't connect. Check the internet connection.") : Exception(message, cause)
+
+/** Something answered, with a certificate this device doesn't trust. */
+class ConnectUntrustedException(cause: Throwable? = null) : ConnectDownException(cause, "Can't connect safely. The Connect server's certificate isn't trusted.")
 
 /** Trouble on the way or a server that is busy: worth another try, and no answer to anything. */
 fun transient(e: Exception) = e is ConnectDownException || e is ConnectException && (e.status == 429 || e.status >= 500)
@@ -38,6 +44,28 @@ data class ConnectConfig(
     val providers: List<String> = emptyList(),
     @SerialName("self_hosted") val selfHosted: Boolean = false,
 )
+
+/** What only a Connect server says about itself: here nothing may be missing, or any JSON would pass for one. */
+@Serializable
+private class ConnectProof(val version: String, val providers: List<String>, @SerialName("self_hosted") val selfHosted: Boolean)
+
+/**
+ * Asks whether a Connect server answers at [server] and which ways to sign in it has.
+ * Nothing about this device or its account goes there.
+ */
+internal suspend fun askServer(http: ConnectHttp, server: String): List<String> {
+    val name = serverName(server)
+    val r = try {
+        http.peek("$server/v1/config")
+    } catch (e: ConnectUntrustedException) {
+        throw AccountException("The certificate of $name isn't trusted. The server needs one for this address from a public authority, such as Let's Encrypt.")
+    } catch (e: ConnectDownException) {
+        throw AccountException("Can't reach $name. Check the address, and that the server is on.")
+    }
+    if (r.status == 429 || r.status >= 500) throw AccountException("$name has a problem right now (error ${r.status}). Check the server, then try again.")
+    val c = if (r.status == 200) runCatching { json.decodeFromString(ConnectProof.serializer(), r.body.decodeToString()) }.getOrNull() else null
+    return c?.providers ?: throw AccountException("Something else answers at $name, not a Connect server. Check the address and the port.")
+}
 
 @Serializable
 data class SignedIn(val account: String, val email: String = "", val provider: String = "", val devices: Int = 0)

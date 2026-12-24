@@ -87,6 +87,8 @@ class AccountE2ETest {
             return real.lines(url, headers, quietMs, onOpen, onLine)
         }
 
+        override suspend fun peek(url: String) = real.peek(url)
+
         /** The first [call] arrives, but its answer doesn't, and from then on nothing gets through. */
         fun loseAnswerTo(call: String) {
             val lost = java.util.concurrent.atomic.AtomicBoolean()
@@ -904,6 +906,215 @@ class AccountE2ETest {
             grow()
             assertFailsWith<DeviceAsleepException> { runBlocking { growing { true }.use { it.ls("") } } }
             assertNull(p.client.state.value.alert)
+        }
+    }
+
+    // ---- a server of one's own ----
+
+    /** A build whose own server isn't there: whatever works goes to the chosen one. */
+    private val nowhere = "https://127.0.0.1:1"
+
+    private fun Memory.text(name: String) = files[name]?.decodeToString().orEmpty()
+
+    @Test
+    fun aServerOfOnesOwnOutlastsTheAccount() {
+        val store = Memory()
+        Phone(store, server = nowhere).use { p ->
+            assertEquals(nowhere, p.client.state.value.server)
+            assertNull(p.client.state.value.providers)
+            runBlocking { p.client.useServer(" ${world.url}/ ") }
+            assertEquals(world.url, p.client.state.value.server)
+            assertEquals(listOf("dev"), p.client.state.value.providers)
+            runBlocking {
+                assertEquals(listOf("dev"), p.client.config().providers)
+                assertTrue(p.client.startSignin(null).startsWith(world.url + "/signin?"))
+                // not in the middle of signing in: the answer has to go where the question went
+                assertFailsWith<AccountException> { p.client.useDefaultServer() }
+                p.client.cancelSignin()
+            }
+            assertEquals(world.url, p.client.state.value.server)
+        }
+        Phone(store, server = nowhere).use { p ->
+            assertEquals(world.url, p.client.state.value.server, "forgotten when the app was closed")
+            assertEquals(listOf("dev"), p.client.state.value.providers)
+            p.signIn("own@example.test")
+            p.ready()
+            runBlocking {
+                assertFailsWith<AccountException> { p.client.useDefaultServer() }
+                assertFailsWith<AccountException> { p.client.useServer(world.url) }
+                // another phone knows only the server its build has
+                assertTrue(p.client.invite(1).first.endsWith("#" + world.url))
+            }
+            assertEquals(world.url, p.ready().server)
+        }
+        Phone(store, server = nowhere).use { p ->
+            p.ready()
+            runBlocking { p.client.signOut() }
+            assertEquals(world.url, p.client.state.value.server)
+            assertEquals(setOf(AccountStore.SERVER), store.files.keys)
+        }
+        Phone(store, server = nowhere).use { p ->
+            assertEquals(world.url, p.client.state.value.server)
+            runBlocking { p.client.useDefaultServer() }
+            assertEquals(nowhere, p.client.state.value.server)
+            assertNull(p.client.state.value.providers)
+            assertTrue(store.files.isEmpty())
+        }
+        // the build's own server isn't a choice, however it is written
+        phone(store) { p ->
+            runBlocking { p.client.useServer(world.url.uppercase() + "/") }
+            assertTrue(store.files.isEmpty())
+        }
+    }
+
+    /** A code decides by itself where it goes, and the next sign-in still goes to the chosen server. */
+    @Test
+    fun aCodeDecidesForItself() = ConnectWorld().use { w ->
+        Phone(server = nowhere).use { a ->
+            runBlocking { a.client.useServer(w.url) }
+            runBlocking { assertTrue(a.client.finishSignin(w.signIn(a.client.startSignin(null), "far@example.test"))) }
+            a.ready()
+            phone { b -> // its usual server is the other one
+                b.signIn("near@example.test")
+                b.ready()
+                val (far, near) = runBlocking { a.client.invite(1).first to b.client.invite(1).first }
+                assertTrue("#" !in near, near)
+
+                // it chose [w], and the code without a server means the usual one
+                val store = Memory()
+                phone(store) { c ->
+                    runBlocking {
+                        c.client.useServer(w.url)
+                        c.client.join(near)
+                        assertEquals(world.url, c.ready().server)
+                        c.client.signOut()
+                    }
+                    assertEquals(w.url, c.client.state.value.server)
+                }
+                // it chose nothing, and the code names [w]
+                phone { d ->
+                    runBlocking {
+                        d.client.join(far)
+                        assertEquals(w.url, d.ready().server)
+                        d.client.signOut()
+                    }
+                    assertEquals(world.url, d.client.state.value.server)
+                }
+            }
+        }
+    }
+
+    /** A key still on a list is taken off on the server that has the list, and no other hears of it. */
+    @Test
+    fun aKeptKeyStaysWithItsServer() = ConnectWorld().use { w ->
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val real = OkHttpConnect()
+        val http = object : ConnectHttp by real {
+            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply {
+                asked += "$method $url"
+                return real.send(method, url, headers, body)
+            }
+        }
+        val store = Memory()
+        phone { stays ->
+            stays.signIn("kit@example.test")
+            stays.ready()
+            Phone(store, server = nowhere, http = http).use { p ->
+                runBlocking { p.client.useServer(world.url) }
+                p.signIn("kit@example.test")
+                letIn(stays, p)
+                p.until("asked") { it.confirm }
+                runBlocking { p.client.confirmApproval() }
+                p.ready()
+                world.stopServer()
+                runBlocking { p.client.signOut() }
+                assertTrue("\"server\":\"${world.url}\"" in store.text(AccountStore.SECRETS), "the key wasn't kept")
+
+                asked.clear()
+                runBlocking {
+                    p.client.useServer(w.url)
+                    p.client.startSignin(null)
+                    p.client.cancelSignin()
+                }
+                assertTrue(asked.none { it.startsWith("POST ${w.url}") || it.startsWith("GET ${w.url}/v1/roster") }, "$asked")
+                assertTrue("\"server\":\"${world.url}\"" in store.text(AccountStore.SECRETS), "the key was dropped")
+
+                world.startServer()
+                runBlocking {
+                    p.client.useServer(world.url)
+                    p.client.startSignin(null)
+                }
+                stays.until("it's gone") { it.devices.size == 1 }
+                assertTrue("\"left\"" !in store.text(AccountStore.SECRETS))
+            }
+        }
+    }
+
+    /** What answers at an address someone typed can be anything. */
+    @Test
+    fun onlyAConnectServerCanBeChosen() {
+        val good = """{"name":"x","version":"1","providers":["google"],"self_hosted":true}"""
+        val heads = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var answer: (com.sun.net.httpserver.HttpExchange) -> Unit = {}
+        val web = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        web.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        web.createContext("/") { x ->
+            heads += x.requestURI.toString()
+            heads += x.requestHeaders.keys
+            runCatching { answer(x) }
+            x.close()
+        }
+        web.start()
+        fun say(status: Int, body: String) = { x: com.sun.net.httpserver.HttpExchange ->
+            x.sendResponseHeaders(status, 0)
+            x.responseBody.use { it.write(body.encodeToByteArray()) }
+        }
+        val at = "127.0.0.1:${web.address.port}"
+        val store = Memory()
+        try {
+            Phone(store, server = nowhere).use { p ->
+                fun refused(address: String, why: String) {
+                    val e = assertFailsWith<AccountException>(address) { runBlocking { p.client.useServer(address) } }
+                    assertTrue(why in e.message!!, "$address: ${e.message}")
+                    assertEquals(nowhere, p.client.state.value.server)
+                    assertTrue(store.files.isEmpty())
+                }
+                for (body in listOf("<html>hello</html>", "{}", "[]", "", """{"version":"1"}""", good.dropLast(1) + ",\"x\":\"" + "a".repeat(100_000) + "\"}")) {
+                    answer = say(200, body)
+                    refused("http://$at", "not a Connect server")
+                }
+                answer = say(404, good)
+                refused("http://$at", "not a Connect server")
+                answer = { x -> x.responseHeaders.add("Location", world.url + "/v1/config"); x.sendResponseHeaders(302, -1) }
+                refused("http://$at", "not a Connect server")
+                answer = say(503, "")
+                refused("http://$at", "error 503")
+                refused("https://$at", "not a Connect server") // nothing there speaks https
+                refused("http://127.0.0.1:1", "Can't reach http://127.0.0.1:1")
+                refused("https://127.0.0.1:${world.node("Own certificate").lanPort}", "isn't trusted")
+                refused("http://connect.example.com", "starts with https")
+                refused("connect.example.com/path", "isn't a server address")
+                refused("a server", "isn't a server address")
+                // a drip feed doesn't keep anyone waiting
+                answer = { x -> x.sendResponseHeaders(200, 0); while (true) { x.responseBody.write(32); x.responseBody.flush(); Thread.sleep(200) } }
+                val t = System.currentTimeMillis()
+                refused("http://$at", "Can't reach")
+                assertTrue(System.currentTimeMillis() - t < 15_000)
+
+                heads.clear()
+                answer = say(200, good)
+                runBlocking { p.client.useServer("http://$at") }
+                assertEquals(listOf("google"), p.client.state.value.providers)
+                assertEquals("/v1/config", heads[0])
+                assertTrue(heads.none { it.equals("Authorization", true) || it.equals("Cookie", true) }, "$heads")
+            }
+        } finally {
+            web.stop(0)
+        }
+        // a damaged note is no choice
+        for (bad in listOf("", "x", """{"url":"http://evil.test"}""", """{"url":"https://a.test/x"}""")) {
+            store.files[AccountStore.SERVER] = bad.encodeToByteArray()
+            Phone(store, server = nowhere).use { assertEquals(nowhere, it.client.state.value.server) }
         }
     }
 }

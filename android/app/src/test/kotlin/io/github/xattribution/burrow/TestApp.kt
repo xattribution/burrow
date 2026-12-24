@@ -34,7 +34,12 @@ class TestApp : BurrowApp() {
 
         override suspend fun lines(url: String, headers: Map<String, String>, quietMs: Long, onOpen: suspend () -> Unit, onLine: suspend (String) -> Unit) =
             if (failing?.invoke("GET /v1/events") == true) ConnectReply(502, ByteArray(0)) else real.lines(url, headers, quietMs, onOpen, onLine)
+
+        override suspend fun peek(url: String) = chosen ?: real.peek(url)
     }
+
+    /** What a server says when it is chosen; null asks the real one. */
+    @Volatile var chosen: ConnectReply? = null
 
     @Volatile var failing: ((String) -> Boolean)? = null
 

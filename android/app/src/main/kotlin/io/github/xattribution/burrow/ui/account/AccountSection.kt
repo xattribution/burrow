@@ -31,6 +31,7 @@ import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.core.LastManagerException
 import io.github.xattribution.burrow.core.Recovery
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.formatSize
 import kotlinx.coroutines.launch
@@ -75,6 +76,7 @@ fun AccountSection() {
             },
             trailingContent = { if (s.busy) CircularProgressIndicator() else TextButton(onClick = { leaving = true }) { Text("Sign out") } },
         )
+        if (s.server != g.account.defaultServer) ListItem(headlineContent = { Text("Connect server") }, supportingContent = { Text(serverName(s.server)) })
         if (s.server.startsWith("https://") && s.plan.state.let { it.isNotEmpty() && it != "self_hosted" }) ListItem(
             headlineContent = { Text("Plan and payment") },
             supportingContent = { Text("Opens your account page in the browser.") },

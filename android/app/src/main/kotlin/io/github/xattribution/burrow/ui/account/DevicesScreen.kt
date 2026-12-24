@@ -86,6 +86,7 @@ import io.github.xattribution.burrow.core.Recovery
 import io.github.xattribution.burrow.core.kindName
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.formatDate
 import io.github.xattribution.burrow.ui.common.formatWhen
@@ -385,6 +386,7 @@ private fun RenameDialog(name: String, onClose: () -> Unit) {
 fun AddDeviceSheet(email: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val g = ctx.graph
+    val s by g.account.state.collectAsState()
     var made by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var tries by remember { mutableStateOf(0) }
@@ -411,7 +413,10 @@ fun AddDeviceSheet(email: String, onClose: () -> Unit) {
                     OutlinedButton(onClick = { copy(ctx, m.first); Toast.makeText(ctx, "Code copied", Toast.LENGTH_SHORT).show() }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Copy") }
                     OutlinedButton(onClick = { shareText(ctx, m.first) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Send") }
                 }
-                if (email.isNotEmpty()) Quiet("Or sign in there as $email. This phone then asks you about it.")
+                if (email.isNotEmpty()) {
+                    val how = if (s.server == g.account.defaultServer) "Or sign in there as $email." else "Or choose Use my own server there, type ${serverName(s.server)}, and sign in as $email."
+                    Quiet("$how This phone then asks you about it.")
+                }
             }
             error != null -> {
                 Problem(error)

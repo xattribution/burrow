@@ -117,7 +117,14 @@ class AccountInteropTest {
         assertEquals(ACCT, j.account)
         assertEquals("https://connect.example.org", j.server)
         assertEquals("https://a.test", serverUrl("a.test:443"))
-        for (bad in listOf("http://evil.test", "ftp://x", "a b", "a.test/path", "")) assertEquals(null, serverUrl(bad), bad)
+        for ((typed, url) in mapOf(
+            "https://a.test/" to "https://a.test", "HTTPS://A.Test:08443/" to "https://a.test:8443", "a.test:0443" to "https://a.test", "192.168.1.5:8443" to "https://192.168.1.5:8443",
+            "http://127.0.0.1:8080" to "http://127.0.0.1:8080", "http://localhost:80/" to "http://localhost", "http://[::1]:81" to "http://[::1]:81", " a.test\n" to "https://a.test", "[fd00::5]" to "https://[fd00::5]",
+        )) assertEquals(url, serverUrl(typed), typed)
+        for (bad in listOf(
+            "http://evil.test", "http://192.168.1.5", "http://localhost.evil.test", "http://127.0.0.1.evil.test", "http://127.0.0.1@evil.test", "ftp://x", "a b", "a.test/path", "a.test?x", "a.test#x",
+            "me@a.test", "me:pw@a.test", "a.test:", "a.test:0", "a.test:65536", "a..test", ".", "https://", "https:a.test", "a.\ntest", "a.test.", "",
+        )) assertEquals(null, serverUrl(bad), bad)
     }
 
     /** Every kind of entry, made in turn by one side and then the other, on one chain. */
