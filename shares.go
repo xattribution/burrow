@@ -147,7 +147,11 @@ func (a *App) ownedShare(u *User, id string) (Share, error) {
 
 // listShares lists u's links (every link for an admin), optionally only those for one path.
 func (a *App) listShares(r *http.Request, u *User, pathFilter string, activeOnly bool) ([]Share, error) {
-	q := `SELECT ` + shareCols + `, coalesce(o.username,'') FROM shares s LEFT JOIN users o ON o.id=s.owner_id WHERE 1`
+	return a.sharesOf(r, u, pathFilter, activeOnly, `s.mode<>'receive'`) // codes have a list of their own, /api/receives
+}
+
+func (a *App) sharesOf(r *http.Request, u *User, pathFilter string, activeOnly bool, which string) ([]Share, error) {
+	q := `SELECT ` + shareCols + `, coalesce(o.username,'') FROM shares s LEFT JOIN users o ON o.id=s.owner_id WHERE ` + which
 	var args []any
 	if !u.Admin {
 		q += ` AND s.owner_id=?`

@@ -3,7 +3,7 @@
 //
 //   node _mock.mjs [port] [scene]      MOCK_MEDIA=<folder> serves real pictures and clips
 //
-// Scenes: ready, welcome, approve, check, removed, ended, empty, alone.
+// Scenes: ready, welcome, approve, check, removed, ended, empty, alone, transfers.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +31,7 @@ const pdf = () => { const parts = ['%PDF-1.4\n']; const at = []; const o = s => 
 
 export function world(scene = 'ready') {
   const t = now(), DAY = 86400;
-  const dev = (id, name, kind, o = {}) => ({ id, name, kind, manager: kind !== 'nas', this: false, online: true, last_seen: t, link: 'home', folders: 2, tree: new Map(), trash: new Map(), shares: [], up: new Map(), slow: 0, ...o });
+  const dev = (id, name, kind, o = {}) => ({ id, name, kind, manager: kind !== 'nas', this: false, online: true, last_seen: t, link: 'home', folders: 2, tree: new Map(), trash: new Map(), shares: [], receives: [], up: new Map(), slow: 0, ...o });
   const ds = [
     dev('d-desk', 'Studio PC', 'windows', { this: true, link: 'this', folders: 3 }),
     dev('d-nas', 'Attic NAS', 'nas', { link: 'home', folders: 4 }),
@@ -60,6 +60,20 @@ export function world(scene = 'ready') {
   share(desk, 'oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
   const w = { scene, ds, t, joins: [], tokens: [], drive: { available: true, on: true, path: 'B:\\', error: '', pending: 0, failed: 0 }, online: true, phase: 'ready', recovery: false, email: 'mara.lindqvist@example.com', signin: {}, approve: {}, plan: { state: 'trial', until: t + 21 * DAY }, relay: { used: 38.4 * 2 ** 30, limit: 100 * 2 ** 30 }, name: 'Studio PC', subs: new Set(), log: [], failPut: 0, folderPaths: { Photos: 'D:\\Photos', Documents: 'C:\\Users\\Mara\\Documents', Projects: 'C:\\Users\\Mara\\Projects' }, manager: true };
   w.tokens.push({ id: 1, name: 'Claude on Studio PC', created: t - 6 * DAY, last_used: t - 5400, last_ip: '127.0.0.1', expires: t + 24 * DAY, scope: { tools: { search_files: 'on', read_text_file: 'on', list_directory: 'on' }, folders: ['Documents', 'Projects'], devices: { 'd-nas': ['Films', 'Music'], 'd-lap': ['Recipes'] }, api: false }, act: [{ ts: t - 5200, tool: 'list_directory', device: 'Attic NAS', path: 'Films', ok: true }, { ts: t - 5300, tool: 'search_files', device: 'all', path: 'budget', ok: true }, { ts: t - 5350, tool: 'list_devices', path: '', ok: true }, { ts: t - 5400, tool: 'read_text_file', path: 'Projects/Lamp/README.md', ok: true }, { ts: t - 5460, tool: 'search_files', path: '', ok: true }, { ts: t - 9000, tool: 'read_text_file', path: 'Photos/Cover.jpg', ok: false }] });
+  w.sends = [];
+  if (scene === 'transfers') {
+    // files coming in: one under way, one done, one with nothing yet, one turned off
+    receive(desk, 'rcvMovies001', 'Projects', { label: 'Movies from Jonas', code: 'BS-7K2M-XQ9D-4TWA-HN5R-C8VE-30PZ', max_bytes: 300e9 },
+      [transfer({ id: '5f0c1d2e3a4b5c6d', who: 'Jonas', state: 'sending', files: 1204, files_done: 316, bytes: 212e9, bytes_done: 58.3e9, speed: 41.7e6, link: 'direct', saved: ['Wedding raw', 'Final cut.mov'] }), transfer({ id: '0a1b2c3d4e5f6071', who: 'Jonas\u2019s old laptop, the one in the studio', state: 'waiting', files: 12, files_done: 3, bytes: 9.2e9, bytes_done: 2.1e9, started: t - 5 * 3600 })]);
+    receive(nas, 'rcvScans0002', 'Backups', { label: 'Scans', code: 'BS-Q41R-0ZKT-8M3C-VY7H-2E9S-NA6W', created: t - 3 * DAY },
+      [transfer({ id: '9988776655443322', who: 'Aunt Greta', state: 'done', files: 88, files_done: 88, bytes: 1.9e9, bytes_done: 1.9e9, started: t - 2 * DAY, saved: ['Album 1961'] })]);
+    receive(nas, 'rcvEmpty0003', 'Films', { label: 'Films', code: 'BS-ZR8P-5J2V-KD0X-61MC-T7QN-B4EH', expires: 0 }, []);
+    receive(desk, 'rcvEnded0004', 'Documents', { label: 'Documents', code: 'BS-3HT6-W9FA-C27K-PX1E-0RVM-8DJY', created: t - 20 * DAY, expires: t - 13 * DAY }, []);
+    const out = o => ({ id: 's' + (w.sends.length + 1), names: ['Drone footage'], count: 1, who: 'Studio PC', began: t - 1200, ended: 0, phase: 'sending', to: 'Mia\u2019s PC', note: '', files: 41, bytes: 88e9, files_done: 11, bytes_done: 23.1e9, before: 4e9, speed: 11.2e6, left: 0, link: 'relay', paused: '', waiting: '', failed: [], failed_count: 0, error: '', ...o });
+    w.sends.push(out({ names: ['Contracts.zip', 'Plans'], count: 2, phase: 'done', files: 230, files_done: 230, bytes: 310e6, bytes_done: 310e6, before: 0, speed: 0, link: 'home', began: t - DAY, ended: t - DAY + 40, failed_count: 1, failed: [{ path: 'Plans/~lock.dwg', why: 'you aren\'t allowed to read it' }] }));
+    w.sends.push(out({ names: ['Backup 2024.vhdx'], phase: 'stopped', files: 1, files_done: 0, bytes: 512e9, bytes_done: 120e9, speed: 0, ended: t - 3600, error: 'This code has taken as much as it may. Ask the person who gave it to you to raise the limit.' }));
+    w.sends.push(out({}));
+  }
   w.server = { address: 'connect.example', own: false, default: true, providers: null, error: '' };
   if (scene === 'welcome' || scene === 'approve' || scene === 'removed') { w.phase = scene; w.ds = [desk]; desk.tree = new Map(); desk.shares = []; desk.folders = 0; w.folderPaths = {}; w.tokens = []; }
   if (scene === 'approve') w.approve = { code: '482913', opened: true, error: '' };
@@ -69,6 +83,23 @@ export function world(scene = 'ready') {
   if (scene === 'empty') { w.ds = [desk, nas]; desk.tree = new Map(); desk.shares = []; nas.shares = []; desk.folders = 0; w.folderPaths = {}; w.tokens = []; }
   return w;
 }
+
+const transfer = o => ({ id: '', who: '', state: 'sending', files: 0, bytes: 0, files_done: 0, bytes_done: 0, failed: 0, speed: 0, left: 0, link: '', started: now() - 1400, updated: now(), saved: [], ...o });
+function receive(d, id, p, o = {}, transfers = []) {
+  const s = { id, path: p, dir: true, mode: 'receive', label: p.split('/').pop(), note: '', created: now() - 3600, expires: now() + 7 * 86400, revoked: false, code: 'BS-9C4T-ME7Z-X02K-RHV5-DQ8A-J31N', reach: 'connect', max_bytes: 0, transfers, ...o };
+  d.receives.unshift(s);
+  return s;
+}
+// What moves gets on by itself, as it would by the time of the next question.
+const tick = x => {
+  const at = Date.now(), dt = (at - (x.tick || at)) / 1000;
+  x.tick = at;
+  if ((x.state || x.phase) !== 'sending' || x.paused) return Object.assign(x, { left: 0 });
+  x.bytes_done = Math.min(x.bytes, Math.round(x.bytes_done + x.speed * dt)); x.files_done = Math.max(x.files_done, Math.floor(x.files * x.bytes_done / x.bytes));
+  x.left = Math.ceil((x.bytes - x.bytes_done) / x.speed);
+  if (x.bytes_done === x.bytes) { x.files_done = x.files; x.speed = x.left = 0; if (x.state) x.state = 'done'; else { x.phase = 'done'; x.ended = now(); } }
+  return x;
+};
 
 export function serve(w, port = 0) {
   const count = () => { w.drive.failed = w.outbox.filter(o => o.state === 'failed').length; w.drive.pending = w.outbox.length - w.drive.failed; };
@@ -84,6 +115,7 @@ export function serve(w, port = 0) {
     folders: Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
   const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: `https://quiet-otter-41.links.example/s/${s.id}` });
+  const receiveOut = s => { const ts = s.transfers.map(x => { const { tick: _, ...o } = tick(x); return o; }), done = ts.reduce((n, x) => n + x.files_done, 0); return { ...s, transfers: ts, state: shareState(s), url: `https://connect.example/send#${s.code}`, received: done, received_bytes: ts.reduce((n, x) => n + x.bytes_done, 0) }; };
   const TOOLS = [['search_files', 'read'], ['list_directory', 'read'], ['file_info', 'read'], ['read_text_file', 'read'], ['recent_changes', 'read'], ['list_share_links', 'read'], ['index_status', 'read'], ['create_share_link', 'share'], ['revoke_share_link', 'share'], ['create_folder', 'edit'], ['write_text_file', 'edit'], ['move_item', 'edit'], ['delete_item', 'edit'], ['create_file_drop', 'admin']].map(([name, group]) => ({ name, group, description: '' }));
 
   const srv = http.createServer(async (q, r) => {
@@ -133,7 +165,8 @@ export function serve(w, port = 0) {
     if (app === 'browse') {
       const home = '/home/mara', at = u.searchParams.get('path') || home, places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
       const T = { '/': ['home', 'mnt'], '/home': ['mara'], [home]: ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Projects'], [home + '/Pictures']: ['Garden', 'Norway 2026', 'Scans from the old family albums, box three'] };
-      return send(200, { path: at, parent: at === '/' ? '' : path.dirname(at), places, dirs: (T[at] || []).map(n => ({ name: n, path: path.join(at, n) })) });
+      const F = { [home]: [['Contracts.zip', 41e6]], [home + '/Pictures']: [['Cover.jpg', 1.1e6], ['Poster final.tif', 380e6]] };
+      return send(200, { path: at, parent: at === '/' ? '' : path.dirname(at), places, dirs: (T[at] || []).map(n => ({ name: n, path: path.join(at, n) })), ...(u.searchParams.get('files') === '1' && { files: (F[at] || []).map(([n, size]) => ({ name: n, path: path.join(at, n), size })) }) });
     }
     if (app === 'folders') { const n = body.path.split(/[\\/]/).pop(); if (w.folderPaths[n]) return err(400, `That folder is already shared as ${n}`); w.folderPaths[n] = body.path; const d = w.ds[0]; d.tree.set(n, { dir: true, size: 0, mtime: now() }); d.folders++; send(200, { name: n }); return poke(); }
     if (app.startsWith('folders/')) { const n = app.slice(8); delete w.folderPaths[n]; const d = w.ds[0]; for (const k of [...d.tree.keys()]) if (k === n || inside(k, n)) d.tree.delete(k); send(200, { ok: true }); return poke(); }
@@ -147,6 +180,23 @@ export function serve(w, port = 0) {
     if (app === 'drive') { w.drive.on = body.on; send(200, { ok: true }); return poke(); }
     if (app === 'notice') { w.links = ''; send(200, { ok: true }); return poke(); }
     if (app === 'signout') { w.out = body; if (!body.last_manager && state().account.last_manager) return err(409, 'No other device can approve new ones', { code: 'last_manager' }); w.phase = 'welcome'; send(200, { ok: true }); return poke(); }
+    if (app === 'receives') { const on = w.ds.filter(d => d.this || d.link !== 'offline'); return send(200, { receives: on.flatMap(d => d.receives.map(s => ({ device: d.id, ...receiveOut(s) }))).sort((a, b) => b.created - a.created), missing: w.ds.filter(d => !on.includes(d)).map(d => d.id) }); }
+    if (app === 'sends' && m === 'GET') return send(200, { sends: [...w.sends].reverse().map(x => { const { tick: _, ...o } = tick(x); return o; }) });
+    if (app === 'sends') {
+      if (!/BS(-?[0-9A-Z]{4}){6}/i.test(body.code)) return err(400, 'That isn\u2019t a code for sending files. Copy the whole code or link again');
+      if (!body.paths?.length) return err(400, 'Choose files or folders to send');
+      const x = { id: 's' + (w.sends.length + 1), names: body.paths.slice(0, 5).map(q => q.split(/[\\/]/).pop()), count: body.paths.length, who: body.who || w.name, began: now(), ended: 0, phase: 'sending', to: 'Mia\u2019s PC', note: '', files: 40, bytes: 4e9, files_done: 0, bytes_done: 0, before: 0, speed: 60e6, left: 67, link: 'direct', paused: '', waiting: '', failed: [], failed_count: 0, error: '' };
+      w.sends.push(x); return send(200, x);
+    }
+    if (app.startsWith('sends/')) {
+      const x = w.sends.find(y => y.id === app.slice(6)), a = body.action; if (!x) return err(404, 'That isn\u2019t here any more');
+      if (['pause', 'resume', 'stop'].includes(a) !== !x.ended) return err(409, 'That can\u2019t be done now');
+      if (a === 'forget') w.sends = w.sends.filter(y => y !== x);
+      if (a === 'pause' || a === 'resume') x.paused = a === 'pause' ? 'here' : '';
+      if (a === 'stop') Object.assign(x, { phase: 'stopped', ended: now(), speed: 0 });
+      if (a === 'retry') Object.assign(x, { phase: 'sending', ended: 0, error: '', speed: 20e6, tick: 0 });
+      return send(200, x);
+    }
     if (app === 'search') {
       const ws = u.searchParams.get('q').toLowerCase().split(/\s+/), out = [], missing = [];
       for (const d of w.ds) { if (!d.this && d.link === 'offline') { missing.push(d.id); continue; } let n = 0; for (const k of d.tree.keys()) if (n < 100 && ws.every(x => k.toLowerCase().includes(x))) { out.push({ device: d.id, ...entry(d, k) }); n++; } }
@@ -192,16 +242,28 @@ export function serve(w, port = 0) {
     if (c === 'trash') return send(200, [...d.trash.values()].map(({ keep, ...x }) => x));
     if (c.startsWith('trash/')) { const [, id, verb] = c.split('/'), x = d.trash.get(id); if (!x) return err(404, 'not in the trash'); if (verb === 'restore') x.keep.forEach(([k, f]) => d.tree.set(k, f)); d.trash.delete(id); return send(200, { path: x.path }); }
     if (c === 'shares' && m === 'GET') return send(200, d.shares.map(shareOut).filter(s => (!at || s.path === at) && (!u.searchParams.get('active') || s.state === 'active')));
+    if (c === 'receives') return send(200, { receives: d.receives.map(receiveOut) });
+    const rt = c.match(/^receives\/([^/]+)\/transfers\/([^/]+)$/);
+    if (rt) {
+      const s = d.receives.find(x => x.id === rt[1]), x = s?.transfers.find(y => y.id === rt[2]); if (!x) return err(404, 'that transfer isn\u2019t here any more');
+      if (body.action === 'forget' && x.state === 'sending') return err(409, 'it is still going on; stop it first');
+      if (body.action === 'forget') s.transfers = s.transfers.filter(y => y !== x);
+      else x.state = { pause: 'paused', stop: 'stopped', resume: 'sending' }[body.action];
+      send(200, x); return poke();
+    }
+    if (c === 'shares' && body.mode === 'receive') { if (!d.tree.get(body.path)?.dir) return err(400, 'can\u2019t receive files there'); const { transfers, ...s } = receiveOut(receive(d, Math.random().toString(36).slice(2, 14), body.path, { created: now(), note: body.note || '', max_bytes: body.max_bytes || 0, ...(body.label && { label: body.label }), expires: body.expires_hours < 0 ? 0 : now() + (body.expires_hours || 168) * 3600 })); return send(200, s); }
     if (c === 'shares') { const f = d.tree.get(body.path); if (!f) return err(400, 'can\u2019t share that'); const s = { id: Math.random().toString(36).slice(2, 14), path: body.path, dir: f.dir, mode: 'link', label: body.path.split('/').pop(), created: now(), expires: body.expires_hours < 0 ? 0 : now() + body.expires_hours * 3600, has_password: !!body.password, max_downloads: body.max_downloads, downloads: 0, revoked: false, last_access: 0, ev: [] }; d.shares.unshift(s); return send(200, shareOut(s)); }
     if (c.startsWith('shares/')) {
-      const [, id, what] = c.split('/'), s = d.shares.find(x => x.id === id); if (!s) return err(404, 'share not found');
+      const [, id, what] = c.split('/'), code = d.receives.find(x => x.id === id), s = code || d.shares.find(x => x.id === id); if (!s) return err(404, 'share not found');
+      if (m === 'DELETE') { d.receives = d.receives.filter(x => x !== s); d.shares = d.shares.filter(x => x !== s); return send(200, { ok: true }); }
+      if (code) for (const k of ['label', 'note', 'max_bytes']) if (body[k] != null) s[k] = body[k];
       if (what === 'events') return send(200, s.ev);
       if (what === 'qr.png') { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(qr()); }
       if (body.expires_hours != null) s.expires = body.expires_hours < 0 ? 0 : now() + body.expires_hours * 3600;
       if (body.password != null) s.has_password = !!body.password;
       if (body.max_downloads != null) s.max_downloads = body.max_downloads;
       if (body.revoked != null) s.revoked = body.revoked;
-      return send(200, shareOut(s));
+      return send(200, code ? receiveOut(s) : shareOut(s));
     }
     if (c === 'uploads') { const id = 'u' + Math.random().toString(36).slice(2, 10); d.up.set(id, { ...body, off: 0, parts: [] }); return send(200, { id, offset: 0, size: body.size }); }
     if (c.startsWith('uploads/')) {

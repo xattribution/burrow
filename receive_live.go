@@ -425,15 +425,12 @@ func (a *App) apiReceives(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) receiveList(r *http.Request) ([]receiveView, error) {
-	all, err := a.listShares(r, userOf(r), "", false)
+	all, err := a.sharesOf(r, userOf(r), "", false, `s.mode='receive'`)
 	if err != nil {
 		return nil, err
 	}
 	out := []receiveView{}
 	for _, s := range all {
-		if s.Mode != "receive" {
-			continue
-		}
 		v := receiveView{Share: s, Transfers: []transfer{}}
 		rows, err := a.st.db.Query(`SELECT `+transferCols+` FROM receive_transfers WHERE share_id=? ORDER BY started DESC, id`, s.ID)
 		if err != nil {

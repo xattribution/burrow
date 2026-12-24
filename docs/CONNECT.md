@@ -79,7 +79,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 
 | Call | Does |
 |---|---|
-| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple","password"] (those that are set up, and `dev` on a developer server), self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
+| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple","password"] (those that are set up, and `dev` on a developer server), self_hosted, relays:[url], stun:[host:port]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/`. `stun` are the servers that tell a socket its public address (section 8) |
 | `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google`, `/signin/apple` or `/signin/password` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Burrow build of the phone app). Ends with `redirect?code=…&state=…` |
 | `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
@@ -100,6 +100,9 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `DELETE /v1/joins/{id}` | deny or withdraw |
 | `GET /v1/tunnel` (`Upgrade: burrow-tunnel/1`) | section 6 |
 | `ANY /r/{device}/api/d…` (signed as `stream`) | relays to that device of the same account |
+| `PUT /v1/receives` `{handles:[hex]}` | the codes for sending to this device, by handle (section 8). At most 200. Kept in memory, for as long as its tunnel is open; `409` without one |
+| `GET /send/{handle}` (open) | `{online, page}`: a device is there for that code. `page` is where a browser can send to it, on its share hostname, or `""`. Else `404 {"code":"nobody"}` |
+| `POST /send/{handle}/hello`, `/x` (open) | passes a sender's sealed request on to that device. `X-Burrow-Relay: 1` is on every answer |
 | `POST /v1/billing/checkout`, `/portal` | `{url}` for Stripe |
 | `DELETE /v1/account` (listed, signed in within 10 minutes) | deletes everything |
 
@@ -159,6 +162,7 @@ The server looks the client up in its list (refreshing it once if unknown), chec
 A device keeps one outgoing connection open. After `101 Switching Protocols` both sides speak yamux; the Connect server opens streams, the device accepts them. Each stream starts with one JSON line:
 
 - `{"kind":"api","from":"<device id>"}`: HTTP/1.1 requests for `/api/d…`, nothing else is served
+- `{"kind":"send","from":"<sender ip>"}`: the same, for someone with a code (`/send/…`)
 - `{"kind":"tls","from":"<visitor ip>"}`: a visitor's TLS connection for this device's share hostname, from the first byte
 
 A second tunnel from the same device replaces the first. Streams and bytes are limited per device and per account.
@@ -209,12 +213,13 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 | `POST /api/app/invites` `{hours}` | `{code, expires, qr}` (`qr` is a data URL) |
 | `PATCH /api/app/device` `{name}`, `DELETE /api/app/devices/{id}` | |
 | `POST /api/app/recovery` | makes a new recovery code: `{code}`. `POST /api/app/recovery/saved` |
-| `GET /api/app/browse?path=` | `{path, parent, places:[{name,path}], dirs:[{name,path}]}` for choosing a folder |
+| `GET /api/app/browse?path=` | `{path, parent, places:[{name,path}], dirs:[{name,path}]}` for choosing a folder. With `files=1` also `files:[{name,path,size}]`, for choosing what to send |
 | `POST /api/app/folders` `{path}`, `DELETE /api/app/folders/{name}` | share or stop sharing a folder |
 | `POST /api/app/drive` `{on}`, `GET /api/app/drive/outbox`, `POST /api/app/drive/outbox/{id}` `{action:"retry\|save\|discard"}` | the drive, and edits other devices don't have yet |
 | `/api/app/autostart`, `/open`, `/save`, `/show` | what a page in the desktop window can't do itself |
 | `/api/tokens…`, `/mcp` | AI keys: `scope.devices` names folders on other devices, `scope.none_here` means none on this one, `expires_hours`; `GET /api/tokens/{id}/activity` |
 | `GET /api/app/search?q=` | all devices at once: `{results:[{device, …Entry}], missing:[id]}` |
+| `GET /api/app/receives`, `/api/app/sends`, … | Receive files and Send files, section 8 |
 | `POST /api/app/signout` `{last_manager}` | takes this device off the account. `409 {"code":"last_manager"}` when no device that stays can approve others, unless `last_manager` is true: the person was told that only the recovery code gets back in. `note`: something to tell the person, when another device has to remove this one from the list |
 | `ANY /api/peer/{device}/api/…` | any phone-channel call (`deviceRoutes` in `api.go`: ls, raw, thumb, search, shares, uploads, fs, trash…) on any device, this one included |
 
@@ -223,3 +228,47 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 **Names a phone can't use.** A file whose name holds a backslash, say, is not shown on the phone, but it is never treated as missing: the folder says how many there are, a folder that holds one can be copied but not moved away, and folder sync leaves it alone on both sides and says so. A folder deleted or renamed on the phone stays on the other device while it holds hidden files or names the phone can't use.
 
 **A server of one's own, on the phone.** The first screen has Use my own server: an address the person types, never one from a link. The app asks `GET /v1/config` there (ten seconds, 64 KB, no redirects) and keeps the address only if a Connect server answers. The ways to sign in are asked for again while the first screen is open, so one added later shows up. The choice lies next to the account's files and outlasts canceling and signing out. It can't change on an account or while signing in. A join code names its server unless it is the one the build has, and a code without a server means that one, whatever was chosen here.
+
+---
+
+## 8. Sending to someone with a code
+
+For a person without an account who has a lot to send. The owner of a device makes a code for one of its folders. The sender runs a small program (`cmd/burrow-send`, built as `netspline-send`), or the app, or opens the link.
+
+**The code** is `BS-` and 24 characters: 14 random bytes and a checksum, then `@server` unless it is the build's Connect server. The link is `https://<server>/send#<code>`; what follows the `#` never reaches a server. From the secret follow a **handle** (all the Connect server learns, and it can't get the code from it) and a **key**. Both ends prove to each other that they hold the key in the channel's `hello`, so whoever is in between can pass bytes on or not, and nothing else. A device without an account puts its own address in the code and answers the same requests there.
+
+**What a code allows:** adding files to that one folder, and asking whether files one already has arrived. No list, no reading, no overwriting (a taken name gets a number, a folder never merges into one that was there before), no name that leads out of the folder. It ends by itself, a week after it was made unless told otherwise, and at once when it is turned off, in the middle of a file too.
+
+**How the bytes go.** The transfer starts through the server in the code at once. Meanwhile the program looks for something shorter, and moves over without a break:
+
+1. the device's own addresses, from inside the channel, on the same network or over IPv6 (`home`, `direct`). The certificate has to be the pinned one before anything is sent;
+2. a connection between the two routers (`direct`, `internal/direct`): both ask a STUN server how their UDP socket looks from outside, swap that over the channel, send to each other at once, and run QUIC on it with a pinned certificate. It works when both routers give a socket the same port whoever it talks to, as most home routers do. If one picks another port for every destination (many companies, some mobile networks), it only works when the other side's router is lax, and without UDP not at all. Those stay with 3;
+3. the server (`relay`). It counts as the receiving account's traffic: its monthly limit and the speed after that, its plan, and the places for visitors of share links. Nobody uses the server on their own account this way.
+
+When a shortcut breaks, the next request goes through the server again, and the program looks anew.
+
+**Going on.** Files wait in the folder under a hidden name. The device writes down which 2 MB pieces are on its disk, so a sender that lost the connection, slept or started over asks and goes on, for a week. Each piece has its SHA-256 besides the channel's own check. A file that changes while it is being sent never arrives as a mix: the program notices, and sends the new version. Small files go many to a request. The program begins with 8 streams and adds more, up to 32, while that makes it faster.
+
+**For the screens.** On any device through `/api/peer/{device}/…`, on a self-hosted server under `/api/…`:
+
+| Call | Does |
+|---|---|
+| `POST /api/shares` `{mode:"receive", path, label, note, expires_hours, max_bytes}` | makes a code for a folder of the library: a share with `code`, `url`, `reach`, and later `received`, `received_bytes`. `path` must be in a shared folder; share it first (`POST /api/app/folders`). `reach`: `connect` (from anywhere), `address` (at the address in the code), `offline` (the Connect server doesn't lead here right now), `old` (it is too old for codes) |
+| `PATCH /api/shares/{id}` `{revoked, label, note, expires_hours, max_bytes}`, `DELETE /api/shares/{id}` | turns it off, changes or forgets it. What arrived stays; deleting removes unfinished files |
+| `GET /api/shares/{id}/qr.png?size=` | the link as a QR code |
+| `GET /api/receives` | `{receives:[Share + {transfers:[…]}]}`, newest first. Ask every two seconds while it is on screen |
+| `POST /api/receives/{id}/transfers/{t}` `{action:"pause\|resume\|stop\|forget"}` | the owner's buttons; answers with the transfer. A stopped sender may only go on after `resume` |
+| `GET /api/app/receives` | the same of all devices: `{receives:[{device, …}], missing:[id]}` |
+| `POST /api/app/show` `{receive:"<share id>", name:"<one of saved>"}` | Show in folder, on this device |
+
+A transfer: `{id, who, state, files, bytes, files_done, bytes_done, failed, speed, left, link, started, updated, saved:[name]}`. `state`: `looking` (listing files), `sending`, `waiting` (nothing heard from the sender for 15 seconds; it may come back), `paused`, `stopped` (by the owner), `left` (the sender stopped), `done`. `left` is in seconds, `link` is `home`, `direct` or `relay`, and both are empty when nothing moves. `saved` are names in the code's folder, up to 50. `event: state` on `/api/app/events` comes when a transfer on this device begins, ends or changes state, also for the notice that it is done.
+
+| Call (app only) | Does |
+|---|---|
+| `POST /api/app/sends` `{code, paths:[absolute path], who}` | sends, with a code or link. `who` is what the other side sees; empty is this device's name. `400` with a sentence for a bad code or path, `409` if the same is under way |
+| `GET /api/app/sends` | `{sends:[{id, names, count, who, began, ended, phase, to, note, files, bytes, files_done, bytes_done, before, speed, left, link, paused, waiting, failed:[{path, why}], failed_count, error}]}`, newest first. `phase`: `connecting`, `looking`, `sending`, `done`, `stopped`. `paused`: `here`, `there` or empty. `waiting` is a sentence when nothing moves. `before`: bytes that were there from an earlier try |
+| `POST /api/app/sends/{id}` `{action:"pause\|resume\|stop\|retry\|forget"}` | `409` when it doesn't fit. `retry` goes on where it stopped. What isn't finished goes on by itself after a restart of the app |
+
+**For the page behind the link** (`/send`, on the Connect server and on the device). It takes the code from the `#`, works out the handle, the first 16 bytes in hex of SHA-256(`burrow-v1 receive handle` + the 14 bytes), and asks `GET /send/{handle}`. `page` is where it can go on in the browser, `""` on the device itself means here. There it calls `/send/{handle}/check`, `/open`, `/put`, `/pack` and `/beat` as in `internal/receive`, without the channel but with `X-Burrow-Code`: base64url of SHA-256(`burrow-v1 receive page` + the 14 bytes). TLS ends on the device; section 1, item 8 applies.
+
+**The program from a terminal:** `netspline-send [--as "Name"] CODE PATH…`. Exit code 0: all sent and checked; 2: all but the files it lists; 1: stopped, start it again with the same files. Without arguments it asks, and offers to go on with what wasn't finished. Build it with `-tags nethttpomithttp2 -ldflags "-s -w -X main.version=… -X main.connectURL=…"`.
