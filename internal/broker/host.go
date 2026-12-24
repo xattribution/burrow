@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 
@@ -140,4 +141,40 @@ func (s *Server) DeletePerson(personID string) error {
 	}
 	_, err = s.st.exec(`DELETE FROM settings WHERE k=?`, hostKey(a.ID))
 	return err
+}
+
+// ForgetSignins ends every sign-in of a person that isn't finished: pages that are open,
+// codes not yet used, and devices that wait to be let in. Devices on the list stay. It is
+// for after a password reset, once the program no longer knows the browsers it let in.
+func (s *Server) ForgetSignins(personID string) error {
+	theirs := func(w *who) bool { return w != nil && w.Iss == issHost && w.Sub == personID }
+	s.flows.mu.Lock()
+	maps.DeleteFunc(s.flows.consents, func(_ string, f *flow) bool { return theirs(f.who) })
+	maps.DeleteFunc(s.flows.grants, func(_ string, g *grant) bool { return theirs(g.who) })
+	maps.DeleteFunc(s.flows.codes, func(_ string, u *userCode) bool { return theirs(u.who) })
+	s.flows.mu.Unlock()
+	a, err := s.st.acctWhere(`iss=? AND sub=?`, issHost, personID)
+	if err != nil || a == nil {
+		return err
+	}
+	mu := s.lock(a.ID)
+	mu.Lock()
+	defer mu.Unlock()
+	r, err := s.roster(a.ID)
+	if err != nil {
+		return err
+	}
+	devs, err := s.st.devices(a.ID)
+	if err != nil {
+		return err
+	}
+	for id, d := range devs {
+		if d.Removed == 0 && (r == nil || !r.Has(id)) {
+			if _, err := s.st.exec(`DELETE FROM devices WHERE id=?`, id); err != nil { // its request to join goes with it
+				return err
+			}
+		}
+	}
+	s.hub.fire(a.ID, "joins")
+	return nil
 }

@@ -504,3 +504,38 @@ func TestHostUsersApart(t *testing.T) {
 	bens.SignRequest(req, nil, true)
 	do(t, req).want(t, 404, "no_device")
 }
+
+// After a password reset, what was begun with the old one leads nowhere.
+func TestHostForgetSignins(t *testing.T) {
+	s, _ := hosted(t)
+	nas := nasOf(t, s, ann())
+	bens := nasOf(t, s, ben())
+	pc := nas.letIn("windows", true, ann())
+	waiting, half, bensPC := newDev(t, s, "mac"), newDev(t, s, "linux"), newDev(t, s, "linux")
+	waiting.signInHosted(ann())
+	waiting.call("POST", "/v1/joins", map[string]any{"commit": make([]byte, 32)}).into(t, &struct{ ID string }{})
+	bensPC.signInHosted(ben())
+	b := as(t, s, ann())
+	consent := b.get(path(half)).to
+	code := b.codeFor(half)
+
+	if err := s.ForgetSignins("1.100"); err != nil {
+		t.Fatal(err)
+	}
+	waiting.call("GET", "/v1/roster", nil).want(t, 401, "unknown_device")
+	var js []struct{ ID string }
+	if nas.call("GET", "/v1/joins", nil).into(t, &js); len(js) != 0 {
+		t.Error("it still asks to join")
+	}
+	half.redeem(code).want(t, 400, "bad_code")
+	if a := b.get(consent); a.status != 410 {
+		t.Error("the page is still good:", a.status)
+	}
+	pc.call("GET", "/v1/me", nil).into(t, &struct{}{})
+	bensPC.call("GET", "/v1/roster", nil).into(t, &struct{}{})
+	bens.call("GET", "/v1/me", nil).into(t, &struct{}{})
+	waiting.signInHosted(ann()) // signing in again works
+	if err := s.ForgetSignins("9.900"); err != nil {
+		t.Error(err)
+	}
+}
