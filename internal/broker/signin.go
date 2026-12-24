@@ -147,7 +147,7 @@ func validKind(k string) bool {
 
 // checkRedirect allows a program on this same computer and the phone app, exactly.
 func checkRedirect(s string) bool {
-	if s == "burrow://signin" {
+	if s == "netspline://signin" || s == "burrow://signin" {
 		return true
 	}
 	u, err := url.Parse(s)
