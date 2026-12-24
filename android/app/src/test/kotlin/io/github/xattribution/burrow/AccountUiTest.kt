@@ -93,6 +93,7 @@ class AccountUiTest {
     private fun shot(name: String) {
         compose.waitForIdle()
         captureScreenRoboImage("$SHOTS/account-$name.png")
+        compose.places("$SHOTS/account-$name.json")
     }
 
     /** The same screen at the sizes and in the colors people have. */
@@ -101,6 +102,14 @@ class AccountUiTest {
             RuntimeEnvironment.setQualifiers(if (dark) q.replace("-x", "-night-x") else q)
             shot("$name-$size${if (dark) "-dark" else ""}")
         }
+        RuntimeEnvironment.setQualifiers(COVER)
+    }
+
+    /** For the wiki, in light and dark. One size: another one can put the app in a different layout and close a sheet. */
+    private fun wiki(name: String) {
+        shot("$name-cover")
+        RuntimeEnvironment.setQualifiers(COVER.replace("-x", "-night-x"))
+        shot("$name-cover-dark")
         RuntimeEnvironment.setQualifiers(COVER)
     }
 
@@ -119,6 +128,15 @@ class AccountUiTest {
     }
 
     /** The back gesture, for the sheet or dialog on top. */
+    /** Presses without a finger: right after the window had other sizes a touch can still miss. */
+    private fun press(text: String) = press(androidx.compose.ui.test.hasText(text))
+    private fun press(m: androidx.compose.ui.test.SemanticsMatcher) {
+        val what = m and androidx.compose.ui.test.hasClickAction()
+        compose.waitUntil(20_000) { settle(); compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(what)[0].fetchSemanticsNode().let { n -> scenario!!.onActivity { n.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!() } }
+        compose.waitForIdle()
+    }
+
     private fun back() {
         compose.runOnUiThread { org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed() }
     }
@@ -207,51 +225,85 @@ class AccountUiTest {
         waitFor("hello from the PC")
         val pcPlace = app.graph.places.list.value.first { it.name == "Study PC" } as Place.Device
         assertEquals(Link.Online(true, ""), pcPlace.conn.status.value)
-        shot("file")
+        wiki("file")
 
         // a link served by the PC, made and listed on the phone
-        compose.onNodeWithText("Share link").performClick()
+        pc.linksAt("https://quiet-otter-41.links.example")
+        attic.linksAt("https://calm-heron-12.links.example")
+        press("Share link")
         waitFor("Create link")
-        compose.onNodeWithText("Create link").performClick()
+        wiki("new-link")
+        press("Create link")
         waitFor("Link ready")
-        compose.onNodeWithText("Done").performClick()
+        wiki("link-ready")
+        press("Done")
         gone("Link ready")
         tab("Links")
         waitFor("notes.txt")
         waitFor("Study PC")
-        shot("links")
+        wiki("links")
+        press(androidx.compose.ui.test.hasContentDescription("Show QR code"))
+        waitFor("+1 day")
+        wiki("link-more")
+        back()
+        gone("+1 day")
 
         // how each is reached
         tab("Devices")
         waitFor("Connected on this network")
         waitFor("Connected over the internet")
         shots("devices")
-        compose.onNodeWithText("Add a device").performScrollTo().performClick()
+        press("Add a device")
         waitFor("Copy")
         shots("add")
         assertTrue(app.graph.account.membership()!!.first.invites.isNotEmpty())
         back()
         gone("Or sign in there")
-        compose.onNodeWithText("Recovery code").performScrollTo().performClick()
+        press("Recovery code")
         waitFor("Show a new code")
-        compose.onNodeWithText("Show a new code").performClick()
+        press("Show a new code")
         waitFor("I saved it")
         shots("recovery")
         back() // a new code can't be lost to a stray gesture
         compose.waitForIdle()
         waitFor("I saved it")
-        compose.onNodeWithText("I saved it").performClick()
+        press("I saved it")
         gone("I saved it")
         waitFor("Saved")
 
         tab("Sync")
         waitFor("Nothing syncs yet")
         shots("sync")
+        shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+        press("Add a folder")
+        waitFor("What on this phone?")
+        wiki("sync-what")
+        press("Photos and videos")
+        waitFor("Where to?")
+        press("Study PC")
+        waitFor("Photos")
+        press("Photos")
+        waitFor("Here: Photos")
+        wiki("sync-where")
+        press("Use this folder")
+        waitFor("Almost done")
+        wiki("sync-done")
+        repeat(3) { back(); compose.waitForIdle() }
+        waitFor("Nothing syncs yet")
 
         // the settings of someone who only has an account
         tab("Settings")
         waitFor("ann@example.test")
         shots("settings")
+        // what other apps hand over
+        val text = Intent(Intent.ACTION_SEND).setClass(app, io.github.xattribution.burrow.ui.ShareActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Tent, stove, map, good shoes").putExtra(Intent.EXTRA_SUBJECT, "Packing list")
+        ActivityScenario.launch<io.github.xattribution.burrow.ui.ShareActivity>(text).use {
+            waitFor("Add to folder")
+            wiki("share")
+            press("QR code")
+            waitFor("+1 day")
+            wiki("share-qr")
+        }
 
         // asleep: still listed, and said plainly
         attic.stop()
@@ -298,6 +350,8 @@ class AccountUiTest {
         waitFor("don't match")
         shots("wrong")
         compose.onNode(hasSetTextAction()).performTextInput(digits)
+        gone("don't match")
+        shots("type")
         compose.onNodeWithText("Let it in").performClick()
         waitFor("Approved. Now tap Yes on the new device if it shows the same digits.")
         waitFor(digits.take(3) + " " + digits.drop(3))

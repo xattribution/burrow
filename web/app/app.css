@@ -110,6 +110,7 @@ legend { padding: 0; margin: 0 0 6px; font-size: var(--t-s); font-weight: 600; }
 .nav a[aria-current] { background: var(--accent); color: var(--on-accent); }
 .nav-ic { position: relative; display: grid; place-items: center; }
 .badge { position: absolute; top: -7px; left: 12px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--ink); color: var(--page); font-size: 13px; line-height: 18px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.nav .nav-help { margin-top: auto; }
 @media (hover: hover) { .nav a:not([aria-current]):hover { background: var(--fill-2); } }
 .body { margin-left: 220px; padding: 20px var(--pad) 40px 12px; }
 main { max-width: 1240px; margin: 0 auto; }
@@ -150,7 +151,7 @@ main { max-width: 1240px; margin: 0 auto; }
 .value { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--ink-2); text-align: right; min-width: 0; }
 .row.danger { color: var(--bad); } .row.danger .lead { color: inherit; }
 .row.quiet .row-label { color: var(--ink-2); }
-.row.wrap { flex-wrap: wrap; }
+.row.wrap { flex-wrap: wrap; } .row.wrap > .row-text { min-width: max-content; }
 @media (hover: hover) { a.row:not([aria-current]):hover, button.row:hover, .twig:not([aria-current]):hover { background: var(--fill); } }
 a.row[aria-current], .twig[aria-current] { background: var(--accent); color: var(--on-accent); }
 a.row[aria-current] :is(.note, .icon, .visits), .twig[aria-current] :is(.note, .icon) { color: inherit; }
@@ -354,7 +355,7 @@ progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius:
 
 /* ---- first run ---- */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 40px 20px; }
-.gate-in { width: min(440px, 100%); display: grid; gap: 16px; text-align: center; } .gate-in > p { color: var(--ink-2); text-wrap: pretty; } .gate-in > .fine { margin-top: 8px; text-wrap: balance; }
+.gate-in { width: min(440px, 100%); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; text-align: center; } .gate-in > p { color: var(--ink-2); text-wrap: pretty; } .gate-in > .fine { margin-top: 8px; text-wrap: balance; }
 .gate-in .left { text-align: left; } .gate-in .section + .section { margin-top: 0; } .gate-in .group { margin-bottom: 20px; } .gate-in .steps { text-align: left; justify-self: center; }
 .gate-in .err { justify-content: center; margin: 0; } .gate-in > .err { color: var(--bad); text-align: left; } .gate-in > .actions { margin-top: 0; } .gate .big { width: auto; min-width: 200px; } .gate .join .big { width: 100%; }
 .asks:empty { display: none; } .asks { display: grid; gap: 8px; text-align: left; } .asks .notice { margin: 0; } .asks .note { display: block; } .s-device .asks .btn { min-height: 48px; padding: 0 24px; }
@@ -382,7 +383,7 @@ progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius:
 @media (max-width: 700px) {
   :root { --pad: 12px; --bottom: calc(64px + env(safe-area-inset-bottom)); }
   .nav { inset: auto 0 0 0; width: auto; height: var(--bottom); padding: 4px 4px env(safe-area-inset-bottom); flex-direction: row; gap: 0; background: var(--surface); }
-  .nav a { flex: 1; min-height: 56px; }
+  .nav a { flex: 1; min-height: 56px; } .nav .nav-help { display: none; }
   .body { margin: 0; padding: 16px 12px calc(24px + var(--bottom)); }
   .top { margin-bottom: 16px; padding: 0 4px; }
   .v-files .top, .v-search .top { flex-direction: column; align-items: stretch; }

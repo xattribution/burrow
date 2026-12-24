@@ -1,0 +1,46 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "size": [
+    900,
+    640
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Actions for Budget.xlsx\"]"
+    },
+    {
+      "click": "role=menuitem[name=\"Move\"]"
+    },
+    {
+      "click": ".pick-list button"
+    },
+    {
+      "wait": "text=\"2025\""
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    56,
+    24,
+    56
+  ],
+  "marks": [
+    {
+      "target": ".pick-list li >> nth=0",
+      "n": 2
+    },
+    {
+      "target": "role=button[name=\"Move here\"]",
+      "n": 3
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      28,
+      12
+    ]
+  }
+}

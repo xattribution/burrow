@@ -1,0 +1,82 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
+<script src="{{asset "theme.js"}}"></script>
+<link rel="stylesheet" href="{{asset "tokens.css"}}">
+<link rel="stylesheet" href="{{asset "help.css"}}">
+<script type="module" src="{{asset "help.js"}}"></script>
+{{end}}
+
+{{define "find"}}<div class="find" role="search" data-index="{{path}}/search.json" data-code="{{asset "search.js"}}">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.75 17a6.25 6.25 0 1 0 0-12.5 6.25 6.25 0 0 0 0 12.5zM15.3 15.3L20 20"/></svg>
+<input id="q" type="search" placeholder="Search help" aria-label="Search help" autocomplete="off" spellcheck="false" enterkeyhint="go" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+<kbd aria-hidden="true">/</kbd>
+<div id="results" hidden></div>
+<p id="said" class="sr" role="status"></p>
+</div>{{end}}
+
+{{define "top"}}</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div>
+<a href="{{path}}"{{if .Home}} aria-current="page"{{end}}>Help</a>
+{{if not .Home}}{{template "find"}}{{end}}
+{{with .Nav}}<nav aria-label="Elsewhere">{{range .}}<a href="{{.URL}}">{{.Text}}</a>{{end}}</nav>{{end}}
+</div></header>{{end}}
+
+{{define "home"}}{{template "head" .}}<title>Help: {{.App}}</title>
+{{template "top" (home .)}}
+<main id="main" class="start">
+<h1>What do you want to do?</h1>
+{{template "find"}}
+<div class="shelves">
+{{range .Sections}}{{if .Pages}}<section id="{{.ID}}">
+<h2>{{.Title}}</h2>
+<ul>{{range .Pages}}<li><a href="{{path}}/{{.Slug}}"><b>{{.Title}}</b><span>{{.About}}</span></a></li>
+{{end}}</ul>
+</section>
+{{end}}{{end}}</div>
+</main>
+</body>
+</html>{{end}}
+
+{{define "page"}}{{template "head" .}}<title>{{.Page.Title}}: {{.App}} help</title>
+<meta name="description" content="{{.Page.About}}">
+{{template "top" .}}
+<div class="cols">
+{{$here := .Page.Slug}}<nav class="contents" aria-label="Contents">
+{{range .Sections}}{{if .Pages}}<h2>{{.Title}}</h2>
+<ul>{{range .Pages}}<li><a href="{{path}}/{{.Slug}}"{{if eq .Slug $here}} aria-current="page"{{end}}>{{.Title}}</a></li>
+{{end}}</ul>
+{{end}}{{end}}</nav>
+<main id="main" tabindex="-1">
+{{with .Page}}<p class="where"><a href="{{path}}">All help</a><span aria-hidden="true">/</span><span>{{.Section}}</span></p>
+<h1>{{.Title}}</h1>
+<p class="lead">{{.About}}</p>
+<p class="who">For {{audience .For}}</p>
+<article>
+{{.HTML}}</article>
+{{with .Related}}<section class="more" aria-labelledby="more"><h2 id="more">Related pages</h2>
+<ul>{{range .}}{{with page .}}<li><a href="{{path}}/{{.Slug}}"><b>{{.Title}}</b><span>{{.About}}</span></a></li>
+{{end}}{{end}}</ul></section>{{end}}
+{{end}}</main>
+{{if gt (len .Page.Heads) 1}}<nav class="here" aria-label="On this page"><h2>On this page</h2>
+<ul>{{range .Page.Heads}}<li><a href="#{{.ID}}">{{.Text}}</a></li>
+{{end}}</ul></nav>{{end}}
+</div>
+</body>
+</html>{{end}}
+
+{{define "missing"}}{{template "head" .}}<title>Page not found: {{.App}} help</title>
+{{template "top" (home .)}}
+<main id="main" class="start">
+<h1>There's no help page here</h1>
+<p class="lead">It may have a new name. Search for what you need, or look through <a href="{{path}}">all help</a>.</p>
+{{template "find"}}
+</main>
+</body>
+</html>{{end}}

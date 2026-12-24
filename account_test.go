@@ -893,3 +893,14 @@ func TestAppAndServerIcons(t *testing.T) {
 		t.Fatal("wrong icon")
 	}
 }
+
+// A link asked for through the Connect server, on one without a domain for links, still
+// has an address of the device itself and not the placeholder the server puts in.
+func TestLinkAddressThroughConnect(t *testing.T) {
+	d := newDevice(t, brokertest.NewTest(t), "PC", "windows", true)
+	r := httptest.NewRequest("POST", "/api/shares", nil)
+	r.Host = "burrow"
+	if u := d.n.a.linkURL(r, "abc"); u != "https://"+d.n.a.cfg.Addr+"/s/abc" {
+		t.Fatalf("link: %s", u)
+	}
+}

@@ -1,0 +1,22 @@
+{
+  "from": "android",
+  "screen": "account-share-cover",
+  "area": [
+    -70,
+    540,
+    552,
+    420
+  ],
+  "marks": [
+    {
+      "target": "button=QR code",
+      "n": 3,
+      "side": "right"
+    },
+    {
+      "target": "button=Add to folder",
+      "label": "Keep",
+      "side": "left"
+    }
+  ]
+}

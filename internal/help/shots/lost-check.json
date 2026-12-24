@@ -1,0 +1,36 @@
+{
+  "scene": "check",
+  "size": [
+    760,
+    640
+  ],
+  "crop": ".gate-in",
+  "pad": [
+    0,
+    56,
+    40,
+    56
+  ],
+  "marks": [
+    {
+      "target": "role=button[name=\"Remove Kitchen laptop\"]",
+      "n": 4
+    },
+    {
+      "target": "role=button[name=\"All of these are mine\"]",
+      "n": 5
+    }
+  ],
+  "narrow": {
+    "size": [
+      372,
+      760
+    ],
+    "pad": [
+      0,
+      12,
+      40,
+      12
+    ]
+  }
+}

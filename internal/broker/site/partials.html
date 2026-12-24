@@ -16,13 +16,13 @@
 {{define "nav"}}<a class="skip" href="#main">Skip to content</a>
 <header class="top">
 <nav aria-label="Site">
-{{if not .SelfHosted}}<a href="/#how">How it works</a><a href="/#price">Price</a><a href="/#questions">Questions</a>{{else}}<a href="/">Start</a>{{end}}<a class="end" href="/account">Account</a>
+{{if not .SelfHosted}}<a href="/#how">How it works</a><a href="/#price">Price</a><a href="/#questions">Questions</a>{{else}}<a href="/">Start</a>{{end}}<a class="end" href="/help">Help</a><a href="/account">Account</a>
 </nav>
 </header>{{end}}
 
 {{define "foot"}}<footer>
 <nav aria-label="Legal">
-<a href="/">{{.Name}}</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a>{{if .SourceURL}}<a href="{{.SourceURL}}">Source code</a>{{end}}<a href="/account#delete">Delete account</a>{{if .Contact}}<a href="mailto:{{.Contact}}">Email us</a>{{end}}
+<a href="/">{{.Name}}</a><a href="/help">Help</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a>{{if .SourceURL}}<a href="{{.SourceURL}}">Source code</a>{{end}}<a href="/account#delete">Delete account</a>{{if .Contact}}<a href="mailto:{{.Contact}}">Email us</a>{{end}}
 </nav>
 </footer>
 </body>

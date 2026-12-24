@@ -1,5 +1,5 @@
 // What the app knows: the node's state, kept current by its event stream, and the route.
-import { CONNECT, api, when, cap } from './util.js';
+import { CONNECT, h, api, when, cap } from './util.js';
 
 export const S = { state: null, down: false, locked: false };
 const subs = new Set();
@@ -64,6 +64,15 @@ export function accountURL(hash = '') {
   const u = S.state?.account?.url;
   try { return u && ['https:', 'http:'].includes(new URL(u).protocol) ? u + hash : ''; } catch { return ''; }
 }
+
+// The wiki (internal/help) is on the server this device uses: the account's, else the chosen
+// one, else the build's. The app has no copy. Without a server there is no address.
+export function helpURL(page = '') {
+  const u = S.state?.server?.help;
+  try { return u && ['https:', 'http:'].includes(new URL(u).protocol) ? u + (page && '/' + page) : ''; } catch { return ''; }
+}
+// how links to the page that explains what is on the screen
+export const how = (page, text = 'How this works') => { const at = helpURL(page); return at && h('a', { href: at, target: '_blank', rel: 'noopener' }, text); };
 
 // ---- routes: #/files/<device>/<folders>?open=<name> ----
 

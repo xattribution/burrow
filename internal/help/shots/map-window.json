@@ -1,0 +1,46 @@
+{
+  "open": "#/files",
+  "size": [
+    1120,
+    760
+  ],
+  "do": [
+    {
+      "wait": "text=\"Films\""
+    }
+  ],
+  "crop": "body",
+  "pad": 0,
+  "marks": [
+    {
+      "target": ".nav a >> nth=0",
+      "label": "Switch screens",
+      "side": "bottom"
+    },
+    {
+      "target": "#q",
+      "label": "Search"
+    },
+    {
+      "target": ".homes .group >> nth=1 >> h2 >> a",
+      "label": "A device"
+    }
+  ],
+  "narrow": {
+    "size": [
+      372,
+      760
+    ],
+    "marks": [
+      {
+        "target": ".nav a[data-view=ai]",
+        "label": "Switch screens",
+        "side": "top"
+      },
+      {
+        "target": "#q",
+        "label": "Search"
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "scene": "welcome",
+  "world": { "phase": "ready", "win": true },
+  "do": [{ "click": "role=button[name=\"Add Documents\"]" }, { "wait": "role=button[name=\"Continue\"]" }],
+  "crop": ".gate-in", "pad": [24, 56, 24, 56],
+  "marks": [
+    { "target": "role=button[name=\"Add Pictures\"]", "n": 4 },
+    { "target": "role=button[name=\"Choose another folder\"]", "label": "Any other folder" },
+    { "target": "role=button[name=\"Continue\"]", "n": 5 }
+  ],
+  "narrow": { "size": [372, 1000], "pad": [24, 8, 24, 8] }
+}

@@ -1,0 +1,41 @@
+{
+  "open": "#/files/d-desk/Photos/Norway 2026",
+  "size": [
+    900,
+    480
+  ],
+  "do": [
+    {
+      "click": ".file >> nth=1 >> .tick"
+    },
+    {
+      "click": ".file >> nth=2 >> .tick"
+    },
+    {
+      "click": ".file >> nth=4 >> .tick"
+    }
+  ],
+  "crop": [
+    ".toolbar",
+    ".files >> .file >> nth=5"
+  ],
+  "pad": [
+    56,
+    24,
+    0,
+    48
+  ],
+  "marks": [
+    {
+      "target": ".file >> nth=1 >> .tick",
+      "n": 1,
+      "side": "left"
+    },
+    {
+      "target": ".toolbar >> role=button[name=\"Move\"]",
+      "n": 2
+    }
+  ],
+  "css": ".top, .nav { visibility: hidden }",
+  "narrow": false
+}

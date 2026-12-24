@@ -2,7 +2,7 @@
 // is made on answers the AI and asks the others. Other devices are only ever read;
 // changing files is for this device alone, and only when the person turns it on.
 import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, info, cap, row, section } from './util.js';
-import { S, here, devices, device, reachable, linkWords, nameOf, go, href } from './state.js';
+import { S, here, devices, device, reachable, linkWords, nameOf, go, href, how } from './state.js';
 import { load } from './cache.js';
 import { split } from './split.js';
 import { addFolder } from './folders.js';
@@ -34,7 +34,7 @@ export function aiScreen(main) {
     const item = k => h('a', { class: 'row', href: href('ai', [k.id]), 'data-id': String(k.id) }, icon('key', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, k.name), h('span', { class: 'note' }, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${k.last_used ? `Last used ${when(k.last_used)}` : 'Not used yet'}`)), icon('chevron', 'go'));
     const live = keys.filter(k => !over(k)), old = keys.filter(over);
     sp.list(live.length ? section(null, live.map(item)) : empty('No AI can read your files', 'A key lets one AI read the folders you pick.'),
-      old.length > 0 && section('Ended', old.map(item)), h('p', { class: 'fine' }, truth));
+      old.length > 0 && section('Ended', old.map(item)), h('p', { class: 'fine' }, truth, ' ', how('ai-access')));
     pick();
   }
   function pick() {

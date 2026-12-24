@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-link-ready-cover",
+  "area": [
+    -56,
+    500,
+    524,
+    460
+  ],
+  "marks": [
+    {
+      "target": "button=Copy",
+      "n": 5
+    }
+  ]
+}

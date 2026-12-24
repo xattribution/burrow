@@ -1,0 +1,11 @@
+{
+  "from": "android",
+  "screen": "account-link-more-cover",
+  "area": [
+    0,
+    200,
+    412,
+    600
+  ],
+  "marks": []
+}

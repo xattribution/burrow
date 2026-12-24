@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-sync-where-cover",
+  "area": [
+    -56,
+    0,
+    524,
+    960
+  ],
+  "marks": [
+    {
+      "target": "button=Use this folder",
+      "n": 4
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "scene": "approve",
+  "world": {
+    "approve": {
+      "code": "",
+      "opened": false
+    }
+  },
+  "size": [
+    760,
+    640
+  ],
+  "crop": ".gate-in",
+  "pad": [
+    0,
+    40,
+    70,
+    40
+  ],
+  "marks": [
+    {
+      "target": "role=button[name=\"Use a recovery code\"]",
+      "n": 2,
+      "side": "bottom"
+    },
+    {
+      "target": "role=button[name=\"I have no other device\"]",
+      "label": "Without a code",
+      "side": "bottom"
+    }
+  ],
+  "css": ".other { row-gap: 40px !important }",
+  "narrow": {
+    "size": [
+      372,
+      760
+    ],
+    "pad": [
+      0,
+      12,
+      70,
+      12
+    ]
+  }
+}

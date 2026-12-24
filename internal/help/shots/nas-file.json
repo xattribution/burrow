@@ -1,0 +1,42 @@
+{
+  "open": "#/devices",
+  "size": [
+    800,
+    820
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Add device\"]"
+    },
+    {
+      "click": ".seg label >> nth=1"
+    },
+    {
+      "click": "role=button[name=\"Make the setup file\"]"
+    },
+    {
+      "wait": "role=button[name=\"Copy setup file\"]"
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    64,
+    24,
+    64
+  ],
+  "marks": [
+    {
+      "target": "role=button[name=\"Copy setup file\"]",
+      "n": 4
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      28,
+      12
+    ]
+  }
+}

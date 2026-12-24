@@ -1,0 +1,50 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "size": [
+    760,
+    460
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Actions for Budget.xlsx\"]"
+    },
+    {
+      "click": "role=menuitem[name=\"Delete\"]"
+    },
+    {
+      "wait": ".toast"
+    },
+    {
+      "run": "location.hash='#/trash/d-desk'"
+    },
+    {
+      "wait": "role=button[name=\"Put back\"]"
+    },
+    {
+      "click": ".toast >> role=button[name=\"Close\"]"
+    }
+  ],
+  "crop": [
+    ".top",
+    ".section"
+  ],
+  "pad": [
+    0,
+    24,
+    50,
+    24
+  ],
+  "marks": [
+    {
+      "target": "role=button[name=\"Put back\"]",
+      "n": 3
+    }
+  ],
+  "css": ".nav { visibility: hidden }",
+  "narrow": {
+    "size": [
+      372,
+      460
+    ]
+  }
+}

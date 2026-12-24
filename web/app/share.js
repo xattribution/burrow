@@ -1,6 +1,6 @@
 // Making a link to a file or folder, and changing one that exists.
 import { h, put, icon, btn, busy, api, post, peerURL, dialog, segmented, errorLine, fail, copy, when, plural, toast, toggle, info, say, parent, $ } from './util.js';
-import { nameOf } from './state.js';
+import { nameOf, how } from './state.js';
 import { changed } from './cache.js';
 
 
@@ -38,7 +38,7 @@ export async function shareSheet(dev, e) {
           $('.copy', box)?.focus();
         } catch (x) { fail(err, x.away ? new Error(`${nameOf(dev)} didn\u2019t answer. Links are made on the device that has the file.`) : x); }
       }), { ic: 'link', cls: 'primary big', autofocus: true });
-      return [b, h('p', { class: 'fine' }, `Anyone with the link can open ${e.dir ? 'this folder and everything in it' : 'this file'}, while ${nameOf(dev)} is on.`), err, o.el];
+      return [b, h('p', { class: 'fine' }, `Anyone with the link can open ${e.dir ? 'this folder and everything in it' : 'this file'}, while ${nameOf(dev)} is on. `, how('make-link')), err, o.el];
     };
     const t = setTimeout(() => put(box, form()), 700); // don't wait long to learn about older links
     draw().finally(() => clearTimeout(t));

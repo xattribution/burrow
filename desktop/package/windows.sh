@@ -13,7 +13,7 @@ eval "$(sh "$HERE/names.sh")"
 rm -rf "$D"
 mkdir -p "$D"
 cd "$ROOT"
-CGO_ENABLED=0 GOOS=windows go build -trimpath -ldflags "-s -w -X main.version=$V" -o "$D/$APP_SLUG-node.exe" .
+CGO_ENABLED=0 GOOS=windows go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$V" -o "$D/$APP_SLUG-node.exe" .
 (cd desktop && GOOS=windows go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o "$D/$APP_NAME.exe" .)
 [ -z "${TETHER:-}" ] || cp "$TETHER" "$D/$APP_SLUG-tether.exe"
 

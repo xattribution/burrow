@@ -1,0 +1,8 @@
+{
+  "world": { "joins": [{ "id": "j1", "kind": "mac", "created": 1791987780, "ip": "192.168.1.34" }] },
+  "size": [820, 520],
+  "crop": ["#notices", ".homes .group >> nth=0"], "pad": [20, 12, 0, 100],
+  "do": [{ "wait": "role=button[name=\"Review\"]" }],
+  "marks": [{ "target": "role=button[name=\"Review\"]", "n": 2 }],
+  "narrow": { "size": [372, 640], "pad": [16, 12, 0, 12] }
+}

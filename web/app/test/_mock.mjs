@@ -79,11 +79,11 @@ export function serve(w, port = 0) {
   const inside = (p, dir) => p.startsWith(dir + '/');
   const kids = (d, dir) => [...d.tree.keys()].filter(p => (dir ? inside(p, dir) && !p.slice(dir.length + 1).includes('/') : !p.includes('/'))).map(p => entry(d, p)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
   const state = () => ({ version: '2.0.0', platform: 'windows', online: w.online, phase: w.phase, leaving: !!w.leaving, alerts: [w.alert && { about: w.about || (/recovery code/i.test(w.alert) ? 'recovery' : 'list'), text: w.alert }, w.links && { about: 'links', text: w.links }].filter(Boolean), device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
-    account: { email: w.email, provider: w.provider || 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: w.server.address ? `https://${w.server.address}/account` : '' }, server: w.server,
+    account: { email: w.email, provider: w.provider || 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: w.server.address ? `https://${w.server.address}/account` : '' }, server: { ...w.server, help: w.server.address ? `https://${w.server.address}/help` : '' },
     shell: !!w.shell, saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders }) => ({ id, name: me ? w.name : name, kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
     folders: Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
-  const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: `https://quiet-otter-41.links.example/s/${s.id}` });
+  const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: `https://connect.example/l#quiet-otter-41.links.example/${s.id}` });
   const TOOLS = [['search_files', 'read'], ['list_directory', 'read'], ['file_info', 'read'], ['read_text_file', 'read'], ['recent_changes', 'read'], ['list_share_links', 'read'], ['index_status', 'read'], ['create_share_link', 'share'], ['revoke_share_link', 'share'], ['create_folder', 'edit'], ['write_text_file', 'edit'], ['move_item', 'edit'], ['delete_item', 'edit'], ['create_file_drop', 'admin']].map(([name, group]) => ({ name, group, description: '' }));
 
   const srv = http.createServer(async (q, r) => {
@@ -131,9 +131,12 @@ export function serve(w, port = 0) {
     if (app === 'recovery') { send(200, { code: 'BR-4N8T-Q2XV-9KDM-7HCR-W5PA-E3JZ-YB6S' }); return poke(); }
     if (app === 'recovery/saved') { w.recovery = true; w.newCode = ''; if (/recovery code/i.test(w.alert || '')) w.alert = ''; send(200, { ok: true }); return poke(); }
     if (app === 'browse') {
-      const home = '/home/mara', at = u.searchParams.get('path') || home, places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
+      const home = '/home/mara', at = (u.searchParams.get('path') || home).replace('C:\\Users\\Mara', home).replaceAll('\\', '/'), places = ['Desktop', 'Documents', 'Downloads', 'Pictures'].map(n => ({ name: n, path: `${home}/${n}` }));
       const T = { '/': ['home', 'mnt'], '/home': ['mara'], [home]: ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Projects'], [home + '/Pictures']: ['Garden', 'Norway 2026', 'Scans from the old family albums, box three'] };
-      return send(200, { path: at, parent: at === '/' ? '' : path.dirname(at), places, dirs: (T[at] || []).map(n => ({ name: n, path: path.join(at, n) })) });
+      const dirs = (T[at] || []).map(n => ({ name: n, path: path.join(at, n) }));
+      // a Windows computer's paths, for pictures of one: C:\Users\Mara stands for the home folder
+      if (w.win) { const at2 = at.replace(/^\/home\/mara$/, 'C:\\Users\\Mara').replace(/^\/home\/mara\//, 'C:\\Users\\Mara\\').replaceAll('/', '\\'), v = x => ({ ...x, path: x.path.replace('/home/mara', 'C:\\Users\\Mara').replaceAll('/', '\\') }); return send(200, { path: at2, parent: 'C:\\Users', places: places.map(v), dirs: dirs.map(v) }); }
+      return send(200, { path: at, parent: at === '/' ? '' : path.dirname(at), places, dirs });
     }
     if (app === 'folders') { const n = body.path.split(/[\\/]/).pop(); if (w.folderPaths[n]) return err(400, `That folder is already shared as ${n}`); w.folderPaths[n] = body.path; const d = w.ds[0]; d.tree.set(n, { dir: true, size: 0, mtime: now() }); d.folders++; send(200, { name: n }); return poke(); }
     if (app.startsWith('folders/')) { const n = app.slice(8); delete w.folderPaths[n]; const d = w.ds[0]; for (const k of [...d.tree.keys()]) if (k === n || inside(k, n)) d.tree.delete(k); send(200, { ok: true }); return poke(); }

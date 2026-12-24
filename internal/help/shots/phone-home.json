@@ -1,0 +1,22 @@
+{
+  "from": "android",
+  "screen": "account-files-cover",
+  "area": [
+    -60,
+    60,
+    532,
+    900
+  ],
+  "marks": [
+    {
+      "target": "text=Study PC",
+      "label": "A device",
+      "side": "bottom"
+    },
+    {
+      "target": "text=Sync",
+      "label": "Switch screens",
+      "side": "top"
+    }
+  ]
+}

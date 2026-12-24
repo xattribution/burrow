@@ -50,6 +50,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 | App UI | `web/app/` | the consumer UI, served by the node on loopback |
 | Desktop shell | `desktop/` | window, tray, autostart, installers. Runs the node as its own process |
 | Site | `internal/broker/site` | landing, sign-in, link and account pages |
+| Help | `internal/help` | the wiki, at `/help` on the site and on the self-hosted server. The apps only link to their server's; the desktop's node is built with `-tags nowiki`. Its README is the guide for writers |
 
 **One protocol.** Devices talk through the phone channel that already exists (`devchan.go`: ML-KEM-768 + X25519, AES-256-GCM, replay protection). An account adds two things: a way to set up its device key from the device list instead of a QR code (`/api/d/enroll`, section 5), and one more address to reach a device at (the relay).
 
@@ -175,7 +176,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 { "version":"", "platform":"windows|mac|linux|nas", "online":true, "leaving":false,
   "phase":"welcome|signin|approve|check|ready|removed",
   "device":{"id":"","name":"","kind":""},
-  "server":{"address":"connect.example.com","own":true,"default":true,"providers":["google"],"error":""},
+  "server":{"address":"connect.example.com","own":true,"default":true,"providers":["google"],"error":"","help":"https://connect.example.com/help"},
   "alerts":[{"about":"list|recovery|links","text":""}], "alert":"", "alert_about":"",
   "signin":{"url":"","user_code":"","error":"","declined":false},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
@@ -188,7 +189,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 - `phase` **check**: this device got on the list with a recovery code. It serves nobody, connects to nobody and has no drive, tunnel or published address until the person has looked at `devices` and answered with `/check`. `DELETE /devices/{id}` works. The phase survives a restart and is skipped when no other device is listed.
 - `approve.code` is there from the moment the digits appear, and stays during `ask:"confirm"`: the question is whether the other device says "Approved" with these same digits. `waiting` says what for: the Connect server (`error` says what is wrong; it tries again by itself), another device, or a recovery `code` because no listed device can approve. `ask:"again"` only follows an attempt whose digits nobody saw.
-- `server`: the Connect server this device uses, without `https://`; empty when there is none. `own`: it isn't the one the build comes with. `default`: the build comes with one. While this device isn't on an account and the server is its `own`, `providers` says how people sign in there (`google`, `apple`, `password`, `dev`, as in `/v1/config`), or is `null` until it is known, and `error` why it isn't. The build's own server isn't asked: Google and Apple are always offered there.
+- `server`: the Connect server this device uses, without `https://`; empty when there is none. `own`: it isn't the one the build comes with. `default`: the build comes with one. While this device isn't on an account and the server is its `own`, `providers` says how people sign in there (`google`, `apple`, `password`, `dev`, as in `/v1/config`), or is `null` until it is known, and `error` why it isn't. `help` is the wiki on that server. The build's own server isn't asked: Google and Apple are always offered there.
 - **Which server:** the account's own while on an account, else the one the person typed in, else `BURROW_CONNECT_URL`, else the build's default (`-X main.connectURL`). What was typed is kept in `account.json` and survives a restart, a canceled sign-in, signing out and being removed. A join code that names a server uses that one and changes nothing here; one that names none means the build's default. Keys kept for `leaving` go only to the server they were made for.
 - `leaving`: this device left an account while the Connect server couldn't be reached, and no device that stays could take it off the list. It keeps that key for this alone and tries in the background, also after a restart. Until it got through (or a day has passed), another device gets in only with the recovery code, so the welcome screen says to keep Netspline open.
 - `signin.declined`: the approval ended after the digits were up, so the other device may have listed this one. `error` says to look there first. Signing in again makes a new key.

@@ -111,6 +111,12 @@ func (a *App) baseURL(r *http.Request) string {
 	if xf := r.Header.Get("X-Forwarded-Host"); xf != "" && a.trusted(peer) && !strings.ContainsAny(xf, "/\\@ ") {
 		host = xf
 	}
+	if host == "burrow" && a.acct != nil { // asked by another device through the Connect server, which leaves no address to use
+		if l := a.acct.lanAddrs(); len(l) > 0 {
+			return l[0]
+		}
+		return "http://127.0.0.1" // the apps say that it opens nowhere else
+	}
 	return scheme + "://" + host
 }
 

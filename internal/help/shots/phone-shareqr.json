@@ -1,0 +1,17 @@
+{
+  "from": "android",
+  "screen": "account-share-qr-cover",
+  "area": [
+    -90,
+    300,
+    592,
+    660
+  ],
+  "marks": [
+    {
+      "target": "button=+30 min",
+      "label": "More time",
+      "side": "left"
+    }
+  ]
+}

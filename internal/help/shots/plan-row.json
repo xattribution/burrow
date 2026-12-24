@@ -1,0 +1,45 @@
+{
+  "open": "#/settings",
+  "size": [
+    860,
+    1300
+  ],
+  "do": [
+    {
+      "wait": "text=\"Plan\""
+    }
+  ],
+  "crop": [
+    ".group:has(> h2:text-is(\"Account\"))"
+  ],
+  "pad": [
+    12,
+    40,
+    12,
+    40
+  ],
+  "marks": [
+    {
+      "target": ".meter",
+      "label": "Used this month",
+      "side": "bottom"
+    },
+    {
+      "target": "a:has-text(\"Manage\")",
+      "label": "Change it"
+    }
+  ],
+  "css": ".meter { margin: 6px 0 40px !important }",
+  "narrow": {
+    "size": [
+      372,
+      1500
+    ],
+    "pad": [
+      12,
+      8,
+      12,
+      8
+    ]
+  }
+}

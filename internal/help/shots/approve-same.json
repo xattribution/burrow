@@ -1,0 +1,7 @@
+{
+  "scene": "approve",
+  "world": { "approve": { "ask": "confirm" } },
+  "crop": ".gate-in", "pad": [24, 72, 48, 72],
+  "marks": [{ "target": "role=button[name=\"Yes, the same\"]", "n": 5 }],
+  "narrow": { "pad": [24, 8, 56, 8] }
+}

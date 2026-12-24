@@ -71,6 +71,18 @@ class UiTest {
 
     private fun shot(name: String) = compose.onRoot().captureRoboImage("$SHOTS/$name.png")
 
+    /** In light and dark, with where everything is: for the wiki. */
+    private fun wiki(name: String) {
+        shot(name)
+        compose.places("$SHOTS/$name.json")
+        RuntimeEnvironment.setQualifiers("+night")
+        compose.waitForIdle()
+        shot("$name-dark")
+        compose.places("$SHOTS/$name-dark.json")
+        RuntimeEnvironment.setQualifiers("+notnight")
+        compose.waitForIdle()
+    }
+
     private var step = 0
 
     private fun waitFor(text: String, ms: Long = 30_000) {
@@ -92,11 +104,12 @@ class UiTest {
 
     /** Opens the app from a pairing link (as scanning the QR in another app would) and pairs. */
     private fun pairAt(qualifiers: String, shotPrefix: String? = null): ActivityScenario<MainActivity> {
+        org.robolectric.shadows.ShadowBuild.setModel("Pixel 10")
         RuntimeEnvironment.setQualifiers(qualifiers)
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val sc = ActivityScenario.launch<MainActivity>(Intent(Intent.ACTION_VIEW, Uri.parse(server.pairingLink()), ctx, MainActivity::class.java))
         waitFor("This phone will reach your Burrow at")
-        if (shotPrefix != null) shot("$shotPrefix-pair")
+        if (shotPrefix != null) wiki("$shotPrefix-pair")
         compose.onNodeWithText("Pair").performClick()
         waitFor("DOCS")
         return sc
@@ -343,7 +356,7 @@ class UiTest {
         compose.onNodeWithText("Settings").performClick()
         waitFor("Not on the other device yet")
         waitFor("Couldn't be saved there: the folder this file belongs in is gone.")
-        shot("phone-kept-changes")
+        wiki("phone-kept-changes")
         // cleared lists don't take it along
         g.db.transferQueries.clearDone()
         assertEquals(2, g.db.transferQueries.kept().executeAsList().size)

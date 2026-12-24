@@ -1,0 +1,17 @@
+{
+  "open": "#/ai",
+  "world": { "tokens": [] },
+  "do": [
+    { "click": "role=button[name=\"Make a key\"]" },
+    { "fill": ["dialog input[type=text]", "Claude on Studio PC"] },
+    { "click": "dialog >> text=\"Documents\"" },
+    { "click": "role=button[name=\"Make key\"]" },
+    { "wait": "role=button[name=\"Copy key\"]" }
+  ],
+  "crop": "dialog", "pad": [24, 72, 24, 72],
+  "marks": [
+    { "target": "role=button[name=\"Copy key\"]", "n": 6 },
+    { "target": "role=button[name=\"Copy address\"]", "n": 7 }
+  ],
+  "narrow": { "pad": [28, 12, 28, 12] }
+}

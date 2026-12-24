@@ -135,6 +135,11 @@ func (a *App) routes() http.Handler {
 		a.handleAsset(w, r)
 	})
 
+	if wiki != nil {
+		mux.Handle("GET /help", wiki)
+		mux.Handle("GET /help/", wiki)
+	}
+
 	// public shares
 	mux.HandleFunc("/s/{id}", a.handleShare)
 	mux.HandleFunc("/s/{id}/{action}", a.handleShare)

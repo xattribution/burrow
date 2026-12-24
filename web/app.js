@@ -267,7 +267,8 @@ async function loadNav() {
     link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
     link('Overview', 'chart', { view: 'overview' }, s.view === 'overview'),
     ME.admin ? link('Users', 'user', { view: 'users' }, s.view === 'users') : null,
-    link('Settings', 'gear', { view: 'settings' }, s.view === 'settings')].flat(Infinity).filter(Boolean));
+    link('Settings', 'gear', { view: 'settings' }, s.view === 'settings'),
+    h('a', { href: '/help', target: '_blank', rel: 'noopener' }, icon('info'), h('span', {}, 'Help'))].flat(Infinity).filter(Boolean));
 }
 
 async function refreshFoot() {

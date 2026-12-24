@@ -1,0 +1,10 @@
+{
+  "open": "#/settings",
+  "world": { "drive": { "path": "C:\\Users\\Mara\\Netspline" }, "outbox": [
+    { "id": "a", "path": "Kitchen laptop/Recipes/Plum cake.docx", "size": 48210, "mtime": 1791985500000, "state": "waiting", "sent": 0, "error": "" }
+  ] },
+  "do": [{ "click": "role=button[name=\"Show changes still to send\"]" }, { "wait": "text=\"Plum cake.docx\"" }],
+  "crop": "dialog", "pad": [24, 72, 24, 72],
+  "marks": [{ "target": ".outbox li", "label": "Sent by itself, later" }],
+  "narrow": { "pad": [28, 12, 28, 12] }
+}

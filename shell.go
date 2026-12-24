@@ -111,7 +111,7 @@ func (s *appServer) openLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := url.Parse(in.URL)
-	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && u.Host == hostOf(s.c.server()))) {
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Host == hostOf(s.c.server())))) {
 		httpErr(w, 400, "That isn't a web address")
 		return
 	}
