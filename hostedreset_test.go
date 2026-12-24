@@ -142,6 +142,7 @@ func TestHostedResetFullList(t *testing.T) {
 // While the list can't be changed, the devices are cut off all the same.
 func TestHostedResetCutsOffAtOnce(t *testing.T) {
 	h := newHostEnv(t, "Music")
+	h.a.st.set("lan_url", "https://"+h.home)
 	ben := h.user("ben", true)
 	b := h.browser("203.0.113.9").login(netURL, "ben")
 	thief, other := h.pc("Thief", true), h.pc("Laptop", false)
@@ -153,6 +154,20 @@ func TestHostedResetCutsOffAtOnce(t *testing.T) {
 		if err := soon(func() error { _, err := lists(thief.n.a.acct, id); return err }); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := soon(func() error { // without the server in between
+		tc := thief.n.a.acct
+		p, err := tc.peer(nas)
+		if err != nil || p.link() == linkHome {
+			return err
+		}
+		tc.mu.Lock()
+		delete(tc.peers, nas) // look for the way again
+		tc.mu.Unlock()
+		_, _ = lists(tc, nas)
+		return errors.New("not connected at home")
+	}); err != nil {
+		t.Fatal(err)
 	}
 	h.a.host.srv.Hold(personID(ben), true)
 	c.hold(true)

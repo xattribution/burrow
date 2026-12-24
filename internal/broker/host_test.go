@@ -551,12 +551,14 @@ func TestHostHold(t *testing.T) {
 	}
 	nas.post(e).into(t, &struct{ Seq int }{})
 	nas.r = r
-	events, _ := pc.events()
+	events, stop := pc.events()
 	sess, _ := pc.dialTunnel()
 
 	s.Hold("1.100", true)
+	late := time.AfterFunc(5*time.Second, func() { t.Error("its event stream is still open"); stop() })
 	for range events { // until it ends
 	}
+	late.Stop()
 	select {
 	case <-sess.CloseChan():
 	case <-time.After(5 * time.Second):

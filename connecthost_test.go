@@ -47,6 +47,7 @@ type hostEnv struct {
 	now  atomic.Pointer[http.Transport] // to all three names; a new one at each start
 	tr   http.RoundTripper              // the same for whoever stays through a restart
 	stop func()
+	home string // where the LAN port really is
 }
 
 func newHostEnv(t *testing.T, folders ...string) *hostEnv {
@@ -110,6 +111,7 @@ func (h *hostEnv) start() {
 		return ln.Addr().String(), hs
 	}
 	home, hs1 := serve(a.routes())
+	h.home = home
 	public, hs2 := serve(a.host.front(a.publicRoutes()))
 	tr := &http.Transport{TLSClientConfig: pinned(a.certPins()), DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 		to := public
