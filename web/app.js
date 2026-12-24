@@ -1170,7 +1170,7 @@ async function viewSettings(s, seq) {
     section('Link defaults', null,
       h('div', { class: 'grid2' },
         h('label', { class: 'field' }, h('span', {}, 'Default expiry (hours)', info('Used when a link is created without choosing an expiry. 0 means links never expire by default.')), h('input', { name: 'exp', type: 'number', min: 0, value: st.default_expiry_hours })),
-        h('label', { class: 'field' }, h('span', {}, 'File drop size limit (MB per file)'), h('input', { name: 'mb', type: 'number', min: 1, value: st.max_upload_mb }))),
+        h('label', { class: 'field' }, h('span', {}, 'File drop size limit (MB per file)', info('Files other people send you through drops and shared folders. 0 means no limit. Burrow always stops before the disk is full.')), h('input', { name: 'mb', type: 'number', min: 0, value: st.max_upload_mb }))),
       f => api('/api/settings', { method: 'PUT', body: { default_expiry_hours: Number(f.exp.value), max_upload_mb: Number(f.mb.value) } })),
     section('Admin access', 'Optional. Comma-separated IPs or CIDR ranges allowed to open this admin page and the API, e.g. 192.168.1.0/24, 100.64.0.0/10. Share links keep working from anywhere. Leave empty to allow any network.',
       h('input', { name: 'cidrs', value: st.admin_cidrs, placeholder: 'Any network', class: 'mono' }),

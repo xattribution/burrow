@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"mime"
 	"net"
 	"net/http"
@@ -820,9 +821,7 @@ func previewKind(e Entry) string {
 }
 
 func (a *App) renderShare(w http.ResponseWriter, code int, pg sharePage) {
-	if pg.MaxUpload == 0 {
-		pg.MaxUpload = a.maxUploadBytes()
-	}
+	pg.MaxUpload = a.maxUploadBytes()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
 	w.WriteHeader(code)
@@ -831,12 +830,10 @@ func (a *App) renderShare(w http.ResponseWriter, code int, pg sharePage) {
 	}
 }
 
+// maxUploadBytes is the size limit per uploaded file an admin has set; 0 is none.
 func (a *App) maxUploadBytes() int64 {
 	mb, _ := strconv.ParseInt(a.st.get("max_upload_mb"), 10, 64)
-	if mb <= 0 {
-		mb = 20480
-	}
-	return mb << 20
+	return min(max(mb, 0), math.MaxInt64>>21) << 20
 }
 
 // ---- file drop (upload-only links) ----
@@ -861,7 +858,7 @@ func (a *App) handleDrop(w http.ResponseWriter, r *http.Request, s Share, action
 		return
 	}
 	if action != "" {
-		http.NotFound(w, r)
+		a.handleDropUpload(w, r, s, dir, action)
 		return
 	}
 	a.logShare(r, s.ID, "view", "")

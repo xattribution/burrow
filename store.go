@@ -107,9 +107,13 @@ func openStore(path string) (*Store, error) {
 	if err := migrateUsers(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(deviceSchema + writeSchema); err != nil {
+	if _, err := db.Exec(deviceSchema + writeSchema + dropSchema); err != nil {
 		return nil, err
 	}
+	// 20 GB used to be the built-in limit, and saving any link default stored it.
+	// There is none now, so forget that number once; a limit set later stays.
+	_, _ = db.Exec(`DELETE FROM settings WHERE k='max_upload_mb' AND v='20480' AND NOT EXISTS (SELECT 1 FROM settings WHERE k='upload_limit_optional')`)
+	_, _ = db.Exec(`INSERT OR IGNORE INTO settings(k,v) VALUES('upload_limit_optional','1')`)
 	// the database holds password hashes, 2FA secrets and the key that signs share
 	// cookies: readable by Burrow's user only
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {
