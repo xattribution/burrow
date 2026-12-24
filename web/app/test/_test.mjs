@@ -405,7 +405,7 @@ await test('viewer: pictures, text, sound, PDF, a broken file, next and previous
   await go('#/files/d-desk/Documents?open=Interview.wav'); await p.locator('.viewer audio').waitFor();
   await go('#/files/d-desk/Documents?open=Rental%20agreement%202026.pdf'); await p.locator('.viewer').locator('iframe, .none').first().waitFor();
   await go('#/files/d-desk/Documents?open=export.js');
-  await btn('Delete').click(); await p.getByText('Deleted export.js').waitFor();
+  await btn('Delete').click(); await p.getByText('Deleted export.js', { exact: true }).waitFor();
   await btn('Undo').click({ timeout: 2000 }); // reachable although the viewer is modal
   await p.getByText('Put back', { exact: true }).waitFor();
   await go(norway + '?open=DSC_4103.jpg');
