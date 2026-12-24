@@ -329,9 +329,7 @@ func (h *hosting) open(ctx context.Context, u *User) (_ *acct, err error) {
 		if err := c.enter(r, way{me: c.me, srv: h.url, email: u.Name, provider: "password"}); err != nil {
 			return nil, err
 		}
-		if again {
-			c.dropAcctDevices(r, false)
-		}
+		c.dropAcctDevices(r, false) // those of an account before, also when it was stopped while beginning again
 		return c, nil
 	}
 }
