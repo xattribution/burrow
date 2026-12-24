@@ -255,8 +255,8 @@ func TestHostedCopyGoesOn(t *testing.T) {
 	b.reaches(pc)
 	b.reaches(pc2)
 	c, docs := h.acct(ben), filepath.Join(d.dir, "Docs")
-	want := bigFile(t, filepath.Join(h.cfg.DataDir, "Music", "film.bin"), 120<<20)
-	from := bigFile(t, filepath.Join(docs, "own.bin"), 120<<20+77)
+	want := bigFile(t, filepath.Join(h.cfg.DataDir, "Music", "film.bin"), 48<<20)
+	from := bigFile(t, filepath.Join(docs, "own.bin"), 48<<20+77)
 
 	away := func(id string, x *device) {
 		t.Helper()
