@@ -143,7 +143,7 @@ func main() {
 			if f, err := backupConnect(cfg.StateDir, os.Args[2]); err != nil {
 				log.Fatal(err)
 			} else if f != "" {
-				println("the Connect server's accounts written to " + f + "\nThis NAS's own keys on them are only in the state folder. A full backup is that folder.")
+				println("the Connect server's accounts written to " + f + "\nThis NAS's own keys on them are only in connect/users in the state folder. A full backup is the state folder.")
 			}
 			return
 		case "reset-password":

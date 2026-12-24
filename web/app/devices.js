@@ -58,14 +58,14 @@ export function devicesScreen(main) {
         !d.this && fact('Connection', on ? linkWords(d) : d.online ? 'Out of reach' : 'Offline', on ? HOW[d.link] : ''),
         !d.this && !on && fact('Last seen', d.last_seen ? cap(when(d.last_seen)) : 'Not yet'),
         fact('Folders', d.folders ? plural(d.folders, 'folder') : 'None'),
-        fact('Can add devices', d.manager ? 'Yes' : 'No', 'Computers and phones can add and remove devices. A NAS can\u2019t.')),
+        fact('Can add devices', d.manager ? 'Yes' : 'No', 'Computers and phones can add and remove devices. A NAS can\u2019t, unless it is also your server.')),
       !d.this && !on && h('p', { class: 'fine' }, d.online ? 'It\u2019s on, but no connection got through. On the same network it works.' : 'Its files can be opened again once it\u2019s on and connected. If it\u2019s asleep, wake it.'),
       h('div', { class: 'section' },
         h('a', { class: 'row', href: fileHref(d.id) }, icon('folder', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
         on && !['android', 'ios', 'web'].includes(d.kind) && h('a', { class: 'row', href: href('trash', [d.id]) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Recently deleted'), icon('chevron', 'go')),
         d.this && h('button', { type: 'button', class: 'row', onclick: renameThis }, icon('edit', 'lead'), h('span', { class: 'row-text' }, 'Rename')),
         d.this ? h('a', { class: 'row', href: href('settings') }, icon('gear', 'lead'), h('span', { class: 'row-text' }, 'Settings for this device'), icon('chevron', 'go'))
-          : manager() && h('button', { type: 'button', class: 'row danger', onclick: () => removeDevice(d) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Remove from account'))));
+          : manager() && !(d.kind === 'nas' && d.manager) && h('button', { type: 'button', class: 'row danger', onclick: () => removeDevice(d) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Remove from account'))));
   }
   const ro = new ResizeObserver(() => { const w = wideTree(); if (ro.w !== undefined && ro.w !== w) { drawn = ''; draw(); } ro.w = w; });
   ro.observe(body);

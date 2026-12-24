@@ -314,6 +314,8 @@ await test('password again: for what outlasts the sign-in', { scene: 'on', url: 
 await test('users: your own password and two-factor sign-in are in Settings', { scene: 'on', url: '/?view=users&user=1' }, async ({ p, btn }) => {
   await btn('Save changes').waitFor();
   assert.equal(await p.locator('.panel [name=pw]').count(), 0);
+  await btn('Remove').waitFor();
+  assert.ok(await p.locator('.panel').evaluate(e => e.scrollWidth <= e.clientWidth), 'the list of phones fits');
   await btn('Save changes').click(); await p.locator('.panel .saved', { hasText: 'Saved' }).waitFor();
   await p.locator('.panel').getByRole('link', { name: 'Settings' }).click();
   await p.getByText('Current password').waitFor();

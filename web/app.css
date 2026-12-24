@@ -194,6 +194,8 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 [data-connect] .files tr[aria-selected="true"] .onoff::before { border-color: currentColor; }
 [data-connect] .files tr[aria-selected="true"] .onoff.on::before { background: currentColor; }
 [data-connect] .err:empty { display: none; }
+[data-connect] .panel .files .hide-s { display: none; } /* or its Remove button is out of sight */
+[data-connect] .panel .files td.muted { white-space: normal; }
 [data-connect] .gate .btn { justify-content: center; }
 [data-connect] .gate .tip { max-inline-size: 24ch; }
 

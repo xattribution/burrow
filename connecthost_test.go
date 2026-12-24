@@ -658,8 +658,13 @@ func TestHostedSignIn(t *testing.T) {
 		t.Fatal("another person:", g.to())
 	}
 	d.follow(b.allow(at))
-	if s := d.until("waiting", func(s appState) bool { return s.Approve.Waiting == waitDevice }); s.Account.Email != "ben" {
-		t.Fatalf("%+v", s.Account)
+	if s := d.until("waiting", func(s appState) bool { return s.Approve.Waiting == waitDevice }); s.Account.Email != "ben" || s.Approve.At != netURL+"/?view=devices" {
+		t.Fatalf("%+v %+v", s.Account, s.Approve)
+	}
+	// a page somewhere else isn't shown
+	f := &signinFlow{srv: netURL, rd: redeemed{ApproveAt: netURL + ".evil.test/"}}
+	if at := f.approvePage(); at != "" {
+		t.Fatal(at)
 	}
 }
 

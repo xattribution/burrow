@@ -242,6 +242,16 @@ await test('an approval that broke off sends the person to the other device firs
   await btn('Continue with Google').click();
   await p.getByText('Waiting for the browser').waitFor();
 });
+await test('approve: on a server that is a NAS, any browser will do', { scene: 'approve', before: w => { w.approve = { waiting: 'device', at: 'https://nas.example.com/?view=devices' }; } }, async ({ p, w, poke }) => {
+  await p.getByRole('heading', { name: 'Approve this device', exact: true }).waitFor();
+  await p.getByText('nas.example.com').waitFor();
+  w.approve.code = '482913'; poke();
+  await p.getByRole('heading', { name: 'Type these digits where you approve this device' }).waitFor();
+});
+await test('devices: the NAS that runs the account can\u2019t be removed', { hash: '#/devices/d-nas', before: w => { w.ds.find(d => d.id === 'd-nas').manager = true; } }, async ({ p }) => {
+  await p.getByText('Recently deleted').waitFor();
+  assert.equal(await p.getByText('Remove from account').count(), 0);
+});
 await test('no device left that can approve: the recovery code, then a look at the list', { scene: 'approve', before: w => { w.approve = { code: '', error: '', ask: '', waiting: 'connect' }; } }, async ({ p, w, btn, poke }) => {
   await p.getByText('Looking up your devices').waitFor();
   w.approve.error = 'Can\u2019t reach Netspline Connect'; poke(); await p.getByText('Trying again').waitFor();

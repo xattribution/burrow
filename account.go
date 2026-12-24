@@ -866,6 +866,16 @@ type redeemed struct {
 	Email    string `json:"email"`
 	Provider string `json:"provider"`
 	Devices  int    `json:"devices"`
+	// ApproveAt is a page of a server that is a NAS itself, where this device can be let in.
+	ApproveAt string `json:"approve_at"`
+}
+
+// approvePage is ApproveAt, if it is on the server the person signed in to.
+func (f *signinFlow) approvePage() string {
+	if !strings.HasPrefix(f.rd.ApproveAt, f.srv+"/") {
+		return ""
+	}
+	return f.rd.ApproveAt
 }
 
 // fetchList gets a whole list from srv and checks it. It is nil when there is none yet.

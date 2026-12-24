@@ -20,6 +20,8 @@ services:
     environment:
       TZ: UTC
       BURROW_SCAN_HOURS: "6"
+      # BURROW_TRUSTED_PROXIES: 192.168.1.5                    # your reverse proxy's address
+      # BURROW_SERVE_CONNECT: https://netspline.example.com    # also be the server your computers and phones sign in to: see "All your devices" in the README
     volumes:
       - /mnt/pool/files:/data                   # your files; add :ro to make them read-only
       - /mnt/pool/files/Drop:/drop              # where uploads land; inside the library makes them searchable

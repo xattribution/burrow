@@ -340,7 +340,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	} else {
 		email = f.rd.Email
 	}
-	out["approve"] = map[string]any{"code": f.digits, "opened": f.digits != "", "error": f.note, "ask": f.ask, "waiting": f.waiting}
+	out["approve"] = map[string]any{"code": f.digits, "opened": f.digits != "", "error": f.note, "ask": f.ask, "waiting": f.waiting, "at": f.approvePage()}
 	acc := map[string]any{"email": email, "provider": c.s.Provider, "plan": c.me2.Plan, "relay": c.me2.Relay, "recovery_saved": c.s.Recovery, "manager": false, "last_manager": false, "new_code": "", "url": ""}
 	if srv := c.serverLocked(); srv != "" {
 		acc["url"] = srv + "/account"
