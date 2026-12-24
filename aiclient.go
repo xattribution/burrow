@@ -31,10 +31,26 @@ type aiClient struct {
 	Name      string // what it calls itself
 	Host      string // for the page: whose it is. Checked only if Checked
 	Checked   bool   // the name belongs to the document's host
-	Local     bool   // it only has addresses on the person's own computer
+	Local     bool   // the answer goes to a program on the person's own computer
 	Redirects []string
 	key       string // by which it is recognized the next time
 }
+
+// at is the client as the page shows it: by the one address this answer goes to, not by
+// whatever else it lists. A name nobody checked only counts together with that address.
+func (c *aiClient) at(to string) *aiClient {
+	one := *c
+	one.Local, _ = redirectOK(to)
+	if !c.Checked {
+		if one.Host = urlHost(to); one.Local {
+			one.Host = "localhost"
+		}
+		one.key = regKey(c.Name, one.Host)
+	}
+	return &one
+}
+
+func regKey(name, host string) string { return "name:" + name + "|" + host }
 
 type aiDoc struct {
 	c     *aiClient
@@ -98,7 +114,7 @@ func (s *aiServer) client(ctx context.Context, id string) (*aiClient, error) {
 		return s.registered(id)
 	}
 	u, err := url.Parse(id)
-	if err != nil || len(id) > 1000 || u.Scheme != "https" || u.Host == "" || u.Port() != "" || u.User != nil || strings.Contains(id, "#") || len(u.Path) < 2 || strings.Contains(u.Path, "/.") {
+	if err != nil || len(id) > 1000 || u.Scheme != "https" || !plainHost(u) || u.Port() != "" || u.User != nil || strings.Contains(id, "#") || len(u.Path) < 2 || strings.Contains(u.Path, "/.") {
 		return nil, errors.New("this program doesn't say who it is in a way " + product.Name + " understands")
 	}
 	s.mu.Lock()
@@ -154,11 +170,10 @@ func (s *aiServer) fetchClient(ctx context.Context, id, host string) (*aiClient,
 	if err != nil || len(b) > aiDocMax || json.Unmarshal(b, &doc) != nil || doc.ID != id {
 		return nil, 0, unknown("its document isn't right")
 	}
-	c := &aiClient{ID: id, Name: aiText(doc.Name, 60, false), Host: host, Checked: true, Local: true, key: id}
+	c := &aiClient{ID: id, Name: aiText(doc.Name, 60, false), Host: strings.ToLower(host), Checked: true, key: id}
 	for _, u := range doc.Redirects {
 		if local, err := redirectOK(u); err == nil && (local || urlHost(u) == strings.ToLower(host)) {
 			c.Redirects = append(c.Redirects, u)
-			c.Local = c.Local && local
 		}
 	}
 	if len(c.Redirects) == 0 {
@@ -183,11 +198,19 @@ func urlHost(s string) string {
 	return strings.ToLower(u.Host)
 }
 
+var hostLetters = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+
+// plainHost: only letters a person can tell apart. What is written another way, by itself or
+// behind percent signs, could look like a site they trust.
+func plainHost(u *url.URL) bool {
+	return hostLetters.MatchString(u.Hostname()) || u.Hostname() == "::1"
+}
+
 // redirectOK: where a browser may be sent with a code is https, or a program on the
 // person's own computer.
 func redirectOK(s string) (local bool, err error) {
 	u, err := url.Parse(s)
-	if err != nil || len(s) > 500 || u.Host == "" || u.User != nil || strings.ContainsAny(s, "#\\ \t\r\n") {
+	if err != nil || len(s) > 500 || !plainHost(u) || u.User != nil || strings.ContainsAny(s, "#\\ \t\r\n") {
 		return false, errors.New("bad redirect address")
 	}
 	h := u.Hostname()
@@ -242,16 +265,7 @@ func (s *aiServer) registered(id string) (*aiClient, error) {
 	if err != nil || json.Unmarshal(b, &g) != nil || len(g.Redirects) == 0 {
 		return nil, bad
 	}
-	c := &aiClient{ID: id, Name: g.Name, Local: true, Redirects: g.Redirects, key: "name:" + g.Name}
-	for _, u := range g.Redirects {
-		if l, _ := redirectOK(u); !l {
-			c.Local, c.Host = false, urlHost(u)
-		}
-	}
-	if c.Local {
-		c.Host = "localhost"
-	}
-	return c, nil
+	return &aiClient{ID: id, Name: g.Name, Redirects: g.Redirects}, nil
 }
 
 func (s *aiServer) register(w http.ResponseWriter, r *http.Request) {

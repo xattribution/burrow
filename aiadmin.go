@@ -72,7 +72,7 @@ type aiAgentView struct {
 func (s *aiServer) view(g aiAgent) aiAgentView {
 	v := aiAgentView{aiAgent: g}
 	_ = s.a.st.db.QueryRow(`SELECT coalesce(sum(CASE WHEN kind='ready' THEN bytes END),0), coalesce(sum(CASE WHEN kind='got' THEN bytes END),0) FROM ai_events WHERE user_id=? AND agent_id=?`, g.user, g.ID).Scan(&v.Sent, &v.Got)
-	v.Held, _ = s.held(g.ID, 0)
+	v.Held, _, _, _ = aiHolds(s.a.st.db, g.user, g.ID, 0)
 	_ = s.a.st.db.QueryRow(`SELECT count(*)>0 FROM ai_conns WHERE agent_id=?`, g.ID).Scan(&v.Connected)
 	return v
 }
@@ -113,7 +113,7 @@ func (s *aiServer) apiState(w http.ResponseWriter, r *http.Request) {
 		conns = append(conns, c)
 	}
 	rows.Close()
-	_, used := s.held("", -1)
+	_, _, used, _ := aiHolds(s.a.st.db, 0, "", -1)
 	out := map[string]any{
 		"servers": map[string]any{
 			aiFiles:  map[string]any{"on": set.FilesOn, "address": s.url + aiPaths[aiFiles]},
@@ -166,9 +166,7 @@ func (s *aiServer) apiSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.a.st.setJSON("ai", set)
-	if was.ShareOn && !set.ShareOn {
-		s.cut(func(r *aiRun) bool { return true })
-	}
+	s.cut(func(r *aiRun) bool { return !set.ShareOn || r.link && !set.Links })
 	s.changed(userOf(r).ID)
 	writeJSON(w, set)
 }
@@ -255,6 +253,9 @@ func (s *aiServer) apiDeleteConn(w http.ResponseWriter, r *http.Request) {
 	var name, agent string
 	_ = s.a.st.db.QueryRow(`SELECT client_name,agent_id FROM ai_conns WHERE id=?`, ids[0]).Scan(&name, &agent)
 	s.endConn(ids[0])
+	if agent != "" && r.URL.Query().Get("end_shares") == "1" {
+		s.endAll("by its owner", `from_agent=?`, agent)
+	}
 	s.log(userOf(r).ID, agent, "disconnected", "", name, 0, s.a.clientIP(r))
 	writeJSON(w, map[string]bool{"ok": true})
 }

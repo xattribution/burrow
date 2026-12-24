@@ -482,6 +482,7 @@ trouble-signin | Open {app} from its icon to sign in here.
 never: only a broken or foreign program gets to see it | POST JSON-RPC messages to this endpoint
 never: only an AI gets to see it, with what to do next | PUT the file to this address
 remove-device | Pick a name of up to 60 characters without / \ : * ? " < > |
+never: only a program that sends no proper form sees it | Send the secret in the page's field.
 lost-devices | Sign in again to do this.
 trouble-signin | Signing in didn't work. Start again, and if it keeps failing, tell the person who runs this server.
 trouble-signin | Signing in was canceled.
@@ -693,7 +694,7 @@ never: only an AI gets to see it, with what to do next | give the share a title
 burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
-never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it: only the owner can extend a share, and ask_to_extend asks them
+never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it, and ask_to_extend asks them
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
 never: only between two servers, which ask again by themselves | it isn't done yet
@@ -746,6 +747,7 @@ never: said between two parts of the program | nothing to do
 never: only an AI gets to see it, with what to do next | nothing was shared. …: …
 never: only an AI gets to see it, with what to do next | nothing was shared: the content doesn't match the SHA-256 you gave. Send it again
 ai-tools | on other devices this key can only search, list and read
+never: only an AI gets to see it, with what to do next | one agent may make … shares with … files altogether within 24 hours, and you have made … with …. Put more into one file, such as a zip, or wait
 never: only an AI gets to see it, with what to do next | one call takes … characters of text and … as base64, all files together. Send files in parts (more: true, then add_to_share), or give `bytes` and upload them
 burrow-web | one file after another couldn't be copied: …
 ai-tools | one of those devices isn't on the account any more
@@ -908,7 +910,7 @@ never: only an AI gets to see it, with what to do next | the note is over the li
 burrow-nas | the other Burrow didn't answer a range request
 burrow-web | the other device no longer has the part that was sent
 never: only an AI gets to see it, with what to do next | the owner allows sharing with connected agents only
-never: only an AI gets to see it, with what to do next | the owner extends by … at most each time
+never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that
 never: only an AI gets to see it, with what to do next | the owner turned this agent off
 never: only an AI gets to see it, with what to do next | the owner was asked already and hasn't answered yet. Until they do, the share ends at …
 trouble-server | the public address must look like https://connect.example.com, not …

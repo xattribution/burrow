@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -31,6 +32,8 @@ const (
 	aiAskLasts = 10 * time.Minute
 	aiAsksMax  = 200
 )
+
+var aiBodyIn = time.Minute // a request's body, except an upload; tests shorten it
 
 var aiPaths = map[string]string{aiFiles: "/mcp", aiShares: "/share/mcp"}
 
@@ -64,6 +67,11 @@ func (s *aiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	baseHeaders(w, r)
 	w.Header().Set("Cache-Control", "no-store, no-transform")
 	set, p := s.settings(), r.URL.Path
+	if r.ContentLength != 0 {
+		// Not taken back here: what is left of a body is read after the answer. Uploads set
+		// their own with every read, serveMCP ends it when it has the message.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(aiBodyIn))
+	}
 	if strings.HasPrefix(p, "/x/") {
 		if !set.ShareOn {
 			http.NotFound(w, r)
@@ -72,9 +80,6 @@ func (s *aiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveBytes(w, r)
 		return
 	}
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(time.Minute))
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 	either := set.FilesOn || set.ShareOn
 	switch {
 	case p == "/" && either:
@@ -147,6 +152,8 @@ func oauthErr(w http.ResponseWriter, code int, kind, msg string) {
 type aiAsk struct {
 	q     url.Values
 	until time.Time
+	net   string // who sent it
+	seen  bool   // someone signed in has opened it
 
 	server string
 	client *aiClient
@@ -155,7 +162,8 @@ type aiAsk struct {
 var aiAskID = regexp.MustCompile(`^[a-z0-9]{24}$`)
 
 func (s *aiServer) authorize(w http.ResponseWriter, r *http.Request) {
-	if !s.a.limiter.take("ai-ask:"+limitIP(s.a.clientIP(r)), 30, 15*time.Minute) {
+	from := aiNet(s.a.clientIP(r))
+	if !s.a.limiter.take("ai-ask:"+from, 30, 15*time.Minute) {
 		http.Error(w, "Too many tries. Wait 15 minutes.", http.StatusTooManyRequests)
 		return
 	}
@@ -170,9 +178,9 @@ func (s *aiServer) authorize(w http.ResponseWriter, r *http.Request) {
 			delete(s.asks, k)
 		}
 	}
-	full := len(s.asks) >= aiAsksMax
+	full := len(s.asks) >= aiAsksMax && !s.dropAsk()
 	if !full {
-		s.asks[id] = &aiAsk{q: r.URL.Query(), until: time.Now().Add(aiAskLasts)}
+		s.asks[id] = &aiAsk{q: r.URL.Query(), until: time.Now().Add(aiAskLasts), net: from}
 	}
 	s.mu.Unlock()
 	if full {
@@ -180,6 +188,34 @@ func (s *aiServer) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/?connect="+id, http.StatusSeeOther)
+}
+
+// aiNet is limitIP, wider: one customer often has a whole /48 of IPv6 addresses.
+func aiNet(ip string) string {
+	if p, err := netip.ParseAddr(ip); err == nil && p.Is6() && !p.Is4In6() {
+		n, _ := p.Prefix(48)
+		return n.String()
+	}
+	return limitIP(ip)
+}
+
+// dropAsk makes room when too many wait: the oldest from whoever sent the most goes, so
+// strangers can't keep the owner out. What someone signed in has opened stays.
+func (s *aiServer) dropAsk() bool {
+	n := map[string]int{}
+	for _, k := range s.asks {
+		if !k.seen {
+			n[k.net]++
+		}
+	}
+	old := ""
+	for id, k := range s.asks {
+		if o := s.asks[old]; !k.seen && (o == nil || n[k.net] > n[o.net] || n[k.net] == n[o.net] && k.until.Before(o.until)) {
+			old = id
+		}
+	}
+	delete(s.asks, old)
+	return old != ""
 }
 
 var errAskGone = errors.New("this request is over. Start again in the program that asked")
@@ -191,6 +227,7 @@ func (s *aiServer) askOf(id string) (*aiAsk, error) {
 	if k == nil || time.Now().After(k.until) {
 		return nil, errAskGone
 	}
+	k.seen = true
 	return k, nil
 }
 
@@ -221,7 +258,7 @@ func (s *aiServer) check(r *http.Request, k *aiAsk) (to string, err error) {
 			return "", fmt.Errorf("%s asked to be answered at an address that isn't its own, so this was stopped", c.Name)
 		}
 		s.mu.Lock()
-		k.client = c
+		k.client = c.at(k.q.Get("redirect_uri"))
 		s.mu.Unlock()
 	}
 	bad := func(kind, msg string) (string, error) {
@@ -373,7 +410,7 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"redirect": s.back(k, url.Values{"error": {"access_denied"}, "error_description": {"The owner said no."}})})
 		return
 	}
-	c := &aiCode{user: u.ID, server: k.server, client: k.client, redirect: k.q.Get("redirect_uri"), challenge: k.q.Get("code_challenge"), name: aiText(in.Name, 60, false)}
+	c := &aiCode{user: u.ID, pass: u.pwHash, server: k.server, client: k.client, redirect: k.q.Get("redirect_uri"), challenge: k.q.Get("code_challenge"), name: aiText(in.Name, 60, false)}
 	if c.name == "" {
 		c.name = k.client.Name
 	}
@@ -439,6 +476,7 @@ var errNoFolder = errors.New("choose at least one folder")
 // there, so a client that never comes leaves nothing behind.
 type aiCode struct {
 	user                int64
+	pass                string // the hash then: a new password ends this too
 	server              string
 	client              *aiClient
 	redirect, challenge string
@@ -476,6 +514,8 @@ func (s *aiServer) token(w http.ResponseWriter, r *http.Request) {
 	var conn int64
 	var parent int64
 	var err error
+	s.grant.Lock() // two that ask at once see what the other did
+	defer s.grant.Unlock()
 	switch f.Get("grant_type") {
 	case "authorization_code":
 		conn, err = s.redeem(f, ip)
@@ -537,7 +577,7 @@ func (s *aiServer) redeem(f url.Values, ip string) (int64, error) {
 		return 0, no
 	}
 	u := s.a.activeUser(c.user)
-	if u == nil {
+	if u == nil || u.pwHash != c.pass {
 		return 0, no
 	}
 	id, err := s.connect(u, c, ip)
@@ -624,7 +664,9 @@ func (s *aiServer) connectFiles(u *User, c *aiCode, ip string) (int64, error) {
 
 // refresh finds the connection of a refresh token. A pair is retired when the next one is
 // first used, not before: an answer can get lost, and two of a client's servers can ask at
-// once. After that and a minute more, only a copy can still be using it.
+// once. After that and a minute more, only a copy can still be using it. An older successor
+// that this token already had by then is retired too: either it got lost, or it is in the
+// hands of someone who keeps quiet, and shows itself now by using it.
 func (s *aiServer) refresh(f url.Values, ip string) (conn, pair int64, err error) {
 	no := errors.New("this refresh token is wrong or too old. Sign in again")
 	var uid, retired, parent, used int64
@@ -634,7 +676,7 @@ func (s *aiServer) refresh(f url.Values, ip string) (conn, pair int64, err error
 		return 0, 0, no
 	}
 	if id := f.Get("client_id"); id != "" && id != client {
-		if c, err := s.registered(id); err != nil || c.key != client {
+		if c, err := s.registered(id); err != nil || !slices.ContainsFunc(c.Redirects, func(to string) bool { return c.at(to).key == client }) {
 			return 0, 0, no
 		}
 	}
@@ -655,6 +697,8 @@ func (s *aiServer) refresh(f url.Values, ip string) (conn, pair int64, err error
 		return 0, 0, no
 	}
 	s.retire(parent)
+	_, _ = s.a.st.exec(`WITH RECURSIVE k(id) AS (SELECT id FROM ai_pairs WHERE parent=?1 AND created<?2 UNION ALL SELECT p.id FROM ai_pairs p JOIN k ON p.parent=k.id)
+		UPDATE ai_pairs SET retired=?2, access_ends=min(access_ends,?2) WHERE id IN k`, pair, now()-aiOverlap-1)
 	return conn, pair, nil
 }
 
@@ -675,7 +719,8 @@ func (s *aiServer) revoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK) // also for one nobody knows (RFC 7009)
 }
 
-// endConn ends a sign-in. The agent stays, and goes on if the same AI connects again.
+// endConn ends a sign-in. The agent stays with what it shared, and goes on if the same AI
+// connects again. A connection to Files is gone for good, and what it shared with it.
 func (s *aiServer) endConn(id int64) {
 	var tok int64
 	_ = s.a.st.db.QueryRow(`SELECT token_id FROM ai_conns WHERE id=?`, id).Scan(&tok)
@@ -684,6 +729,7 @@ func (s *aiServer) endConn(id int64) {
 	if tok != 0 {
 		_, _ = s.a.st.exec(`DELETE FROM tokens WHERE id=? AND hash LIKE 'oauth:%'`, tok)
 		_, _ = s.a.st.exec(`DELETE FROM token_events WHERE token_id=?`, tok)
+		s.endAll("its connection was removed", `from_token=?`, tok)
 	}
 	s.cut(func(r *aiRun) bool { return r.conn == id })
 }

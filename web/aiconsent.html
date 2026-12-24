@@ -81,8 +81,10 @@ async function start() {
   try { ask = await api('/api/ai/asks/' + id); } catch (x) { over('This can’t go on', x); return; }
   const c = ask.client, files = ask.server === 'files';
   document.title = 'Connect ' + c.name;
-  const who = c.local ? 'A program on the computer you are using now asks for this. Go on only if you just started it.'
-    : c.checked ? null : 'It calls itself ' + c.name + '. That isn’t checked.';
+  const b = x => h('b', {}, x);
+  const who = c.local ? ['A program on the computer you are using now asks for this. It says it is ', b(c.name), '. Go on only if you just started it.']
+    : c.checked ? [b(c.host), ' asks for this. The answer goes to ', b(c.back_to), '.']
+    : ['A program that calls itself ', b(c.name), ' asks for this. Nobody checked that name. The answer goes to ', b(c.host), '. Go on only if you just started this in ' + c.name + ' yourself and ' + c.host + ' belongs to it.'];
 
   const name = h('input', { type: 'text', name: 'name', value: c.name, maxlength: 60, autocomplete: 'off', required: true });
   const chosen = new Set();
@@ -107,13 +109,18 @@ async function start() {
   }
   if (ask.before.length) {
     const key = b => String(files ? b.id : b.agent);
-    const note = h('p', { hidden: true }, 'You turned this agent off. Connect turns it on again.');
+    const note = h('p', { hidden: true });
     before = h('fieldset', {}, h('legend', {}, 'Is this a new one?'),
-      ask.before.map((b, i) => h('label', { class: 'pick' }, h('input', { type: 'radio', name: 'before', value: key(b), checked: i === 0, onchange: () => pick(b) }),
-        h('span', {}, 'Continue as ', h('b', {}, b.name), b.agent ? [' ', h('span', { class: 'mono' }, b.agent)] : null))),
-      h('label', { class: 'pick' }, h('input', { type: 'radio', name: 'before', value: '', onchange: () => pick(null) }), files ? 'A new connection' : 'A new agent'), note);
-    const pick = b => { note.hidden = b?.state !== 'off'; name.value = b ? b.name : c.name; same.draw?.(b); };
-    pick(ask.before[0]);
+      h('label', { class: 'pick' }, h('input', { type: 'radio', name: 'before', value: '', checked: !c.checked, onchange: () => pick(null) }), files ? 'A new connection' : 'A new agent'),
+      ask.before.map((b, i) => h('label', { class: 'pick' }, h('input', { type: 'radio', name: 'before', value: key(b), checked: c.checked && i === 0, onchange: () => pick(b) }),
+        h('span', {}, 'Continue as ', h('b', {}, b.name), b.agent ? [' ', h('span', { class: 'mono' }, b.agent)] : null))), note);
+    const pick = b => {
+      note.hidden = !b;
+      note.textContent = (b?.state === 'off' ? 'You turned this agent off. Connect turns it on again. ' : '') + 'This signs out what is connected under this name now.' + (c.checked ? '' : ' Choose this only if that was the same program.');
+      name.value = b ? b.name : c.name;
+      same.draw?.(b);
+    };
+    pick(c.checked ? ask.before[0] : null); // a name anyone can claim gets nothing by itself
   } else same.draw?.(null);
 
   const err = h('p', { class: 'err', role: 'alert' });
@@ -173,8 +180,7 @@ async function start() {
   if (files) { may.share.id = 'may-share'; may.edit.id = 'may-edit'; }
   show(
     h('h1', {}, 'Connect ' + c.name + ' to ' + ask.server_name + '?'),
-    h('p', {}, h('b', {}, c.host), ' asks for this. The answer goes to ', h('b', {}, c.back_to), '.'),
-    who ? h('p', {}, who) : null,
+    h('p', {}, who),
     h('p', {}, 'You are signed in as ', h('b', {}, ask.user), '. ', h('a', { href: '/?again=1&next=' + encodeURIComponent(here) }, 'Use another username')),
     files ? null : h('p', {}, 'It can hand files to your other AIs and get what they send to it. It can’t see your files.'),
     form);

@@ -90,6 +90,7 @@ const (
 	aiMostHours  = 24.0 // nobody can set more: a longer time takes the person, again and again
 	aiAgentHours = 1.0  // unless the sender says otherwise, for agents
 	aiGrace      = 300  // after everyone has it: an answer can get lost on the way
+	aiIdle       = 3600 // an unfinished share holds its space only while something comes
 	aiMaxFiles   = 100
 	aiMaxOpen    = 100
 	aiMaxAgents  = 50
@@ -98,7 +99,10 @@ const (
 	aiPart       = 64 << 20 // one request with bytes; Cloudflare takes no more than 100 MB
 	aiKeepEnded  = 30 * aiDay
 	aiKeepLog    = 90 * aiDay
-	aiLogRows    = 10000
+	aiKeepNames  = aiDay // the files' names, of one that ended
+	aiDayShares  = 200   // by one agent within 24 hours, ended ones too
+	aiDayFiles   = 2000
+	aiLogRows    = 2000 // of each kind, of each agent, so that none pushes out the others'
 	aiMarker     = "." + product.ID + "-share"
 )
 
@@ -130,6 +134,7 @@ type aiServer struct {
 	life context.Context
 	work sync.WaitGroup // copies from the library, and the sweep
 
+	grant sync.Mutex // one token request at a time
 	mu    sync.Mutex
 	runs  map[*aiRun]struct{}
 	asks  map[string]*aiAsk
@@ -243,10 +248,23 @@ func aiPlain(s string) string {
 	}, strings.ToLower(trunc(s, 200)))
 }
 
+// aiUnseen are marks and letters that show nothing, so a message can be written with them.
+// Control and format characters are a class of their own.
+func aiUnseen(r rune) bool {
+	return unicode.Is(unicode.Variation_Selector, r) || strings.ContainsRune("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0", r)
+}
+
 // aiText is a line, or lines, someone else wrote: nothing in it can hide or turn around.
 func aiText(s string, most int, lines bool) string {
+	last := rune(0)
 	s = strings.Map(func(r rune) rune {
+		was := last
+		last = r
 		switch {
+		case r == '\ufe0f' && unicode.IsSymbol(was): // an emoji's look
+			return r
+		case aiUnseen(r):
+			return -1
 		case r == '\n' && lines:
 			return r
 		case r == '\n' || r == '\t':
@@ -271,7 +289,7 @@ func aiName(n string) string {
 		switch {
 		case strings.ContainsRune(" ._-()+,=@", r), r == '_':
 			return r
-		case strings.ContainsRune("\u115f\u1160\u3164\uffa0", r): // letters nobody can see
+		case aiUnseen(r):
 			return '_'
 		case unicode.IsLetter(r), unicode.IsDigit(r), unicode.IsMark(r):
 			return r
@@ -566,7 +584,7 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 		}
 	}
 	if hours < aiMinHours || hours > set.MaxHours {
-		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it: only the owner can extend a share, and ask_to_extend asks them", aiMinHours, set.MaxHours)
+		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it, and ask_to_extend asks them", aiMinHours, set.MaxHours, set.MaxHours)
 	}
 	once := one && !in.link
 	if in.once != nil {
@@ -629,7 +647,7 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 		fh.Close()
 	}
 	if err := s.a.st.tx(func(tx *sql.Tx) error {
-		if err := s.fits(tx, by, set, held); err != nil {
+		if err := s.fits(tx, by, set, held, len(sh.Files)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO ai_shares(id,user_id,from_agent,from_token,from_name,title,note,link,secret,created,ends,once) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -679,17 +697,36 @@ func (sh *aiShare) sender() string {
 	return fmt.Sprintf("files:%d", sh.Token)
 }
 
+type aiQuery interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
+// aiHolds is what the shares of a sender, of its person and of everyone take, or will take.
+func aiHolds(q aiQuery, uid int64, agent string, token int64) (mine, person, all int64, err error) {
+	err = q.QueryRow(`SELECT coalesce(sum(CASE WHEN s.from_agent=? AND s.from_token=? THEN `+aiHeld+` ELSE 0 END),0), coalesce(sum(CASE WHEN s.user_id=? THEN `+aiHeld+` ELSE 0 END),0), coalesce(sum(`+aiHeld+`),0)
+		FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.ended=0`, agent, token, uid).Scan(&mine, &person, &all)
+	return mine, person, all, err
+}
+
+// aiEach is how many MB one person may take: half when there are others, so that nobody
+// alone can fill it.
+func aiEach(q aiQuery, set aiSettings) int64 {
+	var people int64
+	_ = q.QueryRow(`SELECT count(*) FROM users WHERE disabled=0`).Scan(&people)
+	return max(set.TotalMB/min(max(people, 1), 2), 1)
+}
+
 const aiHeld = `CASE WHEN f.size<0 THEN 5242880 ELSE f.size END`
 
 // fits holds a new share against every limit, inside the transaction that adds it: twenty
 // at once can't go over together.
-func (s *aiServer) fits(tx *sql.Tx, by aiSender, set aiSettings, more int64) error {
-	var all, mine, day int64
-	var open int
+func (s *aiServer) fits(tx *sql.Tx, by aiSender, set aiSettings, more int64, count int) error {
+	var day int64
+	var open, made, files int
 	who := []any{by.agent, by.token}
-	if err := errors.Join(
-		tx.QueryRow(`SELECT coalesce(sum(`+aiHeld+`),0) FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.ended=0`).Scan(&all),
-		tx.QueryRow(`SELECT coalesce(sum(`+aiHeld+`),0) FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.ended=0 AND s.from_agent=? AND s.from_token=?`, who...).Scan(&mine),
+	mine, person, all, err := aiHolds(tx, by.user.ID, by.agent, by.token)
+	if err := errors.Join(err,
+		tx.QueryRow(`SELECT count(DISTINCT s.id),count(f.id) FROM ai_shares s LEFT JOIN ai_files f ON f.share_id=s.id WHERE s.from_agent=? AND s.from_token=? AND s.created>?`, append(who, now()-aiDay)...).Scan(&made, &files),
 		// of one that ended, what really came counts
 		tx.QueryRow(`SELECT coalesce(sum(CASE WHEN s.ended>0 THEN f.off ELSE `+aiHeld+` END),0) FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.from_agent=? AND s.from_token=? AND s.created>?`, append(who, now()-aiDay)...).Scan(&day),
 		tx.QueryRow(`SELECT count(*) FROM ai_shares WHERE ended=0 AND from_agent=? AND from_token=?`, who...).Scan(&open),
@@ -699,6 +736,9 @@ func (s *aiServer) fits(tx *sql.Tx, by aiSender, set aiSettings, more int64) err
 	if open >= aiMaxOpen {
 		return fmt.Errorf("you have %d shares that haven't ended yet, which is the limit. End some with end_share", open)
 	}
+	if made >= aiDayShares || files+count > aiDayFiles {
+		return fmt.Errorf("one agent may make %d shares with %d files altogether within 24 hours, and you have made %d with %d. Put more into one file, such as a zip, or wait", aiDayShares, aiDayFiles, made, files)
+	}
 	for _, l := range []struct {
 		used, mb int64
 		what     string
@@ -706,6 +746,7 @@ func (s *aiServer) fits(tx *sql.Tx, by aiSender, set aiSettings, more int64) err
 		{mine, set.AgentMB, "one agent may have %s shared at a time, and you have %s left. End a share you don't need"},
 		{day, set.DayMB, "one agent may share %s within 24 hours, and you have %s left"},
 		{all, set.TotalMB, "all shares together may take %s, and %s is left. Try again when one has ended"},
+		{person, aiEach(tx, set), "the agents of one person may have %s shared at a time, and %s is left. End a share you don't need"},
 	} {
 		if limit := l.mb << 20; l.used+more > limit {
 			return fmt.Errorf("that is %s. "+strings.ToUpper(l.what[:1])+l.what[1:], humanSize(more), humanSize(limit), humanSize(max(limit-l.used, 0)))
@@ -859,7 +900,7 @@ func (s *aiServer) ask(sh *aiShare, agent string, hours float64, why, ip string)
 		hours = set.MaxHours
 	}
 	if hours < aiMinHours || hours > set.MaxHours {
-		return fmt.Errorf("the owner extends by %s at most each time", aiHours(set.MaxHours))
+		return fmt.Errorf("the owner extends by %s at most each time. Leave out hours for that", aiHours(set.MaxHours))
 	}
 	if why = aiText(why, 300, false); why == "" {
 		return errors.New("say why in one sentence. The owner reads it")
@@ -916,7 +957,7 @@ func (s *aiServer) refuse(sh *aiShare, ip string) {
 type aiRun struct {
 	share, agent, file string
 	user, conn         int64
-	up                 bool
+	up, link           bool
 	cancel             func()
 }
 
@@ -929,6 +970,17 @@ func (s *aiServer) run(r *aiRun) (done func()) {
 		delete(s.runs, r)
 		s.mu.Unlock()
 	}
+}
+
+func (s *aiServer) running(share string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for r := range s.runs {
+		if r.share == share {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *aiServer) cut(which func(*aiRun) bool) {
@@ -962,6 +1014,7 @@ func (s *aiServer) end(id, why string) bool {
 		s.a.upLocks.Delete("ai:" + f.ID)
 		_, _ = s.a.st.exec(`DELETE FROM ai_got WHERE file_id=?`, f.ID)
 	}
+	_, _ = s.a.st.exec(`UPDATE ai_files SET hash_state=NULL WHERE share_id=?`, id) // it has the last bytes that came
 	s.log(sh.User, sh.sender(), "ended", id, sh.Title+" ("+why+")", 0, "")
 	s.changed(sh.User)
 	return true
@@ -993,6 +1046,13 @@ func (s *aiServer) strings(q string, args ...any) (out []string) {
 func (s *aiServer) sweep() {
 	s.endAll("everyone has it", `ends<=? AND done>0`, now())
 	s.endAll("never finished", `ready=0 AND (ends<=? OR created<=?)`, now(), now()-aiDay)
+	for _, id := range s.strings(`SELECT id FROM ai_shares WHERE ended=0 AND ready=0 AND NOT EXISTS (SELECT 1 FROM ai_files f WHERE f.share_id=ai_shares.id AND f.updated>?)`, now()-aiIdle) {
+		if !s.running(id) {
+			s.end(id, "nothing arrived for an hour")
+		}
+	}
+	// by whatever way a token went, also the command line's
+	s.endAll("its connection was removed", `from_token>0 AND from_token NOT IN (SELECT id FROM tokens)`)
 	s.endAll("time is up", `ends<=?`, now())
 	s.dropCodes()
 }
@@ -1013,12 +1073,10 @@ func (s *aiServer) tidy(first bool) {
 	}
 	_, _ = st.exec(`DELETE FROM ai_pairs WHERE retired>0 AND retired<? OR conn_id NOT IN (SELECT id FROM ai_conns)`, now()-aiUnused)
 	_, _ = st.exec(`DELETE FROM ai_shares WHERE ended>0 AND ended<?`, now()-aiKeepEnded)
-	_, _ = st.exec(`DELETE FROM ai_files WHERE share_id NOT IN (SELECT id FROM ai_shares)`)
+	_, _ = st.exec(`DELETE FROM ai_files WHERE share_id NOT IN (SELECT id FROM ai_shares WHERE ended=0 OR ended>=?)`, now()-aiKeepNames)
 	_, _ = st.exec(`DELETE FROM ai_share_to WHERE share_id NOT IN (SELECT id FROM ai_shares)`)
 	_, _ = st.exec(`DELETE FROM ai_events WHERE ts<?`, now()-aiKeepLog)
-	for _, uid := range s.a.ids(`SELECT user_id FROM ai_events GROUP BY user_id HAVING count(*)>?`, aiLogRows) {
-		_, _ = st.exec(`DELETE FROM ai_events WHERE user_id=? AND id<=(SELECT id FROM ai_events WHERE user_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)`, uid, uid, aiLogRows)
-	}
+	_, _ = st.exec(`DELETE FROM ai_events WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY user_id,agent_id,kind ORDER BY id DESC) AS n FROM ai_events) WHERE n>?)`, aiLogRows)
 	s.sweep()
 	if s.bad != "" {
 		return

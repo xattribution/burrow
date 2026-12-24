@@ -745,6 +745,22 @@ for (const size of [[412, 860], [1280, 850]]) for (const scheme of ['light', 'da
     assert.deepEqual(folders, ['DOCUMENTS']); assert.equal(tools.read_text_file, 'on'); assert.equal(tools.move_item, 'ask'); assert.equal(tools.create_share_link, 'off');
   });
 }
+// a name nobody checked: who gets the answer stands there, and nothing of an earlier one is given by itself
+const stranger = { name: 'Cursor', host: 'cursor.example', checked: false, local: false, back_to: 'cursor.example' };
+for (const [size, scheme] of [[[412, 860], 'dark'], [[1280, 850], 'light']]) {
+  await test(`connect an AI, ${size[0]}, ${scheme}: a name nobody checked`, { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = { server: 'files', client: stranger, before: [{ id: 7, name: 'My Cursor', last_used: 1, scope: { folders: ['DOCUMENTS'], tools: { read_text_file: 'on', move_item: 'on' } } }] }; } }, async ({ p, w, btn }) => {
+    await p.getByText('Nobody checked that name. The answer goes to cursor.example.').waitFor();
+    assert.ok(await p.getByLabel('A new connection').isChecked());
+    assert.equal(await p.getByLabel('DOCUMENTS', { exact: true }).isChecked(), false); assert.equal(await p.getByLabel('Change files').inputValue(), 'off');
+    await btn('Connect').click(); await p.getByText('Choose at least one folder.').waitFor(); assert.equal(w.answered, undefined);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/new-${size[0]}.png`, fullPage: true });
+    await p.getByLabel('Continue as My Cursor').check(); await p.getByText('This signs out what is connected under this name now.').waitFor();
+    assert.ok(await p.getByLabel('DOCUMENTS', { exact: true }).isChecked()); assert.equal(await p.getByLabel('Change files').inputValue(), 'on');
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'too wide');
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/continue-${size[0]}.png`, fullPage: true });
+    await btn('Connect').click(); await p.getByText('back at the program').waitFor(); assert.equal(w.answered.connection, 7);
+  });
+}
 await test('connect an AI: no, over, and signed out', { scene: 'on', url: ASK, before: w => { w.ask = shareAsk; } }, async ({ p, w, btn, go }) => {
   await btn('Cancel').click(); await p.getByText('back at the program').waitFor(); assert.equal(w.answered.allow, false);
   w.ask = null; await go(ASK); await p.getByText('This request is over.').waitFor();

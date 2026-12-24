@@ -88,6 +88,7 @@ func (s *aiServer) serveMCP(w http.ResponseWriter, r *http.Request, server strin
 		answer(http.StatusRequestEntityTooLarge, nil, nil, &mcpErr{Code: -32600, Message: "a message has 2 MB at most"})
 		return
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{}) // a tool may take longer
 	if body = bytes.TrimSpace(body); len(body) > 0 && body[0] == '[' {
 		answer(400, nil, nil, &mcpErr{Code: -32600, Message: "one message at a time"})
 		return

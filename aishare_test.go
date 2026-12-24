@@ -893,6 +893,11 @@ func (e *aiEnv) sh(dir, cmd string) (string, error) {
 	return string(out), err
 }
 
+// saved is where a download command puts a share's files.
+func saved(dir string, share any, name string) string {
+	return filepath.Join(dir, "netspline-"+share.(string), name)
+}
+
 func btoi(b bool) int {
 	if b {
 		return 1
@@ -973,7 +978,7 @@ func testAIBytes(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]byte{"small one.bin": small, "big.zip": big, "empty.txt": {}} {
-		if have, err := os.ReadFile(filepath.Join(to, name)); err != nil || !bytes.Equal(have, want) {
+		if have, err := os.ReadFile(saved(to, id, name)); err != nil || !bytes.Equal(have, want) {
 			t.Error(name, len(have), err)
 		}
 	}
@@ -1175,7 +1180,10 @@ func TestAINames(t *testing.T) {
 		if in == "" {
 			continue
 		}
-		sh := a.ok("share", M{"title": in + "x", "to": []string{a.id}, "files": []any{M{"name": in, "bytes": 1}, M{"name": "big " + in, "bytes": aiPart + 1}}})
+		sh := a.ok("share", M{"title": in + "x", "to": []string{a.id}, "files": []any{M{"name": in, "bytes": 1}, M{"name": in + "2", "bytes": aiPart + 1}}})
+		if want == "_.._etc_passwd" { // of a whole path, the name counts
+			want = "passwd"
+		}
 		u := cmdOf(aiFileOf(sh, 0), "upload")
 		if out, err := e.sh(dir, strings.Replace(u, "'"+want+"'", "'mine'", 1)); err != nil || !strings.HasPrefix(out, "1\nsha256") {
 			t.Errorf("%q: %s %v", in, out, err)
@@ -1236,7 +1244,7 @@ func TestAILink(t *testing.T) {
 	if out, err = e.sh(dir, strings.Replace(cmdOf(f, "download"), "SECRET", strings.ToUpper(strings.ReplaceAll(secret, "-", " ")), 1)+" && "+f["download"].(map[string]any)["check"].(string)); err != nil {
 		t.Fatal(out, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "offer.txt")); string(b) != "the offer" {
+	if b, _ := os.ReadFile(saved(dir, id, "offer.txt")); string(b) != "the offer" {
 		t.Error(string(b))
 	}
 	// -f, so an error is never saved as the file
@@ -1436,7 +1444,7 @@ func TestAIFromTheLibrary(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(got["from"]), "Claude (Files)") {
 		t.Error(got)
 	}
-	if out, err := e.sh(t.TempDir(), cmdOf(aiFileOf(got, 0), "download")+" && wc -c <song.mp3"); err != nil || strings.TrimSpace(out) != "100000" {
+	if out, err := e.sh(t.TempDir(), cmdOf(aiFileOf(got, 0), "download")+" && wc -c <"+saved(".", sh["id"], "song.mp3")); err != nil || strings.TrimSpace(out) != "100000" {
 		t.Error(out, err)
 	}
 	for p, want := range map[string]string{"Work/in Work.txt": "", "Music": "isn't a file", "Music/../Work/in Work.txt": "", "../state/burrow.db": ""} {

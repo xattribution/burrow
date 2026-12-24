@@ -166,9 +166,11 @@ POST /api/ai/asks/{id}   {"allow": true, "name", "continue"?: "<agent>"}        
                          200 {"redirect"}: go there. password; 400 "Choose at least one folder."
 ```
 
-What it has to show: the client's `host` and `back_to`. `checked: false`: it only calls itself that.
+What it has to show: `host`, which for `checked: false` is the host that gets the answer, and then that nobody
+checked the name. For those, "new" is chosen and nothing of `before` is filled in until the person picks it.
+Beside that choice: it signs out what is connected under this name now.
 `local`: "A program on the computer you are using now asks for this. Go on only if you just started it."
-Newest of `before` first, and chosen. The folders of `scope` can't be empty here.
+Newest of `before` first, and chosen if `checked`. The folders of `scope` can't be empty here.
 
 ### The owner's page
 
@@ -184,12 +186,13 @@ request:    {"share", "title", "bytes", "from": {"id", "name"}, "by": {"id", "na
 settings:   {"files_on", "share_on", "links", "approve", "max_hours", "total_mb", "share_mb", "agent_mb", "agent_day_mb"}
 
 PATCH  /api/ai/settings          admins: any of settings; answers with all. password when it turns on files, share or links
-                                 max_hours is 1 to 24. links: false means connected agents only. approve: new agents of others wait
+                                 max_hours is 1 to 24. links: false means connected agents only, and closes existing links until it is on again. approve: new agents of others wait
 PATCH  /api/ai/agents/{id}       {"name"?, "state"?: "on"|"off", "end_shares"?: true}; answers with the agent
                                  ask "End what it shared too?" when turning one off. waiting to on: admins only.
                                  someone else's (admins): only state, and off makes it wait for an admin
 DELETE /api/ai/agents/{id}       with its sign-in and everything it shared
-DELETE /api/ai/connections/{id}  ends the sign-in; an agent stays
+DELETE /api/ai/connections/{id}  ends the sign-in; an agent stays with what it shared, ?end_shares=1 ends that too (ask).
+                                 one to Files is gone, and what it shared ends
 PATCH  /api/tokens/{token}       name, folders and tools of a connection to Files, as for a token (password; not without folders)
 GET    /api/tokens/tools         has share_with_agents while Share is on
 GET    /api/tokens/{token}/activity   what a connection to Files did
@@ -205,7 +208,7 @@ the server's name has to be allowed: Settings, Capabilities, Allowed websites.
 ### Shares, and more time
 
 ```
-GET    /api/ai/shares            the person's own, those going on first; ended ones for 30 days
+GET    /api/ai/shares            the person's own, those going on first; ended ones for 30 days, with files for one
   {"id", "title", "note", "from": {"id", "name"}, "to": [{"id", "name", "got": unix or 0}],
    "files": [{"n", "name", "bytes", "received", "complete"}], "bytes", "link": bool, "end_when_received": bool,
    "state": "waiting_for_files"|"copying"|"ready"|"ended", "created", "ends", "ended", "why", "request"?: request}
