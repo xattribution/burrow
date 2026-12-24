@@ -148,7 +148,13 @@ func (s *Server) openTunnel(c *call) error {
 	}
 	_ = conn.SetDeadline(time.Time{})
 	cfg := yamux.DefaultConfig()
-	cfg.MaxStreamWindowSize = 1 << 20 // the default 256 KB caps one download at 20 Mbit/s over 100 ms
+	// What may be under way at once caps one download on a long line: at 80 ms, 1 MB is
+	// 50 Mbit/s. It is also what a slow reader makes the server hold, so the public service,
+	// with many people, stays at that.
+	cfg.MaxStreamWindowSize = 1 << 20
+	if s.cfg.Stripe == nil {
+		cfg.MaxStreamWindowSize = 4 << 20
+	}
 	cfg.KeepAliveInterval = 25 * time.Second
 	cfg.ConnectionWriteTimeout = 30 * time.Second // a slow line is not a dead one
 	cfg.StreamOpenTimeout = 30 * time.Second
