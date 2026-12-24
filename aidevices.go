@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const tokenEventSchema = `
@@ -274,10 +273,8 @@ func (a *App) readOn(ctx context.Context, d aiDevice, name string, args map[stri
 			return nil, errors.New("binary file; not readable as text")
 		}
 		got := int64(len(buf))
-		for !utf8.Valid(buf) && len(buf) > 0 {
-			buf = buf[:len(buf)-1]
-		}
-		return map[string]any{"size": size, "truncated": got < size, "text": string(buf)}, nil
+		text := asText(buf, got < size)
+		return map[string]any{"size": size, "truncated": got < size, "text": text}, nil
 
 	case "search_files":
 		limit := int(argF(args, "limit"))

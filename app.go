@@ -74,7 +74,7 @@ func (r appRun) alive() bool {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-	return hmacEqual(string(b), "burrow app "+proof(r.Secret, n))
+	return hmacEqual(string(b), "burrow app "+proof(r.Secret, "alive", n))
 }
 
 // ask gets an address from the running Burrow that opens it once.
@@ -89,7 +89,7 @@ func (r appRun) ask(where string) (string, error) {
 	}
 	n := randToken(24)
 	req.Header.Set("X-Burrow-Nonce", n)
-	req.Header.Set("X-Burrow-Proof", proof(r.Secret, "ticket "+n))
+	req.Header.Set("X-Burrow-Proof", proof(r.Secret, "ticket", n))
 	resp, err := runClient.Do(req)
 	if err != nil {
 		return "", err
@@ -235,15 +235,7 @@ func appMain(args []string) error {
 			n.a.acct.changed()
 		}()
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "burrow app")
-		if n := r.URL.Query().Get("n"); len(n) >= 20 && len(n) < 100 {
-			_, _ = io.WriteString(w, " "+proof(run.Secret, n))
-		}
-	})
-	mux.Handle("/", s.routes())
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
+	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 	log.Printf("burrow %s: app on http://%s", version, run.Addr)
 	if shell {
 		s.shell = &shellLink{say: say, wait: map[int]chan shellAnswer{}}

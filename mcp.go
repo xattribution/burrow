@@ -446,10 +446,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		if strings.ContainsRune(string(buf[:min(n, 8000)]), 0) {
 			return nil, fmt.Errorf("binary file; not readable as text")
 		}
-		for !utf8.Valid(buf) && len(buf) > 0 {
-			buf = buf[:len(buf)-1]
-		}
-		return map[string]any{"size": st.Size(), "truncated": int64(n) < st.Size(), "text": string(buf)}, nil
+		return map[string]any{"size": st.Size(), "truncated": int64(n) < st.Size(), "text": asText(buf, int64(n) < st.Size())}, nil
 
 	case "recent_changes":
 		h := argF(args, "hours")
@@ -606,4 +603,19 @@ func shareSummary(s Share) map[string]any {
 		m["recipients_can_upload"] = s.AllowUp
 	}
 	return m
+}
+
+// asText is what an AI gets to read of b. If b was cut off, so may its last character
+// be. Bytes that aren't UTF-8 (an older Windows file) show as \uFFFD, so that what's
+// around them isn't lost and it's plain that something is there.
+func asText(b []byte, cut bool) string {
+	for i := 1; cut && i <= min(len(b), utf8.UTFMax-1); i++ {
+		if c := b[len(b)-i]; utf8.RuneStart(c) {
+			if !utf8.FullRune(b[len(b)-i:]) {
+				b = b[:len(b)-i]
+			}
+			break
+		}
+	}
+	return strings.ToValidUTF8(string(b), "\uFFFD")
 }

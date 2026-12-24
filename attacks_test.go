@@ -525,3 +525,68 @@ func TestAnotherBurrowOnThePort(t *testing.T) {
 		}
 	}
 }
+
+// Anyone on the computer may ask a running Burrow whether it's real. The answer must
+// not open it.
+func TestAliveAnswerIsNoTicket(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	d := newDevice(t, srv, "A", "linux", true)
+	base := "http://" + d.s.host
+	alive := func(n string) string {
+		resp, err := http.Get(base + "/healthz?n=" + url.QueryEscape(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return strings.TrimPrefix(strings.TrimPrefix(string(b), "burrow app"), " ")
+	}
+	n := randToken(24)
+	if alive(n) != proof(d.s.secret, "alive", n) {
+		t.Fatal("Burrow doesn't answer: this test shows nothing")
+	}
+	for _, ask := range []string{n, "ticket " + n, "ticket\x00" + n, "burrow app ticket " + n} {
+		p := alive(ask)
+		if ask != n && p != "" {
+			t.Errorf("answered %q", ask)
+		}
+		for _, nonce := range []string{n, "ticket" + n} {
+			req, _ := http.NewRequest("POST", base+"/ticket", strings.NewReader("{}"))
+			req.Header.Set("X-Burrow-Nonce", nonce)
+			req.Header.Set("X-Burrow-Proof", p)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 404 {
+				t.Fatalf("the answer to %q got a ticket: %d", ask, resp.StatusCode)
+			}
+		}
+	}
+	r := appRun{Addr: d.s.host, Secret: d.s.secret}
+	if u, err := r.ask(""); err != nil || !strings.Contains(u, "/open?k=") {
+		t.Fatal("the real one gets none: ", u, err)
+	}
+}
+
+func TestTextForAnAI(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		cut  bool
+		want string
+	}{
+		{"Dear M\xfcller, the total owed is 900 euros.", false, "Dear M\uFFFDller, the total owed is 900 euros."},
+		{"Zürich", false, "Zürich"},
+		{"Zürich"[:2], true, "Z"},
+		{"a\xe2\x82", true, "a"},
+		{"a\xf0\x9f\x98", true, "a"},
+		{"añ", true, "añ"},
+		{"a\xe2\x82", false, "a\uFFFD"},
+		{"", true, ""},
+	} {
+		if got := asText([]byte(c.in), c.cut); got != c.want {
+			t.Errorf("%q cut %v: %q", c.in, c.cut, got)
+		}
+	}
+}

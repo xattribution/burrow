@@ -72,6 +72,7 @@ func (s *appServer) routes() http.Handler {
 	a := s.a
 	m := http.NewServeMux()
 	m.HandleFunc("GET /open", s.handleOpen)
+	m.HandleFunc("GET /healthz", s.handleAlive)
 	m.HandleFunc("POST /ticket", s.handleTicket)
 	m.HandleFunc("GET /{$}", s.page)
 	m.HandleFunc("/mcp", a.handleMCP) // for AI apps on this computer; it takes a key, not the session
@@ -239,17 +240,32 @@ func (s *appServer) handleOpen(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// proof answers a challenge with the secret, without saying it.
-func proof(secret, nonce string) string {
+// proof answers a challenge with the secret, without saying it. use keeps an answer
+// given for one thing from being good for another: anyone may ask for "alive", and
+// "ticket" opens the app.
+func proof(secret, use, nonce string) string {
 	m := hmac.New(sha256.New, []byte(secret))
-	m.Write([]byte("burrow app " + nonce))
+	m.Write([]byte("burrow app\x00" + use + "\x00" + nonce))
 	return hex.EncodeToString(m.Sum(nil))
+}
+
+// aNonce reports whether n looks like what randToken makes.
+func aNonce(n string) bool {
+	return len(n) >= 20 && len(n) < 100 && strings.Trim(n, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == ""
+}
+
+// handleAlive shows another start of Burrow that this one is real.
+func (s *appServer) handleAlive(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.WriteString(w, "burrow app")
+	if n := r.URL.Query().Get("n"); aNonce(n) {
+		_, _ = io.WriteString(w, " "+proof(s.secret, "alive", n))
+	}
 }
 
 // handleTicket gives another start of Burrow a ticket. It checked who we are first.
 func (s *appServer) handleTicket(w http.ResponseWriter, r *http.Request) {
 	n := r.Header.Get("X-Burrow-Nonce")
-	if len(n) < 20 || !hmacEqual(r.Header.Get("X-Burrow-Proof"), proof(s.secret, "ticket "+n)) {
+	if !aNonce(n) || !hmacEqual(r.Header.Get("X-Burrow-Proof"), proof(s.secret, "ticket", n)) {
 		http.NotFound(w, r)
 		return
 	}
