@@ -144,6 +144,12 @@ jobs:
       - name: Test, lint and build the Netspline edition
         working-directory: android
         run: ./gradlew --no-daemon :app:testNetsplineDebugUnitTest :app:lintNetsplineDebug :app:assembleNetsplineDebug
+      - uses: actions/upload-artifact@v4 # to try on a phone; never goes into a Burrow release
+        if: runner.environment == 'github-hosted'
+        with:
+          name: netspline-debug-apk
+          path: android/app/build/outputs/apk/netspline/debug/app-netspline-debug.apk
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure() || (always() && runner.environment == 'github-hosted')
         with:
