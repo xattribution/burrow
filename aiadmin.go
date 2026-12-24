@@ -97,7 +97,7 @@ func (s *aiServer) apiState(w http.ResponseWriter, r *http.Request) {
 	}
 	conns := []conn{}
 	rows, err := s.a.st.db.Query(`SELECT c.id,c.server,c.client_name,c.client_host,c.agent_id,c.token_id,coalesce(t.name,g.name,''),coalesce(t.scope,''),c.created,coalesce(t.last_used,g.last_used,0)
-		FROM ai_conns c LEFT JOIN tokens t ON t.id=c.token_id LEFT JOIN ai_agents g ON g.id=c.agent_id WHERE c.user_id=? ORDER BY c.id DESC`, u.ID)
+		FROM ai_conns c LEFT JOIN tokens t ON t.id=c.token_id LEFT JOIN ai_agents g ON g.id=c.agent_id WHERE c.user_id=? AND (c.server='share' OR t.id IS NOT NULL) ORDER BY c.id DESC`, u.ID)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return

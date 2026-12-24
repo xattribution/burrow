@@ -121,11 +121,11 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	go func() { _ = h.inside.Serve(h.ln) }()
 
 	a.host, a.hosted = h, &hostedAccts{}
-	h.dropOrphans()
-	h.ensureAll(ctx)
 	lctx, cancel := context.WithCancel(ctx)
 	h.stopLoop = cancel
 	a.ai = startAI(lctx, a, srvURL)
+	h.dropOrphans()
+	h.ensureAll(ctx)
 	go h.loop(lctx)
 	return h, nil
 }

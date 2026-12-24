@@ -842,6 +842,14 @@ func TestAILonger(t *testing.T) {
 	e.b.addBySignin(netURL, pc)
 	b.ok("ask_to_extend", M{"id": id, "reason": "On the phone"})
 	nas := e.acct(e.ben).myID()
+	if err := soon(func() error { // it has only just joined
+		if code, b, _ := pc.req("GET", "/api/peer/"+nas+"/api/ai/requests", nil); code != 200 {
+			return errors.New(string(b))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	pc.do("GET", "/api/peer/"+nas+"/api/ai/requests", nil, 200, &rq)
 	if len(rq.Requests) != 1 || rq.Requests[0].Why != "On the phone" {
 		t.Errorf("%+v", rq)
@@ -883,6 +891,13 @@ func (e *aiEnv) sh(dir, cmd string) (string, error) {
 	x.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
 	out, err := x.CombinedOutput()
 	return string(out), err
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func aiFileOf(sh map[string]any, n int) map[string]any {
@@ -937,8 +952,13 @@ func testAIBytes(t *testing.T) {
 		if resp, err := e.tr.RoundTrip(r); err == nil {
 			resp.Body.Close()
 		}
-		if g := a.from.want(200, "GET", u, nil); g.body == "1048576\n" {
-			t.Error("bytes of a broken request don't count:", g.body)
+		if err := soon(func() error { // asking how far it got would stop it, if it is still being read
+			if f := e.s.file(e.s.share(id).Files[1].ID); f.Off <= 1<<20 {
+				return errors.New("bytes of a broken request don't count")
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
 		}
 	}
 	if out, err = e.sh(from, cmdOf(aiFileOf(sh, 1), "upload")); err != nil || !strings.Contains(out, fmt.Sprintf("sent %d bytes", len(big))) {
@@ -969,7 +989,7 @@ func testAIBytes(t *testing.T) {
 	if g.code != 200 || !strings.HasPrefix(g.h.Get("Content-Disposition"), "attachment") || g.h.Get("Content-Type") != "application/octet-stream" || !strings.Contains(g.h.Get("Content-Security-Policy"), "sandbox") || !strings.Contains(g.h.Get("Cache-Control"), "no-store") {
 		t.Error(g.code, g.h)
 	}
-	b.from.want(410, "GET", d[:len(d)-20]+"0"+d[len(d)-19:], nil)
+	b.from.want(410, "GET", d[:len(d)-20]+string("10"[btoi(d[len(d)-20] == '1')])+d[len(d)-19:], nil)
 	b.from.want(410, "GET", strings.Replace(d, "/dl/", "/up/", 1)[:strings.LastIndex(d, "/")], nil)
 	// signing out makes the address worthless
 	e.a.dropAIConns(e.ben.ID)
