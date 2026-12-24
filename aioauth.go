@@ -28,7 +28,7 @@ const (
 	aiAccess   = 3600
 	aiUnused   = 90 * aiDay
 	aiOverlap  = 60 // an exchanged refresh token still works for this long
-	aiAskFor10 = 10 * time.Minute
+	aiAskLasts = 10 * time.Minute
 	aiAsksMax  = 200
 )
 
@@ -172,7 +172,7 @@ func (s *aiServer) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	full := len(s.asks) >= aiAsksMax
 	if !full {
-		s.asks[id] = &aiAsk{q: r.URL.Query(), until: time.Now().Add(aiAskFor10)}
+		s.asks[id] = &aiAsk{q: r.URL.Query(), until: time.Now().Add(aiAskLasts)}
 	}
 	s.mu.Unlock()
 	if full {
