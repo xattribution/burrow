@@ -654,6 +654,7 @@ func (c *acct) startCopy(ctx context.Context, from, to copyPlace) (string, error
 			p.once = false
 		}
 	}
+	c.changed() // the other pages this person has open ask for the list then
 	go r.run(fi)
 	return j.ID, nil
 }
@@ -674,6 +675,7 @@ func (r *copyRun) away(id string) {
 }
 
 func (r *copyRun) run(top fs.FileInfo) {
+	defer r.c.changed()
 	defer r.j.cancel()
 	for !r.c.copies.begin(r.j, copiesAtOnce) {
 		if !sleep(r.ctx, 300*time.Millisecond) {

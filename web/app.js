@@ -297,7 +297,7 @@ async function loadNav() {
   navEl.replaceChildren(...[
     h('h3', {}, 'Library'),
     link(hosting() ? 'All files' : 'All libraries', 'folder', { view: 'browse', path: '' }, inLib && !s.path),
-    LIBS.map(l => h('div', { class: 'lib' }, link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))))),
+    LIBS.map(l => h('div', { class: 'lib' }, takesDrops(link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))), l.path))),
     favs.length ? h('h3', { class: 'lib' }, 'Favorites') : null,
     favs.map(f => h('div', { class: 'lib' }, link(f.name, f.dir ? 'folder' : f.kind || 'file', f.dir ? { view: 'browse', path: f.path } : { view: 'browse', path: parentOf(f.path), sel: f.path }, inLib && s.path === f.path))),
     rest,
@@ -426,7 +426,7 @@ function fileTable(entries, { search, terms = [] }) {
   for (const e of entries) {
     const name = search ? highlight(e.name, terms) : [e.name];
     const tr = h('tr', { 'aria-selected': s.sel === e.path && selDev(s) === (e.dev || '') ? 'true' : 'false', 'data-path': e.path, 'data-dev': e.dev || null, tabindex: '-1',
-      'data-drop': e.dir ? e.path : null, draggable: e.path.includes('/') ? 'true' : null, ondragstart: ev => dragOut(ev, e),
+      'data-drop': e.dir ? e.path : null, draggable: e.path.includes('/') || hosting() ? 'true' : null, ondragstart: ev => dragOut(ev, e),
       onclick: ev => { if (ev.target.closest('a')) return; nav({ sel: e.path, on: e.dev || '' }, true); },
       ondblclick: () => openEntry(e) },
       h('td', { class: 'name' },
@@ -1398,7 +1398,7 @@ function uploadTray() {
   let t = $('#tray');
   if (!t) {
     t = h('div', { class: 'tray', id: 'tray', role: 'status' },
-      h('div', { class: 'row' }, h('b', {}, 'Transfers'), h('span', { class: 'grow' }), h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => t.remove() }, icon('x'))),
+      h('div', { class: 'row' }, h('b', {}, 'Transfers'), h('span', { class: 'grow' }), h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => { t.remove(); if (hosting()) trayClosed(); } }, icon('x'))),
       h('ul', {}));
     document.body.append(t);
   }
@@ -1449,8 +1449,8 @@ async function uploadFiles(dir, files, dev = '') {
 // ---------- drag and drop ----------
 // Anything with data-drop="<folder>" takes drops: the folder you're in, folder
 // rows and the path bar. Files from the computer are uploaded there; rows
-// dragged inside Burrow are moved there; a file dragged out of the window to
-// the desktop is downloaded (Chrome and Edge).
+// dragged inside Burrow are moved there, or copied if it is on another device; a
+// file dragged out of the window to the desktop is downloaded (Chrome and Edge).
 const MOVE_TYPE = 'application/x-burrow-path';
 const FROM_TYPE = 'application/x-burrow-device'; // only on files of another device
 let dragging = null;
@@ -1474,7 +1474,14 @@ function dropKind(dt) {
   return null;
 }
 
-function canMove(src, dest) { return !src || (dest !== parentOf(src) && dest !== src && !dest.startsWith(src + '/')); }
+function canMove(src, dest) { return !src || (src.includes('/') && dest !== parentOf(src) && dest !== src && !dest.startsWith(src + '/')); }
+
+// takesDrops makes a side bar entry a target, which is how a file gets to a device that
+// isn't on screen.
+function takesDrops(a, path, dev = '') {
+  if (hosting()) { a.dataset.drop = path; if (dev) a.dataset.dev = dev; }
+  return a;
+}
 
 function markDrop(el, text) {
   if (marked !== el) {
@@ -1499,9 +1506,10 @@ document.addEventListener('dragover', ev => {
   ev.preventDefault(); // otherwise the browser opens a file dropped next to a target
   const t = ev.target.closest?.('[data-drop]');
   const dest = t?.dataset.drop;
-  const ok = !!dest && (kind === 'upload' || (canMove(dragging?.path, dest) && (!dragging || (dragging.dev || '') === (t.dataset.dev || ''))));
-  ev.dataTransfer.dropEffect = ok ? (kind === 'move' ? 'move' : 'copy') : 'none';
-  if (ok) markDrop(t, `${kind === 'move' ? 'Move' : 'Upload'} to ${dest.split('/').pop()}`);
+  const across = kind === 'move' && dragging && (dragging.dev || '') !== (t?.dataset.dev || '');
+  const ok = !!dest && (kind === 'upload' || across || canMove(dragging?.path, dest));
+  ev.dataTransfer.dropEffect = ok ? (kind === 'move' && !across ? 'move' : 'copy') : 'none';
+  if (ok) markDrop(t, `${across ? 'Copy' : kind === 'move' ? 'Move' : 'Upload'} to ${dest.split('/').pop()}${across ? ' on ' + nameOf(t.dataset.dev) : ''}`);
   else clearDropMark();
 });
 document.addEventListener('dragleave', ev => { if (!ev.relatedTarget) clearDropMark(); });
@@ -1517,7 +1525,9 @@ document.addEventListener('drop', ev => {
   if (kind === 'move') {
     const src = ev.dataTransfer.getData(MOVE_TYPE);
     dragging = null;
-    if (src && canMove(src, dest) && ev.dataTransfer.getData(FROM_TYPE) === dev) moveInto(src, dest, dev); // between devices nothing is moved
+    const from = ev.dataTransfer.getData(FROM_TYPE);
+    if (src && from !== dev) copyInto({ device: from, path: src }, { device: dev, path: dest + '/' + src.split('/').pop() }); // between devices nothing is moved
+    else if (src && canMove(src, dest)) moveInto(src, dest, dev);
     return;
   }
   // folder entries have to be taken before this handler returns
