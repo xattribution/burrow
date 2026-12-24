@@ -499,7 +499,7 @@ function devicePicks(chosen) {
     return h('div', { class: 'far' }, h('b', {}, d.name), box);
   });
   const el = h('div', { class: 'field' }, h('span', {}, 'Folders on other devices', info('Read only, whatever the tools above allow. This NAS asks the device, so the device has to be on.')),
-    rows.length ? rows : h('p', { class: 'muted' }, 'No other device shares files.'));
+    rows.length ? rows : h('p', { class: 'muted' }, known ? 'No other device shares files.' : 'Your devices can’t be shown right now. What was chosen before stays chosen.'));
   const read = () => {
     const out = {};
     for (const c of el.querySelectorAll('input[name=far]:checked')) (out[c.dataset.dev] ||= []).push(c.value);
@@ -507,3 +507,5 @@ function devicePicks(chosen) {
   };
   return { el, read };
 }
+  const known = !!C.state; // when not, everything stays as it was chosen
+    if (!known) return chosen;

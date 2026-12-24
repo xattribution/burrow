@@ -1097,7 +1097,7 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   const folders = folderListEditor(sc.folders);
   const whereAll = h('input', { type: 'radio', name: 'where', value: 'all', checked: !sc.folders.length && !sc.none_here });
   const whereSome = h('input', { type: 'radio', name: 'where', value: 'some', checked: sc.folders.length > 0 });
-  const whereNone = hosting() ? h('input', { type: 'radio', name: 'where', value: 'none', checked: !!sc.none_here }) : null;
+  const whereNone = hosting() || sc.none_here ? h('input', { type: 'radio', name: 'where', value: 'none', checked: !!sc.none_here }) : null;
   const others = hosting() ? devicePicks(sc.devices || {}) : null;
   const folderBox = h('div', { hidden: !sc.folders.length }, folders.el);
   [whereAll, whereSome, whereNone].filter(Boolean).forEach(r => r.addEventListener('change', () => {
@@ -1124,7 +1124,7 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
     err.textContent = ''; saved.textContent = '';
-    const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked, ...(others ? { devices: others.read(), none_here: whereNone.checked } : null) };
+    const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked, ...(others || sc.devices || whereNone ? { devices: others ? others.read() : sc.devices || {}, none_here: !!whereNone?.checked } : null) }; // without none_here an empty list means every folder
     try {
       if (isNew) {
         const t = await api('/api/tokens', { method: 'POST', body: { name: name.value.trim(), scope } });
