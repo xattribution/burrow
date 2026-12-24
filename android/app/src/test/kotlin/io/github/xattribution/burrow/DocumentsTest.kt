@@ -13,9 +13,13 @@ import io.github.xattribution.burrow.data.BurrowDocuments
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.RemoteFileProvider
 import io.github.xattribution.burrow.testing.ConnectWorld
+import io.github.xattribution.burrow.work.DocAt
+import io.github.xattribution.burrow.work.Dropped
 import io.github.xattribution.burrow.work.SyncWorker
 import io.github.xattribution.burrow.work.TransferWorker
+import io.github.xattribution.burrow.work.base
 import io.github.xattribution.burrow.work.saveToPhone
+import io.github.xattribution.burrow.work.stamp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -329,6 +333,226 @@ class DocumentsTest {
         } finally {
             TestApp.connect = ""
             pool.shutdownNow()
+        }
+    }
+
+    private val box get() = app.graph.outbox
+
+    /** A phone and a computer that shares Photos/log.txt. */
+    private fun withLog(block: (pc: ConnectWorld.Node, place: String, docs: BurrowDocuments) -> Unit) = ConnectWorld().use { world ->
+        TestApp.connect = world.url
+        try {
+            val docs = provider()
+            val pc = world.node("Study PC")
+            pc.file("Photos/log.txt", "the good version")
+            block(pc, together(pc, "Photos"), docs)
+        } finally {
+            TestApp.connect = ""
+            pool.shutdownNow()
+        }
+    }
+
+    private fun ConnectWorld.Node.photos() = File(files, "Photos").listFiles()!!.filter { it.isFile && !it.name.startsWith(".burrow-") }.associate { it.name to it.readText() }
+
+    private fun stamp(f: File) = io.github.xattribution.burrow.core.Stamp(f.length(), f.lastModified())
+
+    @Test
+    fun anAppThatKeepsTheBareDescriptorIsWaitedFor() = withLog { pc, place, _ ->
+        val at = DocAt(place, "Photos/log.txt")
+        val there = File(pc.files, "Photos/log.txt")
+        val d = box.open(at, empty = true, who = 1, current = { stamp(there) }) { error("not asked for") }
+        val app1 = java.io.FileOutputStream(d.file)
+        box.close(d, 1, ParcelFileDescriptor.FileDescriptorDetachedException()) // detachFd() right after opening
+        // someone else opens and closes it meanwhile: the first app still isn't done
+        val same = box.open(at, empty = false, who = 2, current = { error("open already") }) { error("open already") }
+        box.close(same, 2, null)
+        box.closedFor(d, 1)
+        assertEquals("writing", q.edits().executeAsList().single().state)
+        app1.use { it.write("everything the person typed".toByteArray()) }
+        box.closedFor(d, 1)
+        drain()
+        assertEquals(mapOf("log.txt" to "everything the person typed"), pc.photos())
+        assertEquals(0, q.kept().executeAsList().size)
+    }
+
+    @Test
+    fun aHalfWrittenFileNeverTakesThePlaceOfTheGoodOne() = withLog { pc, place, docs ->
+        val at = DocAt(place, "Photos/log.txt")
+        val me = app.graph.nameAt(place)
+        val d = box.open(at, empty = false, who = 1, current = { error("not asked for") }) { f -> f.writeText("the good version"); stamp(File(pc.files, "Photos/log.txt")) }
+        val dying = java.io.FileOutputStream(d.file) // empties it
+        dying.write("head".toByteArray())
+        box.close(d, 1, java.io.IOException("Remote side is dead"))
+        val half = q.kept().executeAsList().single()
+        assertEquals("failed", half.state)
+        assertEquals("the device has the good one", null, box.pending(at))
+        docs.write("$place:Photos/log.txt", "wa", "+line")
+        drain()
+        assertEquals(mapOf("log.txt" to "the good version+line"), pc.photos())
+        // sent only when asked to, whole as it is now, and next to the good one
+        dying.use { it.write(" and the rest".toByteArray()) }
+        box.retry(half.id)
+        drain()
+        assertEquals(mapOf("log.txt" to "the good version+line", "log (from $me).txt" to "head and the rest"), pc.photos())
+        assertEquals(0, q.kept().executeAsList().size)
+    }
+
+    @Test
+    fun whatAnAppReadIsKnownAfterBurrowWasStopped() = withLog { pc, place, docs ->
+        val log = "$place:Photos/log.txt"
+        runCatching { docs.read(log) } // Robolectric has no proxy descriptors, but it was asked for
+        val there = pc.file("Photos/log.txt", "an hour of work on the computer")
+        // the app starts anew for the save
+        val again = io.github.xattribution.burrow.work.Outbox(app, { app.graph.db }) {}
+        val me = android.os.Process.myUid()
+        val d = again.open(DocAt(place, "Photos/log.txt"), empty = true, who = me, current = { stamp(there) }) { error("not asked for") }
+        d.file.writeText("my older text")
+        again.close(d, me, null)
+        drain()
+        assertEquals(mapOf("log.txt" to "an hour of work on the computer", "log (from ${app.graph.nameAt(place)}).txt" to "my older text"), pc.photos())
+    }
+
+    @Test
+    fun aFileRenamedWhileItsEditIsSentKeepsItsNewName() = withLog { pc, place, docs ->
+        val log = "$place:Photos/log.txt"
+        docs.write(log, "wt", "the edit")
+        val t = box.begin(q.waiting().executeAsList().single().id)!!
+        val bytes = box.own(t.local_uri)!!.readBytes()
+        var renamed = false
+        val r = runCatching {
+            runBlocking {
+                app.graph.places.conn(place)!!.use { api ->
+                    io.github.xattribution.burrow.core.Uploader(api).deliver("Photos", t.name, t.stamp, t.base, null, "Phone", { okio.Buffer().write(bytes) }, over = { box.sendingOver(t, it) }, progress = {
+                        if (!renamed) {
+                            renamed = true
+                            pool.submit(Callable { docs.renameDocument(log, "letter.txt") }).get(20, TimeUnit.SECONDS)
+                        }
+                        box.progress(t, it, "")
+                    })
+                }
+            }
+        }
+        assertTrue("$r", r.exceptionOrNull() is Dropped)
+        box.dropped(t)
+        box.end(t)
+        drain()
+        assertEquals(mapOf("letter.txt" to "the edit"), pc.photos())
+        assertEquals(0, q.kept().executeAsList().size)
+
+        // while a rename is under way nothing is sent under the old name either
+        docs.write("$place:Photos/letter.txt", "wt", "another edit")
+        runBlocking { box.changing(place, "Photos/letter.txt") { TestListenableWorkerBuilder<TransferWorker>(app).build().doWork() } }
+        assertEquals(mapOf("letter.txt" to "the edit"), pc.photos())
+        q.waiting().executeAsList().forEach { q.due(0, it.id) }
+        drain()
+        assertEquals(mapOf("letter.txt" to "another edit"), pc.photos())
+    }
+
+    @Test
+    fun anEditWaitsWhileItsDeviceSharesNothing() = withLog { pc, place, docs ->
+        docs.write("$place:Photos/log.txt", "wt", "edit")
+        pc.api("DELETE", "/api/app/folders/Photos")
+        waitUntil { app.graph.places.get(place) == null }
+        drain()
+        val t = q.kept().executeAsList().single()
+        assertEquals("That device isn't sharing any folder right now.", t.result)
+        assertEquals("queued", t.state)
+        pc.share("Photos")
+        waitUntil { q.byId(t.id).executeAsOne().due == 0L }
+        drain()
+        assertEquals(mapOf("log.txt" to "edit"), pc.photos())
+    }
+
+    @Test
+    fun whatWaitsForOneBurrowIsNeverSentToAnother() {
+        val docs = provider()
+        val g = app.graph
+        fun pair(s: TestServer) = runBlocking { g.connection.pair(io.github.xattribution.burrow.core.PairingLink.parse(s.pairingLink()), "Phone"); g.connection.use { it.ls("") } }
+        try {
+            TestServer().use { a ->
+                TestServer().use { b ->
+                    File(a.lib, "DOCS/salary.txt").writeText("v1")
+                    pair(a)
+                    docs.write("home:DOCS/salary.txt", "wt", "private to Burrow A") { a.stop() }
+                    g.transfers.upload(box.stage("shared.txt") { it.write("private too".toByteArray()) }, "DOCS")
+                    drain()
+                    runBlocking { g.connection.unpair() }
+                    pair(b)
+                    assertEquals("B's file isn't shown as A's edit", null, box.pending(DocAt(Place.HOME, "DOCS/salary.txt")))
+                    g.transfers.wake(setOf(Place.HOME))
+                    drain()
+                    q.kept().executeAsList().forEach { box.retry(it.id) }
+                    drain()
+                    assertEquals(listOf("failed", "failed"), q.kept().executeAsList().map { it.state })
+                    assertFalse(File(b.lib, "DOCS/salary.txt").exists() || File(b.lib, "DOCS/shared.txt").exists())
+                    // paired with the first one again, under another id: now they may go
+                    a.start()
+                    runBlocking { g.connection.unpair() }
+                    pair(a)
+                    q.kept().executeAsList().forEach { box.retry(it.id) }
+                    drain()
+                    assertEquals("private to Burrow A", File(a.lib, "DOCS/salary.txt").readText())
+                    assertEquals("private too", File(a.lib, "DOCS/shared.txt").readText())
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun movingAFolderNeverDeletesWhatItDidntCopy() {
+        val g = app.graph
+        val phone = File(android.os.Environment.getExternalStorageDirectory(), "Download").apply { mkdirs() }
+        app.allFiles = true
+        try {
+            TestServer().use { a ->
+                val music = File(a.lib, "DOCS/Music").apply { mkdirs() }
+                File(music, "AC\\DC.txt").writeText("live")
+                File(music, "b.txt").writeText("b")
+                runBlocking {
+                    g.connection.pair(io.github.xattribution.burrow.core.PairingLink.parse(a.pairingLink()), "Phone")
+                    val l = g.places.fs(Place.HOME).ls("DOCS/Music")
+                    assertEquals(listOf("b.txt"), l.entries.map { it.name })
+                    assertEquals("1 item here has a name this phone can't use.", l.note)
+                    g.transfers.copy(Place.HOME, g.places.fs(Place.HOME).stat("DOCS/Music").copy(path = "DOCS/Music"), Place.PHONE, "Download", move = true)
+                }
+                drain()
+                val t = q.recent(1).executeAsOne()
+                assertEquals("failed", t.state)
+                assertEquals("1 item has a name that can't be used here. Everything else was copied, and nothing was deleted", t.result)
+                assertEquals(setOf("AC\\DC.txt", "b.txt"), music.list()!!.toSet())
+
+                // hidden files on the phone aren't shown, but they are in the folder that goes
+                File(phone, "Site/.git").mkdirs()
+                File(phone, "Site/.git/HEAD").writeText("ref")
+                File(phone, "Site/index.html").writeText("hi")
+                g.transfers.copy(Place.PHONE, runBlocking { g.places.fs(Place.PHONE).stat("Download/Site") }, Place.HOME, "DOCS", move = true)
+                drain()
+                assertEquals(q.recent(1).executeAsOne().result, "done", q.recent(1).executeAsOne().state)
+                assertEquals("ref", File(a.lib, "DOCS/Site/.git/HEAD").readText())
+                assertFalse(File(phone, "Site").exists())
+            }
+        } finally {
+            phone.deleteRecursively()
+            app.allFiles = false
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun onlyFilesInSharedStorageAreTakenByTheirPath() {
+        val alias = java.nio.file.Files.createTempDirectory("another-way-to-the-apps-data").toFile()
+        val shared = android.os.Environment.getExternalStorageDirectory()
+        try {
+            val mine = File(alias, "burrow.db").apply { writeText("private data of the app") }
+            assertTrue(runCatching { box.stage(android.net.Uri.fromFile(mine)) }.exceptionOrNull() is SecurityException)
+            val corner = File(shared, "Android/data/${app.packageName}/files/x").apply { parentFile!!.mkdirs(); writeText("x") }
+            assertTrue(runCatching { box.stage(android.net.Uri.fromFile(corner)) }.exceptionOrNull() is SecurityException)
+            val ok = box.stage(android.net.Uri.fromFile(File(shared, "note.txt").apply { writeText("for everyone") }))
+            assertEquals("note.txt" to "for everyone", ok.name to box.own(ok.uri.toString())!!.readText())
+        } finally {
+            alias.deleteRecursively()
         }
     }
 

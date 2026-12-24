@@ -55,7 +55,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 /** A one-off upload or download, queued and run in the background. */
-class Transfers(private val context: Context, private val db: () -> BurrowDb) {
+class Transfers(private val context: Context, private val mark: () -> String = { "" }, private val db: () -> BurrowDb) {
     /** Bumped whenever the queue changes, so screens can refresh. */
     val changed = MutableStateFlow(0L)
 
@@ -64,6 +64,17 @@ class Transfers(private val context: Context, private val db: () -> BurrowDb) {
 
     /** A transfer that didn't make it, in words for the person: shown as soon as it happens. */
     val failed = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    private fun queue(direction: String, uri: String, dir: String, name: String, size: Long, mtime: Long) {
+        val now = System.currentTimeMillis() / 1000
+        db().transferQueries.run {
+            transaction {
+                queue(direction, uri, dir, name, size, mtime, now, now)
+                meantFor(mark())
+            }
+        }
+        kick()
+    }
 
     fun upload(uri: Uri, dir: String, name: String? = null, place: String = Place.HOME) {
         val remoteDir = placed(place, dir)
@@ -79,23 +90,17 @@ class Transfers(private val context: Context, private val db: () -> BurrowDb) {
         val mtime = runCatching {
             cr.query(uri, arrayOf("last_modified"), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
         }.getOrNull() ?: System.currentTimeMillis()
-        val now = System.currentTimeMillis() / 1000
-        db().transferQueries.queue("up", uri.toString(), remoteDir, display ?: uri.lastPathSegment ?: "file", size, mtime, now, now)
-        kick()
+        queue("up", uri.toString(), remoteDir, display ?: uri.lastPathSegment ?: "file", size, mtime)
     }
 
     /** Sends a file that was copied into the [Outbox]. */
     fun upload(file: Staged, dir: String, place: String = Place.HOME) {
         val f = File(file.uri.path!!)
-        val now = System.currentTimeMillis() / 1000
-        db().transferQueries.queue("up", file.uri.toString(), placed(place, dir), file.name, f.length(), f.lastModified(), now, now)
-        kick()
+        queue("up", file.uri.toString(), placed(place, dir), file.name, f.length(), f.lastModified())
     }
 
     fun download(remotePath: String, size: Long, place: String = Place.HOME) {
-        val now = System.currentTimeMillis() / 1000
-        db().transferQueries.queue("down", "", placed(place, remotePath.substringBeforeLast('/', "")), remotePath.substringAfterLast('/'), size, 0, now, now)
-        kick()
+        queue("down", "", placed(place, remotePath.substringBeforeLast('/', "")), remotePath.substringAfterLast('/'), size, 0)
     }
 
     /**
@@ -103,9 +108,7 @@ class Transfers(private val context: Context, private val db: () -> BurrowDb) {
      * phone: read from one, written to the other, the original deleted last.
      */
     fun copy(from: String, e: Entry, to: String, dir: String, move: Boolean) {
-        val now = System.currentTimeMillis() / 1000
-        db().transferQueries.queue(if (move) "move" else "copy", placed(from, e.path), placed(to, dir), e.name, if (e.dir) -1 else e.size, e.mtime * 1000, now, now)
-        kick()
+        queue(if (move) "move" else "copy", placed(from, e.path), placed(to, dir), e.name, if (e.dir) -1 else e.size, e.mtime * 1000)
     }
 
     fun kick() {
@@ -207,9 +210,6 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private fun now() = System.currentTimeMillis() / 1000
 
-    /** Thrown to stop sending something the person threw away. */
-    private class Dropped : Exception()
-
     private suspend fun run(t: Transfer) {
         val q = g.db.transferQueries
         val (place, dir) = unplace(t.remote_dir)
@@ -234,9 +234,12 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
 
         // nothing may land in another place than the one it was meant for
-        for (p in listOfNotNull(place, if (t.direction == "copy" || t.direction == "move") unplace(t.local_uri).first else null)) if (g.places.get(p) == null) {
+        if (g.device.current != null && !g.outbox.meantForHere(t)) return fail("it was meant for another Burrow than the one this phone is paired with now")
+        for (p in t.places) if (g.places.get(p) == null) {
             val phase = g.account.state.value.phase
             if (p.startsWith(Place.DEVICE) && phase !in listOf(AccountPhase.READY, AccountPhase.WELCOME, AccountPhase.REMOVED)) return later("This phone isn't ready on your account yet.")
+            // the signed list decides whether a device is gone; what it shares can change any moment
+            if (g.account.state.value.devices.any { Place.DEVICE + it.id == p }) return later("That device isn't sharing any folder right now.")
             return fail(if (p.startsWith(Place.DEVICE)) "that device isn't on your account any more" else if (p == Place.HOME) "this phone isn't paired with Burrow any more" else "that connection isn't on this phone any more")
         }
         try {
@@ -259,7 +262,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
             }
         } catch (e: Dropped) {
-            // it is gone from the queue already
+            g.outbox.dropped(t)
         } catch (e: NotPairedException) {
             fail("This phone was removed from Burrow.")
         } catch (e: ApiException) {
@@ -299,13 +302,12 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val size = if (t.size >= 0) t.size else applicationContext.contentResolver.openInputStream(uri)?.use { it.skip(Long.MAX_VALUE) } ?: throw FileNotFoundException(t.name)
         var uploadId = t.upload_id
         val progress = { sent: Long ->
-            if (g.outbox.gone(t)) throw Dropped()
-            q.progress(sent, uploadId, now(), t.id, t.local_uri)
+            g.outbox.progress(t, sent, uploadId)
             g.transfers.changed.value++
             setForegroundAsync(info("Sending ${t.name}", shownDir(dir), sent, size))
             Unit
         }
-        val saveId: suspend (String?) -> Unit = { id -> uploadId = id.orEmpty(); q.progress(t.done_bytes, uploadId, now(), t.id, t.local_uri) }
+        val saveId: suspend (String?) -> Unit = { id -> uploadId = id.orEmpty(); g.outbox.progress(t, t.done_bytes, uploadId) }
         val fs = g.places.fs(place)
         if (fs !is BurrowFs) {
             runCatching { setForeground(info("Sending ${t.name}", g.places.get(place)?.name.orEmpty(), 0, size)) }
@@ -333,8 +335,12 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val label = "${if (move) "Moving" else "Copying"} $name"
         val where = "to ${g.places.get(dp)?.name ?: "Burrow"}"
         var done = 0L
+        var missed = 0
         suspend fun copy(e: Entry, into: String) {
-            if (!safeName(e.name)) throw IOException("It has a name that can't be used here.")
+            if (!safeName(e.name)) {
+                missed++
+                return
+            }
             if (e.dir) {
                 val target = if (into.isEmpty()) e.name else "$into/${e.name}"
                 try {
@@ -343,17 +349,24 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     // already there: the copy merges into it
                     if (runCatching { dst.stat(target).dir }.getOrDefault(false).not()) throw x
                 }
-                for (c in src.ls(e.path).entries) copy(c, target)
+                // a move deletes the folder with all that is in it, so hidden files have to come along
+                val all = if (move) src.lsAll(e.path) else src.ls(e.path)
+                missed += all.skipped
+                for (c in all.entries) copy(c, target)
                 return
             }
-            runCatching { setForeground(info(label, where, done, done + e.size)) }
-            dst.put(into, e.name, e.size, e.mtime * 1000, open = { openSource(src, e.path) }) { n ->
+            // changed on this phone and not sent yet: that is the file as the person knows it
+            val edit = g.outbox.pending(DocAt(sp, e.path))
+            val size = edit?.first?.size ?: e.size
+            runCatching { setForeground(info(label, where, done, done + size)) }
+            dst.put(into, e.name, size, edit?.first?.mtime ?: (e.mtime * 1000), open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
                 q.progress(done + n, "", now(), id, from)
                 g.transfers.changed.value++
             }
-            done += e.size
+            done += size
         }
         copy(src.stat(spath).copy(path = spath), ddir)
+        if (missed > 0) throw IOException((if (missed == 1) "1 item has a name that can't be used here" else "$missed items have names that can't be used here") + ". Everything else was copied" + if (move) ", and nothing was deleted" else "")
         if (move) src.delete(spath)
     }
 

@@ -41,11 +41,12 @@ class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val pho
         AccountFiles(app, keyWrapper("burrow-account")), OkHttpConnect(), connectUrl, kind = "android",
         defaultName = Build.MODEL, model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(), version = BuildConfig.VERSION_NAME, scope = scope,
     )
-    val places = Places(app, connection, tether, keyWrapper, phoneAccess, device, account, scope)
+    val places = Places(app, connection, tether, keyWrapper, phoneAccess, device, account, scope) { outbox }
     val notifications = Notifications(app)
     val scheduler = SyncScheduler(app) { db }
-    val transfers = Transfers(app) { db }
-    val outbox = Outbox(app, { db }) { transfers.kick() }
+    private val mark = { device.current?.mark.orEmpty() }
+    val transfers = Transfers(app, mark) { db }
+    val outbox: Outbox = Outbox(app, { db }, mark) { transfers.kick() }
     val documents = Documents.of(this)
 
     /** What this phone is called at a place, for the names of copies made there. */

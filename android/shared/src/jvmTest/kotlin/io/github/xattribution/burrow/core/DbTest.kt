@@ -30,11 +30,20 @@ class DbTest {
         BurrowDb.Schema.create(d)
         d.execute(null, "DROP TABLE transfer", 0)
         d.execute(null, OLD_TRANSFER, 0)
+        d.execute(null, "DROP TABLE seen", 0)
         d.execute(null, "INSERT INTO transfer(direction, local_uri, remote_dir, name, size, mtime, created, updated) VALUES ('up', 'content://a/1', 'DOCS', 'a.txt', 3, 5, 1, 1)", 0)
         BurrowDb.Schema.migrate(d, 2, BurrowDb.Schema.version)
         val t = BurrowDb(d).transferQueries.waiting().executeAsOne()
         assertEquals(listOf("a.txt", "up", "queued"), listOf(t.name, t.direction, t.state))
         assertEquals(listOf(-1L, -1L, 0L, 0L), listOf(t.base_size, t.tried_size, t.tries, t.due))
+        assertEquals(0L to "", t.incomplete to t.burrow)
+        BurrowDb(d).transferQueries.run {
+            saw(1, "home", "DOCS/a", 3, 5, 1)
+            saw(1, "home", "DOCS/a/b", 3, 5, 1)
+            saw(1, "home", "DOCS/ab", 3, 5, 1)
+            forget("home", "DOCS/a")
+            assertEquals(listOf(null, null, 3L), listOf("DOCS/a", "DOCS/a/b", "DOCS/ab").map { seenBy(1, "home", it).executeAsOneOrNull()?.size })
+        }
     }
 
     private companion object {

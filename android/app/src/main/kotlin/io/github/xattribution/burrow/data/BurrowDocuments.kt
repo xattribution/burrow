@@ -120,6 +120,7 @@ class BurrowDocuments : DocumentsProvider() {
         val seen = d.listing(at) // starts reading it again when what it has is old
         seen.listing?.let { l -> l.entries.forEach { c.addEntry(at.place, it, l.canWrite, d) } }
         c.extras = Bundle().apply {
+            seen.listing?.note?.let { putString(DocumentsContract.EXTRA_INFO, it) }
             if (seen.loading) putBoolean(DocumentsContract.EXTRA_LOADING, true)
             seen.error?.let { putString(DocumentsContract.EXTRA_ERROR, it) }
         }
@@ -208,9 +209,9 @@ class BurrowDocuments : DocumentsProvider() {
             }
         }
         return try {
-            ParcelFileDescriptor.open(draft.file, ParcelFileDescriptor.parseMode(mode), Handler(d.closes.looper)) { err -> box.close(draft, who, broken = err != null) }
+            ParcelFileDescriptor.open(draft.file, ParcelFileDescriptor.parseMode(mode), Handler(d.closes.looper)) { err -> box.close(draft, who, err) }
         } catch (e: Exception) {
-            box.close(draft, who, broken = true)
+            box.abandon(draft, who)
             throw e
         }
     }
@@ -251,7 +252,6 @@ class BurrowDocuments : DocumentsProvider() {
         val at = file(documentId)
         val to = at.parent().child(displayName.trim().replace('/', '_'))
         val np = changing { wait(30_000) { d.fs(at).move(at.path, to.path) } }
-        d.outbox.moved(at.place, at.path, np)
         d.changed(at.parent())
         revokeDocumentPermission(documentId)
         return DocId(at.place, np).toString()
@@ -261,7 +261,6 @@ class BurrowDocuments : DocumentsProvider() {
         val d = docs()
         val at = file(documentId)
         changing { wait(30_000) { d.fs(at).delete(at.path) } }
-        d.outbox.deleted(at.place, at.path)
         d.changed(at.parent())
         revokeDocumentPermission(documentId)
     }
@@ -273,7 +272,6 @@ class BurrowDocuments : DocumentsProvider() {
         // between devices the other app copies the bytes itself
         if (at.place != to.place) throw UnsupportedOperationException("Moving between devices is a copy.")
         val np = changing { wait(30_000) { d.fs(at).move(at.path, to.child(at.name).path) } }
-        d.outbox.moved(at.place, at.path, np)
         d.changed(at.parent())
         d.changed(to)
         revokeDocumentPermission(sourceDocumentId)

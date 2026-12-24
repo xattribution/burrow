@@ -533,17 +533,20 @@ private fun FolderPane(
                     ) { p ->
                         // the list sliding away shows what it showed
                         val l = if (p == path) listing else vm.seen(p) ?: listing
-                        if (l.entries.isEmpty()) {
-                            EmptyState(
-                                Icons.Outlined.Folder,
-                                if (p.isEmpty() && isBurrow) "No folders yet" else "This folder is empty",
-                                if (p.isEmpty() && place is Place.Device) "Choose folders to share in Burrow on ${place.name}." else if (p.isEmpty() && isBurrow) "Ask an admin to give you access to a folder." else if (l.canWrite) "Upload files or drag them here." else null,
-                            )
-                        } else {
-                            var pulled by remember { mutableStateOf(false) }
-                            LaunchedEffect(loading) { if (loading == null) pulled = false }
-                            PullToRefreshBox(isRefreshing = pulled && loading != null, onRefresh = { pulled = true; vm.refresh() }, modifier = Modifier.fillMaxSize()) {
-                                list(p, l.entries, grid, false)
+                        Column {
+                            l.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                            if (l.entries.isEmpty()) {
+                                EmptyState(
+                                    Icons.Outlined.Folder,
+                                    if (p.isEmpty() && isBurrow) "No folders yet" else if (l.skipped > 0) "Nothing to show here" else "This folder is empty",
+                                    if (p.isEmpty() && place is Place.Device) "Choose folders to share in Burrow on ${place.name}." else if (p.isEmpty() && isBurrow) "Ask an admin to give you access to a folder." else if (l.canWrite) "Upload files or drag them here." else null,
+                                )
+                            } else {
+                                var pulled by remember { mutableStateOf(false) }
+                                LaunchedEffect(loading) { if (loading == null) pulled = false }
+                                PullToRefreshBox(isRefreshing = pulled && loading != null, onRefresh = { pulled = true; vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+                                    list(p, l.entries, grid, false)
+                                }
                             }
                         }
                     }

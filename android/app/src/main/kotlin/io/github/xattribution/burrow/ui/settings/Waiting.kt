@@ -58,7 +58,7 @@ internal fun WaitingRow(t: Transfer, say: (String) -> Unit) {
                     else -> Text(if (t.result.isEmpty()) "Waiting for $place" else "Waiting. ${t.result.trimEnd('.')}.")
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (t.state != "running") TextButton(onClick = { g.outbox.retry(t.id) }) { Text("Try again") }
+                    if (t.state != "running" && g.outbox.meantForHere(t)) TextButton(onClick = { g.outbox.retry(t.id) }) { Text(if (t.incomplete != 0L) "Send as a copy" else "Try again") }
                     TextButton(onClick = {
                         scope.launch {
                             say(try {
