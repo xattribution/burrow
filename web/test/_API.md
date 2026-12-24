@@ -1,7 +1,8 @@
 # What the web UI asks of a Burrow that serves Connect
 
-The calls `web/app.js` and `web/connect.js` make that aren't in `routes()` yet, as `_mock.mjs`
-answers them. Shapes marked *as is* are what `appapi.go` sends today; the rest is new.
+The calls `web/app.js` and `web/connect.js` make beyond what every Burrow answers, as `_mock.mjs`
+answers them too. They are `connectRoutes` and `connectState` in `connecthost.go`; shapes marked
+*as is* come from `appapi.go`.
 Every call but the first needs a browser session (401 without one, and the page then shows the
 sign-in form). Writes carry `X-Burrow: 1`. Errors are `{"error": "A sentence."}`.
 
