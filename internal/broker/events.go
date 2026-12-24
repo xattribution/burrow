@@ -126,8 +126,8 @@ func (s *Server) getEvents(c *call) error {
 		}
 	}()
 	// removed between the check and the stream: cutOff has already run, so look again
-	if r, err := s.roster(acct); err != nil || r == nil || !r.Has(c.id) {
-		return errRemoved
+	if err := s.stillOn(acct, c.id); err != nil {
+		return err
 	}
 	if !was {
 		s.hub.fire(acct, "presence")

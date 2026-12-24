@@ -141,7 +141,7 @@ type appState struct {
 	Leaving      bool
 	Device       struct{ ID, Name string }
 	Alerts       []struct{ About, Text string }
-	Approve      struct{ Code, Error, Ask, Waiting string }
+	Approve      struct{ Code, Error, Ask, Waiting, At string }
 	Signin       struct {
 		Error    string
 		Declined bool

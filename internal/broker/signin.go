@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
@@ -257,6 +258,9 @@ func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) renderSignin(w http.ResponseWriter, r *http.Request, a ask, query, msg string) error {
+	if s.cfg.People != nil {
+		return s.hostSignin(w, r, a, query)
+	}
 	if len(s.cfg.Providers) == 0 && !s.cfg.Passwords && msg == "" { // only the developer sign-in: nothing to choose
 		return seeOther(w, withQuery("/signin/dev", query))
 	}
@@ -439,8 +443,14 @@ func (s *Server) consentPage(w http.ResponseWriter, r *http.Request) error {
 	if email == "" {
 		email = "Your account"
 	}
+	again := ""
+	if s.cfg.People != nil {
+		q := f.ask.query()
+		q.Set("again", "1")
+		again = withQuery("/signin", q.Encode())
+	}
 	return s.render(w, 200, "consent.html", site.Consent{
-		Site: s.cfg.Site, DeviceKind: f.Kind, Email: email,
+		Site: s.cfg.Site, DeviceKind: f.Kind, Email: email, Again: again,
 		CSRF:   s.mac("form", f.browser+id),
 		Action: "/consent?id=" + id, Cancel: template.URL("/consent/cancel?id=" + id),
 	})
@@ -633,42 +643,64 @@ func (s *Server) redeem(c *call) error {
 }
 
 func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
+	a, r, err := s.enroll(w, pub, kind)
+	if err != nil {
+		return err
+	}
+	name, provider, _, err := s.shown(a)
+	if err != nil {
+		return err
+	}
+	n := 0
+	if r != nil {
+		n = len(r.Devices)
+	}
+	out := map[string]any{"account": a.ID, "email": name, "provider": provider, "devices": n}
+	if n > 0 && s.cfg.ApproveAt != "" {
+		out["approve_at"] = s.cfg.ApproveAt
+	}
+	return c.json(out)
+}
+
+// enroll puts a device on the account of whoever signed in, which it makes if there is
+// none yet. The list comes back too, nil before its first entry.
+func (s *Server) enroll(w *who, pub account.Public, kind string) (*acct, *account.Roster, error) {
 	now := s.unix()
 	a, err := s.whose(w)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if a == nil {
 		// Two devices of a new account may get here at once: the second finds the first's.
 		if _, err := s.st.exec(`INSERT INTO accounts(id,iss,sub,provider,email,created,trial_end) VALUES(?,?,?,?,?,?,?) ON CONFLICT(iss,sub) DO NOTHING`,
 			hex.EncodeToString(account.Random(10)), w.Iss, w.Sub, w.Provider, w.Email, now, now+int64(s.cfg.Trial/time.Second)); err != nil {
-			return err
+			return nil, nil, err
 		}
 		if a, err = s.st.acctWhere(`iss=? AND sub=?`, w.Iss, w.Sub); err != nil {
-			return err
+			return nil, nil, err
 		}
 		if a == nil {
-			return errBusy
+			return nil, nil, errBusy
 		}
 	}
 	mu := s.lock(a.ID)
 	mu.Lock()
 	defer mu.Unlock()
 	if _, err := s.whose(w); err != nil { // the password may have changed while waiting for the lock
-		return err
+		return nil, nil, err
 	}
 	r, err := s.roster(a.ID)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	if r != nil && r.Removed(c.id) {
-		return fail(409, "new_identity", "This device was removed from the account. It has to join again as a new device.")
+	if r != nil && r.Removed(pub.ID()) {
+		return nil, nil, fail(409, "new_identity", "This device was removed from the account. It has to join again as a new device.")
 	}
-	if d, err := s.st.device(c.id); err != nil {
-		return err
+	if d, err := s.st.device(pub.ID()); err != nil {
+		return nil, nil, err
 	} else if d != nil && d.Account != a.ID {
 		if err := s.leaves(d); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	err = s.st.tx(func(t *sqlTx) error {
@@ -681,17 +713,9 @@ func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
 		return s.putDevice(t, a.ID, pub, kind, now)
 	})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	name, provider, _, err := s.shown(a)
-	if err != nil {
-		return err
-	}
-	n := 0
-	if r != nil {
-		n = len(r.Devices)
-	}
-	return c.json(map[string]any{"account": a.ID, "email": name, "provider": provider, "devices": n})
+	return a, r, nil
 }
 
 // appleNotify takes Apple's word that someone stopped using Apple to sign in here.
@@ -898,7 +922,7 @@ func (s *Server) accountPost(w http.ResponseWriter, r *http.Request) error {
 			err = errAgain
 		} else if name != "" && !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm")), name) {
 			err = fail(400, "confirm", "That isn't this account's "+what+". Nothing was deleted.")
-		} else if err = s.deleteAccount(r, ws.acct.ID); err == nil {
+		} else if err = s.deleteAccount(r.Context(), ws.acct.ID); err == nil {
 			s.setCookie(w, "session", "", 0, http.SameSiteLaxMode)
 			return s.render(w, 200, "message.html", site.Message{Site: s.cfg.Site, Title: "Account deleted", Body: "Your account is gone from this server. The files on your devices weren't touched."})
 		}
@@ -915,6 +939,9 @@ func (s *Server) accountPost(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deviceDeleteAccount(c *call) error {
+	if s.cfg.People != nil {
+		return fail(403, "admin_only", "An admin deletes this user on the NAS.")
+	}
 	if !s.recent(c.dev) {
 		return errAgain
 	}
@@ -926,14 +953,14 @@ func (s *Server) deviceDeleteAccount(c *call) error {
 	if list != nil && !list.Has(c.id) {
 		return fail(403, "not_on_list", "Delete the account on the website, or from a device that is on it.")
 	}
-	if err := s.deleteAccount(c.r, c.dev.Account); err != nil {
+	if err := s.deleteAccount(c.r.Context(), c.dev.Account); err != nil {
 		return err
 	}
 	return c.json(map[string]bool{"ok": true})
 }
 
 // deleteAccount stops the payments first: an account must not go while its bill stays.
-func (s *Server) deleteAccount(r *http.Request, id string) error {
+func (s *Server) deleteAccount(ctx context.Context, id string) error {
 	mu := s.lock(id)
 	mu.Lock()
 	defer mu.Unlock()
@@ -944,7 +971,7 @@ func (s *Server) deleteAccount(r *http.Request, id string) error {
 	if a == nil {
 		return errNotFound
 	}
-	if err := s.endBilling(r.Context(), a); err != nil {
+	if err := s.endBilling(ctx, a); err != nil {
 		s.cfg.Logf("billing: %v", err)
 		return fail(502, "billing_down", "Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.")
 	}
@@ -955,16 +982,21 @@ func (s *Server) deleteAccount(r *http.Request, id string) error {
 	s.metersMu.Lock()
 	delete(s.meters, id)
 	s.metersMu.Unlock()
-	for _, t := range s.tunnels.all() {
-		if t.account == id {
-			s.tunnels.remove(t)
-			t.close()
-		}
-	}
-	s.relays.end("", id)
-	s.hub.closeDevice(id, "")
+	s.endAll(id)
 	if err := s.LogSetup(); err != nil { // the last login may be gone with it
 		s.cfg.Logf("setup key: %v", err)
 	}
 	return nil
+}
+
+// endAll ends everything an account's devices have open.
+func (s *Server) endAll(acct string) {
+	for _, t := range s.tunnels.all() {
+		if t.account == acct {
+			s.tunnels.remove(t)
+			t.close()
+		}
+	}
+	s.relays.end("", acct)
+	s.hub.closeDevice(acct, "")
 }

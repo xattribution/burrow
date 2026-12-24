@@ -153,7 +153,7 @@ function again(a, others) {
 
 function approve(s) {
   const a = s.approve || {};
-  const others = h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), btn('I have no other device', lost, { cls: 'plain' }), btn('Cancel', cancel, { cls: 'plain' }));
+  const others = h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), !a.at && btn('I have no other device', lost, { cls: 'plain' }), btn('Cancel', cancel, { cls: 'plain' })); // starting over is refused there
   if (a.ask) sent = '';
   if (a.ask === 'confirm') { confirmed(a); return; }
   if (a.ask === 'again') { again(a, others); return; }
@@ -165,7 +165,11 @@ function approve(s) {
   if (sent && sent === a.code) { screen('joining', 'Joining your account', loading('One moment')); return; }
   const bad = a.error && h('p', { class: 'err' }, icon('warn'), h('span', {}, a.error));
   if (a.code) {
-    screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', digitsOut(a.code), bad, loading('Waiting for your other device'), others);
+    screen(`digits:${a.code}:${a.error}`, a.at ? 'Type these digits where you approve this device' : 'Type these digits on your other device', digitsOut(a.code), bad, loading(a.at ? 'Waiting for your approval' : 'Waiting for your other device'), others);
+    return;
+  }
+  if (a.at) { // the server is the owner's own NAS and can let devices in: any browser will do, also the one here
+    screen(`ask:${a.error}`, 'Approve this device', h('ol', { class: 'steps' }, h('li', {}, 'Open ', h('b', {}, new URL(a.at).host), ` in a browser, or ${APP} on a device you already use.`), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your approval'), others);
     return;
   }
   screen(`ask:${a.error}`, 'Approve this device on one you already use', h('ol', { class: 'steps' }, h('li', {}, `Open ${APP} on that device.`), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your other device'), others);

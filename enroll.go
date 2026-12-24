@@ -34,12 +34,11 @@ const (
 var enrollMu sync.Mutex // one enrollment at a time: the newest time wins, in order
 
 func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
-	roster, me, ok := a.acct.ready()
-	if !ok {
+	if !a.onAnyAcct() {
 		httpErr(w, 404, "not found")
 		return
 	}
-	ipKey := "enroll:" + limitIP(a.clientIP(r))
+	ipKey := "enroll:" + a.limitFrom(r)
 	if !a.limiter.take(ipKey, enrollLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
@@ -51,20 +50,31 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
-	if roster, me, ok = a.acct.ready(); !ok {
+	if !a.onAnyAcct() {
 		httpErr(w, 404, "not found")
 		return
 	}
-	if len(req) != enrollLen || hex.EncodeToString(req[1+chIDLen:1+2*chIDLen]) != me.ID() {
+	if len(req) != enrollLen {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	to := hex.EncodeToString(req[1+chIDLen : 1+2*chIDLen])
+	c := a.acctWith(to)
+	roster, me, ok := c.ready()
+	if !ok || me.ID() != to {
+		if a.hosted != nil { // that user's account is off or gone, and the others aren't
+			httpErr(w, 404, "not found")
+			return
+		}
 		httpErr(w, 400, "bad request")
 		return
 	}
 	from := hex.EncodeToString(req[1 : 1+chIDLen])
 	if !roster.Has(from) { // maybe added a moment ago
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		_ = a.acct.refresh(ctx)
+		_ = c.refresh(ctx)
 		cancel()
-		if roster, me, ok = a.acct.ready(); !ok {
+		if roster, me, ok = c.ready(); !ok {
 			httpErr(w, 404, "not found")
 			return
 		}
@@ -86,7 +96,6 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "bad request")
 		return
 	}
-	c := a.acct
 	c.mu.Lock()
 	owner, name := c.s.Owner, ""
 	if d := c.devices[from]; d != nil {
@@ -113,7 +122,7 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 
 	enrollMu.Lock()
 	defer enrollMu.Unlock()
-	if now, _, ok := a.acct.ready(); !ok || !now.Has(from) { // removed while this was being worked out
+	if now, _, ok := c.ready(); !ok || !now.Has(from) { // removed while this was being worked out
 		httpErr(w, 401, "this device isn't on the account")
 		return
 	}
@@ -147,16 +156,24 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	chReply(w, concat(head, chSeal(chExpand(prk, "burrow-v1 pair payload"), payload, tr)))
 }
 
+// acctDevice: this device was made by enrollment, not paired with a QR code.
+func (a *App) acctDevice(devID string) bool {
+	var dev string
+	_ = a.st.db.QueryRow(`SELECT acct FROM devices WHERE id=?`, devID).Scan(&dev)
+	return dev != ""
+}
+
 // stillListed: a device made by enrollment counts only while the account lists it.
 func (a *App) stillListed(devID string) bool {
 	var dev string
-	if a.st.db.QueryRow(`SELECT acct FROM devices WHERE id=?`, devID).Scan(&dev) != nil {
+	var uid int64
+	if a.st.db.QueryRow(`SELECT acct,user_id FROM devices WHERE id=?`, devID).Scan(&dev, &uid) != nil {
 		return false
 	}
 	if dev == "" {
 		return true // paired with a QR code
 	}
-	r, _, ok := a.acct.ready()
+	r, _, ok := a.acctOf(uid).ready()
 	return ok && r.Has(dev)
 }
 
@@ -165,7 +182,8 @@ func (a *App) stillListed(devID string) bool {
 // keep it from devices that still talk to each other.
 func (a *App) apiDeviceRoster(w http.ResponseWriter, r *http.Request) {
 	var dev string
-	list, _, ok := a.acct.ready()
+	c := a.acctOf(userOf(r).ID) // a device acts as the user its row names
+	list, _, ok := c.ready()
 	if ok {
 		_ = a.st.db.QueryRow(`SELECT acct FROM devices WHERE id=?`, authOf(r).deviceID).Scan(&dev)
 	}
@@ -190,7 +208,7 @@ func (a *App) apiDeviceRoster(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "bad request")
 		return
 	}
-	if err := a.acct.takeIn(in.After, in.Entries); err != nil {
+	if err := c.takeIn(in.After, in.Entries); err != nil {
 		httpErr(w, 409, err.Error())
 		return
 	}
@@ -201,9 +219,19 @@ func (a *App) apiDeviceRoster(w http.ResponseWriter, r *http.Request) {
 func (c *acct) takeIn(after int, es []account.Entry) error {
 	c.rosterMu.Lock()
 	defer c.rosterMu.Unlock()
-	r, _, ok := c.ready()
+	r, me, ok := c.ready()
 	if !ok {
 		return account.ErrNotIn
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if c.uid != 0 {
+		if err := c.refreshLocked(ctx); err != nil {
+			return err
+		}
+		if r, _, ok = c.ready(); !ok {
+			return account.ErrNotIn
+		}
 	}
 	n, _ := r.Head()
 	skip := n - after // what we have by now
@@ -213,6 +241,17 @@ func (c *acct) takeIn(after int, es []account.Entry) error {
 	longer, err := r.Extend(es[skip:])
 	if err != nil {
 		return err
+	}
+	if c.uid != 0 {
+		// The server is in this process, and what it hasn't accepted isn't accepted here. It
+		// can lack entries after an older copy of the state folder was put back.
+		if !longer.Has(me.ID()) { // no device can talk the NAS off its own account
+			return nil
+		}
+		if err := c.a.host.srv.CatchUp(r.Account, longer.Entries); err != nil {
+			return err
+		}
+		return c.refreshLocked(ctx)
 	}
 	c.adopt(longer)
 	return nil

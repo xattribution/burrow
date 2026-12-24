@@ -62,12 +62,12 @@ func withDevice(t mcpTool) mcpTool {
 	return t
 }
 
-// cleanDevices checks the other devices of a scope sent by the app.
-func (a *App) cleanDevices(in map[string][]string) (map[string][]string, error) {
+// cleanDevices checks the other devices of a scope sent by u's app.
+func (a *App) cleanDevices(u *User, in map[string][]string) (map[string][]string, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	roster, me, ok := a.acct.ready()
+	roster, me, ok := a.acctOf(u.ID).ready()
 	if !ok {
 		return nil, errors.New("this device isn't on an account")
 	}
@@ -96,17 +96,18 @@ type aiDevice struct {
 	online   bool
 }
 
-// devicesOf are the other devices a scope reaches that are still on the account.
-func (a *App) devicesOf(sc *TokenScope) []aiDevice {
+// devicesOf are the other devices a scope of u's reaches that are still on the account.
+func (a *App) devicesOf(u *User, sc *TokenScope) []aiDevice {
 	if sc == nil || len(sc.Devices) == 0 {
 		return nil
 	}
-	roster, _, ok := a.acct.ready()
+	c := a.acctOf(u.ID)
+	roster, _, ok := c.ready()
 	if !ok {
 		return nil
 	}
 	names := map[string]string{} // the same unique names the drive shows
-	for n, id := range (driveFS{a.acct}).deviceDirs() {
+	for n, id := range (driveFS{c}).deviceDirs() {
 		names[id] = n
 	}
 	var out []aiDevice
@@ -114,7 +115,7 @@ func (a *App) devicesOf(sc *TokenScope) []aiDevice {
 		if !roster.Has(id) || names[id] == "" {
 			continue
 		}
-		on, _ := (driveFS{a.acct}).Online(names[id])
+		on, _ := (driveFS{c}).Online(names[id])
 		out = append(out, aiDevice{id, names[id], folders, on})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
@@ -135,7 +136,7 @@ func inFolders(folders []string, rel string) bool {
 func (a *App) callOnDevice(r *http.Request, name string, args map[string]any) (out any, handled bool, err error) {
 	sc := authOf(r).scope
 	want := argS(args, "device")
-	devs := a.devicesOf(sc)
+	devs, c := a.devicesOf(userOf(r), sc), a.acctOf(userOf(r).ID)
 	if name == devicesTool.Name {
 		if len(sc.Devices) == 0 {
 			return nil, true, fmt.Errorf("unknown tool %q", name)
@@ -155,19 +156,19 @@ func (a *App) callOnDevice(r *http.Request, name string, args map[string]any) (o
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if name == "search_files" && strings.EqualFold(want, "all") {
-		out, err := a.searchAll(ctx, r, devs, args)
+		out, err := a.searchAll(ctx, r, c, devs, args)
 		return out, true, err
 	}
 	for _, d := range devs {
 		if strings.EqualFold(d.name, want) {
-			out, err := a.readOn(ctx, d, name, args)
+			out, err := readOn(ctx, c, d, name, args)
 			return out, true, err
 		}
 	}
 	return nil, true, fmt.Errorf("this key can't read a device called %q; list_devices shows the ones it can", want)
 }
 
-func (a *App) searchAll(ctx context.Context, r *http.Request, devs []aiDevice, args map[string]any) (any, error) {
+func (a *App) searchAll(ctx context.Context, r *http.Request, c *acct, devs []aiDevice, args map[string]any) (any, error) {
 	here := map[string]any{}
 	for k, v := range args {
 		if k != "device" {
@@ -186,7 +187,7 @@ func (a *App) searchAll(ctx context.Context, r *http.Request, devs []aiDevice, a
 	ch := make(chan answer, len(devs))
 	for _, d := range devs {
 		go func() {
-			out, err := a.readOn(ctx, d, "search_files", args)
+			out, err := readOn(ctx, c, d, "search_files", args)
 			ch <- answer{d.name, out, err}
 		}()
 	}
@@ -202,8 +203,8 @@ func (a *App) searchAll(ctx context.Context, r *http.Request, devs []aiDevice, a
 	return all, nil
 }
 
-func (a *App) readOn(ctx context.Context, d aiDevice, name string, args map[string]any) (any, error) {
-	p, err := a.acct.peer(d.id)
+func readOn(ctx context.Context, c *acct, d aiDevice, name string, args map[string]any) (any, error) {
+	p, err := c.peer(d.id)
 	if err != nil {
 		return nil, err
 	}

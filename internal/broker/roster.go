@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -127,6 +128,9 @@ func (s *Server) getInvite(w http.ResponseWriter, r *http.Request) error {
 	if ro == nil {
 		return gone
 	}
+	if err := s.active(id, h.ID); err != nil {
+		return err
+	}
 	inv, ok := ro.Invites[h.ID]
 	if !ok || inv.Expires < s.unix() {
 		return gone
@@ -213,6 +217,21 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 	if !viaInvite && (dev == nil || dev.Account != in.Account) {
 		return fail(403, "other_account", "This device isn't signed in to that account.")
 	}
+	if err := s.active(in.Account, h.ID); err != nil {
+		return err
+	}
+	own := ""
+	if s.cfg.People != nil {
+		if own, err = s.hostDevice(in.Account); err != nil {
+			return err
+		}
+		if cur == nil && h.ID != own { // it would be a list without the one device that can always let others in
+			return fail(503, "not_ready", "The NAS is still setting up this account. Try again in a minute.")
+		}
+		if f.Op == account.OpRemove && slices.Contains(f.Targets, own) {
+			return errOwnDevice
+		}
+	}
 	on := cur != nil && cur.Has(h.ID)
 	if !on && !introduces && !(f.Op == account.OpStart && f.By == h.ID) {
 		return errPending
@@ -243,7 +262,11 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 		if _, head := cur.Head(); f.Prev != head {
 			return errBehind
 		}
-		if !s.rosterLimit.allow(in.Account) {
+		limit := in.Account
+		if h.ID == own { // a device that keeps changing the list mustn't keep the NAS from removing it
+			limit = "own " + limit
+		}
+		if !s.rosterLimit.allow(limit) {
 			return errSlow
 		}
 		next, err = cur.Extend([]account.Entry{in.Entry})
@@ -251,12 +274,8 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(400, "bad_entry", "The change to the device list was refused: "+err.Error())
 	}
-	var size int64
-	for _, e := range next.Entries {
-		size += int64(len(e.Body) + len(e.Sig))
-	}
-	if size > s.cfg.Limits.RosterBytes {
-		return fail(413, "roster_full", "This account's device list has grown too long. Start over with a new one.")
+	if err := s.fits(next, h.ID == own); err != nil {
+		return err
 	}
 
 	if f.Op == account.OpAdd {
@@ -269,7 +288,6 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 			return fail(409, "not_signed_in", "That device hasn't signed in to this account.")
 		}
 	}
-	now := s.unix()
 	err = s.st.tx(func(t *sqlTx) error {
 		if _, err := t.Exec(`INSERT INTO entries(account,seq,body,sig) VALUES(?,?,?,?)`, in.Account, seq+1, in.Entry.Body, in.Entry.Sig); err != nil {
 			return err
@@ -278,13 +296,8 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 		case account.OpAdd:
 			return s.putDevice(t, in.Account, f.Device.Public, f.Device.Kind, 0)
 		case account.OpRemove:
-			for _, id := range f.Targets {
-				if _, err := t.Exec(`UPDATE devices SET removed=?, sealed=NULL, epoch=0 WHERE id=? AND account=?`, now, id, in.Account); err != nil {
-					return err
-				}
-				if _, err := t.Exec(`DELETE FROM joins WHERE device=?`, id); err != nil {
-					return err
-				}
+			if err := s.removed(t, in.Account, f.Targets); err != nil {
+				return err
 			}
 			if !next.HasManager() { // nobody is left to answer: whoever asks finds out at once
 				if _, err := t.Exec(`DELETE FROM joins WHERE account=?`, in.Account); err != nil {
@@ -306,6 +319,25 @@ func (s *Server) postRoster(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// fits refuses a list that has grown too long. With People the program's own device can go
+// on a while longer, so it can always take off whoever filled the list.
+func (s *Server) fits(r *account.Roster, own bool) error {
+	entries, bytes, msg := account.MaxEntries, s.cfg.Limits.RosterBytes, "This account's device list has grown too long. Start over with a new one."
+	if s.cfg.People != nil {
+		msg = "This account's device list has grown too long. An admin can begin a new one by resetting the password on the NAS."
+		if !own {
+			entries, bytes = entries*9/10, bytes*3/4
+		}
+	}
+	for _, e := range r.Entries {
+		bytes -= int64(len(e.Body) + len(e.Sig))
+	}
+	if bytes < 0 || len(r.Entries) > entries {
+		return fail(413, "roster_full", msg)
+	}
+	return nil
+}
+
 // leaves refuses to move a device that is still on another account's list.
 func (s *Server) leaves(d *device) error {
 	r, err := s.roster(d.Account)
@@ -314,6 +346,19 @@ func (s *Server) leaves(d *device) error {
 	}
 	if r != nil && r.Has(d.ID) {
 		return fail(409, "other_account", "This device is still on another account. Sign it out there first.")
+	}
+	return nil
+}
+
+// removed notes that devices are no longer on the account's list.
+func (s *Server) removed(t *sqlTx, acct string, ids []string) error {
+	for _, id := range ids {
+		if _, err := t.Exec(`UPDATE devices SET removed=?, sealed=NULL, epoch=0 WHERE id=? AND account=?`, s.unix(), id, acct); err != nil {
+			return err
+		}
+		if _, err := t.Exec(`DELETE FROM joins WHERE device=?`, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -342,6 +387,9 @@ func (s *Server) cutOff(acct, id string) {
 }
 
 func (s *Server) resetRoster(c *call) error {
+	if s.cfg.People != nil { // it is always there to approve, also after it was off for a while
+		return fail(409, "still_used", "Approve this device on your NAS.")
+	}
 	if !s.recent(c.dev) {
 		return errAgain
 	}

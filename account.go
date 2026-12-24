@@ -161,6 +161,13 @@ type acct struct {
 	kind string // what this device is: windows, mac, linux, nas
 	port string // of the LAN listener, for the addresses others are given
 
+	// One of App.hosted: the user it belongs to, and the way to the server in this process.
+	uid    int64 // 0: not hosted
+	srvURL string
+	tr     http.RoundTripper
+	life   context.Context // until retire
+	end    context.CancelFunc
+
 	mu        sync.Mutex
 	s         acctSaved
 	roster    *account.Roster
@@ -178,6 +185,9 @@ type acct struct {
 	subs      map[chan struct{}]bool
 	peers     map[string]*peer
 	poke      chan struct{} // publish presence now
+	retired   bool          // see retire
+	held      bool          // a password reset is still to be carried out here: see hosting.expel
+	stuck     string        // why the list can't change any more, for the person
 
 	leftMu   sync.Mutex         // one tellLeft at a time
 	leftStop context.CancelFunc // of leftSoon
@@ -197,10 +207,15 @@ func (a *App) acctPort() string {
 }
 
 func newAcct(a *App, kind string) (*acct, error) {
-	c := &acct{a: a, dir: a.cfg.StateDir, kind: kind, port: a.acctPort(), phase: phaseWelcome,
-		devices: map[string]*acctDevice{}, approvals: map[string]*approving{}, subs: map[chan struct{}]bool{}, peers: map[string]*peer{}, forks: map[string]bool{},
-		poke: make(chan struct{}, 1),
-		hc:   &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return loadAcct(&acct{a: a, dir: a.cfg.StateDir, kind: kind})
+}
+
+// loadAcct fills in the rest of c from what its folder holds.
+func loadAcct(c *acct) (*acct, error) {
+	c.port, c.phase, c.poke = c.a.acctPort(), phaseWelcome, make(chan struct{}, 1)
+	c.devices, c.approvals, c.subs = map[string]*acctDevice{}, map[string]*approving{}, map[chan struct{}]bool{}
+	c.peers, c.forks = map[string]*peer{}, map[string]bool{}
+	c.hc = &http.Client{Timeout: 30 * time.Second, Transport: c.tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if b, err := os.ReadFile(filepath.Join(c.dir, "account.json")); err == nil {
 		if err := json.Unmarshal(b, &c.s); err != nil {
 			return nil, fmt.Errorf("account.json is damaged: %w", err)
@@ -226,7 +241,7 @@ func newAcct(a *App, kind string) (*acct, error) {
 			if c.roster, c.phase = r, phaseReady; c.s.Check {
 				c.phase = phaseCheck
 			}
-			a.dropAcctDevices(r, false) // in case it stopped halfway through a removal
+			c.dropAcctDevices(r, false) // in case it stopped halfway through a removal
 		}
 	}
 	return c, nil
@@ -277,6 +292,9 @@ var errSave = errors.New("the settings couldn't be saved; the disk may be full")
 
 // save runs with mu held.
 func (c *acct) save() error {
+	if c.retired {
+		return nil
+	}
 	if c.roster != nil {
 		c.s.Entries = c.roster.Entries
 	}
@@ -346,7 +364,7 @@ func (c *acct) ready() (*account.Roster, *account.Identity, bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.phase != phaseReady || c.roster == nil {
+	if c.phase != phaseReady || c.roster == nil || c.held {
 		return nil, nil, false
 	}
 	return c.roster, c.me, true
@@ -522,6 +540,10 @@ func (c *acct) setAlert(s string) {
 // adopt makes n the list in use, and cuts off whoever is no longer on it.
 func (c *acct) adopt(n *account.Roster) {
 	c.mu.Lock()
+	if c.retired {
+		c.mu.Unlock()
+		return
+	}
 	epochChanged := c.roster == nil || c.roster.Epoch != n.Epoch
 	if c.roster != nil && c.roster.Recovery.ID() != n.Recovery.ID() {
 		had := c.s.Recovery || c.roster.HasCode()
@@ -558,7 +580,7 @@ func (c *acct) adopt(n *account.Roster) {
 	_ = c.save()
 	cancel := c.cancel
 	c.mu.Unlock()
-	c.a.dropAcctDevices(n, gone)
+	c.dropAcctDevices(n, gone)
 	if gone {
 		log.Print("account: this device was removed from the account")
 		if cancel != nil {
@@ -585,10 +607,15 @@ func (c *acct) nameLocked(id string) string {
 
 // dropAcctDevices ends the access of account devices that are no longer listed. It
 // takes turns with enrollments, so none can slip in behind it.
-func (a *App) dropAcctDevices(r *account.Roster, all bool) {
+func (c *acct) dropAcctDevices(r *account.Roster, all bool) {
+	a := c.a
 	enrollMu.Lock()
 	defer enrollMu.Unlock()
-	rows, err := a.st.db.Query(`SELECT id,acct FROM devices WHERE acct<>''`)
+	q, args := `SELECT id,acct FROM devices WHERE acct<>''`, []any{}
+	if c.uid != 0 { // the other users' devices are on lists of their own
+		q, args = q+` AND user_id=?`, append(args, c.uid)
+	}
+	rows, err := a.st.db.Query(q, args...)
 	if err != nil {
 		return
 	}
@@ -603,12 +630,12 @@ func (a *App) dropAcctDevices(r *account.Roster, all bool) {
 	if !all && len(gone) > 0 {
 		n := 0
 		for _, dev := range gone {
-			var c int
-			_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE by_acct=? AND revoked=0 AND (expires=0 OR expires>?)`, dev, now()).Scan(&c)
-			n += c
+			var links int
+			_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE by_acct=? AND revoked=0 AND (expires=0 OR expires>?)`, dev, now()).Scan(&links)
+			n += links
 		}
 		if n > 0 {
-			a.acct.noticeLinks("A device you removed had made links that still work. Look through Links and turn off the ones you don't want.")
+			a.acctOf(c.uid).noticeLinks("A device you removed had made links that still work. Look through Links and turn off the ones you don't want.")
 		}
 	}
 	for _, id := range drop {
@@ -625,6 +652,10 @@ func (a *App) dropAcctDevices(r *account.Roster, all bool) {
 func (c *acct) change(ctx context.Context, make func(*account.Roster, *account.Identity) (*account.Roster, account.Entry, error)) error {
 	c.rosterMu.Lock()
 	defer c.rosterMu.Unlock()
+	tries := 5
+	if c.uid != 0 { // it must win against a device that keeps changing the list, which gets 30 changes in at once
+		tries = 50
+	}
 	for try := 0; ; try++ {
 		if err := c.refreshLocked(ctx); err != nil {
 			return err
@@ -638,7 +669,7 @@ func (c *acct) change(ctx context.Context, make func(*account.Roster, *account.I
 			return err
 		}
 		err = c.call(ctx, me, "POST", "/v1/roster", map[string]any{"account": r.Account, "entry": e}, nil)
-		if isCode(err, "behind") && try < 5 {
+		if isCode(err, "behind") && try < tries {
 			continue
 		}
 		if errors.Is(err, errConnectDown) { // maybe only the answer got lost
@@ -726,9 +757,12 @@ func (f *signinFlow) way(check bool) way {
 
 // enter saves a verified list that has this device on it and goes to work.
 func (c *acct) enter(r *account.Roster, w way) error {
-	owner, err := c.a.acctOwner()
-	if err != nil {
-		return err
+	owner := c.uid
+	if owner == 0 {
+		var err error
+		if owner, err = c.a.acctOwner(); err != nil {
+			return err
+		}
 	}
 	c.mu.Lock()
 	if c.onLocked() {
@@ -832,6 +866,16 @@ type redeemed struct {
 	Email    string `json:"email"`
 	Provider string `json:"provider"`
 	Devices  int    `json:"devices"`
+	// ApproveAt is a page of a server that is a NAS itself, where this device can be let in.
+	ApproveAt string `json:"approve_at"`
+}
+
+// approvePage is ApproveAt, if it is on the server the person signed in to.
+func (f *signinFlow) approvePage() string {
+	if !strings.HasPrefix(f.rd.ApproveAt, f.srv+"/") {
+		return ""
+	}
+	return f.rd.ApproveAt
 }
 
 // fetchList gets a whole list from srv and checks it. It is nil when there is none yet.
@@ -1292,7 +1336,7 @@ func (c *acct) askApproval(ctx context.Context, f *signinFlow) bool {
 		}
 		var cur joinReq
 		if err := c.callOn(ctx, f.srv, f.me, "GET", "/v1/joins/"+j.ID, nil, &cur); err != nil {
-			if !isStatus(err, 404) && !isStatus(err, 403) {
+			if !isStatus(err, 404) && !isStatus(err, 403) && !isCode(err, "unknown_device") { // the last: signed out over there
 				continue
 			}
 			if seen == nil { // nobody opened it in time; asking again gives nothing away
@@ -1722,7 +1766,7 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 	_ = os.Remove(filepath.Join(c.dir, "device.key"))
 	c.mu.Unlock()
 	c.leftSoon()
-	c.a.dropAcctDevices(nil, true)
+	c.dropAcctDevices(nil, true)
 	c.changed()
 	return err
 }
@@ -1920,6 +1964,9 @@ func (c *acct) newCodeLocked() string {
 
 // alertLocked is what is wrong with the device list, if anything.
 func (c *acct) alertLocked() string {
+	if c.stuck != "" {
+		return c.stuck
+	}
 	if c.alert != "" {
 		return c.alert
 	}
@@ -1949,6 +1996,10 @@ func (c *acct) setFork(id string, forked bool) {
 // start runs the background work until the device leaves the account.
 func (c *acct) start() {
 	c.mu.Lock()
+	if c.retired {
+		c.mu.Unlock()
+		return
+	}
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -2081,7 +2132,7 @@ func (c *acct) loadDevices(ctx context.Context) {
 		_ = c.save()
 	}
 	c.mu.Unlock()
-	if _, _, ok := c.ready(); !ok {
+	if _, _, ok := c.ready(); !ok || c.uid != 0 { // hosting names no relays, so there is no direct path to allow
 		return
 	}
 	addrs := map[string]string{}
@@ -2242,14 +2293,27 @@ func (c *acct) myPresence() *presence {
 	if files > 1000 { // a rounded count is enough, and doesn't republish on every new file
 		files = files / 1000 * 1000
 	}
+	roots := c.a.idx.enabledRoots()
+	if c.uid != 0 { // no more than this user can find out on the NAS itself
+		u := c.a.activeUser(c.uid)
+		roots = slices.DeleteFunc(roots, func(r string) bool { return u == nil || !u.canReach(r, permRead) })
+		if u == nil || !u.Admin {
+			files = 0
+		}
+	}
 	return &presence{Name: name, Model: runtime.GOOS + "/" + runtime.GOARCH, Version: version, LAN: c.lanAddrs(), Pins: c.a.certPins(),
-		Tether: c.a.tether.address(), Host: host, Folders: len(c.a.idx.enabledRoots()), Files: files}
+		Tether: c.a.tether.address(), Host: host, Folders: len(roots), Files: files}
 }
 
 // lanAddrs are the addresses this device has on its own networks.
 func (c *acct) lanAddrs() []string {
 	if v := c.a.st.get("lan_url"); v != "" {
 		return []string{v}
+	}
+	if c.uid != 0 {
+		if v := c.a.st.get("lan_seen"); v != "" {
+			return []string{v}
+		}
 	}
 	if c.port == "" || ownNetwork() {
 		return nil // a container's own address means nothing outside it; set BURROW_LAN_URL

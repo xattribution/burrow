@@ -60,7 +60,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 
 - **Identity.** One 32-byte seed per device; Ed25519, ML-KEM-768 and X25519 keys derive from it. The id is a hash of the public keys.
 - **Device list (roster).** An append-only chain of signed entries: `start`, `add`, `remove`, `invite`, `recover`, `void`. Each names the hash of the one before. An entry has exactly one spelling (the bytes Go's `json.Marshal` makes; ids, hex, base64 and known words only) and carries only the fields its kind uses, so Go and Kotlin can't read one differently. A key has one role on a list, ever. Odd curve points are refused in keys and signatures. Every device verifies the whole chain and remembers its length and head, so the server can't roll it back, swap it or fork it for a device that has seen more.
-- **Managers.** Computers and phones can add and remove devices. A NAS can't.
+- **Managers.** Computers and phones can add and remove devices. A NAS can't, except one that is its own server (section 8).
 - **Account key.** Shared by current devices only, sealed to each. Encrypts device names and addresses on the server. Replaced on every removal.
 - **Approval by six digits.** Commit, challenge, reveal (`join.go`). A server in the middle has one chance in a million per attempt, and each attempt needs a person to go through an approval.
 - **Join code** (`BJ-…`). The seed of a one-use invite signed into the list. Whoever has it can add one device, so no approval is needed. For NAS boxes, QR codes and AI agents that set up a machine.
@@ -82,7 +82,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 |---|---|
 | `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple","password"] (those that are set up, and `dev` on a developer server), self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
 | `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google`, `/signin/apple` or `/signin/password` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Burrow build of the phone app). Ends with `redirect?code=…&state=…` |
-| `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
+| `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices, approve_at}`. `devices` is 0 for a new account. `approve_at` is the page where the owner can approve it, only from a server that is a NAS. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
 | `POST /v1/signin/device/poll` `{user_code}` (signed) | `202` while waiting, else as `redeem` |
 | `GET /v1/roster?after=<n>` (pending) | `{account, entries:[Entry]}` from entry n+1 |
@@ -224,3 +224,32 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 **Names a phone can't use.** A file whose name holds a backslash, say, is not shown on the phone, but it is never treated as missing: the folder says how many there are, a folder that holds one can be copied but not moved away, and folder sync leaves it alone on both sides and says so. A folder deleted or renamed on the phone stays on the other device while it holds hidden files or names the phone can't use.
 
 **A server of one's own, on the phone.** The first screen has Use my own server: an address the person types, never one from a link. The app asks `GET /v1/config` there (ten seconds, 64 KB, no redirects) and keeps the address only if a Connect server answers. The ways to sign in are asked for again while the first screen is open, so one added later shows up. The choice lies next to the account's files and outlasts canceling and signing out. It can't change on an account or while signing in. A join code names its server unless it is the one the build has, and a code without a server means that one, whatever was chosen here.
+
+---
+
+## 8. A Burrow that is its own server
+
+With `BURROW_SERVE_CONNECT` the Connect server runs inside Burrow (`connecthost.go`, `internal/broker/host.go`), on the public port and under a name of its own. The Host header decides: that name gets the server and the web UI, every other name what it got before. Burrow signs people in. Each user is one account, and the NAS is the first device on it and a manager.
+
+**What stays true.** Every entry is signed, devices check the whole list, nobody rolls it back unseen, and traffic between two devices is sealed on the way.
+
+**What is different.** The server is a member. The promises "we can't add a device" and "we can't read what passes" are about a server run by someone else.
+
+- Whoever controls the NAS, or has its state folder, can add a device to any user's account and reach what that person shares from their computers.
+- An admin has no button for that, but can reset a user's password and sign in as them.
+- A stolen web password opens the NAS from the internet and can let devices in.
+
+**Signing in.** The Connect name has a session cookie only that name can set. What outlasts a session asks for the password again when the sign-in is older than ten minutes. Wrong tries are counted apart for:
+
+| From | Wrong passwords | Codes in 15 minutes |
+|---|---|---|
+| the internet; a home address through the proxy; the LAN port (each for itself) | 8 in 15 minutes per address, 30 an hour per username | 10 |
+| browsers that signed in as this user before | 8 in 15 minutes per browser, 60 an hour for all of them | 20 for all of them |
+
+A browser is a stranger again after the password or the two-factor sign-in changed. Strangers who know a username can use up the tries of the first row and so keep the owner from signing in with a new browser from outside. What still works then: a browser that signed in before, the home network, and a join code from **Add device**.
+
+**A password reset** by an admin or the command ends everything the old password began. Until the list is changed, the server refuses every device but the NAS (`signed_out`), and the NAS serves none. The NAS has room and turns of its own for list changes, so no device can keep it from removing one. If the list can't be changed or was filled up, the account begins again with an empty one.
+
+**Older copies.** The NAS has its own copy of each list, and gives the server what an older `connect.db` lacks. If the whole state folder is an older one, another device's longer list does the same. Neither can take the NAS off its account.
+
+**Codes of errors** beyond section 4: `turned_off` (the user is turned off), `signed_out` (see above), `not_ready` (the NAS is still setting up the account), `own_device` (the NAS stays on its account), `admin_only` (deleting an account is done under Users on the NAS), `roster_full`. The web UI's calls are in `web/test/_API.md`.

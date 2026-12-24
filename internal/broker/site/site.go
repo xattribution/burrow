@@ -29,6 +29,7 @@ type Site struct {
 	SelfHosted    bool   // no price and no sales copy
 	Passwords     bool   // people can sign in with a username and password kept on this server
 	OnlyPasswords bool   // and in no other way
+	Hosted        bool   // part of a NAS's own web page: no account page and no legal pages here
 	Operator      string // who runs the service, as a legal name
 	Contact       string // an email address people can write to
 	LegalDate     string // "January 5, 2027": when the legal pages last changed
@@ -94,6 +95,7 @@ type Consent struct {
 	Email      string
 	CSRF       string
 	Action     string
+	Again      string       // signs in as someone else first; "" leaves the link out
 	Cancel     template.URL // may open the app, so it must come from the server, not the visitor
 }
 

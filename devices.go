@@ -57,6 +57,7 @@ const (
 
 type pairCode struct {
 	userID     int64
+	pwHash     string // of the user then: a password reset ends the codes too
 	key        []byte
 	expires    time.Time
 	used       bool
@@ -173,6 +174,9 @@ func (a *App) lanURL(r *http.Request) string {
 	if pu, err := url.Parse(a.st.get("public_url")); err == nil && strings.EqualFold(pu.Host, host) {
 		return ""
 	}
+	if onConnectName(r) {
+		return ""
+	}
 	if a.trusted(peerOf(r)) && r.Header.Get("X-Forwarded-For") != "" {
 		return "" // came through the reverse proxy: not an address the phone can use at home
 	}
@@ -215,7 +219,11 @@ func (a *App) serverInfo(u *User, deviceID, deviceName string, r *http.Request) 
 		"ttl":         int(devSessionTTL.Seconds()),
 		"tether":      a.tether.running(),
 	}
-	if list, _, ok := a.acct.ready(); ok { // devices compare lists, so none can be shown a false one
+	c := a.acctOf(u.ID)
+	if c != nil && c.uid != 0 && !a.acctDevice(deviceID) { // a phone paired with a QR code has no part in it
+		c = nil
+	}
+	if list, _, ok := c.ready(); ok { // devices compare lists, so none can be shown a false one
 		seq, head := list.Head()
 		info["roster"] = map[string]any{"seq": seq, "head": head}
 	}
@@ -229,6 +237,9 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 	lan, pub := a.lanURL(r), a.st.get("public_url")
 	if lan == "" && pub == "" {
 		httpErr(w, 400, "Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.")
+		return
+	}
+	if !a.sure(w, r) {
 		return
 	}
 	id, key := make([]byte, chIDLen), make([]byte, 32)
@@ -250,7 +261,7 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := time.Now().Add(pairTTL)
-	a.dev.codes[hid] = &pairCode{userID: u.ID, key: key, expires: exp}
+	a.dev.codes[hid] = &pairCode{userID: u.ID, pwHash: u.pwHash, key: key, expires: exp}
 	a.dev.mu.Unlock()
 
 	b64 := base64.RawURLEncoding.EncodeToString
@@ -326,9 +337,11 @@ type Device struct {
 
 func (a *App) listDevices(u *User, all bool) ([]Device, error) {
 	q := `SELECT d.id,d.user_id,coalesce(u.username,''),d.name,d.platform,d.model,d.app_version,d.created,d.last_seen,d.last_ip,d.last_via FROM devices d LEFT JOIN users u ON u.id=d.user_id`
-	var args []any
+	// When hosting, account devices are listed with their account: removing only the row wouldn't remove them.
+	q += ` WHERE (d.acct='' OR ?)`
+	args := []any{a.hosted == nil}
 	if !(all && u.Admin) {
-		q += ` WHERE d.user_id=?`
+		q += ` AND d.user_id=?`
 		args = append(args, u.ID)
 	}
 	rows, err := a.st.db.Query(q+` ORDER BY d.created DESC`, args...)
@@ -360,6 +373,9 @@ func (a *App) apiDevices(w http.ResponseWriter, r *http.Request) {
 func (a *App) ownedDevice(u *User, id string) bool {
 	var uid int64
 	if a.st.db.QueryRow(`SELECT user_id FROM devices WHERE id=?`, id).Scan(&uid) != nil {
+		return false
+	}
+	if a.hosted != nil && a.acctDevice(id) { // removed and named on its account, where it would only come back from here
 		return false
 	}
 	return uid == u.ID || u.Admin
@@ -483,9 +499,15 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Phone"
 	}
-	if _, err := a.st.exec(`INSERT INTO devices(id,user_id,name,platform,model,app_version,key,created,last_seen,last_ip,last_via) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		hid, uid, name, trunc(info.Platform, 20), trunc(info.Model, 80), trunc(info.AppVersion, 40), dk, now(), now(), a.clientIP(r), a.via(r)); err != nil {
+	// one statement, so a reset at the same moment either ends the code or finds the phone
+	res, err := a.st.exec(`INSERT INTO devices(id,user_id,name,platform,model,app_version,key,created,last_seen,last_ip,last_via) SELECT ?,id,?,?,?,?,?,?,?,?,? FROM users WHERE id=? AND pw_hash=?`,
+		hid, name, trunc(info.Platform, 20), trunc(info.Model, 80), trunc(info.AppVersion, 40), dk, now(), now(), a.clientIP(r), a.via(r), uid, c.pwHash)
+	if err != nil {
 		httpErr(w, 500, "could not save the device")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		httpErr(w, 403, "this pairing code is wrong, expired or already used")
 		return
 	}
 	a.dev.mu.Lock()
@@ -498,7 +520,7 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 
 // handleHello starts a session for a paired device.
 func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
-	ipKey := "hello:" + limitIP(a.clientIP(r))
+	ipKey := "hello:" + a.limitFrom(r)
 	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return

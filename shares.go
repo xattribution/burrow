@@ -99,6 +99,9 @@ func (a *App) baseURL(r *http.Request) string {
 	if u := strings.TrimRight(a.st.get("public_url"), "/"); u != "" {
 		return u
 	}
+	if a.host.on() {
+		return a.host.url
+	}
 	if h := a.acct.shareHost(); h != "" {
 		return "https://" + h
 	}

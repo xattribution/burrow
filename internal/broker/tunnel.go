@@ -187,7 +187,7 @@ func (s *Server) openTunnel(c *call) error {
 	}()
 	// removed or unpaid between the check and now: whoever closes tunnels has already
 	// been, so look again
-	if r, err := s.roster(t.account); err != nil || r == nil || !r.Has(t.device) {
+	if s.stillOn(t.account, t.device) != nil {
 		return nil
 	}
 	if !was {
@@ -386,8 +386,8 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 	s.relays.add(c.id, t.account, &cancel)
 	defer s.relays.remove(&cancel)
 	// removed while this was being checked: cutOff didn't see it, so look again
-	if ro, err := s.roster(t.account); err != nil || ro == nil || !ro.Has(c.id) {
-		return errRemoved
+	if err := s.stillOn(t.account, c.id); err != nil {
+		return err
 	}
 
 	// Neither side is hurried, but a connection where nothing moves is dropped.

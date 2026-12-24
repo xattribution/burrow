@@ -46,6 +46,11 @@ const ICONS = {
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
   plus: 'M12 5v14M5 12h14',
+  desk: 'M4 4h16v12H4zM12 16v4M8 20h8',
+  laptop: 'M5 5h14v11H5zM2 19h20',
+  devices: 'M18 8V5H3v10h9M7 19h5M15 11h6v9h-6z',
+  key: 'M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 13l9-9M16 8l3 3',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
 };
 function icon(name, cls = '') {
@@ -67,15 +72,27 @@ addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelecto
 addEventListener('pointerover', e => { const b = e.target.closest?.('.info'); if (b) delete b.dataset.dismissed; });
 
 async function api(path, opts = {}) {
-  const o = { method: opts.method || 'GET', headers: { 'X-Burrow': '1' } };
+  const o = { method: opts.method || 'GET', headers: { 'X-Burrow': '1' }, signal: opts.signal };
   if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers['Content-Type'] = 'application/json'; }
   const r = await fetch(path, o);
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
-  if (r.status === 401 && !opts.quiet) { boot(); throw new Error('Signed out'); }
-  if (!r.ok) throw new Error((data && data.error) || `Request failed (${r.status})`);
+  // with guess the request carries a password, and a 401 can also mean that one was wrong
+  if (r.status === 401 && !opts.quiet && !(opts.guess && data?.error !== 'sign in required')) { boot(); throw new Error('Signed out'); }
+  if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
+  // what outlasts this sign-in needs the password again; asks: the caller has a field for it
+  if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword()) return api(path, { ...opts, asks: true });
+  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
   return data;
 }
+
+// With hosting on, this server is also a Connect server and the page shows the person's
+// other devices too (connect.js). They answer the same calls, one level further down.
+const hosting = () => !!ME?.connect?.name;
+const appName = () => (hosting() ? ME.connect.name : 'Burrow');
+const appIcon = () => (hosting() ? '/assets/netspline.svg' : '/favicon.svg');
+const at = (dev, path) => (dev ? '/api/peer/' + encodeURIComponent(dev) + path : path);
+const browseHref = (path, dev) => '?path=' + encodeURIComponent(path) + (dev ? '&dev=' + encodeURIComponent(dev) : '');
 
 const fmtSize = n => {
   if (n == null) return '';
@@ -119,10 +136,12 @@ const STATE_TEXT = { active: 'Active', expiring: 'Expires soon', expired: 'Expir
 // ---------- URL state ----------
 function getState() {
   const p = new URLSearchParams(location.search);
-  return { view: p.get('view') || 'browse', path: p.get('path') || '', q: p.get('q') || '', kind: p.get('kind') || '', sort: p.get('sort') || '', sel: p.get('sel') || '', share: p.get('share') || '', tab: p.get('tab') || '', within: p.get('within') || '', add: p.get('add') || '', user: p.get('user') || '' };
+  return { view: p.get('view') || 'browse', path: p.get('path') || '', q: p.get('q') || '', kind: p.get('kind') || '', sort: p.get('sort') || '', sel: p.get('sel') || '', share: p.get('share') || '', tab: p.get('tab') || '', within: p.get('within') || '', add: p.get('add') || '', user: p.get('user') || '',
+    dev: (hosting() && p.get('dev')) || '', on: (hosting() && p.get('on')) || '' }; // dev: the device being looked at; on: the one the selected item is on; empty means this server
 }
 function nav(patch, replace = false) {
-  const s = { ...getState(), ...patch };
+  const s = { ...getState(), ...('sel' in patch ? { on: '' } : null), ...patch };
+  if (!['browse', 'search', 'trash', 'devices'].includes(s.view)) s.dev = s.on = '';
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(s)) if (v && !(k === 'view' && v === 'browse')) p.set(k, v);
   const url = '?' + p.toString();
@@ -130,6 +149,7 @@ function nav(patch, replace = false) {
   history[replace ? 'replaceState' : 'pushState'](null, '', url || '?');
   route();
 }
+const selDev = s => s.on || (s.view === 'browse' ? s.dev : '');
 addEventListener('popstate', () => route());
 
 // ---------- boot / gate screens ----------
@@ -137,9 +157,16 @@ let ME = null;
 async function boot() {
   const st = await fetch('/api/state').then(r => r.json());
   ME = st;
+  if (hosting()) dressUp(); else delete document.documentElement.dataset.connect;
   if (!st.setup_done) return setupScreen(st);
-  if (!st.signed_in) return loginScreen();
+  const next = hosting() ? nextStep() : null;
+  if (!st.signed_in || next?.again) {
+    if (hosting()) { stopConnect(); if ($('.gate .where-to')) return; } // a late 401 doesn't empty the form someone is typing in
+    return loginScreen(next);
+  }
+  if (next && goNext(next)) return;
   shell();
+  if (hosting()) await startConnect();
   route();
 }
 
@@ -148,12 +175,13 @@ function gate(form) {
   app.replaceChildren(h('div', { class: 'gate' }, form));
 }
 
-function loginScreen() {
+function loginScreen(next) {
   const err = h('p', { class: 'err', role: 'alert' });
-  const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code', info('The 6-digit code from your authenticator app, or one of your recovery codes.')),
-    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }));
+  const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code'),
+    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.')); // no info button: it would open under the pointer that just pressed Sign in
   const f = h('form', {},
-    h('h1', {}, h('img', { src: '/favicon.svg', alt: '' }), 'Burrow'),
+    h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()),
+    hosting() ? signInWhere(next) : null,
     h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'user', autocomplete: 'username', required: true, autofocus: true })),
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })),
     codeField,
@@ -164,7 +192,7 @@ function loginScreen() {
     err.textContent = '';
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Burrow': '1' }, body: JSON.stringify({ user: f.user.value, password: f.password.value, code: f.code.value }) });
     const d = await r.json().catch(() => ({}));
-    if (r.ok) { boot(); return; }
+    if (r.ok) { if (next) location.replace(next.url); else boot(); return; }
     if (d.need_code) { codeField.hidden = false; f.code.required = true; f.code.focus(); return; }
     err.textContent = d.error || 'Sign-in failed';
   });
@@ -175,7 +203,7 @@ async function setupScreen(st, key = '') {
   if (st.needs_key && !key) {
     const err = h('p', { class: 'err', role: 'alert' });
     const f = h('form', {},
-      h('h1', {}, h('img', { src: '/favicon.svg', alt: '' }), 'Set up Burrow'),
+      h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
       h('label', { class: 'field' }, h('span', {}, 'Setup key', info('Printed in the container log on first start. Only needed when setting up from outside your local network.')), h('input', { name: 'key', required: true, class: 'mono', autofocus: true })),
       err, h('button', { class: 'btn primary', type: 'submit' }, 'Continue'));
     f.addEventListener('submit', async e => {
@@ -191,7 +219,7 @@ async function setupScreen(st, key = '') {
   const checks = h('div', { class: 'checks' }, roots.length ? roots.map(r => h('label', {}, h('input', { type: 'checkbox', value: r.name, checked: true }), r.name))
     : h('p', { class: 'muted' }, 'No folders found. Check the container\u2019s /data mount.'));
   const f = h('form', {},
-    h('h1', {}, h('img', { src: '/favicon.svg', alt: '' }), 'Set up Burrow'),
+    h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
     h('label', { class: 'field' }, h('span', {}, 'Admin username'), h('input', { name: 'user', autocomplete: 'username', required: true, value: 'admin' })),
     h('label', { class: 'field' }, h('span', {}, 'Password', info('At least 10 characters. If you forget it: docker exec burrow burrow reset-password <username>')), h('input', { name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })),
     h('label', { class: 'field' }, h('span', {}, 'Public address', info('The https address people will open, for example https://share.example.com. Links and QR codes use it. Leave empty to use whatever address you open Burrow on.')), h('input', { name: 'url', placeholder: 'https://share.example.com', inputmode: 'url' })),
@@ -214,7 +242,7 @@ async function setupScreen(st, key = '') {
 let LIBS = [];
 function shell() {
   const app = $('#app');
-  const searchInput = h('input', { type: 'text', enterkeyhint: 'search', id: 'q', placeholder: 'Search every file and folder', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search' });
+  const searchInput = h('input', { type: 'text', enterkeyhint: 'search', id: 'q', placeholder: hosting() ? 'Search the files on every device' : 'Search every file and folder', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search' });
   let t = null;
   searchInput.addEventListener('input', () => {
     clearTimeout(t);
@@ -232,12 +260,14 @@ function shell() {
   app.replaceChildren(
     h('div', { class: 'shell' },
       h('aside', { class: 'side' },
-        h('div', { class: 'brand' }, h('img', { src: '/favicon.svg', alt: '' }), h('span', {}, 'Burrow')),
+        hosting() ? null : h('div', { class: 'brand' }, h('img', { src: appIcon(), alt: '' }), h('span', {}, appName())),
         h('nav', { class: 'nav', id: 'nav', 'aria-label': 'Sections' }),
+        hosting() ? h('div', { class: 'nav more-menu', id: 'more-menu', hidden: true }) : null,
         h('div', { class: 'side-foot', id: 'foot' })),
       h('section', { class: 'main' },
         h('div', { class: 'bar' },
           h('label', { class: 'search' }, icon('search'), searchInput, h('kbd', { class: 'hide-s' }, '/'))),
+        hosting() ? h('div', { id: 'notice' }) : null,
         h('div', { class: 'sub', id: 'sub' }),
         h('div', { class: 'content', id: 'content' })),
       h('aside', { class: 'panel', id: 'panel', hidden: true, 'aria-label': 'Details' })));
@@ -251,24 +281,32 @@ async function loadNav() {
   LIBS = libs.entries;
   const s = getState();
   const navEl = $('#nav');
+  const name = a => a.getAttribute('aria-label') || a.getAttribute('href');
+  const focused = hosting() && navEl.contains(document.activeElement) ? name(document.activeElement) : null; // devices redraw this at any time
   const link = (label, ic, patch, current, extra) =>
     h('a', { href: '?' + new URLSearchParams(Object.entries(patch).filter(([, v]) => v)).toString(), 'aria-current': current ? 'page' : null,
-      onclick: e => { e.preventDefault(); nav({ q: '', sel: '', share: '', tab: '', kind: '', sort: '', within: '', path: '', add: '', user: '', ...patch }); } }, icon(ic), h('span', {}, label), extra);
-  const inLib = s.view === 'browse';
-  navEl.replaceChildren(...[
-    h('h3', {}, 'Library'),
-    link('All libraries', 'folder', { view: 'browse', path: '' }, inLib && !s.path),
-    LIBS.map(l => h('div', { class: 'lib' }, link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))))),
-    favs.length ? h('h3', { class: 'lib' }, 'Favorites') : null,
-    favs.map(f => h('div', { class: 'lib' }, link(f.name, f.dir ? 'folder' : f.kind || 'file', f.dir ? { view: 'browse', path: f.path } : { view: 'browse', path: parentOf(f.path), sel: f.path }, inLib && s.path === f.path))),
-    link('Recently deleted', 'trash', { view: 'trash' }, s.view === 'trash'),
-    h('h3', {}, 'Sharing'),
-    link('Links', 'link', { view: 'shares' }, s.view === 'shares'),
-    link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
+      onclick: e => { e.preventDefault(); nav({ q: '', sel: '', share: '', tab: '', kind: '', sort: '', within: '', path: '', add: '', user: '', dev: '', ...patch }); } }, icon(ic), h('span', {}, label), extra);
+  const inLib = s.view === 'browse' && !s.dev;
+  // on a phone the ones that don't fit are behind More (connect.js)
+  const rest = [link('Recently deleted', 'trash', { view: 'trash' }, s.view === 'trash')];
+  const later = [link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
     link('Overview', 'chart', { view: 'overview' }, s.view === 'overview'),
     ME.admin ? link('Users', 'user', { view: 'users' }, s.view === 'users') : null,
     link('Settings', 'gear', { view: 'settings' }, s.view === 'settings'),
-    h('a', { href: '/help', target: '_blank', rel: 'noopener' }, icon('info'), h('span', {}, 'Help'))].flat(Infinity).filter(Boolean));
+    h('a', { href: '/help', target: '_blank', rel: 'noopener' }, icon('info'), h('span', {}, 'Help'))];
+  navEl.replaceChildren(...[
+    h('h3', {}, 'Library'),
+    link(hosting() ? 'All files' : 'All libraries', 'folder', { view: 'browse', path: '' }, inLib && !s.path),
+    LIBS.map(l => h('div', { class: 'lib' }, link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))))),
+    favs.length ? h('h3', { class: 'lib' }, 'Favorites') : null,
+    favs.map(f => h('div', { class: 'lib' }, link(f.name, f.dir ? 'folder' : f.kind || 'file', f.dir ? { view: 'browse', path: f.path } : { view: 'browse', path: parentOf(f.path), sel: f.path }, inLib && s.path === f.path))),
+    rest,
+    hosting() ? deviceNav(link, s) : null,
+    h('h3', {}, 'Sharing'),
+    link('Links', 'link', { view: 'shares' }, s.view === 'shares'),
+    later,
+    hosting() ? moreNav([...rest, ...later]) : null].flat(Infinity).filter(Boolean));
+  if (focused) [...navEl.querySelectorAll('a, button')].find(a => name(a) === focused)?.focus({ preventScroll: true });
 }
 
 async function refreshFoot() {
@@ -283,6 +321,8 @@ async function refreshFoot() {
 // ---------- routing ----------
 let CURRENT = [];      // entries in the current list (for keyboard navigation)
 let routeSeq = 0;
+let SHOWN = '';        // where the current list is from
+const placeOf = s => JSON.stringify([s.view, s.dev, s.path]);
 async function route() {
   if (!$('#content')) return;
   const s = getState();
@@ -290,7 +330,9 @@ async function route() {
   const q = $('#q');
   if (q && document.activeElement !== q) q.value = s.view === 'search' ? s.q : '';
   delete $('#content').dataset.drop;
+  delete $('#content').dataset.dev;
   loadNav();
+  const wait = hosting() && s.dev ? setTimeout(() => showWaiting(s, seq), 400) : 0;
   try {
     if (s.view === 'search') await viewSearch(s, seq);
     else if (s.view === 'shares') await viewShares(s, seq);
@@ -299,40 +341,52 @@ async function route() {
     else if (s.view === 'settings') await viewSettings(s, seq);
     else if (s.view === 'users' && ME.admin) await viewUsers(s, seq);
     else if (s.view === 'trash') await viewTrash(s, seq);
+    else if (s.view === 'devices' && hosting()) await viewDevices(s, seq);
+    else if (hosting() && !s.path && !s.dev) await viewEverything(s, seq);
     else await viewBrowse(s, seq);
+    if (seq === routeSeq) SHOWN = placeOf(s);
   } catch (e) {
     if (seq !== routeSeq) return;
+    SHOWN = '';
+    if (hosting() && s.dev && s.view !== 'devices') { deviceAway(s, e); return; }
     put($('#sub'), );
     put($('#content'), h('div', { class: 'empty' }, h('b', {}, 'Couldn’t load this view.'), e.message, ' ', h('a', { href: '#', onclick: ev => { ev.preventDefault(); route(); } }, 'Retry')));
-  }
+  } finally { clearTimeout(wait); }
   if (seq !== routeSeq) return;
-  if (s.sel) openPanelFor(s.sel); else if (s.share) openSharePanel(s.share); else if (s.tab === 'newdrop' && s.view === 'shares') openDropPanel(); else if (s.tab === 'newfolder' && s.view === 'shares') openFolderPanel(s.add); else if (s.view === 'users' && ME.admin && (s.user || s.tab === 'newuser')) openUserPanel(s.user); else closePanel(false);
+  if (s.sel) openPanelFor(s.sel, selDev(s)); else if (s.view === 'devices' && hosting() && (s.dev || s.tab === 'add')) openDevicePanel(s); else if (s.share) openSharePanel(s.share); else if (s.tab === 'newdrop' && s.view === 'shares') openDropPanel(); else if (s.tab === 'newfolder' && s.view === 'shares') openFolderPanel(s.add); else if (s.view === 'users' && ME.admin && (s.user || s.tab === 'newuser')) openUserPanel(s.user); else closePanel(false);
 }
 
 // ---------- browse ----------
 async function viewBrowse(s, seq) {
-  const data = await api('/api/ls?path=' + encodeURIComponent(s.path));
+  const data = await api(at(s.dev, '/api/ls?path=' + encodeURIComponent(s.path)));
   if (seq !== routeSeq) return;
+  data.entries.forEach(e => { e.dev = s.dev; });
+  const actions = s.path && (data.can_share || data.can_write) ? h('div', { class: 'row' },
+    data.can_write ? uploadButton(s.path, s.dev) : null,
+    data.can_write ? newFolderControl(s.path, s.dev) : null,
+    data.can_share && !s.dev ? h('button', { class: 'btn', onclick: () => nav({ sel: s.path }) }, icon('link'), 'Share this folder') : null) : null;
+  put($('#sub'), crumbBar(s), h('span', { class: 'grow' }), actions);
+  CURRENT = data.entries;
+  if (data.can_write && s.path) { $('#content').dataset.drop = s.path; if (s.dev) $('#content').dataset.dev = s.dev; }
+  put($('#content'), fileTable(data.entries, { search: false }) || (s.path ? emptyState('This folder is empty.')
+    : s.dev ? emptyState('No folders are shared on this device.', 'Choose them in the app on it.')
+    : ME.admin ? emptyState('No libraries are enabled.', 'Pick folders in Settings.') : emptyState('No folders are shared with you yet.', 'Ask an admin for access.')));
+}
+
+function crumbBar(s) {
   const crumbs = h('nav', { class: 'crumbs', 'aria-label': 'Folder path' });
-  const home = [icon('home', 'home'), h('span', { class: 'home-label' }, 'Libraries')];
-  crumbs.append(s.path ? h('a', { href: '?', 'aria-label': 'Libraries', onclick: e => { e.preventDefault(); nav({ path: '', sel: '' }); } }, home) : h('b', { 'aria-current': 'page' }, home));
+  const home = [icon('home', 'home'), h('span', { class: 'home-label' }, hosting() ? 'All files' : 'Libraries')];
+  crumbs.append(s.path || s.dev ? h('a', { href: '?', 'aria-label': hosting() ? 'All files' : 'Libraries', onclick: e => { e.preventDefault(); nav({ path: '', sel: '', dev: '' }); } }, home) : h('b', { 'aria-current': 'page' }, home));
+  if (s.dev) crumbs.append(icon('chevron', 'sep'), deviceCrumb(s));
   let acc = '';
   const segs = s.path ? s.path.split('/') : [];
   segs.forEach((seg, i) => {
     acc = acc ? acc + '/' + seg : seg;
     const p = acc;
     crumbs.append(icon('chevron', 'sep'));
-    crumbs.append(i === segs.length - 1 ? h('b', { 'aria-current': 'page' }, seg) : h('a', { href: '?path=' + encodeURIComponent(p), 'data-drop': p, onclick: e => { e.preventDefault(); nav({ path: p, sel: '' }); } }, seg));
+    crumbs.append(i === segs.length - 1 ? h('b', { 'aria-current': 'page' }, seg) : h('a', { href: browseHref(p, s.dev), 'data-drop': p, 'data-dev': s.dev || null, onclick: e => { e.preventDefault(); nav({ path: p, sel: '' }); } }, seg));
   });
-  const actions = s.path && (data.can_share || data.can_write) ? h('div', { class: 'row' },
-    data.can_write ? uploadButton(s.path) : null,
-    data.can_write ? newFolderControl(s.path) : null,
-    data.can_share ? h('button', { class: 'btn', onclick: () => nav({ sel: s.path }) }, icon('link'), 'Share this folder') : null) : null;
-  put($('#sub'), crumbs, h('span', { class: 'grow' }), actions);
-  CURRENT = data.entries;
-  if (data.can_write && s.path) $('#content').dataset.drop = s.path;
-  put($('#content'), fileTable(data.entries, { search: false }) || (s.path ? emptyState('This folder is empty.')
-    : ME.admin ? emptyState('No libraries are enabled.', 'Pick folders in Settings.') : emptyState('No folders are shared with you yet.', 'Ask an admin for access.')));
+  return crumbs;
 }
 
 function emptyState(title, body) { return h('div', { class: 'empty' }, h('b', {}, title), body || ''); }
@@ -361,7 +415,7 @@ function highlight(text, terms) {
 function kindIcon(e) {
   if (e.remote) return icon('nas', 'k-folder');
   if (e.dir) return icon('folder', 'k-folder');
-  if (e.kind === 'image' && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(e.ext)) return h('img', { class: 'th', loading: 'lazy', alt: '', src: '/api/thumb?path=' + encodeURIComponent(e.path) });
+  if (e.kind === 'image' && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(e.ext)) return h('img', { class: 'th', loading: 'lazy', alt: '', src: at(e.dev, '/api/thumb?path=' + encodeURIComponent(e.path)) });
   return icon(e.kind || 'file');
 }
 
@@ -371,13 +425,13 @@ function fileTable(entries, { search, terms = [] }) {
   const tb = h('tbody');
   for (const e of entries) {
     const name = search ? highlight(e.name, terms) : [e.name];
-    const tr = h('tr', { 'aria-selected': s.sel === e.path ? 'true' : 'false', 'data-path': e.path, tabindex: '-1',
+    const tr = h('tr', { 'aria-selected': s.sel === e.path && selDev(s) === (e.dev || '') ? 'true' : 'false', 'data-path': e.path, 'data-dev': e.dev || null, tabindex: '-1',
       'data-drop': e.dir ? e.path : null, draggable: e.path.includes('/') ? 'true' : null, ondragstart: ev => dragOut(ev, e),
-      onclick: ev => { if (ev.target.closest('a')) return; nav({ sel: e.path }, true); },
+      onclick: ev => { if (ev.target.closest('a')) return; nav({ sel: e.path, on: e.dev || '' }, true); },
       ondblclick: () => openEntry(e) },
       h('td', { class: 'name' },
         h('span', {}, kindIcon(e),
-          e.dir ? h('a', { class: 'label', href: '?path=' + encodeURIComponent(e.path), onclick: ev => { ev.preventDefault(); openEntry(e); } }, name) : h('span', { class: 'label' }, name),
+          e.dir ? h('a', { class: 'label', href: browseHref(e.path, e.dev), onclick: ev => { ev.preventDefault(); openEntry(e); } }, name) : h('span', { class: 'label' }, name),
           h('span', { class: 'flags' }, e.shared ? h('span', { title: `${e.shared} active link${e.shared > 1 ? 's' : ''}` }, icon('link')) : null, e.fav ? h('span', { title: 'Favorite' }, icon('star')) : null)),
         search ? h('span', { class: 'where' }, highlight(parentOf(e.path) || '/', terms)) : h('span', { class: 'where phone-meta' }, e.dir ? fmtDate(e.mtime) : `${fmtSize(e.size)}, ${fmtDate(e.mtime)}`)),
       h('td', { class: 'r num muted' }, e.dir ? '' : fmtSize(e.size)),
@@ -389,23 +443,27 @@ function fileTable(entries, { search, terms = [] }) {
 }
 
 function openEntry(e) {
-  if (e.dir) nav({ view: 'browse', path: e.path, q: '', sel: '' });
-  else nav({ sel: e.path }, true);
+  if (e.dir) nav({ view: 'browse', path: e.path, dev: e.dev || '', q: '', sel: '' });
+  else nav({ sel: e.path, on: e.dev || '' }, true);
 }
 function moveSel(d) {
   if (!CURRENT.length) return;
   const s = getState();
-  let i = CURRENT.findIndex(e => e.path === s.sel);
+  const same = e => e.path === s.sel && (e.dev || '') === selDev(s);
+  let i = CURRENT.findIndex(same);
   i = Math.max(0, Math.min(CURRENT.length - 1, i + d));
-  nav({ sel: CURRENT[i].path }, true);
-  setTimeout(() => document.querySelector(`tr[data-path="${CSS.escape(CURRENT[i].path)}"]`)?.scrollIntoView({ block: 'nearest' }), 30);
+  const to = CURRENT[i];
+  nav({ sel: to.path, on: to.dev || '' }, true);
+  setTimeout(() => rowOf(to.path, to.dev)?.scrollIntoView({ block: 'nearest' }), 30);
 }
+const rowOf = (path, dev) => [...document.querySelectorAll('.files tr[data-path]')].find(tr => tr.dataset.path === path && (tr.dataset.dev || '') === (dev || ''));
 function openSel() {
   const s = getState();
-  const e = CURRENT.find(x => x.path === s.sel) || CURRENT[0];
+  const e = CURRENT.find(x => x.path === s.sel && (x.dev || '') === selDev(s)) || CURRENT[0];
   if (e) openEntry(e);
 }
 addEventListener('keydown', e => {
+  if ($('dialog[open]')) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
   if (e.key === '/' && !typing) { e.preventDefault(); $('#q')?.focus(); $('#q')?.select(); return; }
   if (e.key === 'Escape') {
@@ -416,8 +474,9 @@ addEventListener('keydown', e => {
   if (typing) return;
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); moveSel(1); }
   if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); moveSel(-1); }
-  if (e.key === 'Enter') { e.preventDefault(); openSel(); }
+  if (e.key === 'Enter' && !document.activeElement?.closest('a, button, summary')) { e.preventDefault(); openSel(); }
   if (e.key === 'Backspace' && getState().view === 'browse' && getState().path) { e.preventDefault(); nav({ path: parentOf(getState().path), sel: '' }); }
+  else if (e.key === 'Backspace' && getState().view === 'browse' && getState().dev) { e.preventDefault(); nav({ dev: '', sel: '' }); }
 });
 
 // ---------- search ----------
@@ -437,18 +496,21 @@ async function viewSearch(s, seq) {
     h('span', { class: 'timing num' }, `${res.total.toLocaleString()}${res.total >= 10000 ? '+' : ''} result${res.total === 1 ? '' : 's'}${more} in ${res.took_ms.toFixed(1)} ms`));
   const terms = s.q.toLowerCase().split(/\s+/).filter(w => w && !w.startsWith('-') && !w.includes(':'));
   CURRENT = res.entries;
-  put($('#content'), fileTable(res.entries, { search: true, terms }) ||
+  const own = fileTable(res.entries, { search: true, terms });
+  if (hosting()) { searchDevices(s, seq, terms, own, res.total); return; }
+  put($('#content'), own ||
     emptyState(`Nothing matches “${s.q}”.`, s.kind || s.within ? 'Try Everything and All libraries, or fewer words.' : 'Every word has to appear somewhere in the path. Try fewer words.'));
 }
 
 // ---------- side panel: file or folder ----------
 function panelEl() { return $('#panel'); }
 function closePanel(updateUrl = true) {
+  panelFor = ''; // an answer still on its way doesn't open it again
   const p = panelEl();
   if (!p || p.hidden) return;
   p.hidden = true;
   p.replaceChildren();
-  if (updateUrl) nav({ sel: '', share: '', add: '', user: '', tab: ['newdrop', 'newfolder', 'newuser'].includes(getState().tab) ? '' : getState().tab }, true);
+  if (updateUrl) nav({ sel: '', ...(getState().view === 'devices' ? { dev: '' } : null), share: '', add: '', user: '', tab: ['newdrop', 'newfolder', 'newuser', 'add'].includes(getState().tab) ? '' : getState().tab }, true);
 }
 function panelShell(title, ...body) {
   const p = panelEl();
@@ -459,21 +521,24 @@ function panelShell(title, ...body) {
 }
 
 let panelFor = '';
-async function openPanelFor(path) {
-  document.querySelectorAll('.files tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.path === path ? 'true' : 'false'));
-  if (panelFor === path && !panelEl().hidden) return;
-  panelFor = path;
+async function openPanelFor(path, dev = '') {
+  const key = dev ? dev + ':' + path : path;
+  document.querySelectorAll('.files tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.path === path && (tr.dataset.dev || '') === dev ? 'true' : 'false'));
+  if (panelFor === key && !panelEl().hidden) return;
+  panelFor = key;
   let d;
-  try { d = await api('/api/info?path=' + encodeURIComponent(path)); } catch (e) { panelShell('Not available', h('p', { class: 'muted' }, e.message)); return; }
-  if (panelFor !== path) return;
+  const wait = dev ? setTimeout(() => { if (panelFor === key) panelWaiting(path); }, 400) : 0;
+  try { d = await api(at(dev, '/api/info?path=' + encodeURIComponent(path))); } catch (e) { if (panelFor !== key) return; panelShell('Not available', h('p', { class: 'muted' }, e.message)); return; } finally { clearTimeout(wait); }
+  if (panelFor !== key) return;
   const e = d.entry;
-  const raw = '/api/raw?path=' + encodeURIComponent(e.path);
+  if (dev) { e.dev = dev; d.can_share = false; d.shares = []; } // links, favorites and shared folders are for files on this server
+  const raw = at(dev, '/api/raw?path=') + encodeURIComponent(e.path);
   let pv = null;
   if (d.preview === 'image') pv = h('img', { src: raw, alt: e.name });
   else if (d.preview === 'video') pv = h('video', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'audio') pv = h('audio', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'pdf') pv = h('iframe', { src: raw, title: e.name });
-  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => r.text()).then(t => pv.textContent = t.slice(0, 20000)); }
+  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => (dev && !r.ok ? 'This can’t be shown right now.' : r.text())).then(t => pv.textContent = t.slice(0, 20000)); }
 
   const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite', title: 'Favorite',
     onclick: async () => {
@@ -484,18 +549,22 @@ async function openPanelFor(path) {
     } }, icon('star'));
   const copyBtn = h('button', { class: 'btn', onclick: ev => copy(e.path, ev.currentTarget) }, icon('copy'), 'Copy path');
   const s = getState();
+  const save = dev ? { onclick: ev => downloadFrom(ev, e) } : null;
   panelShell(e.name,
     pv ? h('div', { class: 'pv' }, pv) : null,
     h('dl', { class: 'facts' },
-      h('dt', {}, 'Folder'), h('dd', {}, h('a', { href: '?path=' + encodeURIComponent(parentOf(e.path)), onclick: ev => { ev.preventDefault(); nav({ view: 'browse', path: parentOf(e.path), q: '', sel: e.path }); } }, parentOf(e.path) || 'Libraries')),
+      hosting() ? onDevice(dev) : null,
+      h('dt', {}, 'Folder'), h('dd', {}, h('a', { href: browseHref(parentOf(e.path), dev), onclick: ev => { ev.preventDefault(); nav({ view: 'browse', path: parentOf(e.path), dev, q: '', sel: e.path, on: dev }); } }, parentOf(e.path) || (hosting() ? 'All folders' : 'Libraries'))),
       e.dir ? [h('dt', {}, 'Contains'), h('dd', { class: 'num' }, `${(d.items || 0).toLocaleString()} items, ${fmtSize(d.total_size || 0)}`)] : [h('dt', {}, 'Size'), h('dd', { class: 'num' }, `${fmtSize(e.size)} (${e.size.toLocaleString()} bytes)`)],
       h('dt', {}, 'Modified'), h('dd', {}, fullDate(e.mtime))),
     h('div', { class: 'row' },
-      e.dir ? h('a', { class: 'btn', href: '/api/zip?path=' + encodeURIComponent(e.path) }, icon('download'), 'Download .zip')
-        : h('a', { class: 'btn', href: raw + '&dl=1' }, icon('download'), 'Download'),
-      e.dir && s.path !== e.path ? h('button', { class: 'btn', onclick: () => nav({ view: 'browse', path: e.path, q: '', sel: '' }) }, 'Open') : null,
-      copyBtn, favBtn),
+      e.dir ? h('a', { class: 'btn', href: at(dev, '/api/zip?path=' + encodeURIComponent(e.path)), ...save }, icon('download'), 'Download .zip')
+        : h('a', { class: 'btn', href: raw + '&dl=1', ...save }, icon('download'), 'Download'),
+      e.dir && (s.path !== e.path || s.dev !== dev) ? h('button', { class: 'btn', onclick: () => openEntry(e) }, 'Open') : null,
+      copyBtn, dev ? null : favBtn),
     d.can_change ? h('div', { class: 'row' }, renameControl(e), deleteControl(e)) : null,
+    hosting() ? copyControl(e) : null,
+    dev ? h('p', { class: 'muted' }, 'Links are made for files on the NAS.') : null,
     d.can_share || d.shares.length ? h('h3', {}, 'Share links') : null,
     d.can_share || d.shares.length ? linksList(d.shares, () => { panelFor = ''; openPanelFor(path); route(); }) : null,
     d.can_share ? h('div', { class: 'row' }, newLinkForm(e, () => { panelFor = ''; openPanelFor(path); route(); }), addToFolderControl(e, () => { panelFor = ''; openPanelFor(path); route(); })) : null);
@@ -941,9 +1010,11 @@ async function openUserPanel(id) {
   role.value = u.admin ? 'admin' : 'user';
   const grantsBox = h('div', { hidden: u.admin }, grants.el);
   role.addEventListener('change', () => { grantsBox.hidden = role.value === 'admin'; });
+  const own = hosting() && u.username === ME.user; // the server refuses these two for oneself there
   const f = h('form', { class: 'stack' },
     isNew ? h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'username', required: true, autocomplete: 'off', spellcheck: 'false' })) : null,
-    h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere.')),
+    own ? h('p', { class: 'muted' }, 'This is you. Change your password and two-factor sign-in in ', h('a', { href: '?view=settings', onclick: e => { e.preventDefault(); nav({ view: 'settings', user: '' }); } }, 'Settings'), '.')
+      : h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere' + (hosting() ? ', and takes their computers and phones off their account.' : '.'))),
       h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '' : 'Unchanged' })),
     h('label', { class: 'field' }, h('span', {}, 'Role', info('Admins see every folder and manage users and settings.')), role),
     grantsBox,
@@ -960,10 +1031,10 @@ async function openUserPanel(id) {
         nav({ tab: '', user: String(nu.id) });
         return;
       }
-      if (f.pw.value) body.password = f.pw.value;
+      if (f.pw?.value) body.password = f.pw.value;
       body.disabled = f.off.checked;
       await api('/api/users/' + u.id, { method: 'PATCH', body });
-      f.pw.value = '';
+      if (f.pw) f.pw.value = '';
       saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false });
       viewUsers(getState(), routeSeq);
     } catch (x) { err.textContent = x.message; }
@@ -973,7 +1044,7 @@ async function openUserPanel(id) {
     h('h3', {}, 'Account'),
     h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off')),
     h('div', { class: 'row' },
-      u.two_factor ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+      u.two_factor && !own ? h('button', { class: 'btn', type: 'button', onclick: async () => {
         try { await api('/api/users/' + u.id, { method: 'PATCH', body: { reset_2fa: true } }); openUserPanel(id); viewUsers(getState(), routeSeq); } catch (x) { actErr.textContent = x.message; }
       } }, 'Turn off two-factor') : null,
       u.username !== ME.user ? h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
@@ -1003,7 +1074,8 @@ function scopeSummary(sc, tools) {
   const preset = TOKEN_PRESETS.find(([, gs]) => tools.every(t => gs.includes(t.group) === (toolMode(sc, t.name) !== 'off')));
   const asks = on.filter(t => toolMode(sc, t.name) === 'ask').length;
   return [preset ? preset[0] : `${on.length} of ${tools.length} tools`,
-    sc.folders.length ? sc.folders.join(', ') : 'every folder',
+    sc.none_here ? null : sc.folders.length ? sc.folders.join(', ') : 'every folder',
+    hosting() ? deviceScopes(sc) : null,
     asks === on.length ? 'asks before every call' : asks ? 'asks before some calls' : 'doesn’t ask',
     sc.api ? 'REST API too' : null].filter(Boolean).join(' · ');
 }
@@ -1050,11 +1122,13 @@ function tokenPanel(tok, tools, mcpURL, changed) {
       h('div', {}, h('div', { class: 'mono' }, t.name), h('div', { class: 'muted' }, t.description.split(/(?<=\.) /)[0])), modeSeg(t)))]));
 
   const folders = folderListEditor(sc.folders);
-  const whereAll = h('input', { type: 'radio', name: 'where', value: 'all', checked: !sc.folders.length });
+  const whereAll = h('input', { type: 'radio', name: 'where', value: 'all', checked: !sc.folders.length && !sc.none_here });
   const whereSome = h('input', { type: 'radio', name: 'where', value: 'some', checked: sc.folders.length > 0 });
+  const whereNone = hosting() || sc.none_here ? h('input', { type: 'radio', name: 'where', value: 'none', checked: !!sc.none_here }) : null;
+  const others = hosting() ? devicePicks(sc.devices || {}) : null;
   const folderBox = h('div', { hidden: !sc.folders.length }, folders.el);
-  [whereAll, whereSome].forEach(r => r.addEventListener('change', () => {
-    folderBox.hidden = whereAll.checked;
+  [whereAll, whereSome, whereNone].filter(Boolean).forEach(r => r.addEventListener('change', () => {
+    folderBox.hidden = !whereSome.checked;
     if (whereSome.checked && !folders.read().length) folders.add().focus();
   }));
   const apiBox = h('input', { type: 'checkbox', name: 'api', checked: sc.api });
@@ -1066,8 +1140,10 @@ function tokenPanel(tok, tools, mcpURL, changed) {
       presets, toolList),
     h('div', { class: 'field' },
       h('span', {}, 'Folders', info('A token never reaches further than your account. Limited to some folders, it searches, reads, shares and edits only inside them, and sees only the links that point there.')),
-      h('div', { class: 'checks' }, h('label', {}, whereAll, 'Every folder your account can see'), h('label', {}, whereSome, 'Only these folders')),
+      h('div', { class: 'checks' }, h('label', {}, whereAll, 'Every folder your account can see'), h('label', {}, whereSome, 'Only these folders'),
+        whereNone ? h('label', {}, whereNone, 'None on the NAS') : null),
       folderBox),
+    others ? others.el : null,
     h('div', { class: 'field' }, h('span', {}, 'REST API', info('Off: the token works only at the MCP endpoint. On: it also works for the REST API, with the same folders, and with sharing and editing only if it offers a share or edit tool.')),
       h('div', { class: 'checks' }, h('label', {}, apiBox, 'Scripts can also use this token on the REST API'))),
     err,
@@ -1075,7 +1151,7 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
     err.textContent = ''; saved.textContent = '';
-    const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked };
+    const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked, ...(others || sc.devices || whereNone ? { devices: others ? others.read() : sc.devices || {}, none_here: !!whereNone?.checked } : null) }; // without none_here an empty list means every folder
     try {
       if (isNew) {
         const t = await api('/api/tokens', { method: 'POST', body: { name: name.value.trim(), scope } });
@@ -1138,23 +1214,24 @@ async function viewSettings(s, seq) {
     f.addEventListener('submit', e => e.preventDefault());
     if (save) f.addEventListener('submit', async e => {
       e.preventDefault(); err.textContent = ''; saved.textContent = '';
-      try { await save(f); SETTINGS = null; saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
+      try { const note = await save(f); SETTINGS = null; saved.textContent = typeof note === 'string' ? note : 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
     });
-    return [h('h2', {}, title, help ? [' ', info(help)] : null), f];
+    return [h('h2', { id: title.startsWith('Home address') ? 'home-address' : null }, title, help ? [' ', info(help)] : null), f];
   };
   const themeSel = h('select', { onchange: e => setTheme(e.target.value) }, [['', 'Match system'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localGet('theme') || '') === v }, l)));
   const mcpURL = (st.public_url || location.origin) + '/mcp';
   const admin = st.admin;
   put($('#content'), h('div', { class: 'page' },
+    admin && ME.connect ? connectSection(ME.connect) : null,
     admin ? [section('Public address', 'Share links and QR codes are built from this address.',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { public_url: f.url.value } })),
-    section('Home address for phones', 'Paired phones use this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
-      h('input', { name: 'lan', value: st.lan_url, placeholder: location.origin, inputmode: 'url' }),
-      f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } })),
-    section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. It always serves share links, and nothing else unless you turn it on here.`,
+    section(hosting() ? 'Home address for phones and computers' : 'Home address for phones', hosting() ? 'Computers and phones use this address on your home network, and go through the proxy everywhere else. Leave it empty to use the address you last opened this page on at home.' : 'Paired phones use this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
+      h('input', { name: 'lan', value: st.lan_url, placeholder: hosting() ? ME.connect.home || 'https://192.168.1.10:47823' : location.origin, inputmode: 'url' }),
+      f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } }).then(() => { if (hosting()) ME.connect.home = f.lan.value || ME.connect.home; })),
+    section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. ` + (hosting() ? `Under ${hostOf(ME.connect.url)} it serves this page and your devices. Under every other name it serves share links, and nothing else unless you turn it on here.` : 'It always serves share links, and nothing else unless you turn it on here.'),
       h('div', { class: 'checks' },
-        h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), 'Also serve the web UI and its API'),
+        h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), hosting() ? 'Serve the web UI under every name, and take API tokens from the internet' : 'Also serve the web UI and its API'),
         h('label', {}, h('input', { type: 'checkbox', name: 'pmcp', checked: st.public_mcp }), 'Also serve MCP (still needs an API token)')),
       f => api('/api/settings', { method: 'PUT', body: { public_ui: f.pui.checked, public_mcp: f.pmcp.checked } })),
     section('Reach from anywhere', 'Paired phones reach Burrow away from home over tethersys, with no port forwarded on your router: directly when the two networks allow it, through an encrypted relay when they don\u2019t. It carries what the public port serves (the phone app and share links), still end-to-end encrypted, and only for phones paired here. Removing a phone cuts it off.',
@@ -1176,20 +1253,20 @@ async function viewSettings(s, seq) {
     section('Admin access', 'Optional. Comma-separated IPs or CIDR ranges allowed to open this admin page and the API, e.g. 192.168.1.0/24, 100.64.0.0/10. Share links keep working from anywhere. Leave empty to allow any network.',
       h('input', { name: 'cidrs', value: st.admin_cidrs, placeholder: 'Any network', class: 'mono' }),
       f => api('/api/settings', { method: 'PUT', body: { admin_cidrs: f.cidrs.value } }))] : null,
-    section('Phones', 'The Burrow app browses, shares, backs up and syncs your files. A paired phone acts as you, with your folder access, and talks to Burrow end-to-end encrypted, so even your reverse proxy only sees scrambled data. Remove a phone to cut it off at once.',
+    section('Phones', 'The Burrow app browses, shares, backs up and syncs your files. A paired phone acts as you, with your folder access, and talks to Burrow end-to-end encrypted, so even your reverse proxy only sees scrambled data. Remove a phone to cut it off at once.' + (hosting() ? ` Phones that signed in to ${appName()} are under Devices.` : ''),
       (() => { const devs = devicesList(false); return [devs, pairPhone(() => devs.reload())]; })(), null),
     section('MCP and API tokens', 'Tokens let an LLM client (or a script) work with your files through the MCP endpoint. A token reaches no further than your account, and only as far as you set: which tools, which folders, and whether Claude Code asks you before each call. Tokens can\u2019t change account settings. Delete one to cut its access.',
       [h('dl', { class: 'facts' }, h('dt', {}, 'MCP endpoint'), h('dd', { class: 'mono' }, mcpURL)), tokenList(tokens, tools, mcpURL)], null),
-    section('Password', null,
+    section('Password', hosting() ? 'Changing it signs you out in other browsers. Your computers and phones stay signed in; remove one under Devices.' : null,
       h('div', { class: 'grid2' },
         h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
         h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true }))),
-      async f => { await api('/api/password', { method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); }),
+      async f => { const r = await api('/api/password', { guess: true, method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); return r.note; }),
     twoFactorSection(st),
     section('Appearance', null, h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
     h('h2', {}, 'Account'),
     h('p', {}, `Signed in as ${st.user}${admin ? ', an admin' : ''}.${admin ? ` Index rescans every ${st.scan_hours} hours.` : ''} Version ${ME.version}.`),
-    h('button', { class: 'btn', onclick: async () => { await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
+    h('button', { class: 'btn', onclick: async () => { if (hosting()) stopConnect(); await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
 }
 
 function twoFactorSection(st) {
@@ -1204,7 +1281,7 @@ function twoFactorSection(st) {
       err, h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'submit' }, 'Turn off two-factor sign-in')));
     f.addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('/api/2fa/disable', { method: 'POST', body: { password: f.pw.value, code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
+      try { await api('/api/2fa/disable', { guess: true, method: 'POST', body: { password: f.pw.value, code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
     });
     box.append(f);
   } else {
@@ -1221,7 +1298,7 @@ function twoFactorSection(st) {
       f.addEventListener('submit', async e => {
         e.preventDefault();
         try {
-          const r = await api('/api/2fa/enable', { method: 'POST', body: { code: f.code.value, password: f.pw.value } });
+          const r = await api('/api/2fa/enable', { guess: true, method: 'POST', body: { code: f.code.value, password: f.pw.value } });
           const txt = r.recovery_codes.join('\n');
           box.replaceChildren(
             h('p', {}, h('b', {}, 'Two-factor sign-in is on. Save these recovery codes now. Each works once if you lose your phone, and they won’t be shown again.')),
@@ -1234,7 +1311,7 @@ function twoFactorSection(st) {
       f.code.focus();
     } }, 'Set up two-factor sign-in')));
   }
-  return [h('h2', {}, 'Two-factor sign-in', ' ', info('After your password, sign-in asks for a code from an authenticator app. API tokens for MCP are not affected; delete a token to cut its access.')), box];
+  return [h('h2', { id: 'two-factor' }, 'Two-factor sign-in', ' ', info('After your password, sign-in asks for a code from an authenticator app. API tokens for MCP are not affected; delete a token to cut its access.')), box];
 }
 
 function localGet(k) { try { return localStorage.getItem('burrow.' + k); } catch { return null; } }
@@ -1242,7 +1319,8 @@ function localSet(k, v) { try { if (v) localStorage.setItem('burrow.' + k, v); e
 function setTheme(v) { localSet('theme', v); if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }
 setTheme(localGet('theme') || '');
 
-boot();
+// after connect.js, which is loaded behind this file
+addEventListener('DOMContentLoaded', boot);
 
 // ---------- phones ----------
 function devicesList(all, keep = () => true) {
@@ -1311,8 +1389,8 @@ function pairPhone(onPaired) {
 
 // ---------- changing files ----------
 const CHUNK = 8 << 20;
-function uploadButton(dir) {
-  const input = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { if (input.files.length) uploadFiles(dir, [...input.files]); input.value = ''; } });
+function uploadButton(dir, dev = '') {
+  const input = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { if (input.files.length) uploadFiles(dir, [...input.files], dev); input.value = ''; } });
   return h('span', {}, input, h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, icon('upload'), 'Upload'));
 }
 
@@ -1328,7 +1406,8 @@ function uploadTray() {
 }
 
 // files are File objects for dir itself, or { f, dir } for files inside dropped folders
-async function uploadFiles(dir, files) {
+async function uploadFiles(dir, files, dev = '') {
+  const chunk = dev ? CHUNK / 2 : CHUNK; // the size the app sends to other devices
   const list = uploadTray();
   const rows = files.map(x => {
     const f = x instanceof File ? x : x.f;
@@ -1341,23 +1420,25 @@ async function uploadFiles(dir, files) {
   for (const { f, dir, bar, st } of rows) {
     try {
       st.textContent = 'Sending';
-      const up = await api('/api/uploads', { method: 'POST', body: { dir, name: f.name, size: f.size, mtime: f.lastModified } });
+      const up = await api(at(dev, '/api/uploads'), { method: 'POST', body: { dir, name: f.name, size: f.size, mtime: f.lastModified } });
       let off = 0, tries = 0;
       while (off < f.size) {
         try {
-          const r = await fetch(`/api/uploads/${up.id}?offset=${off}`, { method: 'PUT', headers: { 'X-Burrow': '1' }, body: f.slice(off, Math.min(off + CHUNK, f.size)) });
+          const r = await fetch(at(dev, `/api/uploads/${up.id}?offset=${off}`), { method: 'PUT', headers: { 'X-Burrow': '1' }, body: f.slice(off, Math.min(off + chunk, f.size)) });
           const d = await r.json().catch(() => ({}));
           if (r.status === 409 && d.offset != null) { off = d.offset; continue; }
-          if (!r.ok) throw Object.assign(new Error(d.error || `Upload failed (${r.status})`), { final: true });
+          if (!r.ok) throw Object.assign(new Error(d.error || `Upload failed (${r.status})`), { final: !(dev && r.status === 503) }); // 503: the device is gone, maybe for a moment
+          if (tries) st.textContent = 'Sending';
           off = d.offset; bar.value = off; tries = 0;
         } catch (x) {
           // a dropped connection: ask where the upload got to and carry on
           if (x.final || ++tries > 5) throw x;
+          if (dev) st.textContent = 'Reconnecting';
           await new Promise(r => setTimeout(r, 1500 * tries));
-          off = (await api('/api/uploads/' + up.id)).offset;
+          off = (await api(at(dev, '/api/uploads/' + up.id)).catch(e => { if (dev && e.status === 503) return { offset: off }; throw e; })).offset;
         }
       }
-      const done = await api(`/api/uploads/${up.id}/finish`, { method: 'POST', body: {} });
+      const done = await api(at(dev, `/api/uploads/${up.id}/finish`), { method: 'POST', body: {} });
       bar.value = f.size || 1;
       st.textContent = done.name !== f.name ? `Saved as ${done.name}` : 'Done';
     } catch (x) { st.textContent = x.message; st.className = 'err'; }
@@ -1371,6 +1452,7 @@ async function uploadFiles(dir, files) {
 // dragged inside Burrow are moved there; a file dragged out of the window to
 // the desktop is downloaded (Chrome and Edge).
 const MOVE_TYPE = 'application/x-burrow-path';
+const FROM_TYPE = 'application/x-burrow-device'; // only on files of another device
 let dragging = null;
 let marked = null;
 
@@ -1380,8 +1462,9 @@ function dragOut(ev, e) {
   const dt = ev.dataTransfer;
   dt.effectAllowed = 'copyMove';
   dt.setData(MOVE_TYPE, e.path);
+  if (e.dev) dt.setData(FROM_TYPE, e.dev);
   dt.setData('text/plain', e.name);
-  if (!e.dir) dt.setData('DownloadURL', `application/octet-stream:${e.name.replaceAll(':', '_')}:${location.origin}/api/raw?dl=1&path=${encodeURIComponent(e.path)}`);
+  if (!e.dir) dt.setData('DownloadURL', `application/octet-stream:${e.name.replaceAll(':', '_')}:${location.origin}${at(e.dev, '/api/raw?dl=1&path=' + encodeURIComponent(e.path))}`);
 }
 
 function dropKind(dt) {
@@ -1416,7 +1499,7 @@ document.addEventListener('dragover', ev => {
   ev.preventDefault(); // otherwise the browser opens a file dropped next to a target
   const t = ev.target.closest?.('[data-drop]');
   const dest = t?.dataset.drop;
-  const ok = !!dest && (kind === 'upload' || canMove(dragging?.path, dest));
+  const ok = !!dest && (kind === 'upload' || (canMove(dragging?.path, dest) && (!dragging || (dragging.dev || '') === (t.dataset.dev || ''))));
   ev.dataTransfer.dropEffect = ok ? (kind === 'move' ? 'move' : 'copy') : 'none';
   if (ok) markDrop(t, `${kind === 'move' ? 'Move' : 'Upload'} to ${dest.split('/').pop()}`);
   else clearDropMark();
@@ -1427,21 +1510,22 @@ document.addEventListener('drop', ev => {
   const kind = dropKind(ev.dataTransfer);
   if (!kind) return;
   ev.preventDefault();
-  const dest = ev.target.closest?.('[data-drop]')?.dataset.drop;
+  const t = ev.target.closest?.('[data-drop]');
+  const dest = t?.dataset.drop, dev = t?.dataset.dev || '';
   clearDropMark();
   if (!dest) return;
   if (kind === 'move') {
     const src = ev.dataTransfer.getData(MOVE_TYPE);
     dragging = null;
-    if (src && canMove(src, dest)) moveInto(src, dest);
+    if (src && canMove(src, dest) && ev.dataTransfer.getData(FROM_TYPE) === dev) moveInto(src, dest, dev); // between devices nothing is moved
     return;
   }
   // folder entries have to be taken before this handler returns
   const items = [...ev.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile());
-  uploadDropped(dest, items);
+  uploadDropped(dest, items, dev);
 });
 
-async function uploadDropped(dest, items) {
+async function uploadDropped(dest, items, dev) {
   const files = [], dirs = [];
   const read = r => new Promise((res, rej) => r.readEntries(res, rej));
   const walk = async (entry, dir) => {
@@ -1455,32 +1539,32 @@ async function uploadDropped(dest, items) {
   };
   try {
     for (const it of items) if (it) await walk(it, dest);
-    for (const d of dirs) await api('/api/fs/mkdir', { method: 'POST', body: { path: d, parents: true } });
+    for (const d of dirs) await api(at(dev, '/api/fs/mkdir'), { method: 'POST', body: { path: d, parents: true } });
   } catch (x) {
     uploadTray().append(h('li', {}, h('span', { class: 'label' }, 'Couldn’t read the dropped folders'), h('span', { class: 'err' }, x.message)));
     return;
   }
-  if (files.length) uploadFiles(dest, files); else route();
+  if (files.length) uploadFiles(dest, files, dev); else route();
 }
 
-async function moveInto(src, dest) {
+async function moveInto(src, dest, dev) {
   const name = src.split('/').pop();
   const st = h('span', { class: 'muted' }, 'Moving');
   uploadTray().append(h('li', {}, h('span', { class: 'label' }, `${name} to ${dest.split('/').pop()}`), st));
   try {
-    const r = await api('/api/fs/move', { method: 'POST', body: { from: src, to: dest + '/' + name } });
-    if (r.job) await followJob(r.job, st);
+    const r = await api(at(dev, '/api/fs/move'), { method: 'POST', body: { from: src, to: dest + '/' + name } });
+    if (r.job) await followJob(r.job, st, dev);
     else st.textContent = 'Moved';
   } catch (x) { st.textContent = x.message; st.className = 'err'; }
   if (getState().sel === src) nav({ sel: '' }, true); else route();
 }
 
 // followJob shows a copy between libraries until it ends.
-async function followJob(id, st) {
+async function followJob(id, st, dev) {
   const bar = h('progress', { max: 1, value: 0 });
   st.before(bar);
   for (;;) {
-    const j = await api('/api/jobs/' + id);
+    const j = await api(at(dev, '/api/jobs/' + id));
     bar.max = j.total || 1; bar.value = j.done;
     st.textContent = j.state === 'counting' ? 'Counting' : j.state === 'cleaning' ? 'Deleting the original'
       : j.state === 'copying' ? `${fmtSize(j.done)} of ${fmtSize(j.total)}` : j.state === 'done' ? 'Moved' : '';
@@ -1561,14 +1645,14 @@ function remotesEditor() {
   return [list, f];
 }
 
-function newFolderControl(dir) {
+function newFolderControl(dir, dev = '') {
   const wrap = h('span', { class: 'row' });
   const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
     const input = h('input', { placeholder: 'Folder name', 'aria-label': 'New folder name', autocomplete: 'off' });
     const err = h('span', { class: 'err' });
     const go = async () => {
       if (!input.value.trim()) return;
-      try { const e = await api('/api/fs/mkdir', { method: 'POST', body: { path: dir + '/' + input.value.trim() } }); nav({ path: e.path, sel: '' }); } catch (x) { err.textContent = x.message; }
+      try { const e = await api(at(dev, '/api/fs/mkdir'), { method: 'POST', body: { path: dir + '/' + input.value.trim() } }); nav({ path: e.path, sel: '' }); } catch (x) { err.textContent = x.message; }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') wrap.replaceChildren(btn); });
     wrap.replaceChildren(input, h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Create'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(btn) }, 'Cancel'), err);
@@ -1587,8 +1671,8 @@ function renameControl(e) {
       const name = input.value.trim();
       if (!name || name === e.name) { wrap.replaceChildren(btn); return; }
       try {
-        const r = await api('/api/fs/move', { method: 'POST', body: { from: e.path, to: parentOf(e.path) + '/' + name } });
-        panelFor = ''; nav({ sel: r.path }, true);
+        const r = await api(at(e.dev, '/api/fs/move'), { method: 'POST', body: { from: e.path, to: parentOf(e.path) + '/' + name } });
+        panelFor = ''; nav({ sel: r.path, on: e.dev || '' }, true);
       } catch (x) { err.textContent = x.message; }
     };
     input.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); if (ev.key === 'Escape') wrap.replaceChildren(btn); });
@@ -1607,7 +1691,7 @@ function deleteControl(e) {
     const b = ev.currentTarget;
     if (!b.dataset.armed) { b.dataset.armed = '1'; b.lastChild.textContent = 'Move to trash'; return; }
     try {
-      const [r] = await api('/api/fs/delete', { method: 'POST', body: { paths: [e.path] } });
+      const [r] = await api(at(e.dev, '/api/fs/delete'), { method: 'POST', body: { paths: [e.path] } });
       if (!r.ok) throw new Error(r.error);
       panelFor = ''; nav({ sel: '' }, true);
     } catch (x) { err.textContent = x.message; }
@@ -1615,13 +1699,13 @@ function deleteControl(e) {
 }
 
 async function viewTrash(s, seq) {
-  const all = ME.admin && s.tab === 'all';
-  const items = await api('/api/trash' + (all ? '?all=1' : ''));
+  const all = ME.admin && !s.dev && s.tab === 'all';
+  const items = await api(at(s.dev, '/api/trash') + (all ? '?all=1' : ''));
   if (seq !== routeSeq) return;
   CURRENT = [];
-  const seg = ME.admin ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Whose' },
+  const seg = ME.admin && !s.dev ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Whose' },
     [['', 'Mine'], ['all', 'Everyone’s']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': (s.tab || '') === k ? 'true' : 'false', onclick: () => nav({ tab: k }, true) }, l))) : null;
-  put($('#sub'), h('b', {}, 'Recently deleted'), seg, h('span', { class: 'grow' }), h('span', { class: 'muted hide-s' }, 'Kept for 30 days'));
+  put($('#sub'), h('b', {}, 'Recently deleted'), hosting() ? trashDevice(s) : null, seg, h('span', { class: 'grow' }), h('span', { class: 'muted hide-s' }, 'Kept for 30 days'));
   if (!items.length) { put($('#content'), emptyState('Nothing deleted in the last 30 days.', 'Deleted files and folders, and older versions replaced by uploads, wait here for 30 days.')); return; }
   const err = h('p', { class: 'err' });
   put($('#content'), err, h('table', { class: 'files' },
@@ -1633,11 +1717,11 @@ async function viewTrash(s, seq) {
       all ? h('td', { class: 'muted hide-s' }, t.user) : null,
       h('td', { class: 'r' }, h('div', { class: 'row' },
         h('button', { class: 'btn', type: 'button', onclick: async () => {
-          try { const r = await api(`/api/trash/${t.id}/restore`, { method: 'POST' }); nav({ view: 'browse', path: parentOf(r.path), sel: r.path, tab: '' }); } catch (x) { err.textContent = x.message; }
+          try { const r = await api(at(s.dev, `/api/trash/${t.id}/restore`), { method: 'POST' }); nav({ view: 'browse', path: parentOf(r.path), sel: r.path, on: s.dev, tab: '' }); } catch (x) { err.textContent = x.message; }
         } }, 'Restore'),
         h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
           const b = ev.currentTarget;
           if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Delete forever'; return; }
-          try { await api('/api/trash/' + t.id, { method: 'DELETE' }); route(); } catch (x) { err.textContent = x.message; }
+          try { await api(at(s.dev, '/api/trash/' + t.id), { method: 'DELETE' }); route(); } catch (x) { err.textContent = x.message; }
         } }, 'Delete'))))))));
 }

@@ -318,6 +318,9 @@ func (l *login) who() *who {
 
 // whose finds the account someone signs in to, nil if there is none yet.
 func (s *Server) whose(w *who) (*acct, error) {
+	if w.Iss == issHost && (s.cfg.People == nil || !s.cfg.People.Active(w.Sub)) {
+		return nil, errExpired
+	}
 	if w.Iss != byPassword {
 		return s.st.acctWhere(`iss=? AND sub=?`, w.Iss, w.Sub)
 	}

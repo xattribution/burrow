@@ -70,10 +70,23 @@ func parseScope(s string) TokenScope {
 	if sc.Tools == nil {
 		sc.Tools = map[string]string{}
 	}
-	if sc.Folders == nil {
+	if sc.Folders == nil || sc.NoneHere {
 		sc.Folders = []string{}
 	}
 	return sc
+}
+
+// noFolder stands in the database for no folder at all. Versions that don't know NoneHere
+// would read an empty list as every folder. Nothing can have this name (validName).
+const noFolder = ".burrow-none"
+
+// stored is the scope as it is kept in the database.
+func (sc TokenScope) stored() string {
+	if sc.NoneHere {
+		sc.Folders = []string{noFolder}
+	}
+	b, _ := json.Marshal(sc)
+	return string(b)
 }
 
 // mode is how the scope offers t to u, a user already narrowed by this scope.
@@ -234,7 +247,7 @@ func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 		}
 	}
 	var err error
-	out.Devices, err = a.cleanDevices(in.Devices)
+	out.Devices, err = a.cleanDevices(u, in.Devices)
 	if out.NoneHere = in.NoneHere; out.NoneHere && (len(out.Folders) > 0 || len(out.Devices) == 0) {
 		return out, errors.New("choose at least one folder")
 	}
@@ -312,9 +325,11 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	b, _ := json.Marshal(sc)
+	if !a.sure(w, r) { // it works on after the session has ended
+		return
+	}
 	tok := "brw_" + randToken(24)
-	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,expires) VALUES(?,?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, string(b), exp); err != nil {
+	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,expires) VALUES(?,?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, sc.stored(), exp); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
@@ -336,6 +351,17 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "no such token")
 		return
 	}
+	var sc TokenScope
+	if in.Scope != nil {
+		var err error
+		if sc, err = a.cleanScope(u, *in.Scope); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
+		if !a.sure(w, r) {
+			return
+		}
+	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if name == "" {
@@ -345,13 +371,7 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		_, _ = a.st.exec(`UPDATE tokens SET name=? WHERE id=?`, trunc(name, 80), id)
 	}
 	if in.Scope != nil {
-		sc, err := a.cleanScope(u, *in.Scope)
-		if err != nil {
-			httpErr(w, 400, err.Error())
-			return
-		}
-		b, _ := json.Marshal(sc)
-		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, string(b), id)
+		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, sc.stored(), id)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -396,7 +416,6 @@ func (a *App) dropTokenFolder(name string) {
 			}
 			sc.NoneHere = true
 		}
-		b, _ := json.Marshal(sc)
-		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, string(b), id)
+		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, sc.stored(), id)
 	}
 }

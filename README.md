@@ -252,6 +252,30 @@ volumes:
   - /mnt/pool/files/Photos:/data/Photos       # writable: phone backups land here
 ```
 
+## All your devices, with this Burrow as the server
+
+One more line in the container's settings makes this Burrow your own Netspline server too:
+
+```yaml
+      BURROW_SERVE_CONNECT: https://netspline.example.com
+```
+
+Your computers and phones then sign in there with your Burrow username, password and two-factor code. The web UI at that address shows the folders of all of them beside the NAS's, and search covers those that are on. Each user has devices of their own and sees no one else's. Share links, paired phones, tokens and the LAN port stay as they are.
+
+1. Give that name a proxy host like the one in [Option A](#option-a-proxy-host-recommended): scheme `https`, port **47824**, the same **Advanced** lines. Also turn on **Websockets Support**. Use a name of its own, not the one your share links have.
+2. Check that the proxy's address is in `BURROW_TRUSTED_PROXIES`. The limits on wrong passwords count visitors by it.
+3. Add the line and start the container again. **Settings → Connect** shows the address, or why it didn't start.
+4. Under **Settings**, set the home address (for example `https://192.168.1.20:47823`), so devices at home don't go through the proxy. Turn on two-factor sign-in: this address takes sign-ins from the internet.
+5. On a computer, choose **Use my own server** in the app, type the address and sign in. Then open the address in any browser and approve it there. Or use a code from **Add device**.
+
+Good to know:
+
+- **Lost a device, or think someone has your password?** Remove a device under **Devices**. To sign out everything at once, have an admin set a new password under **Users**, or run `burrow reset-password <username>` in the container. That also ends the user's sign-ins, tokens, paired phones and open codes. Changing your own password under Settings leaves your devices signed in.
+- **Your password again:** adding a device or a phone, making a token, changing users and opening the web UI or MCP to the internet ask for it when you signed in more than ten minutes ago.
+- **Back up** the state folder. `burrow backup x.db` also writes `x.connect.db`, but the NAS's own keys are only in `connect/users` in the state folder. After putting an older copy back, look through **Devices**: one you removed since then can be on the list again until a device that knows better connects.
+- **Going back to an older version** works. It ignores the line. Computers and phones that were on your account then show up as paired phones; remove the ones you don't want there.
+- Whoever runs the NAS can reach the folders its users share from their computers. [docs/CONNECT.md](docs/CONNECT.md#8-a-burrow-that-is-its-own-server) says how this differs from a server run by someone else.
+
 ## Connecting an LLM
 
 Create a token in **Settings → MCP and API tokens → New token**. Burrow shows the token once, together with a ready-made client config:
@@ -316,6 +340,8 @@ Everything you'd normally change is set in the app. Environment variables cover 
 | `BURROW_SCAN_HOURS` | `6` | Full rescan interval; live updates cover the time between |
 | `BURROW_WATCH` | `true` | Live updates through inotify |
 | `BURROW_TRUSTED_PROXIES` | loopback | Proxies allowed to set `X-Forwarded-For`; add your reverse proxy's address |
+| `BURROW_SERVE_CONNECT` | unset | The address at which this Burrow is also your Netspline server: [All your devices](#all-your-devices-with-this-burrow-as-the-server) |
+| `BURROW_NAME` | host name, or `NAS` with the line above | What your other devices call this one |
 | `BURROW_TETHER_PORT` | random | UDP port for the Reach from anywhere bridge, if you want to forward one |
 | `BURROW_TETHER_BIN` | found | Path to `burrow-tether` when it isn't on the `PATH` or next to `burrow` |
 
