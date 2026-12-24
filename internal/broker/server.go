@@ -44,7 +44,7 @@ type Server struct {
 	nonces  nonces
 
 	ipLimit, signinLimit, deviceLimit, relayLimit *buckets
-	joinLimit, rosterLimit                        *buckets
+	joinLimit, rosterLimit, sendLimit             *buckets
 	passwordLimit, nameLimit                      *buckets // wrong tries, by address or browser and by username
 	hashLimit                                     *buckets // password hashes, right or wrong, by address
 	hashers                                       counts   // places in hashing, by address
@@ -96,6 +96,7 @@ func New(cfg Config) (*Server, error) {
 		passwordLimit: newBuckets(l.PasswordRate, l.PasswordBurst),
 		nameLimit:     newBuckets(l.NameRate, l.NameBurst),
 		hashLimit:     newBuckets(l.HashRate, l.HashBurst),
+		sendLimit:     newBuckets(0.5, sendRefused),
 		hashing:       newSlots(2, 16),
 		meters:        map[string]*meter{}, seen: map[string]int64{}, plans: map[string]string{},
 	}
