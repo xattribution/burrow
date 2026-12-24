@@ -504,7 +504,7 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 
 // handleHello starts a session for a paired device.
 func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
-	ipKey := "hello:" + limitIP(a.clientIP(r))
+	ipKey := "hello:" + a.limitFrom(r)
 	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return

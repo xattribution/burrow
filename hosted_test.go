@@ -302,7 +302,7 @@ func TestAccountsPerUser(t *testing.T) {
 		t.Fatal("Ben's PC on Anna's account:", code)
 	}
 	stranger := account.NewIdentity()
-	if _, _, _, code, _ := enrollWith(pcKey, stranger.ID(), stranger.Public, post); code != 400 {
+	if _, _, _, code, _ := enrollWith(pcKey, stranger.ID(), stranger.Public, post); code != 404 {
 		t.Fatal("a request for another server:", code)
 	}
 	// a row counts only on the account of the user it names
@@ -360,6 +360,9 @@ func TestAccountsPerUser(t *testing.T) {
 	h.a.hosted.drop(anna.ID).stop()
 	if h.a.acctWith(was) != nil {
 		t.Fatal("still answers for an account that is off")
+	}
+	if _, _, _, code, _ := enrollWith(pcKey, was, nasKey.Public, post); code != 404 { // what "isn't on this account" is told by
+		t.Fatal("an account that is off, while Ben's is on:", code)
 	}
 	annasNAS = h.load(anna)
 	annasNAS.start()
@@ -470,6 +473,40 @@ func TestAccountsComeAndGo(t *testing.T) {
 	work.Wait()
 	close(stop)
 	<-looked
+}
+
+// Relayed requests all have the same address: one user's failing device must not use up
+// the attempts of another's.
+func TestAccountLimitsApart(t *testing.T) {
+	h := newHostNAS(t, "Music")
+	bensNAS, annasNAS := h.open(h.user("ben", true)), h.open(h.user("anna", false, "Music"))
+	bensPC := newDevice(t, h.srv, "Ben's PC", "linux", false).n.a.acct // only through the relay
+	annasPC := newDevice(t, h.srv, "Anna's PC", "linux", false).n.a.acct
+	if err := errors.Join(joinTo(bensNAS, bensPC), joinTo(annasNAS, annasPC)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := annasPC.peer(myID(annasNAS))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	var rt *peerRoute
+	if err := soon(func() (err error) { rt, err = p.find(ctx); return }); err != nil || rt.kind != linkRelay {
+		t.Fatal(rt, err)
+	}
+	for _, path := range []string{"/api/d/enroll", "/api/d/hello"} {
+		code := 0
+		for i := 0; i <= max(enrollLimit, helloLimit) && code != 429; i++ {
+			if code, _, err = p.postBytes(ctx, rt)(path, []byte{chVersion}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code != 429 {
+			t.Fatal(path, "never ran out:", code)
+		}
+	}
+	wantLists(t, bensPC, myID(bensNAS), "Music")
 }
 
 func TestAccountHomeAddress(t *testing.T) {

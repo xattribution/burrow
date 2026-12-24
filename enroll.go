@@ -38,7 +38,7 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "not found")
 		return
 	}
-	ipKey := "enroll:" + limitIP(a.clientIP(r))
+	ipKey := "enroll:" + a.limitFrom(r)
 	if !a.limiter.take(ipKey, enrollLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
@@ -62,6 +62,10 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	c := a.acctWith(to)
 	roster, me, ok := c.ready()
 	if !ok || me.ID() != to {
+		if a.hosted != nil { // that user's account is off or gone, and the others aren't
+			httpErr(w, 404, "not found")
+			return
+		}
 		httpErr(w, 400, "bad request")
 		return
 	}

@@ -30,6 +30,8 @@ import (
 
 type connectKey struct{}
 
+type tunnelUserKey struct{}
+
 // viaConnect: the request came through the Connect server.
 func viaConnect(r *http.Request) bool {
 	v, _ := r.Context().Value(connectKey{}).(bool)
@@ -148,7 +150,8 @@ func (c *acct) tunnel(ctx context.Context) error {
 			for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-IP", "Forwarded"} {
 				r.Header.Del(k)
 			}
-			h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), connectKey{}, true)))
+			ctx := context.WithValue(r.Context(), connectKey{}, true)
+			h.ServeHTTP(w, r.WithContext(context.WithValue(ctx, tunnelUserKey{}, c.uid)))
 		})
 	}
 	as := &http.Server{Handler: mark(am), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}

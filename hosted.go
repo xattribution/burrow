@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 )
 
@@ -96,6 +97,17 @@ func (a *App) onAnyAcct() bool {
 		}
 	}
 	return false
+}
+
+// limitFrom is whose failed attempts to connect r counts with. Everything relayed has
+// the same address, so when hosting, each user's tunnel counts for itself: one PC with a
+// wrong clock mustn't keep the other users' devices out.
+func (a *App) limitFrom(r *http.Request) string {
+	from := limitIP(a.clientIP(r))
+	if uid, _ := r.Context().Value(tunnelUserKey{}).(int64); uid != 0 {
+		from += " user " + strconv.FormatInt(uid, 10)
+	}
+	return from
 }
 
 // noteLAN remembers the home address an admin's browser used. A container can't find
