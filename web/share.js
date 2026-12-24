@@ -44,7 +44,8 @@
       bar.max = 1; bar.value = 0;
       f._size = document.createElement('span');
       f._bar = bar;
-      if (max && f.size > max) say(f, 'too large', 'err');
+      if (f._folder) say(f, 'a folder, not sent: open it and choose the files in it', 'err');
+      else if (max && f.size > max) say(f, 'too large', 'err');
       else say(f, fmt(f.size) + (recall(f) ? ', will resume' : ''));
       li.append(name, f._size, bar);
       queue.append(li);
@@ -55,7 +56,12 @@
   input.addEventListener('change', () => choose(input.files));
   ['dragenter', 'dragover'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.remove('over'); }));
-  zone.addEventListener('drop', e => choose(e.dataTransfer.files));
+  // a dropped folder is in the list too, looking like a small or empty file
+  zone.addEventListener('drop', e => choose([...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => {
+    const f = i.getAsFile(), en = i.webkitGetAsEntry && i.webkitGetAsEntry();
+    if (f && en && en.isDirectory) f._folder = true;
+    return f;
+  }).filter(Boolean)));
 
   // resolves to { status, d }; status 0 is a lost connection, d is null for a page that isn't JSON
   function request(method, u, body, onprogress) {
@@ -89,6 +95,7 @@
 
   // sends one file; true when it is in place, false when paused, throws a message to show
   async function sendFile(f) {
+    await (f.size ? f.slice(0, 1) : f).arrayBuffer().catch(() => { throw new Error('can\u2019t read this file, not sent'); });
     let id = recall(f), off = 0, ask = !!id, tries = 0, restarts = 0;
     for (;;) {
       if (paused) { say(f, 'paused'); return false; }
@@ -150,7 +157,8 @@
       if (hurry) hurry();
       return;
     }
-    const todo = files.filter(f => f._size.className !== 'done' && (!max || f.size <= max));
+    const refused = f => f._folder || (max && f.size > max);
+    const todo = files.filter(f => f._size.className !== 'done' && !refused(f));
     if (!todo.length) { input.click(); return; }
     sending = true; paused = false;
     input.disabled = true;
@@ -176,6 +184,6 @@
     send.textContent = all ? 'Send more files' : paused ? 'Resume' : 'Retry';
     note.hidden = all;
     if (all) input.value = '';
-    if (form.dataset.reload && all) setTimeout(() => location.reload(), 600);
+    if (form.dataset.reload && all && !files.some(refused)) setTimeout(() => location.reload(), 600);
   });
 })();
