@@ -675,6 +675,16 @@ await test('copy: what was left out is named, and a restart is told', { scene: '
   await p.locator('#tray .err', { hasText: 'The NAS was restarted' }).waitFor();
 });
 
+for (const [size, scheme] of [[[412, 860], 'dark'], [[412, 860], 'light'], [[1280, 850], 'light'], [[1280, 850], 'dark']]) {
+  const at = `${size[0]} ${scheme}`;
+  await test(`a proxy that isn't named: ${at}`, { scene: 'on', size, scheme, url: '/?view=settings', before: w => { w.settings.unnamed_proxies = { addresses: ['172.16.3.1'], line: 'BURROW_TRUSTED_PROXIES: 192.168.1.5,172.16.3.1' }; } }, async ({ p, text }) => {
+    await text('Name your proxy').waitFor();
+    assert.equal(await p.locator('pre.code').first().textContent(), 'BURROW_TRUSTED_PROXIES: 192.168.1.5,172.16.3.1');
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the screen');
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/proxy ${at}.png` });
+  });
+}
+
 // ---------- looks: nothing cut off, everything readable ----------
 const LOOK = [['first page', '/'], ['folder on a PC', '/?dev=pc&path=Documents'], ['file on a PC', '/?dev=pc&path=Documents&sel=' + enc('Documents/Budget.xlsx')], ['PC that is off', '/?dev=den'], ['search', '/?view=search&q=norway'], ['devices', '/?view=devices'], ['device', '/?view=devices&dev=pc'], ['add', '/?view=devices&tab=add'], ['sign-in', '/?next=%2Fdevice']];
 for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'dark']) {

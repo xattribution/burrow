@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -450,6 +451,17 @@ func (a *App) apiOwnerUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"saved": n, "view": a.collectionView(s)})
+}
+
+// apiOwnerUploadPart is the same in pieces, for big files and proxies that limit a request.
+func (a *App) apiOwnerUploadPart(w http.ResponseWriter, r *http.Request) {
+	if !userOf(r).Admin {
+		httpErr(w, 403, errAdminsOnly.Error())
+		return
+	}
+	if s, ok := a.collectionOr404(w, r); ok {
+		a.handleDropUpload(w, r, s, a.uploadDir(s), path.Base(r.URL.Path))
+	}
 }
 
 func (a *App) apiDeleteUpload(w http.ResponseWriter, r *http.Request) {

@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,7 +67,7 @@ func (a *App) noteUntrustedProxy(peer string, r *http.Request) {
 	if r.Header.Get("X-Forwarded-For") == "" && r.Header.Get("X-Real-IP") == "" {
 		return
 	}
-	if ip := net.ParseIP(peer); ip == nil || !(ip.IsPrivate() || ip.IsLoopback()) {
+	if ip := net.ParseIP(peer); ip == nil || !(ip.IsPrivate() || ip.IsLoopback() || cgnat.Contains(ip)) {
 		return // a public address sending these headers is a client, not our proxy
 	}
 	a.noteMu.Lock()
@@ -78,6 +80,25 @@ func (a *App) noteUntrustedProxy(peer string, r *http.Request) {
 	}
 	a.noted[peer] = true
 	log.Printf("requests from %s carry X-Forwarded-For, but %s isn't in BURROW_TRUSTED_PROXIES. If it is your reverse proxy, add it so Burrow sees visitors' real addresses (rate limits and logs use them).", peer, peer)
+}
+
+// unnamedProxies are the addresses noteUntrustedProxy has seen since the start, and the
+// line for the container's settings that would name them, for an admin's Settings.
+func (a *App) unnamedProxies() *unnamedProxies {
+	a.noteMu.Lock()
+	defer a.noteMu.Unlock()
+	if len(a.noted) == 0 {
+		return nil
+	}
+	out := &unnamedProxies{Addresses: slices.Sorted(maps.Keys(a.noted))}
+	line := slices.DeleteFunc(slices.Clone(a.cfg.TrustedProxies), func(c string) bool { return c == "127.0.0.1/32" || c == "::1/128" })
+	out.Line = "BURROW_TRUSTED_PROXIES: " + strings.Join(append(line, out.Addresses...), ",")
+	return out
+}
+
+type unnamedProxies struct {
+	Addresses []string `json:"addresses"`
+	Line      string   `json:"line"`
 }
 
 func (a *App) trusted(ip string) bool {

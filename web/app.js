@@ -82,6 +82,8 @@ async function api(path, opts = {}) {
   if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
   // what outlasts this sign-in needs the password again; asks: the caller has a field for it
   if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword()) return api(path, { ...opts, asks: true });
+  // behind Cloudflare a request can't take minutes, so the server says when to ask again
+  if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
   if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
   return data;
 }
@@ -701,17 +703,38 @@ async function viewShares(s, seq) {
     h('thead', {}, h('tr', {}, h('th', {}, 'Link'), h('th', {}, 'State'), ME.admin ? h('th', { class: 'hide-s' }, 'Owner') : null, h('th', { class: 'r hide-s' }, 'Expires'), h('th', { class: 'r' }, 'Downloads'), h('th', { class: 'r hide-s' }, 'Last opened'))), tb));
 }
 
+// In pieces: a proxy in between may refuse big requests. Burrow keeps what arrived, so after
+// a break it is asked how far the file got.
+async function sendIntoShare(id, f) {
+  const u = (a, q = '') => `/api/shares/${encodeURIComponent(id)}/upload-${a}${q}`;
+  let up = await api(u('start'), { method: 'POST', body: { name: f.name, size: f.size } });
+  for (let tries = 0; !up.done;) {
+    let refused = '';
+    try {
+      const r = await fetch(u('part', `?u=${up.id}&offset=${up.offset}`), { method: 'PUT', headers: { 'X-Burrow': '1' }, body: f.slice(up.offset, up.offset + CHUNK) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { up = d; tries = 0; continue; }
+      if (r.status === 409) { up.offset = d.offset; continue; }
+      refused = d.error || `error ${r.status}`;
+    } catch { refused = 'the connection was lost'; }
+    if (++tries > 5) throw new Error(refused);
+    await new Promise(ok => setTimeout(ok, 1500 * tries));
+    up = await api(u('state', `?u=${up.id}`)).catch(() => up);
+  }
+}
+
 async function collectionEditor(x, changed) {
   const v = await api(`/api/shares/${x.id}/items`);
   const fileIn = h('input', { type: 'file', multiple: true, hidden: true });
   const status = h('span', { class: 'muted' });
   fileIn.addEventListener('change', async () => {
     if (!fileIn.files.length) return;
-    const fd = new FormData();
-    for (const f of fileIn.files) fd.append('files', f, f.name);
-    status.textContent = `Uploading ${fileIn.files.length} file${fileIn.files.length === 1 ? '' : 's'}…`;
-    const r = await fetch(`/api/shares/${x.id}/upload`, { method: 'POST', headers: { 'X-Burrow': '1' }, body: fd });
-    status.textContent = r.ok ? '' : 'Upload failed';
+    const files = [...fileIn.files];
+    status.textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`;
+    try {
+      for (const f of files) await sendIntoShare(x.id, f);
+      status.textContent = '';
+    } catch (e) { status.textContent = `Upload failed: ${e.message}`; }
     changed();
   });
   const row = (e, actions, missing) => h('tr', {},
@@ -1200,6 +1223,13 @@ function tokenList(initial, tools, mcpURL) {
 }
 
 // ---------- settings ----------
+// Until a proxy is named, everyone who comes through it looks like one visitor.
+const proxyNote = ({ addresses, line }) => [h('h2', {}, 'Name your proxy'),
+  h('p', {}, `Requests come through a proxy at ${addresses.join(' and ')} that isn’t named in the container’s settings. Until it is, all visitors count as one, so someone who keeps guessing passwords can lock everyone out.`),
+  h('p', {}, 'If that is your own proxy or Cloudflare tunnel, add this line under environment and start the container again:'),
+  h('pre', { class: 'code' }, line),
+  h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: ev => copy(line, ev.currentTarget) }, 'Copy line'))];
+
 async function viewSettings(s, seq) {
   SETTINGS = null;
   const st = await settings();
@@ -1222,6 +1252,7 @@ async function viewSettings(s, seq) {
   const mcpURL = (st.public_url || location.origin) + '/mcp';
   const admin = st.admin;
   put($('#content'), h('div', { class: 'page' },
+    st.unnamed_proxies ? proxyNote(st.unnamed_proxies) : null,
     admin && ME.connect ? connectSection(ME.connect) : null,
     admin ? [section('Public address', 'Share links and QR codes are built from this address.',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),
