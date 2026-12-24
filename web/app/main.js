@@ -57,7 +57,7 @@ function notices() {
     if (a?.new_code && !(s.alerts || []).some(x => x.about === 'recovery')) out.push(notice('key', 'Make a new recovery code.', NEW_CODE[a.new_code], btn('Make a new code', recovery, { cls: 'primary' })));
     if (!s.online && others) out.push(notice('warn', `${CONNECT} can\u2019t be reached.`, 'Devices on the same network still work.'));
     // everywhere else the number beside Devices says it
-    if (route().view === 'files' && !route().parts.length) for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', `It\u2019s a ${kindOf(j.kind).word}.`, btn('Review', () => reviewJoin(j), { cls: 'primary' })));
+    if (route().view === 'files' && !route().parts.length) for (const j of s.joins || []) out.push(notice('devices', `A new ${kindOf(j.kind).word} wants to join.`, '', btn('Review', () => reviewJoin(j))));
   }
   const key = out.map(n => n.textContent).join('|');
   const main = $('#main');

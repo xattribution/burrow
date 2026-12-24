@@ -20,7 +20,7 @@ const SHOTS = {
   '02-home': ['#/files'],
   '03-folder-list-preview': [canada + '?see=Evening%20by%20the%20bay.jpg'],
   '04-folder-grid-preview': [canada, async (p, wide) => { await p.getByRole('radio', { name: 'Grid' }).check({ force: true }); if (wide) await p.getByRole('link', { name: 'Red boat.jpg' }).click(); }],
-  '05-selection': [canada, async (p, wide) => { if (!wide) await name(p, 'Select').click(); for (const n of [3, 5, 6]) await p.locator('.file').nth(n).locator(wide ? '.tick' : '.fname').click(); }],
+  '05-selection': [canada, async p => { const wide = !await name(p, 'Select').count(); if (!wide) await name(p, 'Select').click(); for (const n of [3, 5, 6]) await p.locator('.file').nth(n).locator(wide ? '.tick' : '.fname').click(); }],
   '06-search': ['#/search?q=canada', async (p, wide) => { if (wide) await p.getByRole('link', { name: 'Canada poster.png' }).click(); }],
   '07-make-link': [canada, async p => { await item(p, 'Best of', 'Share link'); await p.getByRole('switch', { name: 'Password' }).check(); await p.getByLabel('Password for this link').fill('red boat'); }],
   '08-link-made': [canada, async p => { await item(p, 'Best of', 'Share link'); await name(p, 'Make link').click(); await name(p, 'Copy link').waitFor(); }],

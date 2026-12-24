@@ -331,7 +331,7 @@ await test('files: a slow folder keeps the old list until the new one is there',
   assert.ok((await names()).includes('Garden'));
 });
 await test('files: 12,000 pictures draw only what is on screen', { hash: '#/files/d-nas/Camera%20archive' }, async ({ p }) => {
-  await p.getByText('12,000 files').waitFor();
+  await p.locator('.files[aria-rowcount="12000"] .file').first().waitFor();
   assert.ok(await p.locator('.files .file').count() < 60);
   await p.locator('.files .file').first().focus();
   await p.keyboard.press('End');
@@ -453,7 +453,7 @@ await test('search: grouped by device, honest about the one that is off', {}, as
   await p.keyboard.press('/');
   await p.keyboard.type('budget');
   for (const n of ['Budget.xlsx', '02 Budget blues.mp3', 'Autumn budget.pdf']) await p.getByRole('link', { name: n }).waitFor();
-  await p.getByText('isn\u2019t reachable right now, so its files aren\u2019t searched').waitFor();
+  await p.getByText('is offline, so its files aren\u2019t searched').waitFor();
   assert.equal(await p.evaluate(() => document.activeElement.id), 'q', 'typing is never interrupted');
   await p.getByLabel('Search all devices').fill('nothing like this');
   await p.getByText('Nothing found for').waitFor();
@@ -491,7 +491,7 @@ await test('links: make one with a tap, change it, turn it off, undo', { hash: '
 });
 await test('links: all devices, visits, detail', { hash: '#/links' }, async ({ p, text }) => {
   await text('3 visits, 3 downloads').waitFor(); await text('1 visit, 1 download').waitFor();
-  await p.getByText('Links on Kitchen laptop aren\u2019t listed').waitFor();
+  await p.getByText('Kitchen laptop is offline, so its links don\u2019t open').waitFor();
   await p.getByRole('link', { name: /The Long Winter/ }).first().click();
   await p.getByRole('heading', { name: 'The Long Winter (2019).mp4' }).waitFor();
 });
@@ -666,6 +666,19 @@ await test('server: a person\u2019s folders', { scene: 'nas', size: [1440, 900],
   await until(() => w.users[1].grants.some(g => g.path === 'Music' && !g.write), 'only to look at first');
 });
 
+await test('server: opening the preview and choosing files move nothing under the pointer', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos/Canada%202026' }, async ({ p }) => {
+  const top = async n => (await p.getByRole('link', { name: n }).boundingBox()).y;
+  await p.locator('.files .file').first().waitFor();
+  const row = await top('Cliffs.jpg');
+  await p.locator('.file', { hasText: 'Cliffs.jpg' }).locator('.tick').click(); await p.getByText('1 selected').waitFor();
+  assert.equal(await top('Cliffs.jpg'), row);
+  await p.keyboard.press('Escape'); await p.getByRole('radio', { name: 'Grid' }).check({ force: true });
+  const pic = p.getByRole('link', { name: 'Grass.jpg' }); await pic.scrollIntoViewIfNeeded(); const was = await top('Grass.jpg');
+  await pic.click(); await p.locator('.preview').waitFor();
+  assert.ok(Math.abs(await top('Grass.jpg') - was) < 2);
+  await p.keyboard.press('Escape'); await p.locator('.preview').waitFor({ state: 'detached' });
+});
+
 // every place at every size: nothing wider than the screen, targets big enough, names on controls, contrast
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
@@ -678,7 +691,7 @@ for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, fal
         for (const e of document.querySelectorAll('main button, main a, main input, .side button, .side a, .side input, .side select, .nav a')) {
           const r = see(e); if (!r || e.closest('.crumbs li, .fine, h2') || e.matches('.fname, .info, .check, .skip')) continue;
           if (!(e.getAttribute('aria-label') || e.innerText || e.labels?.[0]?.innerText || e.closest('label')?.innerText || '').trim()) out.push('no name: ' + e.outerHTML.slice(0, 90));
-          const hit = e.closest('label, .file.plain')?.getBoundingClientRect() || r;
+          const hit = e.closest('label, .file.plain, .over')?.getBoundingClientRect() || r;
           if (touch && Math.max(r.height, hit.height) < (e.type === 'checkbox' && e.role === 'switch' ? 30 : 40)) out.push(`only ${r.height} high: ${e.outerHTML.slice(0, 90)}`);
           if (r.right > w + 1) out.push('cut off: ' + e.outerHTML.slice(0, 90));
         }

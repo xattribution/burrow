@@ -53,11 +53,11 @@ export function linksScreen(main) {
     const miss = [...new Set(away)];
     sp.list(
       all.some(recv) && h('div', { class: 'toolbar' }, segmented('Show', [['', 'All'], ['out', 'Sharing'], ['in', 'Receiving']], only, v => { only = v; draw(failed); })),
-      miss.length > 0 && h('p', { class: 'missing' }, icon('warn'), h('span', {}, `Links on ${miss.map(d => d.name).join(', ')} aren\u2019t listed and don\u2019t open, because ${miss.length === 1 ? 'it\u2019s' : 'they\u2019re'} not reachable right now.`)),
       failed.length > 0 && h('p', { class: 'missing' }, icon('warn'), h('span', {}, `Links on ${failed.map(d => d.name).join(', ')} couldn\u2019t be read.`)),
-      live.length ? h('section', { class: 'group' }, h('h2', {}, 'On'), h('div', { class: 'section' }, live.map(item)))
+      live.length ? h('section', { class: 'group' }, over.length > 0 && h('h2', {}, 'On'), h('div', { class: 'section' }, live.map(item)))
         : empty('No links are on', 'Open the actions of any file or folder and choose Share link.', btn('Show files', () => go(href('files')), { cls: 'primary' })),
-      over.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Off'), h('div', { class: 'section' }, over.map(item))));
+      over.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Off'), h('div', { class: 'section' }, over.map(item))),
+      miss.map(d => h('p', { class: 'missing' }, `${d.name} is offline, so its links don\u2019t open.`)));
     pick();
   }
   function pick() {

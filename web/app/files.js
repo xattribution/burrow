@@ -2,7 +2,7 @@
 import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, loading, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say, kindOf, ago, cap, select } from './util.js';
 import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh, inOrder } from './state.js';
 import { cache, load, warm, onChange, changed } from './cache.js';
-import { FileList, plainRow, skeleton, count, thumb } from './list.js';
+import { FileList, plainRow, skeleton, thumb } from './list.js';
 import { fileMenu, newFolder, remove, rename, moveTo, download } from './actions.js';
 import { shareSheet } from './share.js';
 import { openViewer, closeViewer } from './viewer.js';
@@ -89,7 +89,7 @@ function crumbs(head, d, path) {
     ...segs.map((s, i) => h('li', {}, h('a', { href: fileHref(d.id, segs.slice(0, i + 1).join('/')) }, s)))];
   const last = items.pop();
   const up = segs.length > 1 ? fileHref(d.id, segs.slice(0, -1).join('/')) : segs.length ? fileHref(d.id) : href('files');
-  put(head, h('div', { class: 'place' },
+  put(head, h('div', { class: 'place in' },
     h('nav', { class: 'crumbs', 'aria-label': 'Folder' }, h('a', { class: 'iconbtn plain up', href: up, 'aria-label': 'Up one folder' }, icon('back')), h('ol', {}, items)),
     h('h1', {}, last.textContent)));
 }
@@ -121,7 +121,7 @@ function home(head, body) {
       const known = cache.get(d.id, '');
       if (known) rows(known);
       if (!reachable(d)) { list.hidden = !known; return; }
-      if (!known) put(list, skeleton(Math.min(d.folders || 2, 4)));
+      if (!known) put(list, Array.from({ length: d.folders || 2 }, () => h('div', { class: 'file plain ghost', 'aria-hidden': 'true' }, h('span', { class: 'pic' }), h('span', { class: 'names' }, h('span', { class: 'fname' }, '\u00a0'), d.this && h('span', { class: 'note' }, '\u00a0')))));
       try { rows(await load(d.id, '')); } catch (x) {
         if (!known) put(list, h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'note' }, x.away ? `${d.name} didn\u2019t answer` : x.message)), btn('Try again', fill)));
       }
@@ -138,7 +138,7 @@ function home(head, body) {
     parts.clear();
     const me = ds.find(d => d.this)?.id;
     fav.hidden = !favorites().length;
-    put(fav, h('h2', {}, icon('star'), 'Favorites'), h('div', { class: 'section folders' }, favorites().map(e => plainRow(me, { ...e, dir: true }, { href: fileHref(me, e.path), open: () => go(fileHref(me, e.path)) }))));
+    put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, favorites().map(e => plainRow(me, { ...e, dir: true }, { href: fileHref(me, e.path), open: () => go(fileHref(me, e.path)) }))));
     put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
       ds.length < 2 && h('div', { class: 'alone' }, h('p', {}, 'Add your other devices to open their files here.'), btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
     if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
@@ -148,18 +148,20 @@ function home(head, body) {
 }
 
 // latest: what was added last, as pictures and names, so what just arrived is one tap away.
+let news = null; // kept, so coming back moves nothing
 async function latest(box) {
   if (!host()) return;
+  const show = tiles => { box.hidden = !tiles.length; put(box, h('h2', {}, 'Latest'), h('ul', { class: 'strip' }, tiles)); };
+  show(news ? news() : Array.from({ length: 8 }, () => h('li', { class: 'tile ghost', 'aria-hidden': 'true' }, h('span', { class: 'pic' }), h('span', { class: 'fname' }, '\u00a0'), h('span', { class: 'note' }, '\u00a0'))));
   const dev = devices().find(d => d.this)?.id;
   let rows;
-  try { rows = await api('/api/changes?' + new URLSearchParams({ since: Math.floor(Date.now() / 1000 - 30 * 86400), kind: 'added', limit: 60 })); } catch { return; }
+  try { rows = await api('/api/changes?' + new URLSearchParams({ since: Math.floor(Date.now() / 1000 - 30 * 86400), kind: 'added', limit: 60 })); } catch { if (!news) show([]); return; }
   rows = rows.filter(c => !c.dir).slice(0, 8);
-  if (!rows.length) return;
-  box.hidden = false;
-  put(box, h('h2', {}, icon('clock'), 'Latest'), h('ul', { class: 'strip' }, rows.map(c => {
+  news = () => rows.map(c => {
     const e = entryOf(c), to = fileHref(dev, parent(c.path), { open: e.name });
     return h('li', { class: 'tile' }, thumb(dev, e), h('a', { class: 'fname', href: to }, e.name), h('span', { class: 'note' }, cap(ago(c.ts))));
-  })));
+  });
+  show(news());
 }
 // entryOf makes a list entry of a recorded change, which has only a path
 const KINDS = { image: 'jpg jpeg png gif webp heic', video: 'mp4 mov mkv', audio: 'mp3 wav flac m4a', doc: 'pdf docx xlsx txt md odt', archive: 'zip 7z tar gz' };
@@ -178,6 +180,7 @@ function folder(head, body, d, path, first) {
   const list = new FileList(dev, {
     href: e => (e.dir ? fileHref(dev, e.path) : fileHref(dev, path, { open: e.name })),
     open: (e, full) => { if (e.dir) { list.busy(e); go(fileHref(dev, e.path)); } else if (!full && wide() && seen !== e.name) go(fileHref(dev, path, { see: e.name }), true); else go(fileHref(dev, path, { open: e.name })); },
+    shut: () => { if (seen) go(fileHref(dev, path), true); },
     move: e => { if (seen && !e.dir) go(fileHref(dev, path, { see: e.name }), true); },
     menu: (e, at) => {
       if (list.sel.has(e.path) && list.sel.size > 1) { many(at); return; }
@@ -205,8 +208,7 @@ function folder(head, body, d, path, first) {
         w && n > 0 && !top && btn('Move', () => moveTo(dev, es), { ic: 'move', 'data-k': 'mv' }),
         w && n > 0 && !top && btn('Delete', () => kill(es), { ic: 'trash', cls: 'danger', 'data-k': 'del' }));
     } else {
-      put(bar, h('span', { class: 'count num' }, count(data.entries)), h('span', { class: 'grow' }),
-        data.entries.length > 1 && iconBtn('sort', 'Sort', e => sortMenu(e.currentTarget), { 'data-k': 'sort', cls: 'sort-btn' }),
+      put(bar, data.entries.length > 1 && iconBtn('sort', 'Sort', e => sortMenu(e.currentTarget), { 'data-k': 'sort', cls: 'sort-btn' }),
         data.entries.length > 0 && segmented('Layout', [['list', 'List', 'list'], ['grid', 'Grid', 'grid']], prefs.grid ? 'grid' : 'list', v => { prefs.grid = v === 'grid'; store('grid', prefs.grid); redraw(); }),
         data.entries.length > 0 && matchMedia('(pointer: coarse)').matches && iconBtn('check', 'Select', () => { list.picking = true; list.changed(); }, { 'data-k': 'pick' }),
         w && btn('New folder', () => newFolder(dev, path), { ic: 'newfolder', 'data-k': 'new', cls: 'shrink' }),
@@ -247,7 +249,8 @@ function folder(head, body, d, path, first) {
   const unwatch = onChange((dv, p, read) => { if (dv !== dev || p !== path) return; const c = cache.get(dev, path); if (c) fresh(c); if (read) again(); });
   const dropZone = () => { if (data.canWrite && live()) { body.dataset.drop = path; body.dataset.dev = dev; } else { delete body.dataset.drop; delete body.dataset.dev; } };
 
-  put(body, note, bar, holder);
+  head.append(bar);
+  put(body, note, holder);
   status(); dropZone();
   redraw(false);
   let wasLive = live();
@@ -264,8 +267,7 @@ function folder(head, body, d, path, first) {
     see(name) {
       const e = name && list.entries.find(x => !x.dir && x.name === name);
       seen = e ? name : '';
-      list.look(e?.path);
-      beside(e ? preview(dev, e, { canWrite: data.canWrite && !top, open: () => go(fileHref(dev, path, { open: e.name })), close: () => go(fileHref(dev, path), true) }) : null);
+      list.look(e?.path, () => beside(e ? preview(dev, e, { canWrite: data.canWrite && !top, open: () => go(fileHref(dev, path, { open: e.name })), close: () => go(fileHref(dev, path), true) }) : null));
     },
     leave() { dead = true; beside(null); unwatch(); list.destroy(); delete body.dataset.drop; body.classList.remove('off'); },
   };
@@ -292,14 +294,14 @@ export function searchScreen(main) {
     const n = results.length;
     say(n ? `${plural(n, 'result')}` : 'Nothing found');
     put(body, filters(),
-      missing.map(m => h('p', { class: 'missing' }, icon('warn'), h('span', {}, h('b', {}, m.name), ` isn\u2019t reachable right now, so its files aren\u2019t searched.`))),
       !n && empty(`Nothing found for \u201c${q}\u201d`, 'Search looks at file and folder names, not inside files.'),
       [...groups].map(([dev, es]) => h('section', { class: 'group' }, h('h2', {}, icon(kindOf(device(dev)?.kind).icon), nameOf(dev), h('span', { class: 'link-words num' }, plural(es.length, 'result') + (es.length >= 100 ? ' shown' : ''))),
         h('div', { class: 'section found' }, es.map(e => { const el = plainRow(dev, e, { label: mark(e.name, q),
           href: e.dir ? fileHref(dev, e.path) : fileHref(dev, parent(e.path), { open: e.name }), note: parent(e.path).replaceAll('/', ' / '), right: e.dir ? '' : size(e.size),
           open: () => (e.dir ? go(fileHref(dev, e.path)) : wide() ? look(el, dev, e, () => view(files, files.indexOf(e), q)) : view(files, files.indexOf(e), q)),
           menu: (x, at) => fileMenu(dev, x, at, { canWrite: true, canShare: true, reveal: true, top: !x.path.includes('/'), onopen: () => (x.dir ? go(fileHref(dev, x.path)) : view(files, files.indexOf(x), q)) }),
-        }); return el; })))));
+        }); return el; })))),
+      missing.map(m => h('p', { class: 'missing' }, `${m.name} is offline, so its files aren\u2019t searched.`)));
   }
   function look(el, dev, e, open) {
     const was = body.querySelector('.seen'), off = () => { body.querySelector('.seen')?.classList.remove('seen'); beside(null); };

@@ -20,7 +20,7 @@ export const ends = s => (s.expires ? `Ends ${when(s.expires)}` : 'No end date')
 
 export async function shareSheet(dev, e) {
   let made = null;
-  await panel(`Share ${e.name}`, close => {
+  await panel('Share link', close => {
     const box = h('div', { class: 'share' });
     const what = () => h('div', { class: 'what' }, thumb(dev, e), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.name), h('span', { class: 'note' }, [nameOf(dev), ...parent(e.path).split('/').filter(Boolean)].join(' / '))));
     const draw = async () => {
@@ -79,7 +79,7 @@ export function options(init, save) {
 export function linkView(dev, s, { another, onoff, changed: tell }) {
   const recv = s.mode === 'receive' || s.mode === 'drop';
   const state = h('p', { class: 'note', role: 'status' });
-  const facts = x => put(state, [ends(x), device(dev)?.kind !== 'nas' && !recv && `opens while ${nameOf(dev)} is on`, x.has_password && 'password needed', x.max_downloads && `${plural(Math.max(0, x.max_downloads - x.downloads), 'download')} left`].filter(Boolean).join(', '));
+  const facts = x => put(state, [x.expires && ends(x), device(dev)?.kind !== 'nas' && !recv && `opens while ${nameOf(dev)} is on`, x.has_password && 'password needed', x.max_downloads && `${plural(Math.max(0, x.max_downloads - x.downloads), 'download')} left`].filter(Boolean).join(', '));
   facts(s);
   const err = errorLine();
   const save = async body => {

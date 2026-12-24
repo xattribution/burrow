@@ -15,7 +15,7 @@ export function chooseFolder({ title, action = 'Choose', dev, path = '', only, b
   return panel(title, close => {
     let cur = dev ? { dev, path } : { dev: '', path: '' }, seq = 0, t;
     const list = h('ul', { class: 'pick-list', 'aria-label': 'Folders' }), err = errorLine();
-    const up = iconBtn('back', 'Up one folder', () => show(cur.path ? { dev: cur.dev, path: parent(cur.path) } : { dev: '', path: '' }), { cls: 'plain' });
+    const up = iconBtn('up', 'Up one folder', () => show(cur.path ? { dev: cur.dev, path: parent(cur.path) } : { dev: '', path: '' }), { cls: 'plain' });
     const where = h('span', { class: 'pick-where', 'aria-live': 'polite' });
     const ok = btn(action, () => { if (!only) remember(cur); close(cur); }, { cls: 'primary big' });
     const fresh = btn('New folder', name, { ic: 'newfolder', cls: 'plain' });

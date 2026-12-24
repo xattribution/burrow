@@ -1,6 +1,6 @@
 // The file list: rows or a grid, drawn only for what is on screen, so a folder with
 // tens of thousands of files opens and scrolls like one with ten.
-import { h, icon, size, shortDate, iconBtn, peerURL, plural } from './util.js';
+import { h, icon, size, shortDate, iconBtn, peerURL } from './util.js';
 
 const coarse = matchMedia('(pointer: coarse)');
 const THUMB = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp']);
@@ -134,10 +134,14 @@ export class FileList {
       el.tabIndex = i === this.active ? 0 : -1;
     }
   }
-  // look marks the one that is shown beside the list
-  look(path) {
+  // look marks the one that is shown beside the list. open puts it there, which can leave the
+  // list less room: the row stays where it was on the screen.
+  look(path, open) {
     this.seen = path;
-    const i = this.index.get(path);
+    const i = this.index.get(path), was = this.nodes.has(i) && this.inView(i) && this.nodes.get(i).getBoundingClientRect().top;
+    open?.();
+    this.draw();
+    if (was) { const m = this.m; scrollBy(0, this.canvas.getBoundingClientRect().top + Math.floor(i / m.cols) * m.rh - was); this.draw(); }
     if (i != null && !(this.nodes.has(i) && this.inView(i))) { const m = this.m || this.measure(); scrollBy(0, this.canvas.getBoundingClientRect().top + Math.floor(i / m.cols) * m.rh - innerHeight / 2); this.draw(); }
     this.mark();
   }
@@ -196,7 +200,7 @@ export class FileList {
     }
     const k = ev.key;
     const act = {
-      Enter: () => this.on.open(e, true), ' ': () => this.toggle(e, ev.shiftKey), Escape: () => this.clear(),
+      Enter: () => this.on.open(e, true), ' ': () => this.toggle(e, ev.shiftKey), Escape: () => (this.sel.size || this.picking ? this.clear() : this.on.shut?.()),
       Delete: () => this.on.del?.(this.sel.size ? this.chosen : [e]), F2: () => this.on.rename?.(e), Backspace: () => this.on.up?.(),
       ContextMenu: () => this.on.menu(e, this.nodes.get(this.active)), a: (ev.ctrlKey || ev.metaKey) && (() => this.all()),
     }[k];
@@ -220,7 +224,4 @@ export function plainRow(dev, e, { href, open, note, menu, right, label }) {
     menu ? h('span', { class: 'act' }, iconBtn('more', `Actions for ${e.name}`, ev => menu(e, ev.currentTarget), { cls: 'plain', 'aria-haspopup': 'menu' })) : icon('chevron', 'go'));
 }
 export function skeleton(n = 8) { return h('div', { class: 'skeleton', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('div', {}, h('span', {}), h('span', {})))); }
-export function count(es) {
-  const d = es.filter(e => e.dir).length, f = es.length - d;
-  return [d && plural(d, 'folder'), f && plural(f, 'file')].filter(Boolean).join(', ');
-}
+

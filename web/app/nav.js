@@ -59,31 +59,35 @@ export function addMenu(at) {
 
 // ---- the folders of every device ----
 
-let shut = new Set(store('tree-shut') || []), favs = [], drawn = '';
+// A device shows its folders from the first time one goes into it, or when it is opened here:
+// all of them at once would be the page Files a second time.
+const open = store('tree') || {};
+let favs = store('favorites') || [], drawn = '';
 export async function readFavorites() {
   if (!host()) return;
-  try { favs = (await api('/api/favorites')).filter(f => f.dir); drawTree(); } catch { /* the folders are there anyway */ }
+  try { favs = (await api('/api/favorites')).filter(f => f.dir); store('favorites', favs); drawTree(); } catch { /* the folders are there anyway */ }
 }
 export const favorites = () => favs;
 export function drawTree() {
   const box = $('#places');
   if (!box) return;
   const ds = inOrder(devices()).filter(d => d.this || d.folders > 0);
-  const me = ds.find(d => d.this)?.id;
+  const me = ds.find(d => d.this)?.id, r = route();
+  if (r.view === 'files' && r.parts[0]) open[r.parts[0]] ??= true;
   const twig = (dev, path, name) => h('a', { class: 'leaf', href: fileHref(dev, path), 'data-dev': dev, 'data-drop': path }, icon('folder'), h('span', {}, name));
-  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, cache.get(d.id, '')?.entries.map(e => e.name)]), [...shut], favs.map(f => f.path)]);
+  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, cache.get(d.id, '')?.entries.map(e => e.name)]), open, favs.map(f => f.path)]);
   if (key === drawn && box.firstChild) return;
   drawn = key;
   put(box,
     favs.length > 0 && h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), favs.map(f => twig(me, f.path, f.name))),
     ds.map(d => {
-      const on = reachable(d), open = on && !shut.has(d.id), list = cache.get(d.id, '')?.entries || [];
+      const on = reachable(d), out = on && open[d.id], list = cache.get(d.id, '')?.entries || [];
       if (on && !cache.get(d.id, '')) load(d.id, '').then(drawTree, () => {});
       return h('div', { class: 'branch-of' + (on ? '' : ' off') },
         h('div', { class: 'stem' }, h('a', { href: fileHref(d.id) }, icon(kindOf(d.kind).icon), h('span', {}, d.name)),
-          on ? iconBtn('chevron', open ? `Hide the folders of ${d.name}` : `Show the folders of ${d.name}`, () => { if (open) shut.add(d.id); else shut.delete(d.id); store('tree-shut', [...shut]); drawTree(); }, { cls: 'plain fold', 'aria-expanded': String(open) })
+          on ? iconBtn('chevron', out ? `Hide the folders of ${d.name}` : `Show the folders of ${d.name}`, () => { open[d.id] = !out; store('tree', open); drawTree(); }, { cls: 'plain fold', 'aria-expanded': String(!!out) })
             : h('span', { class: 'note' }, offWords(d))),
-        open && list.map(e => twig(d.id, e.path, e.name)));
+        out && list.map(e => twig(d.id, e.path, e.name)));
     }),
     h('a', { class: 'leaf bin', href: href('trash') }, icon('trash'), h('span', {}, 'Recently deleted')));
   navState(route().view);

@@ -34,7 +34,7 @@ export function aiScreen(main) {
     const item = k => h('a', { class: 'row', href: href('ai', [k.id]), 'data-id': String(k.id) }, icon('key', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, k.name), h('span', { class: 'note' }, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${k.last_used ? `Last used ${when(k.last_used)}` : 'Not used yet'}`)), icon('chevron', 'go'));
     const live = keys.filter(k => !over(k)), old = keys.filter(over);
     sp.list(live.length ? section(null, live.map(item)) : empty('No AI can read your files', 'A key lets one AI read the folders you pick.'),
-      old.length > 0 && section('Ended', old.map(item)), h('p', { class: 'fine' }, truth));
+      old.length > 0 && section('Ended', old.map(item)));
     pick();
   }
   function pick() {
@@ -57,7 +57,6 @@ export function aiScreen(main) {
       h('h2', {}, 'Folders it can read'),
       h('div', { class: 'section' }, !k.scope.none_here && place(here().name, folders.length ? folders.join(', ') : 'Every folder', can),
         Object.entries(k.scope.devices || {}).map(([id, list]) => place(cap(nameOf(id)), list.join(', '), !device(id) ? 'Not on your account any more, so not read' : reachable(device(id)) ? 'Read only' : `Read only. ${linkWords(device(id))}`))),
-      Object.keys(k.scope.devices || {}).length > 0 && h('p', { class: 'fine' }, `The AI reaches the other devices through ${here().name}, so that one has to be on too.`),
       h('h2', {}, 'Activity'), act,
       h('div', { class: 'actions start' }, btn(over(k) ? 'Remove' : 'Turn off', () => off(k), { ic: 'stop', cls: 'danger' })));
   }

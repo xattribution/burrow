@@ -34,7 +34,7 @@ approve-device | This device wasn't added
 later:server-app | Transfers
 approve-device | Type these digits on your other device
 burrow-devices | Type these digits where you approve this device
-start-computer | Your devices' files, on all your devices
+start-computer | Sign in
 trouble-reach | {app} isn't running
 
 == dialog: dialogs and questions
@@ -56,7 +56,7 @@ change-files | Rename file
 change-files | Rename folder
 remove-device | Rename this device
 recovery-code | Save a new recovery code
-make-link | Share …
+make-link | Share link
 share-folder | Stop sharing …?
 ai-access | Turn off …?
 approve-device | Use a join code
@@ -94,19 +94,17 @@ account-page | Delete account
 drive | Drive
 ai-access | Ended
 ai-access | Ends
-start-computer | Files stay where they are
 later:server-app | Folders
 share-folder | Folders on this device
 later:server-app | Google
 settings | Help
 later:server-app | Index
 later:server-app | Kinds of files
-later:server-app | Last full look
+later:server-app | Last scan
 sign-out | Leave
 ai-access | Make links
 remove-device | Name of this device
 later:server-app | Name of this server
-share-folder | No folders are shared yet
 make-link | Password
 plan | Plan
 later:server-app | Reachable from outside
@@ -134,7 +132,6 @@ never: an everyday word that says what it does | Back
 never: an everyday word that says what it does | Cancel
 later:server-app | Change
 own-connect | Change server
-later:server-app | Check again
 share-folder | Choose a folder
 never: an everyday word that says what it does | Close
 later:server-app | Connect a NAS
@@ -156,7 +153,7 @@ start-computer | I saved it
 lost-devices | It's mine
 start-computer | Later
 later:server-app | Link
-later:server-app | Look now
+later:server-app | Scan now
 ai-access | Make a key
 recovery-code | Make a new code
 recovery-code | Make a new one
@@ -208,7 +205,7 @@ own-connect | Use {app}
 == message: messages, notices and empty screens
 join-code | A join code starts with BJ-. Copy all of it, including the part after @.
 change-files | A name can't contain / or \.
-approve-device | A new device wants to join.
+approve-device | A new … wants to join.
 recovery-code | A recovery code starts with BR-.
 trouble-links | Check your links.
 recovery-code | Check your recovery code.
@@ -219,7 +216,7 @@ share-folder | Folder added
 change-files | It couldn't be moved.
 upload | It was refused (error …).
 manage-links | Link turned off
-later:server-app | Looking through every folder
+later:server-app | Scanning every folder
 recovery-code | Make a new recovery code.
 change-files | Moved back
 change-files | Moved … to …

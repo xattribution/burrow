@@ -20,7 +20,7 @@ export function devicesScreen(main) {
     const key = JSON.stringify([devices(), joins, manager()]);
     if (key !== drawn) {
       drawn = key;
-      put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' }));
+      put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: joins.length ? '' : 'primary' }));
       const one = d => h('a', { class: 'row twig' + (reachable(d) ? '' : ' off'), href: href('devices', [d.id]), 'data-id': d.id }, h('span', { class: 'dev-ic' }, icon(kindOf(d.kind).icon)),
         h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, d.name), h('span', { class: 'note' }, linkWords(d))),
         d.total > 0 && h('span', { class: 'space num' }, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${100 - 100 * d.free / d.total}%` })), h('span', { class: 'note' }, `${size(d.free)} free`)), icon('chevron', 'go'));
@@ -51,13 +51,13 @@ export function devicesScreen(main) {
     return h('div', { class: 'device' },
       h('header', {}, h('span', { class: 'dev-ic' }, icon(k.icon)), h('h2', { class: 'd-title', tabindex: -1 }, d.name), iconBtn('x', 'Close', () => go(href('devices')), { cls: 'plain only-wide' })),
       h('div', { class: 'section' }, fact('Kind', k.word),
-        !d.this && fact('Connection', on ? (d.link === 'relay' ? h('span', {}, linkWords(d), h('span', { class: 'note' }, 'Slower. No direct way was found.')) : linkWords(d)) : d.online ? 'Out of reach' : 'Offline'),
+        !d.this && fact('Connection', on ? linkWords(d) : d.online ? 'Out of reach' : 'Offline'),
         !d.this && !on && fact('Last seen', d.last_seen ? cap(when(d.last_seen)) : 'Not yet'),
         d.total > 0 && fact('Space', `${size(d.free)} free of ${size(d.total)}`),
         fact('Can add devices', d.manager ? 'Yes' : 'No')),
       d.folders > 0 && on ? [h('h2', {}, 'Folders'), list] : null,
       h('div', { class: 'section todo' },
-        h('a', { class: 'row', href: fileHref(d.id) }, icon('files', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
+        !(d.folders > 0 && on) && h('a', { class: 'row', href: fileHref(d.id) }, icon('files', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
         on && !['android', 'ios', 'web'].includes(d.kind) && h('a', { class: 'row', href: href('trash', [d.id]) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Recently deleted'), icon('chevron', 'go')),
         d.this && h('button', { type: 'button', class: 'row', onclick: renameThis }, icon('edit', 'lead'), h('span', { class: 'row-text' }, 'Rename')),
         d.this ? h('a', { class: 'row', href: href('settings') }, icon('gear', 'lead'), h('span', { class: 'row-text' }, 'Settings for this device'), icon('chevron', 'go'))
@@ -99,7 +99,7 @@ export function joinCode({ nas } = {}) {
       put(err);
       try { shown(await post('/api/app/invites', { hours: 1 })); } catch (x) { fail(err, x); }
     }), { cls: 'primary big', autofocus: true });
-    put(box, b, h('p', { class: 'fine' }, 'Whoever uses this code gets a device on your account that can open all your folders. It works once, for an hour.'), err);
+    put(box, b, h('p', { class: 'fine' }, 'It works once, for an hour. Whoever uses it can open all your folders.'), err);
   };
   const shown = v => {
     const c = btn(nas ? 'Copy setup file' : 'Copy join code', () => copy(nas ? compose(v.code) : v.code, c), { ic: 'copy', cls: 'primary copy' });

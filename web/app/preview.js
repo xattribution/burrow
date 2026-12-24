@@ -11,7 +11,7 @@ export function preview(dev, e, { canWrite, open, close }) {
   const plain = () => h('span', { class: 'look-none' }, icon(kindIcon(e)), e.ext && h('span', { class: 'ext', 'aria-hidden': 'true' }, e.ext));
   const look = h('div', { class: 'look' });
   if (!on) put(look, plain());
-  else if (kind === 'image') put(look, h('button', { type: 'button', class: 'look-open', 'aria-label': `Open ${e.name}`, onclick: open }, h('img', { src, alt: '', onerror: () => put(look, plain()) })));
+  else if (kind === 'image') put(look, h('button', { type: 'button', class: 'look-open', 'aria-label': `Open ${e.name}`, onclick: open }, h('img', { src, alt: '', onload: () => look.classList.add('has'), onerror: () => put(look, plain()) })));
   else if (kind === 'video') put(look, h('video', { src, controls: true, playsinline: true, preload: 'metadata', 'aria-label': e.name, onerror: () => put(look, plain()) }));
   else if (kind === 'audio') put(look, plain(), h('audio', { src, controls: true, preload: 'none', 'aria-label': e.name }));
   else if (kind === 'text' && e.size < 2 << 20) { const pre = h('pre', {}); put(look, pre); fetch(src).then(r => (r.ok ? r.text() : Promise.reject())).then(t => { pre.textContent = t.slice(0, 4000); }).catch(() => put(look, plain())); } else put(look, plain());

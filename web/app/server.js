@@ -69,7 +69,7 @@ export function serverSettings(main) {
   const VIEW = {
     'sign-in': signing,
     look: () => section('', h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Theme')), segmented('Theme', LOOK, theme(), v => { setTheme(v); draw(); }))),
-    recovery: () => section('', row('Recovery code', btn(S.state.account?.recovery_saved ? 'Make a new one' : 'Make recovery code', () => recovery().then(draw)), { note: S.state.account?.recovery_saved ? 'Saved. Making a new one ends the old one.' : 'The only way back in if every device is lost.' })),
+    recovery: () => section('', row('Recovery code', btn(S.state.account?.recovery_saved ? 'Make a new one' : 'Make recovery code', () => recovery().then(draw)), { note: S.state.account?.recovery_saved ? 'Saved. Making a new one ends the old one.' : 'Not saved. It is the only way back in if every device is lost.' })),
     networks: () => line('Settings and files can be opened from', 'admin_cidrs', { placeholder: '192.168.1.0/24, 100.64.0.0/10', class: 'mono' }),
     folders: () => [section('Shown to people and devices', c.st.roots.map(r => { const t = toggle(r.enabled, v => { r.enabled = v; set({ roots: c.st.roots.filter(x => x.enabled).map(x => x.name) }, t); }, { 'aria-label': r.name }); return h('div', { class: 'row' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, r.name), t); })),
       (() => { const f = h('textarea', { rows: 6, class: 'mono', spellcheck: 'false', onchange: () => set({ excludes: f.value }, f) }, c.st.excludes); return h('label', { class: 'field' }, h('span', {}, 'Names to leave out everywhere, one on each line', saved()), f); })()],
@@ -81,7 +81,7 @@ export function serverSettings(main) {
       section('Also open from outside', onoff('This app under every address', 'public_ui'), onoff('AI access', 'public_mcp'))],
     direct: () => [h('div', { class: 'field' }, h('span', {}, 'Finding a direct way between devices', saved()), segmented('Finding a direct way', [['own', 'Own port'], ['helper', 'With a helper'], ['off', 'Off']], c.st.stun, v => { set({ stun: v }, pane.querySelector('.seg')); show(); })),
       c.st.stun === 'helper' && line('Helper', 'stun_helper', { placeholder: 'stun.example.com:3478', class: 'mono' }),
-      c.st.stun !== 'off' && row('Reachable from outside', [h('span', { class: 'value' }, c.st.stun_ok ? 'Yes' : 'No'), btn('Check again', e => busy(e.currentTarget, () => new Promise(ok => setTimeout(ok, 700))))]),
+      c.st.stun !== 'off' && row('Reachable from outside', [h('span', { class: 'value' }, c.st.stun_ok ? 'Yes' : 'No')]),
       section('', onoff('Paired phones without a port forward', 'tether'))],
     about: () => section('', row('Name of this server', h('span', { class: 'value' }, here().name, btn('Rename', renameThis))), row('Version', h('span', { class: 'value num' }, S.state.version)), helpURL() && h('a', { class: 'row', href: helpURL(), target: '_blank', rel: 'noopener' }, h('span', { class: 'row-text' }, 'Help'), icon('open', 'go'))),
   };
@@ -113,7 +113,7 @@ export function serverSettings(main) {
     const s = c.stats, KIND = { image: 'Pictures', video: 'Video', audio: 'Audio', doc: 'Documents', archive: 'Archives', code: 'Code', '3d': '3D models', other: 'Other' };
     const bars = (rows, name) => { const max = Math.max(1, ...rows.map(r => r.bytes)); return h('div', { class: 'bars' }, rows.map(r => h('div', {}, h('span', {}, name(r)), h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${(100 * r.bytes / max).toFixed(1)}%` })), h('span', { class: 'num' }, size(r.bytes)), h('span', { class: 'num note' }, plural(r.files, 'file'))))); };
     return [section('Folders', bars(s.by_root, r => r.name)), section('Kinds of files', bars(s.by_kind, r => KIND[r.name] || r.name)),
-      section('Index', row('Last full look', admin && btn('Look now', e => busy(e.currentTarget, () => post('/api/rescan').then(() => toast('Looking through every folder'), x => toast(x.message)))), { note: `${cap(when(s.status.last_end))}, ${s.status.watching ? 'changes in between show at once' : 'changes show after the next one'}` }))];
+      section('Index', row('Last scan', admin && btn('Scan now', e => busy(e.currentTarget, () => post('/api/rescan').then(() => toast('Scanning every folder'), x => toast(x.message)))), { note: cap(when(s.status.last_end)) }))];
   }
 
   async function show(r) {

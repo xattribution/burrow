@@ -35,7 +35,7 @@ function screen(name, title, ...kids) {
   if (at === name) return false;
   at = name;
   const h1 = h('h1', { tabindex: -1 }, title);
-  put(box, h('div', { class: 'gate-in s-' + name.split(':')[0] }, h1, kids));
+  put(box, h('div', { class: 'gate-in s-' + name.split(':')[0] }, name.startsWith('start') && h('img', { class: 'mark-app', src: '/app/icon.svg', alt: '', width: 56, height: 56 }), h1, kids));
   scrollTo(0, 0);
   if (!box.contains(document.activeElement)) (box.querySelector('[autofocus]') || h1).focus({ preventScroll: true });
   return true;
@@ -87,7 +87,7 @@ function ownServer() {
 }
 function start(s) {
   const err = errorLine();
-  screen('start:' + !!s.leaving + waysKey(s), 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, `${CONNECT} hasn\u2019t heard yet that this device left your account. Keep ${APP} open here until it\u2019s online again. Then you can sign in on any device.`), ways(s, err),
+  screen('start:' + !!s.leaving + waysKey(s), 'Sign in', s.leaving && h('p', { role: 'status' }, `${CONNECT} hasn\u2019t heard yet that this device left your account. Keep ${APP} open here until it\u2019s online again. Then you can sign in on any device.`), ways(s, err),
     h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), s.server?.address && btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), serverBtn(s)),
     h('p', { class: 'fine' }, `Files stay on your devices. ${APP} doesn\u2019t store them, and it isn\u2019t a backup.`));
 }
@@ -227,7 +227,7 @@ function steps(s) {
 // Setting up is exactly when the next device asks to join, so every step says so, above
 // its own content. It is redrawn only when who is asking changes.
 function asking(s) {
-  const joins = s.account?.manager === false ? [] : s.joins || [], intro = box.querySelector('.gate-in > h1 + p');
+  const joins = s.account?.manager === false ? [] : s.joins || [], intro = box.querySelector('.gate-in > h1 + p, .s-folders > h1');
   if (!intro) return;
   let el = box.querySelector('.asks');
   if (!el) { el = h('div', { class: 'asks', role: 'status', 'data-key': '' }); intro.after(el); }
@@ -250,7 +250,7 @@ function folders() {
   const go = btn('Continue', () => next('folders'), { cls: 'primary big' });
   const later = btn('Not now', () => next('folders'), { cls: 'plain' });
   let places = null;
-  if (!screen('folders', 'Choose folders for your other devices', h('p', {}, 'Files stay where they are.'), h('div', { class: 'left' }, h('section', { class: 'group' }, list), h('section', { class: 'group' }, title, sug), err), h('div', { class: 'actions mid' }, later, go))) { box.draw?.(); return; }
+  if (!screen('folders', 'Choose folders for your other devices', h('div', { class: 'left' }, h('section', { class: 'group' }, list), h('section', { class: 'group' }, title, sug), err), h('div', { class: 'actions mid' }, later, go))) { box.draw?.(); return; }
   box.draw = () => {
     if (at !== 'folders') return;
     const m = mine(), key = JSON.stringify([m, places]);

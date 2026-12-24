@@ -1,16 +1,16 @@
 // Transfers: what is on its way right now, on any device, what waits for files to arrive,
 // and what is done. What this page itself uploads is in the frame's own place as well.
-import { h, put, icon, btn, iconBtn, api, post, peerURL, size, plural, base, parent, when, ago, empty, loading, CONNECT, toast } from './util.js';
+import { h, put, icon, btn, iconBtn, api, post, peerURL, size, plural, base, parent, when, ago, empty, loading, CONNECT, toast, cap } from './util.js';
 import { nameOf, here, href, fileHref } from './state.js';
 import { receive } from './receive.js';
 
 const RUN = ['looking', 'sending', 'connecting', 'counting', 'copying', 'queued', 'waiting', 'paused'];
-const left = s => (!(s > 0) ? '' : s < 60 ? 'less than a minute left' : s < 7200 ? `${plural(Math.round(s / 60), 'minute')} left` : `${plural(Math.round(s / 3600), 'hour')} left`);
+const left = s => (!(s > 0) ? '' : s < 60 ? '1 min left' : s < 7200 ? `${Math.round(s / 60)} min left` : `${plural(Math.round(s / 3600), 'hour')} left`);
 const words = names => (names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0]);
 
 export function transfersScreen(main) {
   const body = h('div', { class: 'content' });
-  main.append(h('header', { class: 'top' }, h('h1', {}, 'Transfers'), btn('Receive files', () => receive(), { ic: 'inbox', cls: 'primary' })), body);
+  main.append(h('header', { class: 'top' }, h('h1', {}, 'Transfers'), btn('Receive files', () => receive(), { ic: 'inbox' })), body);
   let dead = false, timer, drawn = '', els = new Map();
 
   async function read() {
@@ -31,22 +31,23 @@ export function transfersScreen(main) {
   const pace = x => (x.state === 'paused' ? `Paused at ${size(x.done)} of ${size(x.bytes)}` : x.state === 'waiting' ? (x.away ? `Waiting for ${nameOf(x.away)}, ${size(x.done)} of ${size(x.bytes)} are there` : `Waiting for the sender, ${size(x.done)} of ${size(x.bytes)} are there`)
     : x.state === 'counting' || x.state === 'queued' ? 'Starting' : [`${size(x.done)} of ${size(x.bytes)}`, x.speed > 0 && `${size(x.speed)}/s`, left((x.bytes - x.done) / x.speed)].filter(Boolean).join(', '));
   const way = x => (x.link === 'relay' ? `Through ${CONNECT}, no direct way was found` : '');
+  const pic = x => h('span', { class: `pic k-${x.dir ? 'folder' : 'file'}` }, icon(x.dir ? 'folder' : 'file'));
   function running(x) {
     let r = els.get(x.id);
     if (r?.state !== x.state) {
       const does = a => () => x.act(a).then(read, e => toast(e.message));
-      const p = h('progress', { 'aria-label': `${x.name} progress` }), note = h('span', { class: 'note num' }), pct = h('b', { class: 'num pct' });
-      r = { state: x.state, p, note, pct, el: h('div', { class: 'row job' }, icon(x.dir ? 'folder' : 'file', 'lead'),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, x.name), h('span', { class: 'note' }, x.line), p, note, way(x) && h('span', { class: 'note' }, way(x))), pct,
+      const p = h('progress', { 'aria-label': `${x.name} progress` }), note = h('span', { class: 'note num' });
+      r = { state: x.state, p, note, el: h('div', { class: 'row job' }, pic(x),
+        h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, x.name), h('span', { class: 'note' }, x.line), p, note, way(x) && h('span', { class: 'note' }, way(x))),
         x.state === 'paused' ? iconBtn('play', `Go on with ${x.name}`, does('resume'), { cls: 'plain' }) : iconBtn('pause', `Pause ${x.name}`, does('pause'), { cls: 'plain' }),
         iconBtn('x', `Stop ${x.name}`, does('stop'), { cls: 'plain' })) };
       els.set(x.id, r);
     }
-    r.p.max = x.bytes || 1; r.p.value = x.done; r.note.textContent = pace(x); r.pct.textContent = x.bytes ? `${Math.floor(100 * x.done / x.bytes)}%` : '';
+    r.p.max = x.bytes || 1; r.p.value = x.done; r.note.textContent = pace(x);
     return r.el;
   }
-  const ended = x => h('div', { class: 'row' }, icon(x.dir ? 'folder' : 'file', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, x.name), h('span', { class: 'note' }, x.line), x.error ? h('span', { class: 'note bad' }, icon('warn'), x.error) : h('span', { class: 'note num' }, x.state === 'done' ? `${plural(x.files, 'file')}, ${size(x.bytes)}, ${ago(x.ended)}` : 'Stopped')),
-    h('a', { class: 'btn', href: x.to }, 'Show'), iconBtn('x', `Take ${x.name} off the list`, () => x.act('forget').then(read, e => toast(e.message)), { cls: 'plain' }));
+  const ended = x => h('div', { class: 'row over' }, pic(x), h('span', { class: 'row-text' }, h('a', { class: 'row-label', href: x.to }, x.name), x.error ? h('span', { class: 'note bad' }, icon('warn'), x.error) : h('span', { class: 'note' }, x.line)),
+    h('span', { class: 'visits num' }, x.state === 'done' ? [size(x.bytes), h('span', {}, cap(ago(x.ended)))] : 'Stopped'), iconBtn('x', `Take ${x.name} off the list`, () => x.act('forget').then(read, e => toast(e.message)), { cls: 'plain' }));
   function draw(receives, copies) {
     const all = [...receives.flatMap(r => r.transfers.map(t => ofGift(r, t))), ...copies.map(ofCopy)];
     const now = all.filter(x => RUN.includes(x.state)), over = all.filter(x => !RUN.includes(x.state)).sort((a, b) => b.ended - a.ended);
@@ -54,7 +55,7 @@ export function transfersScreen(main) {
     const rows = now.map(running), key = JSON.stringify([now.map(x => x.id + x.state), over.map(x => x.id + x.state), open.map(r => [r.id, r.label, r.received])]);
     if (key === drawn) return;
     drawn = key;
-    put(body, !all.length && !open.length && empty('Nothing is on its way', '', btn('Receive files', () => receive(), { ic: 'inbox', cls: 'primary' })),
+    put(body, !all.length && !open.length && empty('Nothing is on its way'),
       now.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'On the way'), h('div', { class: 'section' }, rows)),
       open.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Waiting for files'), h('div', { class: 'section' }, open.map(r => h('a', { class: 'row', href: href('links', [r.device, r.id]) }, h('span', { class: 'pic' }, icon('inbox')),
         h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, r.label), h('span', { class: 'note' }, `Into ${base(r.path)} on ${nameOf(r.device)}`)), h('span', { class: 'visits num' }, r.expires ? `Until ${when(r.expires).split(',')[0]}` : 'No end'), icon('chevron', 'go'))))),
