@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/account"
@@ -80,6 +82,7 @@ type peer struct {
 	since time.Time // when route was chosen
 	upgr  bool
 	dead  bool
+	oldUp atomic.Bool // see upWire.old
 
 	even      sync.Mutex // one exchange of lists at a time; requests wait for it
 	theirs    int        // length of the other device's list when it differs from ours, else 0
@@ -137,7 +140,7 @@ func pinned(pins []string) *tls.Config {
 func directClient(pins []string) *http.Client {
 	d := &net.Dialer{Timeout: lanDial, KeepAlive: 15 * time.Second}
 	return &http.Client{Transport: &http.Transport{DialContext: d.DialContext, TLSClientConfig: pinned(pins), TLSHandshakeTimeout: 3 * time.Second,
-		MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10}}
+		MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10}}
 }
 
 // knock connects to every address at once and returns the first that shows the
@@ -221,7 +224,7 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 var relayClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, // one request per connection at a time: full speed, no shared window
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute,
 		TLSHandshakeTimeout: 10 * time.Second, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10},
 }
 
@@ -295,7 +298,7 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 			var err error
 			devID, dk, info, code, err = enrollWith(me, p.id, m.Public, p.postBytes(ctx, rt))
 			if err != nil || code != 200 {
-				return nil, nil, p.failed(err, code)
+				return nil, nil, p.broke(rt, err, code)
 			}
 			if err := p.compare(ctx, info); err != nil {
 				return nil, nil, err
@@ -310,7 +313,7 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 			continue
 		}
 		if err != nil || code != 200 {
-			return nil, nil, p.failed(err, code)
+			return nil, nil, p.broke(rt, err, code)
 		}
 		if err := p.compare(ctx, info); err != nil {
 			return nil, nil, err
@@ -322,10 +325,20 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 	}
 }
 
-// failed forgets the route, so the next try looks for a new one.
 func (p *peer) failed(err error, code int) error {
 	p.mu.Lock()
-	p.route, p.sess = nil, nil
+	rt := p.route
+	p.mu.Unlock()
+	return p.broke(rt, err, code)
+}
+
+// broke forgets the route, so the next try looks for a new one. Of several requests
+// that break together only the first does: by the second there may be a new one.
+func (p *peer) broke(rt *peerRoute, err error, code int) error {
+	p.mu.Lock()
+	if p.route == rt {
+		p.route, p.sess = nil, nil
+	}
 	p.mu.Unlock()
 	p.c.changed()
 	switch {
@@ -529,7 +542,7 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			e := p.failed(err, 0)
+			e := p.broke(rt, err, 0)
 			if again {
 				continue
 			}
@@ -539,6 +552,13 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 			b, _ := readAllLimited(resp.Body, 4096)
 			resp.Body.Close()
 			_ = pr.CloseWithError(io.ErrClosedPipe)
+			if resp.StatusCode == http.StatusTooManyRequests && rt.kind == linkRelay { // the server's: the device and the session are fine
+				if (body == nil || rewind(body, sent)) && sleep(ctx, time.Second+rand.N(2*time.Second)) {
+					try--
+					continue
+				}
+				return nil, errRelaySlow
+			}
 			if resp.StatusCode == 401 && strings.Contains(string(b), "session") {
 				p.mu.Lock()
 				if p.sess == s {
@@ -549,7 +569,7 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 					continue
 				}
 			}
-			e := p.failed(nil, resp.StatusCode)
+			e := p.broke(rt, nil, resp.StatusCode)
 			if again && resp.StatusCode >= 500 {
 				continue
 			}
@@ -558,10 +578,25 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 		status, header, inner, err := s.channel().Reply(resp.Body, no)
 		if err != nil {
 			resp.Body.Close()
-			return nil, p.failed(err, 0)
+			return nil, p.broke(rt, err, 0)
 		}
 		return &peerResp{Status: status, Header: header, Body: readCloser{inner, resp.Body}}, nil
 	}
+}
+
+var errRelaySlow = errors.New("the server gets too many requests right now")
+
+// rewind makes a body that was partly read whole again, if it can be.
+func rewind(body io.Reader, sent *countReader) bool {
+	if sent.count() == 0 {
+		return true
+	}
+	s, ok := body.(io.Seeker)
+	if ok {
+		_, err := s.Seek(0, io.SeekStart)
+		ok = err == nil
+	}
+	return ok
 }
 
 type readCloser struct {

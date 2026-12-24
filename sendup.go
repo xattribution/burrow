@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +33,7 @@ const (
 	pieceMin   = 256 << 10
 	pieceFirst = 4 << 20
 	pieceMax   = 16 << 20 // held in memory, and well below what proxies take
+	wholeMax   = 1 << 20  // a file of this size goes in one request
 )
 
 // upMark is what the sender remembers of a file on its way: enough to go on after a
@@ -154,7 +156,9 @@ func (s *upSource) sum() string { return hex.EncodeToString(s.h.Sum(nil)) }
 // upWire takes requests to the other Burrow. An answer that isn't a success is an *errStatus.
 type upWire interface {
 	ask(ctx context.Context, method, uri string, in, out any) error
-	put(ctx context.Context, uri string, body io.Reader, n int64) error
+	put(ctx context.Context, uri string, body io.Reader, n int64, out any) error
+	// old: the other side only takes files in three requests, as it once was.
+	old() *atomic.Bool
 	// again returns nil once it is worth trying again after err, which came for the
 	// try'th time in a row without anything having arrived; else what to give up with.
 	again(ctx context.Context, err error, try int) error
@@ -168,6 +172,33 @@ func askLimit(uri string) time.Duration {
 		return 3 * time.Minute
 	}
 	return copyStall / 2
+}
+
+// sendWhole sends a small file in one request. over is false if it has to go the long way,
+// because the other side doesn't know that request or its answer was lost.
+func sendWhole(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone, over bool, err error) {
+	b, err := src.next(max(src.mark.Size, 1))
+	if err != nil {
+		return done, true, err
+	}
+	h := sha256.Sum256(b)
+	sum := hex.EncodeToString(h[:])
+	n := func(i int64) []string { return []string{strconv.FormatInt(i, 10)} }
+	q := url.Values{"dir": {to.Dir}, "name": {to.Name}, "size": n(src.mark.Size), "mtime": n(src.mark.Mtime), "sha256": {sum}, "conflict": {to.Conflict}, "expect_size": n(to.ExpectSize), "expect_mtime": n(to.ExpectMtime)}
+	err = w.put(ctx, "/api/uploads?"+q.Encode(), bytes.NewReader(b), int64(len(b)), &done)
+	var es *errStatus
+	switch {
+	case err == nil && done.SHA256 == sum:
+		return done, true, nil
+	case err == nil, answered(err, http.StatusUnprocessableEntity):
+		return done, true, errDamaged
+	case answered(err, http.StatusNotFound), answered(err, http.StatusMethodNotAllowed), answered(err, http.StatusRequestEntityTooLarge):
+		return done, false, err
+	case errors.As(err, &es) && es.Status < 500:
+		return done, true, err
+	}
+	werr := w.again(ctx, err, 0)
+	return done, werr != nil, werr
 }
 
 type upTo struct {
@@ -219,16 +250,26 @@ func sendUp(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone,
 			return done, err
 		}
 	} else {
+		small := src.mark.Size <= wholeMax && !w.old().Load()
+		if small {
+			var over bool
+			if done, over, err = sendWhole(ctx, w, src, to); over {
+				return done, err
+			}
+		}
 		start := map[string]any{"dir": to.Dir, "size": src.mark.Size, "mtime": src.mark.Mtime}
 		for k, v := range req {
 			start[k] = v
 		}
 		var up struct{ ID string }
-		if err := w.ask(ctx, "POST", "/api/uploads", start, &up); err != nil {
-			return done, err
+		if aerr := w.ask(ctx, "POST", "/api/uploads", start, &up); aerr != nil {
+			return done, aerr
 		}
 		if up.ID == "" {
 			return done, errors.New("the other device gave an answer that makes no sense")
+		}
+		if small && (answered(err, http.StatusNotFound) || answered(err, http.StatusMethodNotAllowed)) {
+			w.old().Store(true) // it knows the folder, but not that request
 		}
 		src.mark.ID = up.ID
 		if err := src.arrived(0); err != nil {
@@ -246,7 +287,7 @@ func sendUp(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone,
 			return done, err
 		}
 		began := time.Now()
-		err = w.put(ctx, at()+"?offset="+strconv.FormatInt(off, 10), bytes.NewReader(b), int64(len(b)))
+		err = w.put(ctx, at()+"?offset="+strconv.FormatInt(off, 10), bytes.NewReader(b), int64(len(b)), nil)
 		if err == nil {
 			if err := src.arrived(off + int64(len(b))); err != nil {
 				return done, err

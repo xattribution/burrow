@@ -53,6 +53,8 @@ An upload goes in pieces, so it can go on after a break.
 2. `PUT /api/uploads/{id}` with `offset` and up to 64 MB, again and again. The answer has the next offset.
 3. `POST /api/uploads/{id}/finish`.
 
+A file of up to 1 MB can also go in one request: `PUT /api/uploads` with `dir`, `name`, `size`, `mtime`, `sha256` and `conflict` in the address and the file as the body.
+
 `GET /api/uploads/{id}` says how far it got, `DELETE /api/uploads/{id}` cancels it.
 
 ### Sync

@@ -884,6 +884,7 @@ burrow-web | the other device no longer has the part that was sent
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
 trouble-server | the server answered …
+trouble-reach | the server gets too many requests right now
 trouble-files | the server is almost out of space; try again later
 trouble-server | the server isn't running
 trouble-signin | the server sent a different or older device list than this device has seen
@@ -1224,4 +1225,5 @@ api | PUT /api/app/server
 api | PUT /api/send/{action}
 burrow-settings | PUT /api/settings
 api | PUT /api/shares/{id}/send/{action}
+api | PUT /api/uploads
 api | PUT /api/uploads/{id}

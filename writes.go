@@ -10,6 +10,7 @@ package main
 // favorites, links and cached hashes along to the new path.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding"
 	"encoding/hex"
@@ -1083,6 +1084,60 @@ func (x hashedFile) Write(b []byte) (int, error) {
 	x.h.Write(b[:n])
 	return n, err
 }
+
+// apiUploadWhole takes a small file in one request: start, the one chunk and finish, each
+// with all it checks. A sender on a long line waits once instead of three times.
+func (a *App) apiUploadWhole(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	in := map[string]any{"dir": q.Get("dir"), "name": q.Get("name"), "sha256": q.Get("sha256"), "conflict": q.Get("conflict")}
+	for _, k := range []string{"size", "mtime", "expect_size", "expect_mtime"} {
+		if n, err := strconv.ParseInt(q.Get(k), 10, 64); err == nil {
+			in[k] = n
+		}
+	}
+	if size, ok := in["size"].(int64); !ok || size < 0 || size > wholeMax || size != r.ContentLength || q.Get("sha256") == "" {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	var out *inner
+	step := func(h http.HandlerFunc, method, id, query string, body any) bool {
+		one := r.Clone(r.Context())
+		one.Method, one.URL.RawQuery = method, query
+		one.SetPathValue("id", id)
+		if body != nil {
+			b, _ := json.Marshal(body)
+			one.Body = io.NopCloser(bytes.NewReader(b))
+		}
+		out = &inner{slowAnswer: slowAnswer{code: 200, h: http.Header{}}, w: w}
+		h(out, one)
+		return out.code == 200
+	}
+	var up struct {
+		ID      string
+		Skipped bool
+	}
+	if step(a.apiUploadStart, "POST", "", "", in) && json.Unmarshal(out.body.Bytes(), &up) == nil && up.ID != "" {
+		if in["size"].(int64) > 0 && !step(a.apiUploadChunk, "PUT", up.ID, "offset=0", nil) ||
+			!step(a.apiUploadFinish, "POST", up.ID, "", map[string]any{"sha256": in["sha256"]}) {
+			failed := out
+			step(a.apiUploadCancel, "DELETE", up.ID, "", nil)
+			out = failed
+		}
+	}
+	for k, v := range out.h {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(out.code)
+	_, _ = w.Write(out.body.Bytes())
+}
+
+// inner is the answer of one step. The connection's deadlines are still those of w.
+type inner struct {
+	slowAnswer
+	w http.ResponseWriter
+}
+
+func (i *inner) Unwrap() http.ResponseWriter { return i.w }
 
 func finishKey(r *http.Request) string {
 	return fmt.Sprint("finish ", userOf(r).ID, " ", r.PathValue("id"))

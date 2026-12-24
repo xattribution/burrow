@@ -330,6 +330,7 @@ func (a *App) writeRoutes() []route {
 		{"DELETE /api/trash/{id}", a.apiPurge},
 		{"POST /api/uploads", a.apiUploadStart},
 		{"GET /api/uploads/{id}", a.apiUploadStatus},
+		{"PUT /api/uploads", a.apiUploadWhole},
 		{"PUT /api/uploads/{id}", a.apiUploadChunk},
 		{"POST /api/uploads/{id}/finish", a.answerInTime(finishKey, a.apiUploadFinish)},
 		{"DELETE /api/uploads/{id}", a.apiUploadCancel},

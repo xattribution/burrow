@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -503,7 +504,7 @@ func (s *peerSide) put(ctx context.Context, rel string, src *upSource, fi fs.Fil
 		}
 	}()
 	_, err = sendUp(ctx, peerWire{s}, src, upTo{Dir: path.Dir(rel), Name: path.Base(rel), Conflict: "fail", ExpectSize: -1, ExpectMtime: -1})
-	if errors.Is(err, errUploadGone) { // in place already, and only the answer was lost?
+	if errors.Is(err, errUploadGone) || answered(err, http.StatusConflict) { // in place already, and only the answer was lost?
 		if is, serr := s.stat(ctx, rel); serr == nil && !is.IsDir() && sameVersion(is, fi) {
 			return nil
 		}
@@ -518,8 +519,18 @@ func (w peerWire) ask(ctx context.Context, method, uri string, in, out any) erro
 	return err
 }
 
-func (w peerWire) put(ctx context.Context, uri string, body io.Reader, n int64) error {
-	return w.s.c.sendPiece(ctx, w.s.id, uri, body, n)
+func (w peerWire) put(ctx context.Context, uri string, body io.Reader, n int64, out any) error {
+	return w.s.c.sendPiece(ctx, w.s.id, uri, body, n, out)
+}
+
+func (w peerWire) old() *atomic.Bool { return w.s.c.oldUploads(w.s.id) }
+
+// oldUploads remembers of a device that it doesn't take files in one request.
+func (c *acct) oldUploads(id string) *atomic.Bool {
+	if pe, err := c.peer(id); err == nil {
+		return &pe.oldUp
+	}
+	return new(atomic.Bool)
 }
 
 func (w peerWire) again(ctx context.Context, err error, try int) error {
@@ -530,7 +541,7 @@ func (w peerWire) again(ctx context.Context, err error, try int) error {
 }
 
 // sendPiece sends one piece of a file to the device id, and gives up once nothing moves.
-func (c *acct) sendPiece(ctx context.Context, id, uri string, piece io.Reader, n int64) error {
+func (c *acct) sendPiece(ctx context.Context, id, uri string, piece io.Reader, n int64, out any) error {
 	pe, err := c.peer(id)
 	if err != nil {
 		return err
@@ -551,7 +562,14 @@ func (c *acct) sendPiece(ctx context.Context, id, uri string, piece io.Reader, n
 	if resp.Status != http.StatusOK {
 		return replyErr(resp)
 	}
-	return nil
+	if out == nil {
+		return nil
+	}
+	b, err := readAllLimited(resp.Body, 64<<10)
+	if err != nil {
+		return errPeerOffline
+	}
+	return json.Unmarshal(b, out)
 }
 
 // ---------- the copy ----------

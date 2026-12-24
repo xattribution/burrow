@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	smb2 "github.com/cloudsoda/go-smb2"
@@ -666,6 +667,7 @@ type burrowFS struct {
 	token  string
 	folder string
 	hc     *http.Client
+	oldUp  atomic.Bool // see upWire.old
 }
 
 func dialBurrow(c remoteConfig) (remoteFS, error) {
@@ -972,7 +974,7 @@ func (w *burrowWire) ask(ctx context.Context, method, uri string, in, out any) e
 	}
 }
 
-func (w *burrowWire) put(ctx context.Context, uri string, body io.Reader, n int64) error {
+func (w *burrowWire) put(ctx context.Context, uri string, body io.Reader, n int64, out any) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watch := time.AfterFunc(copyStall, cancel)
@@ -980,10 +982,15 @@ func (w *burrowWire) put(ctx context.Context, uri string, body io.Reader, n int6
 	resp, err := w.b.do(ctx, "PUT", uri, &progressReader{r: body, add: func(int) { watch.Reset(copyStall) }}, n, map[string]string{"Content-Type": "application/octet-stream"})
 	if err == nil {
 		w.heard = time.Now()
+		if out != nil {
+			err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(out)
+		}
 		resp.Body.Close()
 	}
 	return err
 }
+
+func (w *burrowWire) old() *atomic.Bool { return &w.b.oldUp }
 
 // again waits after a broken line, or a proxy that says the other Burrow is away.
 func (w *burrowWire) again(ctx context.Context, err error, try int) error {

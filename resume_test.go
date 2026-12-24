@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"burrow/internal/broker"
 	"burrow/internal/broker/brokertest"
 	"burrow/internal/drive"
 )
@@ -721,5 +722,105 @@ func TestPiecesFitTheProxy(t *testing.T) {
 	}
 	if err := fs.Put("lamp/large.bin", bytes.NewReader(body), int64(len(body)), time.Now()); !errors.Is(err, os.ErrExist) {
 		t.Fatal(err)
+	}
+}
+
+// A small file in one request does what the three do, with the same checks.
+func TestUploadWhole(t *testing.T) {
+	e := setup(t)
+	put := func(name, body, sum string, more url.Values, want int) upDone {
+		t.Helper()
+		q := url.Values{"dir": {"DOCS"}, "name": {name}, "size": {fmt.Sprint(len(body))}, "mtime": {"1500000000000"}, "sha256": {sum}, "conflict": {"fail"}, "expect_size": {"-1"}, "expect_mtime": {"-1"}}
+		for k, v := range more {
+			q[k] = v
+		}
+		code, b := e.put("/api/uploads?"+q.Encode(), []byte(body))
+		if code != want {
+			t.Fatal(name, code, string(b))
+		}
+		var d upDone
+		_ = json.Unmarshal(b, &d)
+		return d
+	}
+	docs := filepath.Join(e.app.cfg.DataDir, "DOCS")
+	for _, body := range []string{"hello", ""} {
+		n := fmt.Sprintf("n%d.txt", len(body))
+		if d := put(n, body, sha(body), nil, 200); d.Name != n || d.SHA256 != sha(body) || d.Mtime != 1500000000000 {
+			t.Fatalf("%+v", d)
+		}
+		if readFile(t, filepath.Join(docs, n)) != body {
+			t.Fatal("arrived wrong")
+		}
+	}
+	put("n5.txt", "other", sha("other"), nil, 409)
+	if d := put("n5.txt", "other", sha("other"), url.Values{"conflict": {"rename"}}, 200); d.Name != "n5 (2).txt" {
+		t.Fatalf("%+v", d)
+	}
+	put("bad.txt", "other", sha("hello"), nil, 422)
+	put("bad.txt", "other", "", nil, 400)
+	put("../bad.txt", "other", sha("other"), nil, 400)
+	put("bad.txt", "other", sha("other"), url.Values{"size": {"6"}}, 400)
+	put("bad.txt", "other", sha("other"), url.Values{"dir": {"NOPE"}}, 404)
+	if _, err := os.Stat(filepath.Join(docs, "bad.txt")); err == nil {
+		t.Fatal("it is there")
+	}
+	nothingLeft(t, docs)
+	var n int
+	if _ = e.app.st.db.QueryRow(`SELECT count(*) FROM uploads WHERE done=''`).Scan(&n); n != 0 {
+		t.Fatal(n, "still under way")
+	}
+}
+
+// More requests than the Connect server takes from one device: they wait, and nobody
+// throws away the session all of them share.
+func TestSmallFilesThroughABusyServer(t *testing.T) {
+	srv := brokertest.NewTest(t, func(c *broker.Config) { c.Limits.RelayRate, c.Limits.RelayBurst = 40, 60 })
+	a := newDevice(t, srv, "A", "windows", false)
+	a.write("Docs/a.txt", "a")
+	a.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(a.dir, "Docs")}, 200, nil)
+	a.signIn(srv, "ann@example.test")
+	a.ready()
+	b := newDevice(t, srv, "B", "linux", false)
+	b.approveOn(srv, a, "ann@example.test")
+	c, id := b.n.a.acct, a.id()
+	pe, err := c.peer(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pe.json(t.Context(), "GET", "/api/jobs", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	pe.mu.Lock()
+	was := pe.sess
+	pe.mu.Unlock()
+	var wg sync.WaitGroup
+	next := make(chan int, 200)
+	for i := range 200 {
+		next <- i
+	}
+	close(next)
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				body := strings.Repeat("x", i)
+				src := &upSource{mark: upMark{Size: int64(i), Mtime: 1500000000000}, open: func(off int64) (io.Reader, error) { return strings.NewReader(body[off:]), nil }}
+				if _, err := sendUp(t.Context(), driveWire{c, id}, src, upTo{Dir: "Docs", Name: fmt.Sprintf("%d.txt", i), Conflict: "fail", ExpectSize: -1, ExpectMtime: -1}); err != nil {
+					t.Error(i, err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for i := range 200 {
+		if len(readFile(t, filepath.Join(a.dir, "Docs", fmt.Sprintf("%d.txt", i)))) != i {
+			t.Fatal(i, "arrived wrong")
+		}
+	}
+	pe.mu.Lock()
+	defer pe.mu.Unlock()
+	if pe.sess != was {
+		t.Fatal("the session was thrown away")
 	}
 }

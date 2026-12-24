@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/drive"
@@ -323,9 +324,11 @@ func (w driveWire) ask(ctx context.Context, method, uri string, in, out any) err
 	return err
 }
 
-func (w driveWire) put(ctx context.Context, uri string, body io.Reader, n int64) error {
-	return w.c.sendPiece(ctx, w.id, uri, &driveBody{ctx, body}, n)
+func (w driveWire) put(ctx context.Context, uri string, body io.Reader, n int64, out any) error {
+	return w.c.sendPiece(ctx, w.id, uri, &driveBody{ctx, body}, n, out)
 }
+
+func (w driveWire) old() *atomic.Bool { return w.c.oldUploads(w.id) }
 
 // again gives a line that broke a moment to come back; the outbox waits for longer.
 func (w driveWire) again(ctx context.Context, err error, try int) error {

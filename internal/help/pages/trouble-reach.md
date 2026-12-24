@@ -67,6 +67,7 @@ A company or school network can block it. It needs HTTPS on port 443 to the serv
 | That device is offline. | The same |
 | the device is offline | The same, on the drive |
 | the device didn't answer in time | It's busy, or the connection is very slow. Try again |
+| the server gets too many requests right now | Nothing to do. It goes on by itself in a few seconds |
 | That device is busy. Try again in a moment. | Too many requests at once, for example many large copies. Wait a little |
 | The connection to that device broke. | It went to sleep or changed its network. Try again |
 | that device answered with error 500 | Something went wrong on that device. Restart {app} there |
