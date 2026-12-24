@@ -11,7 +11,7 @@ If the files are on the computer you're using and the folder is on another devic
 ## Upload
 
 1. Open **Files** and go to the folder the files should be in.
-2. Choose **Upload** and pick the files.
+2. Choose **Upload** and pick the files, or **Upload folder** for a whole folder with everything in it.
 
    ![A folder with the buttons New folder and Upload](upload-start)
 
@@ -23,9 +23,13 @@ A panel in the corner shows how far they are. Choose **Pause** to stop one for n
 
 ## If the connection breaks
 
-{app} waits, tries again, and goes on from where it stopped. If it gives up, choose **Try again**.
+{app} waits and goes on from where it stopped, for as long as it's open.
 
-It even works after you closed the window: go to the same folder and choose the same file again within six days, and only the rest is sent.
+After you closed it, go to the same folder and drop or choose the same files or folder again within six days. Only what is missing is sent, and what is there already isn't sent twice.
+
+## If a file can't be sent
+
+The others go on. The panel names each file that wasn't sent and says why. **Try again** sends only those.
 
 ## If the name is taken
 
@@ -33,7 +37,7 @@ Nothing is replaced. The new file gets a number, such as "Budget (2).xlsx", and 
 
 ## What happens behind it
 
-Files are sent in pieces of 4 MB, two files at a time. The other device puts the pieces together out of sight and the file appears in the folder when it's complete. So nobody ever opens half a file.
+Large files go in pieces, several at a time, and small ones go many at once. The other device checks every piece against a checksum, puts them together out of sight, and the file appears in the folder when it's complete. So nobody ever opens half a file.
 
 ## Limits
 

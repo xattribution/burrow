@@ -88,6 +88,8 @@ Most messages name the reason in one sentence. Look for a few of its words here,
 | upload state is damaged; start again | Start again |
 | the file arrived damaged (checksum mismatch); send it again | Send it again. If it happens often, check the disk and the memory of both devices |
 | too many unfinished uploads; finish or cancel some first | Finish or cancel some. They also end by themselves after a week |
+| could not make the folder … | The disk or the folder takes no more folders there. Look at the rights and the free space on the device |
+| that is more files than Burrow keeps track of; send them as a .zip | One folder or link takes about a million files. Pack very large trees first |
 | could not make room for the file | The link the files belong to has ended, or the disk is full |
 
 ## Pictures and search

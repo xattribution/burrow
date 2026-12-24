@@ -154,6 +154,7 @@ approve-device | Try again
 make-link | Turn off
 make-link | Turn on again
 upload | Upload
+upload | Upload folder
 join-code | Use a join code
 recovery-code | Use a recovery code
 own-connect | Use my own server
@@ -170,7 +171,6 @@ recovery-code | Check your recovery code.
 change-files | Deleted …
 share-folder | Folder added
 change-files | It couldn't be moved.
-upload | It was refused (error …).
 manage-links | Link turned off
 recovery-code | Make a new recovery code.
 change-files | Moved back
@@ -188,7 +188,6 @@ search | Search didn't work
 remove-device | Something is wrong with your device list.
 remove-device | That device isn't on your account any more
 approve-device | That device stopped asking
-upload | The device dropped this upload. Try again to start over.
 approve-device | The device wasn't added
 upload | The dropped files couldn't be read.
 ai-access | The keys couldn't be read
@@ -441,6 +440,7 @@ ai-tools | API token required (create one in Settings)
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
 trouble-signin | Another device changed the device list first.
 trouble-signin | Another device is already approving this one.
+never: sent again by itself | arrived damaged
 trouble-server | BURROW_CONNECT_DEV is 1 or empty
 trouble-server | BURROW_CONNECT_RELAYS must be https addresses, separated by commas
 trouble-server | BURROW_CONNECT_RELAY_SLOW_MBIT is too low to be usable
@@ -448,12 +448,14 @@ trouble-server | BURROW_CONNECT_TRUSTED_PROXIES: … isn't an address or network
 trouble-server | BURROW_CONNECT_… must be a number, not …
 later:burrow-settings | BURROW_LAN_URL must look like https://192.168.1.20:47823
 later:burrow-settings | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.
+trouble-files | could not make the folder …
 account-page | Delete the account on the website, or from a device that is on it.
 trouble-server | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY
 never: programs tell each other this, people see something else | No device has opened this request yet.
 never: programs tell each other this, people see something else | No device has that address.
 trouble-signin | None of the devices on this account can approve another one. Use the recovery code, or start over.
 trouble-drive | Not a folder
+never: the page lists it again | not on the list; list it again
 settings | Only the desktop app can start with the computer
 never: programs tell each other this, people see something else | Only the device that asked can answer.
 trouble-signin | Open {app} from its icon to sign in here.
@@ -470,6 +472,7 @@ trouble-reach | That device is busy. Try again in a moment.
 trouble-reach | That device is offline.
 trouble-files | That folder isn't shared
 trouble-signin | That form came from another website.
+trouble-files | that is more files than Burrow keeps track of; send them as a .zip
 never: only a broken or foreign program gets to see it | That is too large.
 trouble-signin | That isn't a web address
 account-page | That isn't this account's email address. Nothing was deleted.
@@ -514,6 +517,7 @@ trouble-signin | This device isn't signed in.
 trouble-signin | This device was removed from the account.
 trouble-signin | This device was removed from the account. It has to join again as a new device.
 trouble-signin | This device's clock is wrong. Set the time and try again.
+never: the page sends them one at a time then | this folder takes files one at a time
 trouble-signin | This isn't the kind of device that was approved.
 trouble-signin | This page is out of date. Go back, reload it and try again.
 never: programs tell each other this, people see something else | This request was already answered.
@@ -1000,11 +1004,14 @@ api | GET /api/raw
 later:burrow-nas | GET /api/remotes
 later:burrow-settings | GET /api/roots/available
 api | GET /api/search
+api | GET /api/send/{action}
 later:burrow-settings | GET /api/settings
 api | GET /api/shares
 api | GET /api/shares/{id}/events
 api | GET /api/shares/{id}/items
 api | GET /api/shares/{id}/qr.png
+api | GET /api/shares/{id}/send/{action}
+api | GET /api/shares/{id}/sends
 later:burrow-web | GET /api/state
 later:burrow-web | GET /api/stats
 later:burrow-settings | GET /api/status
@@ -1070,9 +1077,11 @@ later:burrow-users | POST /api/password
 later:burrow-nas | POST /api/remotes
 later:burrow-nas | POST /api/remotes/shares
 later:burrow-settings | POST /api/rescan
+api | POST /api/send/{action}
 later:burrow-settings | POST /api/setup
 api | POST /api/shares
 api | POST /api/shares/{id}/items
+api | POST /api/shares/{id}/send/{action}
 later:burrow-links | POST /api/shares/{id}/upload
 api | POST /api/tokens
 api | POST /api/trash/{id}/restore
@@ -1081,5 +1090,7 @@ api | POST /api/uploads/{id}/finish
 later:burrow-users | POST /api/users
 never: programs talk to it, not people | POST /ticket
 api | PUT /api/app/server
+api | PUT /api/send/{action}
 later:burrow-settings | PUT /api/settings
+api | PUT /api/shares/{id}/send/{action}
 api | PUT /api/uploads/{id}

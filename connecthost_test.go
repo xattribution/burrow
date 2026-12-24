@@ -801,6 +801,13 @@ func TestHostedFiles(t *testing.T) {
 		if g := b.want(200, "GET", at+"/api/raw?path=Docs%2Fbig.bin", nil); g.body != string(big) {
 			t.Fatal("and came back wrong:", len(g.body))
 		}
+		// and a folder, the way the page sends one
+		var l sendReply
+		b.want(200, "POST", at+"/api/send/list?dir=Docs", map[string]any{"files": 1, "bytes": len(big), "last": true, "items": []sendItem{{Path: "Trip/one.bin", Size: int64(len(big)), Mtime: 1.6e12}}}).into(t, &l)
+		b.want(200, "PUT", fmt.Sprintf("%s/api/send/piece?dir=Docs&f=%s&b=0&at=0&sum=%s", at, l.Items[0].ID, sumOf(big)), big)
+		if got, _ := os.ReadFile(filepath.Join(d.dir, "Docs", "Trip", "one.bin")); !bytes.Equal(got, big) {
+			t.Fatal("the folder arrived wrong:", len(got))
+		}
 		b.want(200, "POST", at+"/api/fs/mkdir", map[string]string{"path": "Docs/New"})
 		b.want(200, "POST", at+"/api/fs/move", map[string]any{"from": "Docs/big.bin", "to": "Docs/New/small.bin"})
 		b.want(200, "POST", at+"/api/fs/delete", map[string]any{"paths": []string{"Docs/plan.txt"}})
