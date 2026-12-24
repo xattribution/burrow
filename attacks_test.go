@@ -971,7 +971,7 @@ func TestEvenOutHiccup(t *testing.T) {
 	d.n.a.acct.hc = &http.Client{Transport: hold, Timeout: 10 * time.Second}
 	d.approveOn(srv, a, who)
 	aID := a.id()
-	d.until("A", func(s appState) bool { return len(s.Devices) == 2 })
+	d.until("A is on", func(s appState) bool { return len(s.Devices) == 2 && s.Devices[0].Online && s.Devices[1].Online })
 	hold.on.Store(true)
 	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, nil)
 	var busy atomic.Bool
@@ -1023,6 +1023,7 @@ func TestForkBlocksEveryRequest(t *testing.T) {
 	d.approveOn(srv, a, who)
 	aID, c := a.id(), d.n.a.acct
 	ls := "/api/peer/" + aID + "/api/ls?path="
+	d.until("A is on", func(s appState) bool { return len(s.Devices) == 2 && s.Devices[0].Online && s.Devices[1].Online })
 	d.do("GET", ls, nil, 200, nil)
 	real, me, _ := c.ready()
 	base, err := account.Verify(real.Account, real.Entries)
