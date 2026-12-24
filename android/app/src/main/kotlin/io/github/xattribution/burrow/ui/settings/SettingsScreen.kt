@@ -23,6 +23,7 @@ import io.github.xattribution.burrow.ui.files.rememberPhoneAccessRequest
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -79,7 +80,8 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
     val status by g.connection.status.collectAsState()
     val account by g.account.state.collectAsState()
     val transfersChanged by g.transfers.changed.collectAsState()
-    val transfers = remember(transfersChanged) { g.db.transferQueries.recent(20).executeAsList() }
+    val waiting = remember(transfersChanged) { g.db.transferQueries.kept().executeAsList().sortedBy { it.state != "failed" } }
+    val transfers = remember(transfersChanged) { g.db.transferQueries.recent(20).executeAsList().filter { t -> waiting.none { it.id == t.id } } }
     var trash by remember { mutableStateOf<Load<List<TrashItem>>>(Load.Loading) }
     var trashTick by remember { mutableStateOf(0) }
     var unpairing by remember { mutableStateOf(false) }
@@ -196,6 +198,19 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         supportingContent = { Text(if (phoneAccess) "Every folder, memory cards and USB drives" else "Off") },
                         trailingContent = if (phoneAccess) null else ({ TextButton(onClick = requestAccess) { Text("Allow") } }),
                     )
+                }
+                if (waiting.isNotEmpty()) {
+                    item { HorizontalDivider() }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Schedule, null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text("Not on the other device yet", style = MaterialTheme.typography.titleSmall)
+                                Text("These files stay on this phone until the other device has them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    items(waiting, key = { "w${it.id}" }) { t -> WaitingRow(t) { message = it } }
                 }
                 if (transfers.isNotEmpty()) {
                     item { HorizontalDivider() }

@@ -12,7 +12,10 @@ import java.nio.file.StandardCopyOption
 
 /** A LocalTree on a plain directory (app storage on Android, temp folders in tests). */
 class FileTree(private val root: File) : LocalTree {
-    private fun f(path: String) = File(root, path)
+    private fun f(path: String): File {
+        require(path.isEmpty() || path.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "That path isn't in this folder." }
+        return File(root, path)
+    }
 
     private fun entry(rel: String, file: File) = LocalEntry(rel, file.isDirectory, if (file.isDirectory) 0 else file.length(), file.lastModified())
 

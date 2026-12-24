@@ -129,7 +129,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     q.finished(p.last_sync, GONE, p.id)
                     continue
                 }
-                val device = (if (p.place == Place.HOME) g.device.current?.info?.deviceName else g.account.state.value.name)?.ifBlank { null } ?: android.os.Build.MODEL
+                val device = g.nameAt(p.place)
                 runCatching { setForeground(foreground("Syncing ${p.name}", "Checking", 0, 0)) }
                 val tree = localTreeFor(applicationContext, p.local_uri)
                 try {

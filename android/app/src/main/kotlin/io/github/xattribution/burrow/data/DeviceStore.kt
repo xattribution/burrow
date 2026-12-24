@@ -68,7 +68,13 @@ enum class RoutePreference { AUTO, HOME, AWAY }
 data class Paired(val keys: DeviceKeys, val info: ServerInfo, val preference: RoutePreference) {
     val home get() = info.lan.takeIf { it.isNotBlank() }
     val away get() = info.public.takeIf { it.isNotBlank() }
+
+    /** Tells this Burrow from any other: this phone's id there and the Burrow's certificates. See [sameBurrow]. */
+    val mark get() = (listOf(Base64.encodeToString(keys.deviceId, Base64.NO_WRAP)) + info.pins).joinToString(" ")
 }
+
+/** Pairing again gives the phone another id, and a certificate may be replaced; one of them stays the same. */
+fun sameBurrow(a: String, b: String) = a.split(' ').filter { it.isNotEmpty() }.any { it in b.split(' ') }
 
 /** One pairing, kept in its own preferences file: "device" for this phone's Burrow, "peer-<id>" for others. */
 class DeviceStore(context: Context, private val wrapper: KeyWrapper, file: String = "device") {

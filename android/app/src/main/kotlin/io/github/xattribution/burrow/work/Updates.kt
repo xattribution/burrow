@@ -81,7 +81,7 @@ object AppUpdates {
     suspend fun download(ctx: Context, r: AppRelease, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val want = sumFor(get(r.sumsUrl).decodeToString(), r.apkName) ?: throw IOException("The release has no checksum for the app.")
         val dir = File(ctx.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
-        val out = File(dir, "burrow-${r.version}.apk")
+        val out = File(dir, "burrow.apk")
         val md = MessageDigest.getInstance("SHA-256")
         open(r.apkUrl).let { c ->
             val total = c.contentLengthLong

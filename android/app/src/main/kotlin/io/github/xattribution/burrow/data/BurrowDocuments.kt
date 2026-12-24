@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Point
 import android.net.Uri
+import android.os.Binder
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
@@ -27,6 +28,10 @@ import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
 import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.common.seenText
+import io.github.xattribution.burrow.work.DocAt
+import io.github.xattribution.burrow.work.Outbox
+import io.github.xattribution.burrow.work.Transfers
+import io.github.xattribution.burrow.work.stamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,7 +49,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okio.Buffer
 import okio.buffer
 import okio.sink
-import java.io.File
 import java.io.FileNotFoundException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -116,6 +120,7 @@ class BurrowDocuments : DocumentsProvider() {
         val seen = d.listing(at) // starts reading it again when what it has is old
         seen.listing?.let { l -> l.entries.forEach { c.addEntry(at.place, it, l.canWrite, d) } }
         c.extras = Bundle().apply {
+            seen.listing?.note?.let { putString(DocumentsContract.EXTRA_INFO, it) }
             if (seen.loading) putBoolean(DocumentsContract.EXTRA_LOADING, true)
             seen.error?.let { putString(DocumentsContract.EXTRA_ERROR, it) }
         }
@@ -136,7 +141,7 @@ class BurrowDocuments : DocumentsProvider() {
             return c
         }
         val parent = d.known(at.parent())?.listing
-        val e = parent?.entries?.firstOrNull { it.path == at.path } ?: if (onMain()) throw FileNotFoundException(documentId) else reading { wait(10_000) { d.fs(at).stat(at.path) } }
+        val e = parent?.entries?.firstOrNull { it.path == at.path } ?: d.outbox.pending(at.doc)?.let { (t, _) -> entryOf(at.path, at.name, false, t.size, t.mtime / 1000) } ?: if (onMain()) throw FileNotFoundException(documentId) else reading { wait(10_000) { d.fs(at).stat(at.path) } }
         // whether something can be made in a folder is known once the folder itself was read
         if (e.dir && d.known(at) == null && !onMain()) runCatching { wait(10_000) { d.read(at) } }
         c.addEntry(at.place, e, parent?.canWrite ?: d.known(at)?.listing?.canWrite ?: false, d)
@@ -171,25 +176,43 @@ class BurrowDocuments : DocumentsProvider() {
         val d = docs()
         val at = file(documentId)
         val fs = d.fs(at)
-        val e = reading { wait(15_000) { fs.stat(at.path) } }
-        if (e.dir) throw FileNotFoundException("${e.name} is a folder")
+        val box = d.outbox
+        val who = Binder.getCallingUid()
+        fun look() = reading { wait(15_000) { (fs as? BurrowFs)?.conn?.use { it.look(at.path) } ?: throw FileNotFoundException("It isn't there any more.") } }
+            .also { if (it.dir) throw FileNotFoundException("${at.name} is a folder") }
         if (mode == "r") {
+            // what was changed here and isn't on the device yet is the newest version there is
+            box.pending(at.doc)?.let { (t, f) ->
+                box.saw(who, at.doc, t.stamp)
+                return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+            val e = look()
+            box.saw(who, at.doc, e.stamp)
             // a thread of its own, so one slow file doesn't hold up another
             val t = HandlerThread("burrow-doc").apply { start() }
             val sm = context!!.getSystemService(StorageManager::class.java)
             return sm.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, RemoteFileProvider.Reader(fs, RemoteFileProvider.Remote(at.place, at.path, e.size)) { t.quitSafely() }, Handler(t.looper))
         }
         // written here first and sent when the other app closes it, by the same queue as every other upload
-        val dir = File(context!!.cacheDir, "outbox/${System.nanoTime()}").apply { mkdirs() }
-        val f = File(dir, e.name)
-        if ("t" in mode || mode == "w" || e.size == 0L) f.createNewFile() else {
-            if (e.size > EDIT_LIMIT) throw FileNotFoundException("${e.name} is too large to change in place. Copy it to the phone first.")
-            reading { wait(120_000) { fs.open(at.path).use { o -> f.sink().buffer().use { it.writeAll(o.source) } } } }
+        val draft = reading {
+            box.open(at.doc, empty = "t" in mode || mode == "w", who, current = { look().stamp }) { f ->
+                var e = look()
+                for (i in 1..3) {
+                    if (e.size > EDIT_LIMIT) throw FileNotFoundException("${at.name} is too large to change in place. Copy it to the phone first.")
+                    wait(120_000) { fs.open(at.path).use { o -> f.sink().buffer().use { it.writeAll(o.source) } } }
+                    // the bytes have to be the ones of the version the edit will be compared with
+                    val after = look()
+                    if (after.stamp == e.stamp && f.length() == e.size) return@open e.stamp.also { box.saw(who, at.doc, it) }
+                    e = after
+                }
+                throw FileNotFoundException("${at.name} is being changed on that device right now. Try again in a moment.")
+            }
         }
-        val io = Handler(d.closes.looper)
-        return ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode), io) { err ->
-            if (err == null) d.transfers.replace(f, at.parent().path, e.name, at.place)
-            else dir.deleteRecursively() // the other app died halfway: what is on the device stays
+        return try {
+            ParcelFileDescriptor.open(draft.file, ParcelFileDescriptor.parseMode(mode), Handler(d.closes.looper)) { err -> box.close(draft, who, err) }
+        } catch (e: Exception) {
+            box.abandon(draft, who)
+            throw e
         }
     }
 
@@ -219,6 +242,7 @@ class BurrowDocuments : DocumentsProvider() {
                 } else fs.put(at.path, withExtension(name, mimeType), 0, System.currentTimeMillis(), { Buffer() })
             }
         }
+        d.outbox.forget(at.place, path)
         d.changed(at)
         return DocId(at.place, path).toString()
     }
@@ -279,6 +303,8 @@ class BurrowDocuments : DocumentsProvider() {
     }
 
     private inner class Rows(private val cols: Array<out String>) : MatrixCursor(cols) {
+        private val waiting by lazy { graph().outbox.pending() }
+
         fun addPlace(p: Place) {
             val asleep = (p as? Place.Device)?.device?.let { seenText(it) }
             newRow().add(Document.COLUMN_DOCUMENT_ID, DocId(p.id, "").toString()).add(Document.COLUMN_DISPLAY_NAME, p.name)
@@ -287,6 +313,7 @@ class BurrowDocuments : DocumentsProvider() {
 
         fun addEntry(place: String, e: Entry, canWrite: Boolean, d: Documents) {
             val id = DocId(place, e.path)
+            val edit = waiting[id.doc]?.first
             val mime = if (e.dir) Document.MIME_TYPE_DIR else RemoteFileProvider.mimeOf(e.name)
             var flags = 0
             // the folders a device shares can't be renamed or deleted from afar, only what is in them
@@ -295,7 +322,7 @@ class BurrowDocuments : DocumentsProvider() {
             if (!e.dir && canWrite) flags = flags or Document.FLAG_SUPPORTS_WRITE
             if (e.kind == "image" || e.kind == "video") flags = flags or Document.FLAG_SUPPORTS_THUMBNAIL
             newRow().add(Document.COLUMN_DOCUMENT_ID, id.toString()).add(Document.COLUMN_DISPLAY_NAME, e.name).add(Document.COLUMN_MIME_TYPE, mime)
-                .add(Document.COLUMN_SIZE, if (e.dir) null else e.size).add(Document.COLUMN_LAST_MODIFIED, if (e.mtime > 0) e.mtime * 1000 else null).add(Document.COLUMN_FLAGS, flags)
+                .add(Document.COLUMN_SIZE, if (e.dir) null else edit?.size ?: e.size).add(Document.COLUMN_LAST_MODIFIED, edit?.mtime ?: if (e.mtime > 0) e.mtime * 1000 else null).add(Document.COLUMN_FLAGS, flags)
         }
     }
 
@@ -310,6 +337,7 @@ class BurrowDocuments : DocumentsProvider() {
 /** A document's id: the place and the path inside it. Ids other apps keep stay valid as long as the file does. */
 internal data class DocId(val place: String, val path: String) {
     val name get() = path.substringAfterLast('/')
+    val doc get() = DocAt(place, path)
     fun parent() = DocId(place, path.substringBeforeLast('/', ""))
     fun child(n: String) = DocId(place, if (path.isEmpty()) n else "$path/$n")
     override fun toString() = "$place:$path"
@@ -327,7 +355,7 @@ internal data class DocId(val place: String, val path: String) {
 }
 
 /** What [BurrowDocuments] remembers between questions, and who it tells when something changes. */
-class Documents(private val app: Context, val places: Places, private val device: DeviceStore, private val email: () -> String, val transfers: io.github.xattribution.burrow.work.Transfers, val scope: CoroutineScope) {
+class Documents(private val app: Context, val places: Places, private val device: DeviceStore, private val email: () -> String, private val transfers: Transfers, val outbox: Outbox, val scope: CoroutineScope) {
     class Seen(val listing: Listing?, val error: String?, val at: Long, val loading: Boolean = false)
 
     private val seen: MutableMap<String, Seen> = Collections.synchronizedMap(object : LinkedHashMap<String, Seen>(64, 0.75f, true) {
@@ -417,6 +445,6 @@ class Documents(private val app: Context, val places: Places, private val device
         private const val FRESH = 15_000L
 
         /** For [AppGraph]: everything it needs, once. */
-        fun of(g: AppGraph) = Documents(g.app, g.places, g.device, { g.account.state.value.let { s -> if (s.phase == AccountPhase.READY) s.email else "" } }, g.transfers, g.scope)
+        fun of(g: AppGraph) = Documents(g.app, g.places, g.device, { g.account.state.value.let { s -> if (s.phase == AccountPhase.READY) s.email else "" } }, g.transfers, g.outbox, g.scope)
     }
 }

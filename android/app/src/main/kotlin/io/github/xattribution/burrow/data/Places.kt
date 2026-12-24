@@ -10,6 +10,7 @@ import io.github.xattribution.burrow.core.AccountClient
 import io.github.xattribution.burrow.core.AccountDevice
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.PairingLink
+import io.github.xattribution.burrow.work.Outbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -83,6 +84,7 @@ class Places(
     private val device: DeviceStore,
     private val account: AccountClient,
     private val scope: CoroutineScope,
+    private val outbox: () -> Outbox? = { null },
 ) {
     private val prefs = app.getSharedPreferences("places", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -190,13 +192,13 @@ class Places(
     fun fs(id: String): PlaceFs = synchronized(fs) {
         fs.getOrPut(id) {
             when (val p = get(id)) {
-                is Place.Peer -> BurrowFs(p.id, p.conn)
+                is Place.Peer -> BurrowFs(p.id, p.conn, outbox)
                 is Place.Smb -> SmbFs(p.id, p.settings)
                 is Place.Phone -> PhoneFs(p.id, p.root, phoneAccess)
                 is Place.Folder -> DocFs(p.id, app, p.tree)
-                is Place.Device -> BurrowFs(p.id, p.conn)
+                is Place.Device -> BurrowFs(p.id, p.conn, outbox)
                 is Place.All -> GoneFs(p.id)
-                else -> if (id.startsWith(Place.DEVICE)) return GoneFs(id) else BurrowFs(Place.HOME, home)
+                else -> if (id.startsWith(Place.DEVICE)) return GoneFs(id) else BurrowFs(Place.HOME, home, outbox)
             }
         }
     }

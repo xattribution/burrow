@@ -403,7 +403,7 @@ private fun PdfPreview(path: String, size: Long, place: String, modifier: Modifi
                     progress = 0f
                     try {
                         val f = fetchToCache(ctx, path, size, place) { progress = it }
-                        pages = withContext(Dispatchers.IO) { renderPdf(f, ctx.resources.displayMetrics.widthPixels) }
+                        pages = withContext(Dispatchers.IO) { try { renderPdf(f, ctx.resources.displayMetrics.widthPixels) } finally { f.delete() } }
                     } catch (e: Exception) {
                         err = friendly(e)
                     } finally {
@@ -437,10 +437,10 @@ private fun renderPdf(f: File, width: Int): List<Bitmap> {
     }
 }
 
-/** Downloads a file into the app's cache (cleared by the system as needed). */
+/** Downloads a file into the app's cache (cleared by the system as needed), under a name of its own: the file's comes from elsewhere. */
 suspend fun fetchToCache(ctx: Context, path: String, size: Long, place: String = Place.HOME, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
     val dir = File(ctx.cacheDir, "open").apply { mkdirs() }
-    val out = File(dir, path.substringAfterLast('/'))
+    val out = File(dir, java.util.UUID.randomUUID().toString())
     ctx.graph.places.fs(place).open(path).use { r ->
         out.sink().buffer().use { sink ->
             var got = 0L

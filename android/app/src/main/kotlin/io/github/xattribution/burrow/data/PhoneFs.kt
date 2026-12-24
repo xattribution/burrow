@@ -11,6 +11,7 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.core.safeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Source
@@ -85,7 +86,10 @@ class PhoneFs(override val id: String, val root: File, private val access: () ->
 
     private fun entry(path: String, f: File) = entryOf(path, f.name.ifEmpty { path }, f.isDirectory, f.length(), f.lastModified() / 1000)
 
-    override suspend fun ls(path: String): Listing = withContext(Dispatchers.IO) {
+    override suspend fun ls(path: String) = list(path) { !it.startsWith(".") }
+    override suspend fun lsAll(path: String) = list(path) { !it.startsWith(".") || !junk(it) }
+
+    private suspend fun list(path: String, shows: (String) -> Boolean): Listing = withContext(Dispatchers.IO) {
         check()
         val dir = file(path)
         val kids = dir.listFiles() ?: throw IOException(
@@ -95,10 +99,11 @@ class PhoneFs(override val id: String, val root: File, private val access: () ->
                 else -> "Android doesn't let Burrow open this folder."
             },
         )
-        val entries = kids.filter { !it.name.startsWith(".") }
+        val (good, bad) = kids.filter { shows(it.name) }.partition { safeName(it.name) }
+        val entries = good
             .map { entry(join(path, it.name), it) }
             .sortedWith(compareBy<Entry>({ !it.dir }, { it.name.lowercase() }))
-        Listing(path = path, entries = entries, canShare = false, canWrite = dir.canWrite())
+        Listing(path = path, entries = entries, canShare = false, canWrite = dir.canWrite(), skipped = bad.size)
     }
 
     override suspend fun stat(path: String): Entry = withContext(Dispatchers.IO) {
@@ -118,6 +123,7 @@ class PhoneFs(override val id: String, val root: File, private val access: () ->
 
     override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit): String = withContext(Dispatchers.IO) {
         check()
+        if (!safeName(name)) throw IOException("A file can't have that name here.")
         val parent = file(dir)
         parent.mkdirs()
         val ext = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }

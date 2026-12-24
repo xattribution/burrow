@@ -32,13 +32,17 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
         val problems = Problems(this).also { it.catchCrashes() }
         graph = AppGraph(this, ::keyWrapper, ::phoneAccess, safeStart = problems.safeStart, connectUrl = connectUrl(), connectHttp = connectHttp())
         graph.documents.watch()
+        graph.transfers.watch(graph.places, graph.connection.status, graph.scope)
         followUse()
         graph.notifications.createChannels()
         graph.scheduler.reschedule()
         Thread {
             tidyCache()
             // uploads cut off by a crash or a reboot carry on from where they stopped
-            runCatching { if (graph.db.transferQueries.next().executeAsOneOrNull() != null) graph.transfers.kick() }
+            runCatching {
+                graph.outbox.start()
+                if (graph.db.transferQueries.waiting().executeAsList().isNotEmpty()) graph.transfers.kick()
+            }
         }.start()
         reportProblems(problems)
     }
@@ -52,11 +56,10 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
         }
     }
 
-    /** Files opened in other apps are kept a day; copies waiting to upload, a week. */
+    /** Files opened to look at are kept a day. What waits to be sent is the outbox's and stays. */
     private fun tidyCache() {
         val now = System.currentTimeMillis()
         cacheDir.resolve("open").listFiles()?.filter { now - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
-        cacheDir.resolve("outbox").listFiles()?.filter { now - it.lastModified() > 7 * 86_400_000L }?.forEach { it.deleteRecursively() }
     }
 
     /** Keeps the connection for account changes while the app is on screen, and for a minute after. */

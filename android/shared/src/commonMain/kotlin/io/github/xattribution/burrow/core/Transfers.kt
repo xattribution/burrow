@@ -124,7 +124,80 @@ class Uploader(private val api: BurrowApi, private val chunkSize: Int = 8 shl 20
         }
     }
 
+    /**
+     * Takes an edit made here to the device that has the file, as the computer drive does:
+     * over the version it was made from, and only that one. When someone else changed the
+     * file meanwhile, both stay, and this one becomes "report (from Phone).docx" next to it.
+     * [tried] is what was sent before without hearing back; [over] hears what is about to be replaced.
+     */
+    suspend fun deliver(
+        dir: String, name: String, mine: Stamp, base: Stamp?, tried: Stamp?, device: String, open: () -> Source,
+        resumeId: String? = null, saveId: suspend (String?) -> Unit = {}, over: (Stamp?) -> Unit = {}, progress: (Long) -> Unit = {},
+    ): UploadDone {
+        fun at(n: String) = if (dir.isEmpty()) n else "$dir/$n"
+        fun there(n: String) = UploadDone(path = at(n), name = n, size = mine.size, mtime = mine.mtime)
+        var from = base
+        var before = tried
+        for (i in 1..4) {
+            val cur = api.look(at(name))
+            when {
+                cur == null -> from = null // deleted there: the edit brings the file back
+                cur.dir -> break
+                cur.stamp == mine -> return there(name) // an earlier try got there
+                cur.stamp == from -> {}
+                cur.stamp == before -> { from = before; before = null }
+                else -> break
+            }
+            over(from)
+            try {
+                return exact(upload(
+                    dir, name, mine.size, mine.mtime, open, if (from == null) "fail" else "overwrite", from,
+                    resumeId.takeIf { i == 1 && from == base }, saveId, progress,
+                ))
+            } catch (e: UploadConflictException) {
+                // it changed just now
+            } catch (e: ApiException) {
+                if (e.status != 409) throw e
+            }
+        }
+        for (n in 1..99) {
+            val copy = fromName(name, device, n)
+            val cur = api.look(at(copy))
+            if (cur?.stamp == mine && !cur.dir) return there(copy)
+            // a copy this very edit was made from is brought up to date; anyone else's stays
+            val old = cur?.stamp?.takeIf { !cur.dir && (it == base || it == tried) }
+            if (cur != null && old == null) continue
+            try {
+                return exact(upload(dir, copy, mine.size, mine.mtime, open, if (old == null) "fail" else "overwrite", old, progress = progress))
+            } catch (e: UploadConflictException) {
+                // taken just now
+            }
+        }
+        throw IllegalStateException("Too many copies of $name are there already.")
+    }
+
+    /** Some disks keep coarser times than what was sent, and the next edit is compared with what is there. */
+    private suspend fun exact(d: UploadDone): UploadDone {
+        val e = try { api.look(d.path) } catch (e: ApiException) { null } catch (e: UnreachableException) { null }
+        return if (e != null && e.size == d.size && kotlin.math.abs(e.stamp.mtime - d.mtime) <= 2000) d.copy(mtime = e.stamp.mtime) else d
+    }
+
     companion object {
+        /** "report (from Phone).docx", the way the computer drive names it. */
+        fun fromName(name: String, device: String, n: Int = 1): String {
+            val dev = device.map { if (it < ' ' || it in "/\\:*?\"<>|") '-' else it }.joinToString("").ifEmpty { "another device" }
+            val tag = if (n > 1) " (from $dev $n)" else " (from $dev)"
+            val dot = name.lastIndexOf('.')
+            var ext = if (dot < 0) "" else name.substring(dot)
+            var stem = name.removeSuffix(ext)
+            if (stem.isEmpty() || ext.encodeToByteArray().size > 20) {
+                stem = name
+                ext = ""
+            }
+            while ((stem + tag + ext).encodeToByteArray().size > 255 && stem.length > 1) stem = stem.dropLast(if (stem.last().isLowSurrogate()) 2 else 1)
+            return stem + tag + ext
+        }
+
         fun sha256(open: () -> Source): String {
             val h = HashingSink.sha256(blackholeSink())
             val b = h.buffer()
