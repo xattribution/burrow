@@ -54,7 +54,7 @@ func (p Progress) Title() string {
 		if p.To == "" {
 			return "Sending"
 		}
-		return "Sending to " + p.To
+		return "Sending to \u201c" + p.To + "\u201d" // the folder, as its owner named it
 	case Done:
 		if p.Files == 0 && p.FailedCount == 0 {
 			return "There were no files in there"
@@ -120,7 +120,7 @@ func (p Progress) Way() string {
 	case Home:
 		return "directly, on the same network"
 	case Direct:
-		return "directly"
+		return "directly, from computer to computer"
 	case Relay:
 		return "through the server"
 	}

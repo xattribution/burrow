@@ -775,7 +775,7 @@ await page('window: paste a link, choose, send, pause, close', sendWindow, {}, {
   await btn('Choose a folder').click(); await btn('Choose files').click();
   await btn('Leave out Final cut.mov').click();
   await p.locator('#who').fill('Jonas'); await btn('Send').click();
-  await p.getByRole('heading', { name: 'Sending to Movies' }).waitFor();
+  await p.getByRole('heading', { name: 'Sending to \u201cMovies\u201d' }).waitFor();
   assert.deepEqual([s.view.who, s.view.picks.map(x => x.name)], ['Jonas', ['Wedding raw']]);
   const b = await btn('Pause').elementHandle(); s.view.run.detail = 'moved on'; await p.getByText('moved on').waitFor();
   assert.ok(await b.evaluate(e => e.isConnected), 'the button stayed');

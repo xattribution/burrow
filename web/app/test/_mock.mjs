@@ -372,4 +372,4 @@ export function sendWindow(s) {
     return send('application/json', JSON.stringify({ problem, view: v }));
   }));
 }
-export const RUN = { phase: 'sending', to: 'Movies', note: '', files: 1204, bytes: 212e9, files_done: 316, bytes_done: 58.3e9, link: 'direct', paused: '', waiting: '', failed: [], failed_count: 0, title: 'Sending to Movies', detail: '54.30 GB of 197.44 GB, 39.8 MB/s, about 61 minutes left', count: '316 of 1204 files', way: 'directly', ended: false };
+export const RUN = { phase: 'sending', to: 'Movies', note: '', files: 1204, bytes: 212e9, files_done: 316, bytes_done: 58.3e9, link: 'direct', paused: '', waiting: '', failed: [], failed_count: 0, title: 'Sending to \u201cMovies\u201d', detail: '54.30 GB of 197.44 GB, 39.8 MB/s, about 61 minutes left', count: '316 of 1204 files', way: 'directly, from computer to computer', ended: false };

@@ -119,15 +119,20 @@ func What(paths []string) string {
 	return s
 }
 
-var stdin *bufio.Reader
+var (
+	stdin *bufio.Reader
+	over  bool // there is nothing more to read
+)
 
 func line(q string) string {
 	fmt.Print(q)
 	s, err := stdin.ReadString('\n')
-	if err != nil && strings.TrimSpace(s) == "" {
+	s = strings.TrimSpace(s)
+	if err != nil && s == "" {
 		fmt.Println()
+		over = true
 	}
-	return strings.TrimSpace(s)
+	return s
 }
 
 func yes(q string) bool {
@@ -139,7 +144,7 @@ func yes(q string) bool {
 func ask(code *receive.Code, paths []string) (*receive.Code, []string) {
 	need := func(q string) string {
 		s := line(q)
-		if _, err := stdin.Peek(1); s == "" && err != nil {
+		if over {
 			fail(errors.New("nothing was sent"))
 		}
 		return s
