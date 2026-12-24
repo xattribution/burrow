@@ -644,8 +644,10 @@ type innerReq struct {
 	Length *int64            `json:"l"`
 }
 
-// innerHeaders are the request headers handlers may see; the rest are dropped.
-var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept"}
+// innerHeaders are the request headers handlers may see; the rest are dropped. Cf-Ray says
+// that whoever asks waits at Cloudflare, also when the way from the server to here doesn't
+// lead through it: see edge.Behind.
+var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept", "Cf-Ray"}
 
 // handleTunnel decrypts one request from a device, runs it as that device's
 // user, and encrypts the reply.

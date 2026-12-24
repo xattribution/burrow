@@ -154,7 +154,7 @@ func (c *acct) dialUpgrade(ctx context.Context, me *account.Identity, srv string
 	me.SignRequest(req, nil, false)
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
-		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: patience}}
+		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: patience, IdleConnTimeout: time.Second}} // after a refusal nobody uses it again
 	if c.tr != nil {
 		hc.Transport = c.tr
 	}

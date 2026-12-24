@@ -16,10 +16,16 @@ func Behind(r *http.Request) bool { return r.Header.Get("Cf-Ray") != "" }
 // they are public, and unchanged. Requests that didn't come that way get what they always got.
 func Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if Behind(r) {
-			w = &writer{ResponseWriter: w}
+		if !Behind(r) {
+			next.ServeHTTP(w, r)
+			return
 		}
-		next.ServeHTTP(w, r)
+		ew := &writer{ResponseWriter: w}
+		next.ServeHTTP(ew, r)
+		if !ew.wrote { // an empty answer; its header goes out after this
+			h := w.Header()
+			h.Set("Cache-Control", Control(h.Get("Cache-Control")))
+		}
 	})
 }
 

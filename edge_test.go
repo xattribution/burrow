@@ -32,6 +32,14 @@ func TestCacheControlBehindCloudflare(t *testing.T) {
 	if w.Header().Get("Cache-Control") != "" {
 		t.Fatal("changed although nothing is in between")
 	}
+	h = edge.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})) // an empty answer is one too
+	w = httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Cf-Ray", "1")
+	h.ServeHTTP(w, r)
+	if cc := w.Result().Header.Get("Cache-Control"); cc != "private, no-transform" {
+		t.Fatalf("an empty answer: %q", cc)
+	}
 }
 
 // An answer that takes longer than Cloudflare waits: asked again, it is there, and the

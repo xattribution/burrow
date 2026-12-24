@@ -33,6 +33,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -553,6 +554,110 @@ func TestBothTunnelsAtOnce(t *testing.T) {
 	wantLists(t, plain.n.a.acct, web.id(), "Docs")
 	if refused.Load() != was {
 		t.Fatal("tried the WebSocket again")
+	}
+}
+
+// The owner moves the server from one proxy to another while the app runs: whichever kind
+// of tunnel passes there is found at once, and only looked for once.
+func TestTunnelFollowsTheProxy(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	h.user("ben", true, "Music")
+	d := h.pc("PC", false)
+	h.browser("").login(netURL, "ben").addBySignin(netURL, d)
+	var mu sync.Mutex
+	var tried []string
+	passes := "all"
+	type mine struct{} // the app keeps opening tunnels of its own
+	d.goBy(roundTrip(func(r *http.Request) (*http.Response, error) {
+		up := r.Header.Get("Upgrade")
+		if r.Context().Value(mine{}) == nil {
+			return h.tr.RoundTrip(r)
+		}
+		mu.Lock()
+		tried = append(tried, up)
+		ok, dead := passes == "all" || passes == up, passes == "nobody there"
+		mu.Unlock()
+		if dead {
+			return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+		}
+		if !ok {
+			return &http.Response{StatusCode: 502, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("<html>"))}, nil
+		}
+		return h.tr.RoundTrip(r)
+	}))
+	const web, plain = "websocket", "burrow-tunnel/1"
+	c := d.n.a.acct
+	c.mu.Lock()
+	c.plainTo = ""
+	c.mu.Unlock()
+	for i, x := range []struct {
+		passes string
+		want   []string
+	}{{"all", []string{web}}, {plain, []string{web, plain}}, {plain, []string{plain}}, {"nobody there", []string{plain}}, {"all", []string{plain}},
+		{web, []string{plain, web}}, {web, []string{web}}, {"nothing", []string{web, plain}}, {"all", []string{web}}} {
+		mu.Lock()
+		passes, tried = x.passes, nil
+		mu.Unlock()
+		mux, err := c.openMux(context.WithValue(context.Background(), mine{}, true))
+		if err == nil {
+			mux.Close()
+		}
+		mu.Lock()
+		if (err == nil) != (x.passes == "all" || x.passes == web || x.passes == plain) || !slices.Equal(tried, x.want) {
+			t.Errorf("step %d, %s passes: tried %v, %v", i, x.passes, tried, err)
+		}
+		mu.Unlock()
+	}
+}
+
+// A page on another site can open a WebSocket here, and the browser may send its cookies
+// along. Only a device's signature opens anything, and that a page can't send.
+func TestNoTunnelForAPage(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	ben := h.user("ben", true, "Music")
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	id := myID(h.acct(ben))
+	for _, path := range []string{"/v1/tunnel", "/v1/events", "/r/" + id + "/api/d"} {
+		for _, origin := range []string{"https://evil.test", netURL} {
+			g := b.send("GET", netURL+path, nil, "Origin", origin, "Connection", "Upgrade", "Upgrade", "websocket", "Sec-WebSocket-Version", "13",
+				"Sec-WebSocket-Key", ws.Key(), "Sec-WebSocket-Protocol", "Burrow "+id)
+			if g.code != 401 {
+				t.Error(path, origin, g.code, g.body)
+			}
+		}
+	}
+}
+
+// The browser waits at Cloudflare for a device that waits for a slow disk. Only the
+// browser's request says so: the server reaches the device without Cloudflare.
+func TestSlowAnswerOfAnotherDevice(t *testing.T) {
+	throughCloudflare.Store(true)
+	defer throughCloudflare.Store(false)
+	h := newHostEnv(t, "Music")
+	h.user("ben", true, "Music")
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	d := h.pc("PC", false)
+	b.addBySignin(netURL, d)
+	at := netURL + "/api/peer/" + d.id() + "/api/uploads"
+	var up struct{ ID string }
+	b.want(200, "POST", at, map[string]any{"dir": "Docs", "name": "a.txt", "size": 3}).into(t, &up)
+	b.want(200, "PUT", at+"/"+up.ID+"?offset=0", []byte("abc"))
+	defer func(d time.Duration) { answerWithin = d }(answerWithin)
+	answerWithin = 100 * time.Millisecond
+	time.AfterFunc(time.Second, d.n.a.uploadLock(up.ID))
+	if g := b.send("POST", at+"/"+up.ID+"/finish", map[string]any{}); g.code != 503 || !strings.Contains(g.body, stillSaving) {
+		t.Fatal("not told in time:", g.code, g.body)
+	}
+	if err := soon(func() error {
+		if g := b.send("POST", at+"/"+up.ID+"/finish", map[string]any{}); g.code != 200 {
+			return errors.New(g.body)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(d.dir, "Docs", "a.txt")); string(got) != "abc" {
+		t.Fatalf("%q", got)
 	}
 }
 

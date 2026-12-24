@@ -395,7 +395,8 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
 	in := r.Clone(ctx)
-	for _, k := range []string{"Authorization", "Cookie", "Upgrade", "Expect", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-Ip", "Forwarded"} {
+	for _, k := range []string{"Authorization", "Cookie", "Upgrade", "Expect", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-Ip", "Forwarded",
+		"Cf-Connecting-Ip", "Cf-Connecting-Ipv6", "Cf-Pseudo-Ipv4", "Cf-Ipcountry", "True-Client-Ip"} {
 		in.Header.Del(k)
 	}
 	if in.Body != nil && in.Body != http.NoBody {

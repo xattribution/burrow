@@ -90,6 +90,8 @@ Cloudflare opens the encrypted connection and closes it again, so that it can pa
 | Files between your computers, your phone and the NAS in {app} | No. They're encrypted from device to device. Cloudflare sees which device talks to which, when, and how much |
 | The phone app paired with a QR code | No, for the same reason |
 
+The last two rows are about what passes by. Whoever has your password or your signed-in browser session can sign in as you and open what you can open there, also files on your computers. Cloudflare sees both when you use the browser under these addresses. To keep them from it, use the browser only at the home address, and the apps elsewhere. Signing in on a new device opens the browser too.
+
 {server} tells Cloudflare to keep no copies of files, previews and pages with anything of yours, and not to change them. Whether it does as told is up to Cloudflare. If a file may be read by nobody, not even by them, send it from device to device.
 
 ## What happens behind it
