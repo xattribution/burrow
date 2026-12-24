@@ -102,6 +102,67 @@ await test('a second device never replaces the recovery code during setup', { sc
   await btn('Make recovery code').click(); await p.getByText('stops working').waitFor(); await btn('Cancel').click();
   assert.ok(!w.log.includes('POST /api/app/recovery'));
 });
+await test('own server: typed, checked, named, and back', { scene: 'welcome' }, async ({ p, w, btn, text, poke }) => {
+  assert.equal(await p.locator('.gate .server').count(), 0, 'the app\u2019s own server isn\u2019t named');
+  await btn('Continue with Apple').waitFor();
+  await btn('Use my own server').click();
+  const field = p.getByRole('textbox', { name: 'Server address' });
+  assert.equal(await field.getAttribute('placeholder'), 'connect.example.com');
+  await field.fill('off.example.org'); await btn('Use this server').click();
+  await p.locator('dialog').getByText('Can\u2019t reach off.example.org. Check the address, and that the server is running.').waitFor();
+  assert.equal(await field.inputValue(), 'off.example.org', 'what was typed stays');
+  await field.fill('connect.home.example:8443'); await p.keyboard.press('Enter');
+  await text('connect.home.example:8443').waitFor();
+  await until(async () => !await p.locator('dialog').count(), 'the question closes');
+  await btn('Continue with Google').waitFor();
+  assert.equal(await btn('Continue with Apple').count(), 0, 'only what the server offers');
+  await btn('Continue with Google').click(); await text('Waiting for the browser').waitFor(); await btn('Cancel').click();
+  await text('connect.home.example:8443').waitFor();
+  w.server = { ...w.server, providers: ['apple', 'dev'] }; poke();
+  await btn('Continue without a password').waitFor(); await btn('Continue with Apple').waitFor(); assert.equal(await btn('Continue with Google').count(), 0);
+  w.server = { ...w.server, providers: [] }; poke(); await btn('Continue in the browser').waitFor();
+  await btn('Change server').click(); assert.equal(await field.inputValue(), 'connect.home.example:8443'); await btn('Cancel').click();
+  await btn('Use Netspline').click();
+  await btn('Continue with Apple').waitFor(); await btn('Use my own server').waitFor();
+  assert.equal(await p.locator('.gate .server').count(), 0);
+});
+await test('own server: closing the question gives up on it', { scene: 'welcome', before: w => { w.askDelay = 700; } }, async ({ p, w, btn }) => {
+  await btn('Use my own server').click();
+  await p.getByRole('textbox', { name: 'Server address' }).fill('slow.example'); await btn('Use this server').click();
+  await p.waitForTimeout(100); await btn('Cancel').click();
+  await until(() => w.gaveUp, 'the request is dropped');
+  assert.equal(w.server.own, false);
+});
+await test('own server: a build without one leads with it, and shows no button that can only fail', { scene: 'welcome', before: w => { w.server = { address: '', own: false, default: false, providers: null, error: '' }; } }, async ({ p, btn, text }) => {
+  await btn('Use my own server').waitFor();
+  assert.deepEqual((await p.locator('.gate button').allInnerTexts()), ['Use my own server', 'Use a join code']);
+  await btn('Use my own server').click();
+  await p.getByRole('textbox', { name: 'Server address' }).fill('connect.home.example'); await btn('Use this server').click();
+  await text('connect.home.example').waitFor(); await btn('Continue with Google').waitFor();
+  assert.equal(await btn('Use Netspline').count(), 0, 'there is nothing to go back to');
+});
+await test('own server: one that never answered says so, and its buttons come when it does', { scene: 'welcome', before: w => { w.server = { address: 'connect.home.example', own: true, default: true, providers: null, error: 'Can\u2019t reach connect.home.example. Check the address, and that the server is running' }; } }, async ({ p, w, btn, text, poke }) => {
+  await text('Trying again').waitFor(); await p.getByText('Can\u2019t reach connect.home.example.').waitFor();
+  assert.equal(await btn('Continue with Google').count(), 0);
+  w.server = { ...w.server, providers: ['google'], error: '' }; poke();
+  await btn('Continue with Google').waitFor();
+});
+await test('settings name the server only when it is not the app\u2019s own', { hash: '#/settings' }, async ({ p, w, text, poke }) => {
+  await text('Recovery code').waitFor();
+  assert.equal(await p.getByText('Server', { exact: true }).count(), 0);
+  w.server = { address: 'connect.home.example:8443', own: true, default: true, providers: null, error: '' }; poke();
+  await text('connect.home.example:8443').waitFor(); await p.getByText('Server', { exact: true }).waitFor();
+  assert.equal(await p.getByRole('link', { name: 'Delete account' }).getAttribute('href'), 'https://connect.home.example:8443/account#delete');
+  assert.equal(await p.getByRole('button', { name: /server/i }).count(), 0, 'it can\u2019t be changed on an account');
+});
+await test('own server: adding a device says to choose it there', { hash: '#/devices' }, async ({ p, w, btn, text, poke }) => {
+  await btn('Add device').click();
+  await p.getByText('Sign in there with the same account, then approve it here.').waitFor();
+  await btn('Close').click();
+  w.server = { address: 'connect.home.example', own: true, default: true, providers: null, error: '' }; poke();
+  await btn('Add device').click();
+  await p.locator('dialog').getByText('There, choose Use my own server and type connect.home.example. Sign in with the same account').waitFor();
+});
 await test('a join code that is not one is explained without asking the server', { scene: 'welcome' }, async ({ p, w, btn }) => {
   await btn('Use a join code').click();
   await p.getByRole('textbox', { name: 'Join code' }).fill('hello');

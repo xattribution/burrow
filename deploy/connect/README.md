@@ -33,7 +33,7 @@ cp .env.example .env && chmod 600 .env && mkdir -p secrets
    docker compose logs
    ```
 5. Open your address in a browser. The first visit takes a few seconds while the server gets its certificate.
-6. On each device, set `BURROW_CONNECT_URL` to your address before starting the app or the container.
+6. On each device, open the app, choose **Use my own server** on its first screen and type your address. Then sign in. A container has no first screen: add it with a join code from **Devices > Add device**, which names your server, or set `BURROW_CONNECT_URL` to your address before starting it.
 
 ## On TrueNAS at home
 
@@ -237,4 +237,4 @@ Follow the steps in order. Don't go on until a step's check passes. Ask the pers
 10. Check from outside: `curl -fsS https://CONNECT/v1/config` prints JSON whose `providers` and `links_domain` match the settings. If it fails on the certificate, port 443 isn't reachable from the internet, or the DNS record is wrong or proxied. Fix that before trying again, because Let's Encrypt limits failed attempts.
 11. **ASK** the person to open `https://CONNECT/signin` and choose their provider. Right after setup, "You don't have a Netspline account yet" is the correct result: it proves that signing in works.
 12. Set up a daily backup with the backup command above, copied to another machine. Check that the copy exists and isn't empty.
-13. Tell the person: the address to set as `BURROW_CONNECT_URL` on their devices, where backups go, and how to update.
+13. Tell the person: on each device, choose **Use my own server** on the app's first screen and type `CONNECT`; where backups go; and how to update. Containers join with a code from **Devices > Add device**, or get `BURROW_CONNECT_URL=https://CONNECT`.

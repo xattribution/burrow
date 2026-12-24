@@ -25,7 +25,7 @@ export function settingsScreen(main) {
 
   function draw() {
     const s = S.state, a = s.account || {}, dr = s.drive || {}, r = a.relay || {};
-    const key = JSON.stringify([s.device, a, dr, s.folders, s.version, auto, autoErr, devices().length]);
+    const key = JSON.stringify([s.device, a, dr, s.folders, s.server, s.version, auto, autoErr, devices().length]);
     if (key === shown) return;
     const had = document.activeElement?.dataset?.k;
     shown = key;
@@ -41,6 +41,7 @@ export function settingsScreen(main) {
       section('Folders on this device', mine().map(folderRow), row(mine().length ? 'Files stay where they are' : 'No folders are shared yet', btn('Add folder', () => addFolder(), { ic: 'plus', 'data-k': 'addf' }), { cls: 'quiet' })),
       section('Account',
         row(a.email || 'Signed in', null, { note: { google: 'Signed in with Google', apple: 'Signed in with Apple' }[a.provider] }),
+        s.server?.own && row('Server', h('span', { class: 'value' }, s.server.address)),
         row('Plan', url && a.plan?.state !== 'self_hosted' && ext('Manage', url), { note: PLAN(a) }),
         r.limit > 0 ? h('div', { class: 'row meter-row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `Through ${CONNECT} this month`)), h('span', { class: 'value num' }, `${size(r.used)} of ${size(r.limit)}`),
           h('div', { class: 'meter' + (r.used >= r.limit ? ' full' : ''), role: 'meter', 'aria-label': `Data through ${CONNECT} this month`, 'aria-valuemin': 0, 'aria-valuemax': r.limit, 'aria-valuenow': Math.min(r.used, r.limit), 'aria-valuetext': `${size(r.used)} of ${size(r.limit)}` }, h('span', { style: `width:${Math.min(100, 100 * r.used / r.limit).toFixed(1)}%` })),

@@ -88,6 +88,8 @@ func (s *appServer) routes() http.Handler {
 		"GET /api/app/events":              s.events,
 		"POST /api/app/signin":             s.signin,
 		"DELETE /api/app/signin":           func(w http.ResponseWriter, r *http.Request) { s.c.cancelSignin(); ok(w) },
+		"PUT /api/app/server":              s.useServer,
+		"DELETE /api/app/server":           func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.useDefault(r.Context())) },
 		"POST /api/app/join":               s.join,
 		"POST /api/app/recover":            s.recover,
 		"POST /api/app/startover":          func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.startOver(r.Context())) },
@@ -313,7 +315,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	c := s.c
 	c.mu.Lock()
 	roster, me, listed := c.roster, c.me, c.onLocked()
-	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": "", "alert_about": "", "leaving": c.leavingLocked()}
+	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": "", "alert_about": "", "leaving": c.leavingLocked(), "server": c.serverStateLocked()}
 	alerts := []map[string]string{}
 	for _, x := range [][2]string{{"list", c.alertLocked()}, {"recovery", c.s.CodeNotice}, {"links", c.s.LinksNotice}} {
 		if x[1] != "" {
@@ -476,6 +478,15 @@ func (s *appServer) signin(w http.ResponseWriter, r *http.Request) {
 		s.open(u)
 	}
 	writeJSON(w, map[string]string{"url": u})
+}
+
+func (s *appServer) useServer(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Address string }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	s.reply(w, s.c.useServer(r.Context(), in.Address))
 }
 
 type codeIn struct{ Code string }

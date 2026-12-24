@@ -386,6 +386,7 @@ This runs a Connect server that anyone on this computer can sign in to without a
    ```bash
    BURROW_CONNECT_URL=http://127.0.0.1:47834 go run . app --open
    ```
+   Without the variable, choose **Use my own server** on the first screen and type `http://127.0.0.1:47834`. That is also how the app is pointed at [your own Connect server](deploy/connect/README.md).
 3. Add a second "device" on the same computer, with its own folder for keys:
    ```bash
    BURROW_CONNECT_URL=http://127.0.0.1:47834 BURROW_STATE=/tmp/netspline-two BURROW_ADDR=:47923 go run . app --open

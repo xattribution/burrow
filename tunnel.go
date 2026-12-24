@@ -64,7 +64,11 @@ func (c *acct) dialUpgrade(ctx context.Context) (net.Conn, error) {
 	if !ok {
 		return nil, errPeerGone
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", c.server()+"/v1/tunnel", nil)
+	srv := c.serverFor(me)
+	if srv == "" {
+		return nil, errPeerGone
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", srv+"/v1/tunnel", nil)
 	if err != nil {
 		return nil, err
 	}

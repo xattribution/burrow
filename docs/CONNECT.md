@@ -103,7 +103,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `POST /v1/billing/checkout`, `/portal` | `{url}` for Stripe |
 | `DELETE /v1/account` (listed, signed in within 10 minutes) | deletes everything |
 
-**Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server.
+**Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server of the build that made it, also if a person chose it there.
 
 `Presence`, sealed with label `presence`: `{name, model, version, lan:["https://192.168.1.5:47823"], public, pins:[…], tether (the bridge's address as JSON), host, folders, files}`.
 
@@ -147,6 +147,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 { "version":"", "platform":"windows|mac|linux|nas", "online":true, "leaving":false,
   "phase":"welcome|signin|approve|check|ready|removed",
   "device":{"id":"","name":"","kind":""},
+  "server":{"address":"connect.example.com","own":true,"default":true,"providers":["google"],"error":""},
   "alerts":[{"about":"list|recovery|links","text":""}], "alert":"", "alert_about":"",
   "signin":{"url":"","user_code":"","error":"","declined":false},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
@@ -159,6 +160,8 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 - `phase` **check**: this device got on the list with a recovery code. It serves nobody, connects to nobody and has no drive, tunnel or published address until the person has looked at `devices` and answered with `/check`. `DELETE /devices/{id}` works. The phase survives a restart and is skipped when no other device is listed.
 - `approve.code` is there from the moment the digits appear, and stays during `ask:"confirm"`: the question is whether the other device says "Approved" with these same digits. `waiting` says what for: the Connect server (`error` says what is wrong; it tries again by itself), another device, or a recovery `code` because no listed device can approve. `ask:"again"` only follows an attempt whose digits nobody saw.
+- `server`: the Connect server this device uses, without `https://`; empty when there is none. `own`: it isn't the one the build comes with. `default`: the build comes with one. While this device isn't on an account and the server is its `own`, `providers` says how people sign in there (`google`, `apple`, `dev`, as in `/v1/config`), or is `null` until it is known, and `error` why it isn't. The build's own server isn't asked: Google and Apple are always offered there.
+- **Which server:** the account's own while on an account, else the one the person typed in, else `BURROW_CONNECT_URL`, else the build's default (`-X main.connectURL`). What was typed is kept in `account.json` and survives a restart, a canceled sign-in, signing out and being removed. A join code that names a server uses that one and changes nothing here; one that names none means the build's default. Keys kept for `leaving` go only to the server they were made for.
 - `leaving`: this device left an account while the Connect server couldn't be reached, and no device that stays could take it off the list. It keeps that key for this alone and tries in the background, also after a restart. Until it got through (or a day has passed), another device gets in only with the recovery code, so the welcome screen says to keep Netspline open.
 - `signin.declined`: the approval ended after the digits were up, so the other device may have listed this one. `error` says to look there first. Signing in again makes a new key.
 - `account.new_code`: time to make another recovery code, because this one was `used` here or its maker is `gone` from the list. `last_manager`: nobody could approve a device after this one signs out.
@@ -168,6 +171,8 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 |---|---|
 | `GET /api/app/events` | SSE; `state` when something changed |
 | `POST /api/app/signin` / `DELETE` | start or cancel; opens the system browser, state carries the URL too |
+| `PUT /api/app/server` `{address}` | use this server, typed by the person and never taken from a link: `host`, `host:port` or `https://host[:port]`; plain http only for this computer. It is kept after `GET <server>/v1/config` answered like a Connect server (8 seconds, 64 KB, no redirects, nothing about this device is sent). `400` with what to do otherwise, on an account, or while signing in |
+| `DELETE /api/app/server` | back to the build's default; `400` if it has none |
 | `POST /api/app/join` `{code}`, `/recover` `{code}`, `/startover` | the other ways in |
 | `POST /api/app/approval` `{answer:"yes\|no\|again"}` | on the new device: did the other one say "Approved" with these digits; or ask once more |
 | `POST /api/app/joins/{id}/open`, `/approve` `{code}`, `DELETE /api/app/joins/{id}` | approve or deny a new device. Opening it makes the digits appear there |

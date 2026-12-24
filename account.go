@@ -39,7 +39,7 @@ import (
 )
 
 // connectURL is the Connect server a build signs in to; set with -ldflags, or
-// BURROW_CONNECT_URL when running it.
+// BURROW_CONNECT_URL when running it. serverLocked has the whole order.
 var connectURL = ""
 
 const (
@@ -74,6 +74,10 @@ type acctSaved struct {
 	NewCode     bool   `json:"new_code,omitempty"`
 	CodeNotice  string `json:"code_notice,omitempty"`
 	LinksNotice string `json:"links_notice,omitempty"`
+	// Chosen is the server the person typed in to sign in to, and Offers how one signs in
+	// there. It outlives accounts; Server is the one of the account this device is on.
+	Chosen string   `json:"chosen_server,omitempty"`
+	Offers []string `json:"chosen_offers,omitempty"`
 }
 
 // left is a list this device has done with, although one of its former keys may still be
@@ -140,6 +144,16 @@ type approving struct {
 }
 
 // acct is this Burrow's membership of an account.
+// meReply is /v1/me: what the server says about the account and this device.
+type meReply struct {
+	Plan  plan `json:"plan"`
+	Relay struct {
+		Used  int64 `json:"used"`
+		Limit int64 `json:"limit"`
+	} `json:"relay"`
+	Host string `json:"host"`
+}
+
 type acct struct {
 	a    *App
 	dir  string
@@ -147,23 +161,17 @@ type acct struct {
 	kind string // what this device is: windows, mac, linux, nas
 	port string // of the LAN listener, for the addresses others are given
 
-	mu     sync.Mutex
-	s      acctSaved
-	roster *account.Roster
-	phase  string
-	online bool
-	me2    struct { // from /v1/me
-		Plan  plan `json:"plan"`
-		Relay struct {
-			Used  int64 `json:"used"`
-			Limit int64 `json:"limit"`
-		} `json:"relay"`
-		Host string `json:"host"`
-	}
+	mu        sync.Mutex
+	s         acctSaved
+	roster    *account.Roster
+	phase     string
+	online    bool
+	me2       meReply
 	devices   map[string]*acctDevice
 	joins     []joinReq
 	approvals map[string]*approving
 	signin    *signinFlow
+	asked     asked
 	alert     string          // something about the device list is wrong
 	forks     map[string]bool // devices whose list contradicts this one's
 	cancel    context.CancelFunc
@@ -293,19 +301,6 @@ func (c *acct) newKey(invite string) error {
 	return c.save()
 }
 
-func (c *acct) server() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.serverLocked()
-}
-
-func (c *acct) serverLocked() string {
-	if c.s.Server != "" {
-		return c.s.Server
-	}
-	return strings.TrimRight(env("BURROW_CONNECT_URL", connectURL), "/")
-}
-
 // changed tells the UI to look again.
 func (c *acct) changed() {
 	c.mu.Lock()
@@ -385,13 +380,18 @@ func isStatus(err error, status int) bool {
 var errConnectDown = errors.New("can't reach " + product.Connect + "; check the internet connection")
 
 // call sends a signed request to this account's server. in and out may be nil.
+// call asks the server of the account this device is on.
 func (c *acct) call(ctx context.Context, by *account.Identity, method, path string, in, out any) error {
-	return c.callOn(ctx, c.server(), by, method, path, in, out)
+	srv := c.serverFor(by)
+	if srv == "" {
+		return account.ErrNotIn
+	}
+	return c.callOn(ctx, srv, by, method, path, in, out)
 }
 
 func (c *acct) callOn(ctx context.Context, srv string, by *account.Identity, method, path string, in, out any) error {
 	if srv == "" {
-		return errors.New("this copy of the app has no Connect server set (BURROW_CONNECT_URL)")
+		return errNoServer
 	}
 	var body []byte
 	if in != nil {
@@ -756,6 +756,7 @@ func (c *acct) enter(r *account.Roster, w way) error {
 		return err
 	}
 	c.me, c.signin, c.alert, c.forks = w.me, nil, "", map[string]bool{}
+	c.me2, c.devices, c.joins = meReply{}, map[string]*acctDevice{}, nil // of the account before, maybe on another server
 	if c.phase = phaseReady; c.s.Check {
 		c.phase = phaseCheck
 	}
@@ -857,9 +858,9 @@ func without(l []*left, me *account.Identity) []*left {
 }
 
 // tellLeft takes this device's former keys off the lists nobody else could take them off,
-// on one account ("" for all). Without it, the next sign-in would wait for a device that no
-// longer exists, and keep starting over from working for a day.
-func (c *acct) tellLeft(ctx context.Context, acctID string) error {
+// on one account of srv ("" for all). Without it, the next sign-in would wait for a device
+// that no longer exists, and keep starting over from working for a day.
+func (c *acct) tellLeft(ctx context.Context, srv, acctID string) error {
 	for !c.leftMu.TryLock() { // a canceled sign-in doesn't wait for a slow server
 		if !sleep(ctx, 50*time.Millisecond) {
 			return ctx.Err()
@@ -869,7 +870,7 @@ func (c *acct) tellLeft(ctx context.Context, acctID string) error {
 	c.mu.Lock()
 	var todo []*left
 	for _, l := range c.s.Left {
-		if !l.busy && (acctID == "" || l.Account == acctID) {
+		if !l.busy && (acctID == "" || l.Account == acctID && l.Server == srv) {
 			todo = append(todo, l)
 		}
 	}
@@ -947,7 +948,7 @@ func (c *acct) leftSoon() {
 		defer cancel()
 		wait := time.Second
 		for sleep(ctx, jitter(wait)) {
-			err := c.tellLeft(ctx, "")
+			err := c.tellLeft(ctx, "", "")
 			if wait = min(wait*2, time.Minute); err != nil && !passing(err) && ctx.Err() == nil {
 				log.Printf("account: could not take a former key of this device off its list: %v", err)
 				wait = time.Hour
@@ -970,14 +971,14 @@ func (c *acct) leavingLocked() bool {
 // startSignin begins signing in through the system browser and returns the address
 // to open there. The browser comes back to a one-time page on this machine.
 func (c *acct) startSignin(provider string) (string, error) {
-	srv := c.server()
-	if srv == "" {
-		return "", errors.New("this copy of the app has no Connect server set (BURROW_CONNECT_URL)")
-	}
 	c.wayMu.Lock()
 	defer c.wayMu.Unlock()
 	if c.on() {
 		return "", errOnAccount
+	}
+	srv := c.server()
+	if srv == "" {
+		return "", errNoServer
 	}
 	if f := c.dropFlow(); f != nil {
 		c.halt(f)
@@ -998,7 +999,7 @@ func (c *acct) startSignin(provider string) (string, error) {
 	ch := sha256.Sum256([]byte(f.verifier))
 	q := url.Values{"device": {f.me.ID()}, "challenge": {base64.RawURLEncoding.EncodeToString(ch[:])}, "redirect": {f.redirect}, "state": {f.state}, "kind": {c.kind}}
 	f.URL = srv + "/signin"
-	if provider == "google" || provider == "apple" {
+	if slices.Contains(signinWays, provider) {
 		f.URL += "/" + provider // already chosen in the app
 	}
 	f.URL += "?" + q.Encode()
@@ -1161,7 +1162,7 @@ func (c *acct) getOn(ctx context.Context, f *signinFlow) {
 	id := f.me.ID()
 	for ctx.Err() == nil {
 		// this device may be the one it would wait for, under the key it signed out with
-		if err := c.tellLeft(ctx, f.rd.Account); passing(err) {
+		if err := c.tellLeft(ctx, f.srv, f.rd.Account); passing(err) {
 			c.waitFor(f, waitConnect, sentence(err))
 			sleep(ctx, 3*time.Second)
 			continue
@@ -1425,10 +1426,11 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// joinCode is what a person copies: BJ-...@account, with #server when it isn't the default.
+// joinCode is what a person copies: BJ-...@account, with #server when it isn't the build's,
+// whatever this device was told to use: the other device knows nothing of that.
 func (c *acct) joinCode(seed []byte, acctID string) string {
 	s := account.EncodeCode(account.JoinPrefix, seed) + "@" + acctID
-	if srv := c.server(); srv != strings.TrimRight(connectURL, "/") {
+	if srv := c.server(); srv != buildServer() {
 		s += "#" + strings.TrimPrefix(srv, "https://")
 	}
 	return s
@@ -1448,16 +1450,13 @@ func (c *acct) join(ctx context.Context, code string) error {
 	if err != nil {
 		return err
 	}
-	srv := c.server()
+	srv := buildServer() // what a code without a server means, also when another one was chosen here
 	if hasServer {
-		if !strings.Contains(server, "://") {
-			server = "https://" + server
-		}
-		u, err := url.Parse(server)
-		if err != nil || u.Host == "" || (u.Scheme != "https" && !isLoopbackHost(u.Hostname())) {
+		if srv, ok = serverURL(server); !ok {
 			return account.ErrCode
 		}
-		srv = u.Scheme + "://" + u.Host
+	} else if srv == "" {
+		srv = c.server()
 	}
 
 	c.wayMu.Lock()
@@ -1512,11 +1511,6 @@ func (c *acct) join(ctx context.Context, code string) error {
 }
 
 var errUsedCode = errors.New("that code was already used, has expired, or belongs to another account")
-
-func isLoopbackHost(h string) bool {
-	ip := net.ParseIP(h)
-	return h == "localhost" || (ip != nil && ip.IsLoopback())
-}
 
 // addSelf signs me onto the list with by, an invite or the recovery key. asker is who
 // the server gives the list to.
@@ -1682,6 +1676,7 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 	var err error
 	var keep *left
 	if c.on() {
+		srv := c.server() // the account's; not to be asked for once this device is off it
 		if err := c.mayLeave(knowing); err != nil {
 			return err
 		}
@@ -1698,7 +1693,7 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 			err = nil // removed meanwhile
 		} else if err != nil && !othersManage(r, me.ID()) {
 			if !isStatus(err, 401) { // else the server has no such device any more
-				keep = &left{Server: c.server(), Account: r.Account, Seed: me.Seed()}
+				keep = &left{Server: srv, Account: r.Account, Seed: me.Seed()}
 				keep.Seq, keep.Head = r.Head()
 			}
 			err = nil
@@ -1713,13 +1708,13 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 		p.close()
 		delete(c.peers, id)
 	}
-	c.s = acctSaved{Name: c.s.Name, Left: c.s.Left}
+	c.s = acctSaved{Name: c.s.Name, Left: c.s.Left, Chosen: c.s.Chosen, Offers: c.s.Offers}
 	if keep != nil {
 		c.s.Left = append(slices.Clone(c.s.Left), keep)
 	}
 	c.me, c.roster, c.phase, c.alert, c.online = nil, nil, phaseWelcome, "", false
 	c.devices, c.joins, c.forks = map[string]*acctDevice{}, nil, map[string]bool{}
-	if len(c.s.Left) > 0 {
+	if len(c.s.Left) > 0 || c.s.Chosen != "" {
 		_ = c.save()
 	} else {
 		_ = os.Remove(filepath.Join(c.dir, "account.json"))
@@ -2009,8 +2004,10 @@ func (c *acct) catchUp(ctx context.Context, what string) {
 		c.mu.Unlock()
 		if err := c.call(ctx, me, "GET", "/v1/me", nil, &m); err == nil {
 			c.mu.Lock()
-			hostChanged := m.Host != c.me2.Host
-			c.me2 = m
+			hostChanged := c.me == me && m.Host != c.me2.Host
+			if c.me == me {
+				c.me2 = m
+			}
 			c.mu.Unlock()
 			if hostChanged {
 				c.publishSoon()
@@ -2147,7 +2144,11 @@ func (c *acct) listen(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", c.server()+"/v1/events", nil)
+	srv := c.serverFor(me)
+	if srv == "" {
+		return account.ErrNotIn
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", srv+"/v1/events", nil)
 	if err != nil {
 		return err
 	}
