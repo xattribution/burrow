@@ -1091,3 +1091,199 @@ func TestNoticesStaySeparate(t *testing.T) {
 		t.Fatalf("after both: %q", got)
 	}
 }
+
+// A sign-out the server claims not to have taken must not let it bring back a removed
+// device: the old key, back on a list from before the removal, would let the thief in.
+func TestAttackSignOutRollback(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "z@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.through(http.DefaultTransport.RoundTrip)
+	a.signIn(srv, who)
+	a.ready()
+	sharePhotos(a)
+	b := newDevice(t, srv, "Stolen", "linux", true)
+	b.approveOn(srv, a, who)
+	_, thief, _ := b.n.a.acct.ready()
+	old, _, _ := a.n.a.acct.ready()
+	a.do("DELETE", "/api/app/devices/"+b.id(), nil, 200, nil)
+	var posts atomic.Int32
+	var down atomic.Bool
+	down.Store(true)
+	a.through(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.URL.Path != "/v1/roster":
+			return http.DefaultTransport.RoundTrip(r)
+		case r.Method == "POST":
+			if !down.Load() {
+				posts.Add(1)
+			}
+			return answer(500, map[string]string{"error": "Something broke."})
+		case r.URL.RawQuery == "after=0":
+			return answer(200, rosterReply{old.Account, old.Entries})
+		}
+		return answer(200, rosterReply{old.Account, nil})
+	})
+	first := a.id()
+	a.do("POST", "/api/app/signout", nil, 200, nil)
+	down.Store(false)
+	a.signIn(srv, who)
+	s := a.until("approval asked, or in", func(s appState) bool { return s.Approve.Waiting == waitDevice || s.Phase == phaseReady })
+	if s.Phase != phaseApprove || s.Device.ID == first {
+		t.Fatalf("let in without anyone's word: %+v", s)
+	}
+	if _, err := readAs(t, thief, a, "Photos/beach.txt"); err == nil {
+		t.Fatal("the removed device reads again")
+	}
+	if posts.Load() > 0 {
+		t.Fatal("the old key signed on top of an older list")
+	}
+}
+
+// The only computer signs out offline: it takes itself off the list as soon as it can, by
+// itself, so neither it nor another computer has to wait for a device that is gone.
+func TestSignsOutOffline(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "l@example.test"
+	a := newDevice(t, srv, "PC", "windows", true)
+	a.through(http.DefaultTransport.RoundTrip)
+	a.signIn(srv, who)
+	a.ready()
+	var inv struct{ Code string }
+	a.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &inv)
+	nas := newDevice(t, srv, "NAS", "nas", true)
+	nas.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 200, nil)
+	nas.ready()
+	a.until("two devices", func(s appState) bool { return s.Account.LastManager })
+
+	offline := func(*http.Request) (*http.Response, error) { return nil, errors.New("offline") }
+	a.through(offline)
+	var out struct{ Note string }
+	a.do("POST", "/api/app/signout", map[string]bool{"last_manager": true}, 200, &out)
+	if s := a.state(); out.Note != "" || !s.Leaving || s.Phase != phaseWelcome {
+		t.Fatalf("%q %+v", out.Note, s)
+	}
+	// a new computer waits meanwhile, and learns that nobody can approve it
+	n := newDevice(t, srv, "New PC", "windows", true)
+	n.signIn(srv, who)
+	n.until("waiting for the old one", func(s appState) bool { return s.Approve.Waiting == waitDevice })
+	again, err := newAcct(a.n.a, "windows") // as after a restart
+	if err != nil || len(again.s.Left) != 1 || again.me != nil {
+		t.Fatalf("after a restart: %+v %v", again, err)
+	}
+	a.through(http.DefaultTransport.RoundTrip)
+	a.until("the server knows", func(s appState) bool { return !s.Leaving })
+	n.until("nobody can approve it", func(s appState) bool { return s.Approve.Waiting == waitCode })
+	n.do("POST", "/api/app/startover", nil, 200, nil)
+	n.ready()
+
+	// now the only device on the account
+	n.through(offline)
+	n.do("POST", "/api/app/signout", nil, 200, nil)
+	n.through(http.DefaultTransport.RoundTrip)
+	n.until("the server knows", func(s appState) bool { return !s.Leaving })
+	if _, err := os.Stat(filepath.Join(n.n.a.cfg.StateDir, "device.key")); err == nil {
+		t.Fatal("the key stayed behind")
+	}
+	a.signIn(srv, who)
+	a.ready()
+}
+
+// A join code for another account, before the server heard of the sign-out from this one.
+func TestJoinElsewhereAfterSignOut(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "x@example.test"
+	a := newDevice(t, srv, "PC", "windows", true)
+	var busy atomic.Bool
+	acctID := ""
+	a.through(func(r *http.Request) (*http.Response, error) {
+		if busy.Load() && r.URL.Path == "/v1/roster" && r.Method == "POST" {
+			b, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(b), acctID) {
+				return answer(503, map[string]string{"error": "Busy."})
+			}
+			r.Body = io.NopCloser(bytes.NewReader(b))
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	a.signIn(srv, who)
+	a.ready()
+	list, _, _ := a.n.a.acct.ready()
+	acctID = list.Account
+	busy.Store(true)
+	a.do("POST", "/api/app/signout", nil, 200, nil)
+	b := newDevice(t, srv, "B", "windows", true)
+	b.signIn(srv, "other@example.test")
+	b.ready()
+	var inv struct{ Code string }
+	b.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &inv)
+	a.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 200, nil)
+	a.ready()
+	if !a.state().Leaving {
+		t.Fatal("the first account's list was forgotten")
+	}
+	a.do("POST", "/api/app/signout", nil, 200, nil)
+	a.signIn(srv, who)
+	a.until("trying to tell the server", func(s appState) bool { return s.Approve.Waiting == waitConnect && s.Approve.Error != "" })
+	busy.Store(false)
+	if s := a.ready(); len(s.Devices) != 1 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// Approved, but the question on the new device stays open until the time is up.
+func TestApprovalLeftOpen(t *testing.T) {
+	defer func(d time.Duration) { approvalWait = d }(approvalWait)
+	approvalWait = 15 * time.Second
+	srv := brokertest.NewTest(t)
+	const who = "t@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.signIn(srv, who)
+	a.ready()
+	n := newDevice(t, srv, "N", "windows", true)
+	n.signIn(srv, who)
+	j := waitingJoin(t, a)
+	a.do("POST", "/api/app/joins/"+j+"/open", nil, 200, nil)
+	d := n.until("digits", func(s appState) bool { return len(s.Approve.Code) == 6 }).Approve.Code
+	a.do("POST", "/api/app/joins/"+j+"/approve", map[string]string{"code": d}, 200, nil)
+	n.until("the question", func(s appState) bool { return s.Approve.Ask == "confirm" })
+	s := n.until("the end", func(s appState) bool { return s.Signin.Error != "" })
+	if !s.Signin.Declined || strings.Contains(s.Signin.Error, "No device") || !strings.Contains(s.Signin.Error, "remove it") {
+		t.Fatalf("%+v", s.Signin)
+	}
+}
+
+// The approval arrives but its answer doesn't: sending the digits again says "Approved".
+func TestApprovalAnswerLost(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	const who = "p@example.test"
+	a := newDevice(t, srv, "A", "windows", true)
+	a.through(http.DefaultTransport.RoundTrip)
+	a.signIn(srv, who)
+	a.ready()
+	n := newDevice(t, srv, "N", "windows", true)
+	n.signIn(srv, who)
+	j := waitingJoin(t, a)
+	a.do("POST", "/api/app/joins/"+j+"/open", nil, 200, nil)
+	code := map[string]string{"code": n.until("digits", func(s appState) bool { return len(s.Approve.Code) == 6 }).Approve.Code}
+	var down atomic.Bool
+	a.through(func(r *http.Request) (*http.Response, error) {
+		if down.Load() {
+			return nil, errors.New("offline")
+		}
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil && r.URL.Path == "/v1/roster" && r.Method == "POST" {
+			down.Store(true)
+			resp.Body.Close()
+			return nil, io.ErrUnexpectedEOF
+		}
+		return resp, err
+	})
+	a.do("POST", "/api/app/joins/"+j+"/approve", code, 503, nil)
+	a.through(http.DefaultTransport.RoundTrip)
+	a.do("POST", "/api/app/joins/"+j+"/approve", map[string]string{"code": "1" + code["code"]}, 400, nil)
+	a.do("POST", "/api/app/joins/"+j+"/approve", code, 200, nil)
+	n.until("the question", func(s appState) bool { return s.Approve.Ask == "confirm" })
+	n.do("POST", "/api/app/approval", map[string]string{"answer": "yes"}, 200, nil)
+	n.ready()
+}

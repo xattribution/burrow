@@ -495,6 +495,14 @@ await test('AI: a key across devices, and what it did where', { hash: '#/ai' }, 
   const s = w.tokens[0].scope;
   assert.deepEqual([s.folders, s.none_here, s.devices, s.tools.delete_item], [['Documents'], undefined, { 'd-nas': ['Music'] }, 'ask']);
 });
+await test('signed out before the server could be told: said until it was', { scene: 'welcome', before: w => { w.leaving = true; } }, async ({ p, w, poke }) => {
+  const said = p.getByText('Keep Burrow open here until it\u2019s online again', { exact: false });
+  await said.waitFor();
+  await p.getByRole('button', { name: 'Continue with Google' }).waitFor();
+  w.leaving = false; poke();
+  await said.waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Continue with Google' }).waitFor();
+});
 await test('settings: drive, folders, appearance, recovery code, sign out', { hash: '#/settings', before: w => { w.shell = true; } }, async ({ p, w, btn }) => {
   await p.getByRole('switch', { name: 'Burrow drive' }).click();
   await until(() => !w.drive.on, 'the drive is off');

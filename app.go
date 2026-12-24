@@ -326,6 +326,7 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 	go a.idx.run(ctx)
 	go a.maintain(ctx)
 	go a.sweepQuick(ctx)
+	a.acct.leftSoon()
 	if a.acct.on() {
 		a.acct.start()
 	}
@@ -375,6 +376,7 @@ func (a *App) joinOnStart(ctx context.Context) error {
 	if a.st.get("share_mounts") == "1" {
 		a.shareMounts() // folders mounted into the container since last time
 	}
+	c.leftSoon()
 	if c.on() {
 		c.start()
 		return nil

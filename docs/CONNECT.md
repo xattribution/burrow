@@ -66,7 +66,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 - **Codes vouch for the list.** A recovery key and an invite each sign the account, its first device and their own place in the list when they are made. Someone who holds only a code can tell the real list from one the server made up, or one that hides a removal made before the code. A removal made after it can still be hidden from someone who recovers, so a recovered device shows the list and shares nothing until the person says every device on it is theirs.
 - **A removed device takes its secrets with it.** Its recovery key, if it made the current one, and all open join codes stop working. One exception: when no manager is left (the only computer signed out, a NAS stayed), the recovery code keeps working, because it is the only way back in. Devices are told when the recovery code changes. Entry times never go back, and a manager cancels expired join codes, so an old one can't be dated back.
 - **Devices tell each other.** When two lists differ in length, the shorter one is brought up to date over the devices' own channel (`/api/device/roster`), so a server can't hide a removal from devices that still talk to each other. Until then nothing else goes through. A device that can't be reached for it is just not reachable; lists that contradict each other stop the two from talking, with an alert, until they agree.
-- **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop. The only device signs itself off the list when it signs out, and the next sign-in starts a new one by itself.
+- **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop. The only device signs itself off the list when it signs out, and the next sign-in starts a new one by itself. A device that signs out offline and that no other could remove keeps its key to do so later, and nothing else: every sign-in uses a new key, and a device enters a list it began without asking only while that list is its one entry. It signs itself off no list older than the last one it saw.
 - **Signatures are Ed25519.** Key exchange and sealing are hybrid post-quantum now, because recorded traffic can be attacked later. Signatures can't be attacked retroactively; the entry version (`v`) leaves room for ML-DSA.
 
 ---
@@ -142,7 +142,7 @@ A second tunnel from the same device replaces the first. Streams and bytes are l
 Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 ```json
-{ "version":"", "platform":"windows|mac|linux|nas", "online":true,
+{ "version":"", "platform":"windows|mac|linux|nas", "online":true, "leaving":false,
   "phase":"welcome|signin|approve|check|ready|removed",
   "device":{"id":"","name":"","kind":""},
   "alerts":[{"about":"list|recovery|links","text":""}], "alert":"", "alert_about":"",
@@ -157,6 +157,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 - `phase` **check**: this device got on the list with a recovery code. It serves nobody, connects to nobody and has no drive, tunnel or published address until the person has looked at `devices` and answered with `/check`. `DELETE /devices/{id}` works. The phase survives a restart and is skipped when no other device is listed.
 - `approve.code` is there from the moment the digits appear, and stays during `ask:"confirm"`: the question is whether the other device says "Approved" with these same digits. `waiting` says what for: the Connect server (`error` says what is wrong; it tries again by itself), another device, or a recovery `code` because no listed device can approve. `ask:"again"` only follows an attempt whose digits nobody saw.
+- `leaving`: this device left an account while the Connect server couldn't be reached, and no device that stays could take it off the list. It keeps that key for this alone and tries in the background, also after a restart. Until it got through (or a day has passed), another device gets in only with the recovery code, so the welcome screen says to keep Burrow open.
 - `signin.declined`: the approval ended after the digits were up, so the other device may have listed this one. `error` says to look there first. Signing in again makes a new key.
 - `account.new_code`: time to make another recovery code, because this one was `used` here or its maker is `gone` from the list. `last_manager`: nobody could approve a device after this one signs out.
 - `alerts` are independent of each other. `list` goes when the lists agree again, `recovery` when a new code is saved, `links` with `DELETE /notice`. `alert` is the first of them.
@@ -179,5 +180,5 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 | `/api/app/autostart`, `/open`, `/save`, `/show` | what a page in the desktop window can't do itself |
 | `/api/tokens…`, `/mcp` | AI keys: `scope.devices` names folders on other devices, `scope.none_here` means none on this one, `expires_hours`; `GET /api/tokens/{id}/activity` |
 | `GET /api/app/search?q=` | all devices at once: `{results:[{device, …Entry}], missing:[id]}` |
-| `POST /api/app/signout` `{last_manager}` | takes this device off the account. `409 {"code":"last_manager"}` when no device that stays can approve others, unless `last_manager` is true: the person was told that only the recovery code gets back in |
+| `POST /api/app/signout` `{last_manager}` | takes this device off the account. `409 {"code":"last_manager"}` when no device that stays can approve others, unless `last_manager` is true: the person was told that only the recovery code gets back in. `note`: something to tell the person, when another device has to remove this one from the list |
 | `ANY /api/peer/{device}/api/…` | any phone-channel call (`deviceRoutes` in `api.go`: ls, raw, thumb, search, shares, uploads, fs, trash…) on any device, this one included |

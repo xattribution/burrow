@@ -51,9 +51,9 @@ function providers(err) {
   const a = h('button', { type: 'button', class: 'brand apple', onclick: () => signIn(a, 'apple', err) }, appleMark(), h('span', {}, 'Continue with Apple'));
   return h('div', { class: 'brands' }, g, a);
 }
-function start() {
+function start(s) {
   const err = errorLine();
-  screen('start', 'Your devices\u2019 files, on all your devices', providers(err), err,
+  screen('start:' + !!s.leaving, 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, 'Burrow Connect hasn\u2019t heard yet that this device left your account. Keep Burrow open here until it\u2019s online again. Then you can sign in on any device.'), providers(err), err,
     h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' })),
     h('p', { class: 'fine' }, 'Files stay on your devices. Burrow doesn\u2019t store them, and it isn\u2019t a backup.'));
 }

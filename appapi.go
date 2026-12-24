@@ -312,7 +312,7 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	c := s.c
 	c.mu.Lock()
 	roster, me, listed := c.roster, c.me, c.onLocked()
-	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": "", "alert_about": ""}
+	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": "", "alert_about": "", "leaving": c.leavingLocked()}
 	alerts := []map[string]string{}
 	for _, x := range [][2]string{{"list", c.alertLocked()}, {"recovery", c.s.CodeNotice}, {"links", c.s.LinksNotice}} {
 		if x[1] != "" {
@@ -609,7 +609,7 @@ func (s *appServer) signout(w http.ResponseWriter, r *http.Request) {
 		_ = jsonEncode(w, map[string]string{"error": sentence(err), "code": "last_manager"})
 		return
 	}
-	if err != nil { // it left either way
+	if err != nil { // it left either way, and another device can remove it
 		writeJSON(w, map[string]any{"ok": true, "note": "This device is signed out, but Burrow Connect couldn't be told. Remove it from the list on another device."})
 		return
 	}

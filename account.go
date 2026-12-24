@@ -67,19 +67,27 @@ type acctSaved struct {
 	// again must not look like a second device.
 	JoinBy string            `json:"join_by,omitempty"`
 	Names  map[string]string `json:"names,omitempty"` // last known names of the other devices
-	// Began is a list that may have this device's key on it and nothing else, although
-	// this device isn't using it: see withdraw.
-	Began *begun `json:"began,omitempty"`
-	Check bool   `json:"check,omitempty"` // phaseCheck, across a restart
+	Left   []*left           `json:"left,omitempty"`
+	Check  bool              `json:"check,omitempty"` // phaseCheck, across a restart
 	// NewCode: the recovery code was used here, so it is time for another.
 	NewCode     bool   `json:"new_code,omitempty"`
 	CodeNotice  string `json:"code_notice,omitempty"`
 	LinksNotice string `json:"links_notice,omitempty"`
 }
 
-type begun struct {
+// left is a list this device has done with, although one of its former keys may still be
+// on it and no other device could take it off: signed out while offline, or began and
+// never heard back. The key is kept for one thing, taking itself off (see tellLeft).
+type left struct {
 	Server  string `json:"server"`
 	Account string `json:"account"`
+	Seed    []byte `json:"seed"`
+	// The last entry seen, so the server can't have it sign on top of an older list. 0
+	// for a list that only this key may have begun: there is nothing to go back to.
+	Seq  int    `json:"seq,omitempty"`
+	Head string `json:"head,omitempty"`
+
+	busy bool // the sign-in that began the list still runs
 }
 
 type plan struct {
@@ -161,6 +169,9 @@ type acct struct {
 	subs      map[chan struct{}]bool
 	peers     map[string]*peer
 	poke      chan struct{} // publish presence now
+
+	leftMu   sync.Mutex         // one tellLeft at a time
+	leftStop context.CancelFunc // of leftSoon
 
 	wayMu    sync.Mutex // one way in or out at a time; never taken by a flow, which may be waited for
 	rosterMu sync.Mutex // one roster change or refresh at a time
@@ -277,7 +288,7 @@ func (c *acct) newKey(invite string) error {
 	if err := writePrivate(filepath.Join(c.dir, "device.key"), id.Seed()); err != nil {
 		return err
 	}
-	c.me, c.s.JoinBy, c.s.Began = id, invite, nil
+	c.me, c.s.JoinBy = id, invite
 	return c.save()
 }
 
@@ -734,7 +745,8 @@ func (c *acct) enter(r *account.Roster, w way) error {
 	c.roster = r
 	c.s.Account, c.s.Email, c.s.Provider, c.s.Owner, c.s.Removed = r.Account, w.email, w.provider, owner, false
 	c.s.Server = w.srv
-	c.s.JoinBy, c.s.Began, c.s.CodeNotice, c.s.LinksNotice, c.s.Recovery = "", nil, "", "", false
+	c.s.JoinBy, c.s.CodeNotice, c.s.LinksNotice, c.s.Recovery = "", "", "", false
+	c.s.Left = without(c.s.Left, w.me) // it did hear back after all
 	c.s.Check, c.s.NewCode = w.check && len(r.Devices) > 1, w.check
 	if err := c.save(); err != nil {
 		c.s, c.roster = was, had
@@ -830,41 +842,127 @@ func (c *acct) fetchList(ctx context.Context, srv string, by *account.Identity, 
 
 const wholeList = "/v1/roster?after=0"
 
-// begunBy reports whether device id began this list and is still on it. Only its own
-// key could sign that, and only it could let others on, so the list is the real one.
+// begunBy reports whether this list is just the entry with which device id began it.
+// With more on it, it would be a list that lived on, and could be an old one.
 func begunBy(r *account.Roster, id string) bool {
-	var b struct{ By string }
-	return len(r.Entries) > 0 && json.Unmarshal(r.Entries[0].Body, &b) == nil && b.By == id && r.Has(id)
+	return len(r.Entries) == 1 && r.Has(id)
 }
 
-// withdraw takes this device's key off a list that has no other: one it may have begun
-// without hearing back, or signed out of while offline. Until the server was told, the
-// key is kept: nobody else could end that list, and the next sign-in would wait for a
-// device that no longer exists.
-func (c *acct) withdraw(ctx context.Context) error {
+// without is l minus what is about me's key.
+func without(l []*left, me *account.Identity) []*left {
+	seed := me.Seed()
+	return slices.DeleteFunc(slices.Clone(l), func(x *left) bool { return bytes.Equal(x.Seed, seed) })
+}
+
+// tellLeft takes this device's former keys off the lists nobody else could take them off,
+// on one account ("" for all). Without it, the next sign-in would wait for a device that no
+// longer exists, and keep starting over from working for a day.
+func (c *acct) tellLeft(ctx context.Context, acctID string) error {
+	for !c.leftMu.TryLock() { // a canceled sign-in doesn't wait for a slow server
+		if !sleep(ctx, 50*time.Millisecond) {
+			return ctx.Err()
+		}
+	}
+	defer c.leftMu.Unlock()
 	c.mu.Lock()
-	b, me := c.s.Began, c.me
+	var todo []*left
+	for _, l := range c.s.Left {
+		if !l.busy && (acctID == "" || l.Account == acctID) {
+			todo = append(todo, l)
+		}
+	}
 	c.mu.Unlock()
-	if b == nil || me == nil {
-		return nil
+	var bad error
+	for _, l := range todo {
+		me, err := account.IdentityFromSeed(l.Seed)
+		if err == nil {
+			err = c.takeOff(ctx, l, me)
+		}
+		if err != nil {
+			if bad == nil || passing(err) {
+				bad = err
+			}
+			continue
+		}
+		c.mu.Lock()
+		c.s.Left = slices.DeleteFunc(slices.Clone(c.s.Left), func(x *left) bool { return x == l })
+		_ = c.save()
+		c.mu.Unlock()
+		c.changed()
 	}
-	r, err := c.fetchList(ctx, b.Server, me, wholeList, b.Account)
-	if err != nil && !errors.Is(err, account.ErrRoster) && !isStatus(err, 401) {
-		return err
-	}
-	if err == nil && r != nil && r.Has(me.ID()) {
+	return bad
+}
+
+func (c *acct) takeOff(ctx context.Context, l *left, me *account.Identity) error {
+	for try := 0; ; try++ {
+		r, err := c.fetchList(ctx, l.Server, me, wholeList, l.Account)
+		if isStatus(err, 401) || err == nil && (r == nil || !r.Has(me.ID())) {
+			return nil // the server knows nothing of it, or has it off the list
+		}
+		if err != nil {
+			return err
+		}
+		if l.Seq > 0 && !r.Contains(l.Seq, l.Head) {
+			return account.ErrRollback
+		}
 		_, e, err := r.Remove(me, me.ID())
 		if err != nil {
 			return err
 		}
-		if err := c.callOn(ctx, b.Server, me, "POST", "/v1/roster", map[string]any{"account": b.Account, "entry": e}, nil); err != nil {
+		err = c.callOn(ctx, l.Server, me, "POST", "/v1/roster", map[string]any{"account": l.Account, "entry": e}, nil)
+		if !isCode(err, "behind") || try >= 5 {
 			return err
 		}
 	}
+}
+
+// release ends f's claim on the list it may have begun, once nothing of f runs any more.
+func (c *acct) release(f *signinFlow) {
+	seed := f.me.Seed()
+	c.mu.Lock()
+	for _, l := range c.s.Left {
+		if bytes.Equal(l.Seed, seed) {
+			l.busy = false
+		}
+	}
+	c.mu.Unlock()
+	c.leftSoon()
+}
+
+// leftSoon keeps trying tellLeft in the background until there is nothing left to tell.
+func (c *acct) leftSoon() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.s.Began = nil
-	return c.save()
+	if !c.leavingLocked() {
+		return
+	}
+	if c.leftStop != nil {
+		c.leftStop()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c.leftStop = cancel
+	go func() {
+		defer cancel()
+		wait := time.Second
+		for sleep(ctx, jitter(wait)) {
+			err := c.tellLeft(ctx, "")
+			if wait = min(wait*2, time.Minute); err != nil && !passing(err) && ctx.Err() == nil {
+				log.Printf("account: could not take a former key of this device off its list: %v", err)
+				wait = time.Hour
+			}
+			c.mu.Lock()
+			more := c.leavingLocked()
+			c.mu.Unlock()
+			if !more {
+				return
+			}
+		}
+	}()
+}
+
+// leavingLocked: the Connect server still has to hear that this device left a list.
+func (c *acct) leavingLocked() bool {
+	return slices.ContainsFunc(c.s.Left, func(l *left) bool { return !l.busy })
 }
 
 // startSignin begins signing in through the system browser and returns the address
@@ -881,13 +979,10 @@ func (c *acct) startSignin(provider string) (string, error) {
 	}
 	if f := c.dropFlow(); f != nil {
 		c.halt(f)
+		c.release(f)
 	}
-	wctx, wcancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer wcancel()
-	if err := c.withdraw(wctx); err == nil { // else go on with the key that may be listed
-		if err := c.newKey(""); err != nil {
-			return "", errors.New("could not save this device's key: " + err.Error())
-		}
+	if err := c.newKey(""); err != nil {
+		return "", errors.New("could not save this device's key: " + err.Error())
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -984,16 +1079,7 @@ func (c *acct) cancelSignin() {
 	}
 	go func() {
 		c.halt(f)
-		c.wayMu.Lock()
-		defer c.wayMu.Unlock()
-		c.mu.Lock()
-		busy := c.signin != nil || c.onLocked()
-		c.mu.Unlock()
-		if !busy { // the next sign-in tries again if this doesn't get through
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = c.withdraw(ctx)
-		}
+		c.release(f)
 	}()
 }
 
@@ -1022,6 +1108,7 @@ func (c *acct) failSignin(f *signinFlow, msg string, declined bool) {
 		}
 	}
 	c.mu.Unlock()
+	c.release(f)
 	c.changed()
 }
 
@@ -1035,6 +1122,8 @@ func (c *acct) redeem(code string, f *signinFlow) {
 	c.run(f)
 }
 
+var approvalWait = 12 * time.Hour
+
 // run starts f's wait to get on the list: the server knows who this is, now the device
 // list decides.
 func (c *acct) run(f *signinFlow) {
@@ -1043,7 +1132,7 @@ func (c *acct) run(f *signinFlow) {
 	if c.signin != f {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
+	ctx, cancel := context.WithTimeout(context.Background(), approvalWait)
 	f.cancel, f.done = cancel, make(chan struct{})
 	f.waiting, f.digits, f.note, f.ask, f.answers, f.shown = waitConnect, "", "", "", make(chan string, 1), false
 	c.phase = phaseApprove
@@ -1053,7 +1142,13 @@ func (c *acct) run(f *signinFlow) {
 		c.changed()
 		c.getOn(ctx, f)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			c.failSignin(f, "No device approved this one in time. Sign in again.", true)
+			c.mu.Lock()
+			msg := "No device approved this one in time. Sign in again."
+			if f.shown { // one may have
+				msg = "This took too long. " + lookThere
+			}
+			c.mu.Unlock()
+			c.failSignin(f, msg, true)
 		}
 	}(f.done)
 }
@@ -1063,6 +1158,12 @@ func (c *acct) run(f *signinFlow) {
 func (c *acct) getOn(ctx context.Context, f *signinFlow) {
 	id := f.me.ID()
 	for ctx.Err() == nil {
+		// this device may be the one it would wait for, under the key it signed out with
+		if err := c.tellLeft(ctx, f.rd.Account); passing(err) {
+			c.waitFor(f, waitConnect, sentence(err))
+			sleep(ctx, 3*time.Second)
+			continue
+		}
 		r, err := c.fetchList(ctx, f.srv, f.me, wholeList, f.rd.Account)
 		switch {
 		case err != nil:
@@ -1129,7 +1230,7 @@ func (c *acct) beginList(ctx context.Context, f *signinFlow, empty bool) (*accou
 		c.mu.Unlock()
 		return nil, errStopped
 	}
-	c.s.Began = &begun{f.srv, f.rd.Account}
+	c.s.Left = append(without(c.s.Left, f.me), &left{Server: f.srv, Account: f.rd.Account, Seed: f.me.Seed(), busy: true})
 	err = c.save()
 	c.mu.Unlock()
 	if err != nil {
@@ -1389,10 +1490,10 @@ func (c *acct) join(ctx context.Context, code string) error {
 			return errOnAccount
 		}
 		c.dropFlow()
+		c.release(f)
 		defer c.changed()
 	}
 	if me == nil {
-		_ = c.withdraw(ctx)
 		if err := c.newKey(inv.ID()); err != nil {
 			return err
 		}
@@ -1428,6 +1529,9 @@ func (c *acct) addSelf(ctx context.Context, srv string, me, by, asker *account.I
 		}
 		if r.Has(me.ID()) && r.AddedBy(me.ID(), by.ID()) { // an earlier try worked
 			return r, nil
+		}
+		if r.Has(me.ID()) { // approved just now
+			return nil, errors.New("this device is on your account's list already")
 		}
 		inv, invited := r.Invites[by.ID()]
 		if !invited && r.Recovery.ID() != by.ID() {
@@ -1540,15 +1644,16 @@ func (c *acct) startOver(ctx context.Context) error {
 
 // lastManager reports whether nobody could approve a new device once id is gone.
 func lastManager(r *account.Roster, id string) bool {
-	if len(r.Devices) < 2 || !r.Devices[id].Manager {
-		return false
-	}
+	return len(r.Devices) > 1 && r.Devices[id].Manager && !othersManage(r, id)
+}
+
+func othersManage(r *account.Roster, id string) bool {
 	for other, m := range r.Devices {
 		if other != id && m.Manager {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 var errLastManager = errors.New("no other device on this account can approve new ones; after signing out here, only the recovery code gets you back in")
@@ -1562,19 +1667,19 @@ func (c *acct) mayLeave(knowing bool) error {
 	return nil
 }
 
-// leave takes this device off the account and forgets it. If the server can't be
-// reached the device still forgets; another device can remove it from the list.
+// leave takes this device off the account and forgets it, also when the server can't be
+// reached. Then another device can remove it from the list, or if none could, this one
+// keeps its key until it has done so itself.
 func (c *acct) leave(ctx context.Context, knowing bool) error {
 	c.wayMu.Lock()
 	defer c.wayMu.Unlock()
 	if f := c.dropFlow(); f != nil {
 		c.halt(f)
+		c.release(f)
 	}
 	var err error
-	var keep *begun
-	if r, _, ok := c.listed(); !ok {
-		_ = c.withdraw(ctx)
-	} else {
+	var keep *left
+	if c.on() {
 		if err := c.mayLeave(knowing); err != nil {
 			return err
 		}
@@ -1587,8 +1692,14 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 		if errors.Is(err, errLastManager) {
 			return err
 		}
-		if err != nil && len(r.Devices) == 1 { // nobody else can tell the server
-			keep, err = &begun{c.server(), r.Account}, nil
+		if r, me, ok := c.listed(); !ok {
+			err = nil // removed meanwhile
+		} else if err != nil && !othersManage(r, me.ID()) {
+			if !isStatus(err, 401) { // else the server has no such device any more
+				keep = &left{Server: c.server(), Account: r.Account, Seed: me.Seed()}
+				keep.Seq, keep.Head = r.Head()
+			}
+			err = nil
 		}
 	}
 	c.mu.Lock()
@@ -1600,19 +1711,20 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 		p.close()
 		delete(c.peers, id)
 	}
-	name := c.s.Name
-	c.s = acctSaved{Name: name}
-	c.roster, c.phase, c.alert, c.online = nil, phaseWelcome, "", false
-	c.devices, c.joins, c.forks = map[string]*acctDevice{}, nil, map[string]bool{}
+	c.s = acctSaved{Name: c.s.Name, Left: c.s.Left}
 	if keep != nil {
-		c.s.Began = keep
+		c.s.Left = append(slices.Clone(c.s.Left), keep)
+	}
+	c.me, c.roster, c.phase, c.alert, c.online = nil, nil, phaseWelcome, "", false
+	c.devices, c.joins, c.forks = map[string]*acctDevice{}, nil, map[string]bool{}
+	if len(c.s.Left) > 0 {
 		_ = c.save()
 	} else {
-		c.me = nil
 		_ = os.Remove(filepath.Join(c.dir, "account.json"))
-		_ = os.Remove(filepath.Join(c.dir, "device.key"))
 	}
+	_ = os.Remove(filepath.Join(c.dir, "device.key"))
 	c.mu.Unlock()
+	c.leftSoon()
 	c.a.dropAcctDevices(nil, true)
 	c.changed()
 	return err
@@ -1670,6 +1782,8 @@ func (c *acct) openJoin(ctx context.Context, id string) error {
 
 var errListChanged = errors.New("the list of devices just changed; look at it again")
 
+var errApproved = errors.New("this device approved it already")
+
 var errDigits = errors.New("those digits don't match the ones on the new device")
 
 func (c *acct) approve(ctx context.Context, id, digits string) error {
@@ -1705,9 +1819,12 @@ func (c *acct) approve(ctx context.Context, id, digits string) error {
 		return errors.New("that request is gone; start again on the new device")
 	}
 	err := c.change(ctx, func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
+		if id := p.device.ID(); r.Has(id) && r.AddedBy(id, me.ID()) {
+			return nil, account.Entry{}, errApproved // an earlier try arrived, only the answer didn't
+		}
 		return r.Add(me, p.device, p.kind, p.kind != "nas")
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errApproved) {
 		return err // the same digits can be sent again
 	}
 	c.mu.Lock()
@@ -1858,6 +1975,9 @@ func (c *acct) stop() {
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
+	}
+	if c.leftStop != nil {
+		c.leftStop()
 	}
 	if c.signin != nil && c.signin.cancel != nil {
 		c.signin.cancel()

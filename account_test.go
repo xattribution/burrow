@@ -136,6 +136,7 @@ func (d *device) do(method, path string, body any, want int, out any) {
 type appState struct {
 	Phase, Alert string
 	Online       bool
+	Leaving      bool
 	Device       struct{ ID, Name string }
 	Alerts       []struct{ About, Text string }
 	Approve      struct{ Code, Error, Ask, Waiting string }
