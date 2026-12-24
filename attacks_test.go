@@ -177,7 +177,7 @@ func TestAttackFalseList(t *testing.T) {
 		t.Fatalf("the server's device read %q", got)
 	}
 	n.do("POST", "/api/app/approval", map[string]string{"answer": "no"}, 200, nil)
-	n.until("the warning", func(s appState) bool { return s.Approve.Ask == "again" && s.Approve.Error != "" })
+	n.until("the warning", func(s appState) bool { return s.Phase == phaseSignin && s.Signin.Error != "" })
 }
 
 // The server breaks off attempts until the digits suit it. Each one needs the person.
