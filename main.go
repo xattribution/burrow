@@ -268,6 +268,7 @@ func (a *App) maintain(ctx context.Context) {
 	for {
 		a.cleanPartials()
 		a.purgeTrash()
+		a.cleanReceives()
 		a.pruneThumbs(90 * 24 * time.Hour)
 		select {
 		case <-ctx.Done():

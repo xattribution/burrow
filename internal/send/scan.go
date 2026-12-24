@@ -1,0 +1,116 @@
+package send
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"burrow/internal/receive"
+)
+
+// item is one file to send.
+type item struct {
+	receive.File
+	src string
+}
+
+// Failure is a file that couldn't be sent, and why.
+type Failure struct{ Path, Why string }
+
+// left out without a word: the system makes these by itself
+var junk = map[string]bool{".ds_store": true, "thumbs.db": true, "desktop.ini": true, "$recycle.bin": true, "system volume information": true, ".trashes": true, ".spotlight-v100": true, ".fseventsd": true}
+
+// scan lists the files at paths, folders with everything in them. Each keeps its name
+// and, below a folder that was picked, its place in it.
+func scan(ctx context.Context, paths []string, found func(item), failed func(Failure)) error {
+	seen := map[receive.File]int{} // two folders with the same name, picked in different places
+	add := func(rel, src string, fi fs.FileInfo) {
+		f := receive.File{Path: rel, Size: fi.Size(), Mtime: fi.ModTime().UnixMilli()}
+		if len(paths) > 1 {
+			if seen[f]++; seen[f] > 1 {
+				ext := path.Ext(rel)
+				f.Path = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(rel, ext), seen[f], ext)
+			}
+		}
+		found(item{f, src})
+	}
+	for _, p := range paths {
+		p, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		fi, err := os.Stat(p)
+		if err != nil {
+			failed(Failure{p, reason(err)})
+			continue
+		}
+		top := filepath.Base(p)
+		if vol := filepath.VolumeName(p); top == string(filepath.Separator) { // a whole drive
+			top = "Drive " + strings.Trim(vol, `:\`)
+		}
+		if !fi.IsDir() {
+			if fi.Mode().IsRegular() {
+				add(top, p, fi)
+			} else {
+				failed(Failure{p, "it isn't a file"})
+			}
+			continue
+		}
+		err = filepath.WalkDir(p, func(at string, d fs.DirEntry, err error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if at != p && junk[strings.ToLower(d.Name())] {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			var fi fs.FileInfo
+			if err == nil && !d.IsDir() {
+				fi, err = d.Info()
+			}
+			if err != nil {
+				failed(Failure{at, reason(err)})
+				if d != nil && d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !fi.Mode().IsRegular() {
+				failed(Failure{at, "it only points somewhere else"})
+				return nil
+			}
+			rel, err := filepath.Rel(p, at)
+			if err != nil {
+				return err
+			}
+			add(top+"/"+filepath.ToSlash(rel), at, fi)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func reason(err error) string {
+	switch {
+	case os.IsNotExist(err):
+		return "it isn't there"
+	case os.IsPermission(err):
+		return "you aren't allowed to read it"
+	}
+	return "it can't be read"
+}

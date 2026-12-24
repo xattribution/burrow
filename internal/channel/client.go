@@ -113,6 +113,13 @@ func (s *Session) Request(w io.Writer, n uint64, header any, body func(io.Writer
 	return sw.Close()
 }
 
+// RequestLen is how many bytes Request writes for a body of n bytes.
+func RequestLen(header any, n int64) (int64, error) {
+	h, err := json.Marshal(header)
+	n += 4 + int64(len(h))
+	return 1 + IDLen + 8 + n + max(1, (n+SegMax-1)/SegMax)*(4+TagLen), err
+}
+
 // Reply opens the reply to request number n: its status and headers, and its body.
 func (s *Session) Reply(r io.Reader, n uint64) (int, map[string]string, io.Reader, error) {
 	var ver [1]byte

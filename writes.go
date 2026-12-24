@@ -224,7 +224,7 @@ func (a *App) movePaths(from, to string) error {
 	for _, q := range []string{
 		`UPDATE OR REPLACE grants SET path = ? || substr(path, ?) WHERE ` + in,
 		`UPDATE OR REPLACE favs SET path = ? || substr(path, ?) WHERE ` + in,
-		`UPDATE shares SET path = ? || substr(path, ?) WHERE mode='link' AND ` + in,
+		`UPDATE shares SET path = ? || substr(path, ?) WHERE mode IN ('link','receive') AND ` + in,
 		`UPDATE OR REPLACE share_items SET path = ? || substr(path, ?) WHERE ` + in,
 		`UPDATE OR REPLACE file_hashes SET path = ? || substr(path, ?) WHERE ` + in,
 	} {

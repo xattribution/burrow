@@ -186,7 +186,7 @@ func (a *App) shareInScope(u *User, s Share) bool {
 		return true
 	}
 	switch s.Mode {
-	case "link":
+	case "link", "receive":
 		return u.lim.covers(s.Path)
 	case "collection":
 		for _, p := range a.itemPaths(s.ID) {

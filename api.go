@@ -43,6 +43,7 @@ type App struct {
 	dev       devState     // pairing codes and device sessions
 	devMux    http.Handler // what a paired device may call, inside the channel
 	upLocks   sync.Map     // upload id -> *sync.Mutex
+	rx        rxState      // files coming in through receive links
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
 	tether    *tether      // reach from anywhere, over tethersys
@@ -333,7 +334,7 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	png, err := qrPNG(a.linkURL(r, s.ID), atoiDef(r.URL.Query().Get("size"), 512))
+	png, err := qrPNG(a.shareURL(r, s), atoiDef(r.URL.Query().Get("size"), 512))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -1169,12 +1170,16 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, err.Error())
 			return
 		}
+		if errors.Is(err, errNoReceivePW) {
+			httpErr(w, 400, err.Error())
+			return
+		}
 		httpErr(w, 404, "share not found")
 		return
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
-	s.URL = a.linkURL(r, s.ID)
+	s.URL = a.shareURL(r, s)
 	writeJSON(w, s)
 }
 
@@ -1189,6 +1194,9 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 500, "could not delete the uploaded files")
 			return
 		}
+	}
+	if s.Mode == "receive" {
+		a.dropReceive(s)
 	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, s.ID)
