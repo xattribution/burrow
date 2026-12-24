@@ -1,0 +1,408 @@
+// Burrow's web UI in Chromium, against the stand-in server in _mock.mjs.
+//
+//   node web/test/_test.mjs [name part]
+//
+// Needs Playwright with Chromium; NODE_PATH or a global install both work.
+// Every view is opened with hosting off and on. MOCK_WEB=<another web/> runs the "off" tests
+// against another version.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { serve, world } from './_mock.mjs';
+
+const need = createRequire(import.meta.url);
+let pw;
+try { pw = need('playwright'); } catch { pw = createRequire(process.env.NODE_PATH ? process.env.NODE_PATH + '/' : execSync('npm root -g').toString().trim() + '/')('playwright'); }
+const browser = await pw.chromium.launch();
+const pick = process.argv[2] || '';
+let failed = 0, ran = 0;
+const until = async (fn, what) => { for (let i = 0; i < 80; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never happened: ' + what); };
+const now = () => Math.floor(Date.now() / 1000);
+const asks = (w, more) => { w.joins.push({ id: 'j1', kind: 'windows', created: now() - 40, ip: '192.168.5.77', digits: '482913', name: 'Kitchen PC', ...more }); };
+const enc = encodeURIComponent;
+
+async function test(name, { scene = 'off', size = [1280, 850], url = '/', scheme = 'light', before } = {}, fn) {
+  if (!name.includes(pick)) return;
+  ran++;
+  const w = world(scene);
+  before?.(w);
+  const m = await serve(w);
+  const cx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
+  const p = await cx.newPage(), errors = [];
+  p.setDefaultTimeout(4000);
+  p.on('pageerror', e => errors.push(String(e.stack)));
+  p.on('console', c => { if (c.type() === 'error' && /Content Security|Refused/.test(c.text())) errors.push(c.text()); });
+  p.on('request', r => { if (!r.url().startsWith(m.url) && !/^(blob|data):/.test(r.url())) errors.push('outside request: ' + r.url()); });
+  const t = { p, w, m, poke: m.poke, btn: n => p.getByRole('button', { name: n, exact: true }), go: u => p.goto(m.url + u), text: s => p.getByText(s, { exact: true }).first(),
+    side: n => p.locator('#nav a', { has: p.getByText(n, { exact: true }) }), row: n => p.locator('.files tr[data-path]', { has: p.locator('.label', { hasText: n }) }).first(), sent: re => w.log.filter(l => re.test(l)) };
+  try {
+    await p.goto(m.url + url);
+    await fn(t);
+    assert.deepEqual(errors, []);
+    console.log('ok   ' + name);
+  } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e.stack || e).split('\n').slice(0, 9).join('\n     ')); }
+  await cx.close(); m.close();
+}
+
+// ---------- every view, as it is today ----------
+const VIEWS = [
+  ['folder', '/?path=DOCUMENTS', 'Notes.txt'], ['empty folder', '/?path=BACKUPS', 'This folder is empty.'],
+  ['file panel', '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt'), 'Call the plumber.'], ['search', '/?view=search&q=norway', 'fjord.jpg'], ['search, nothing', '/?view=search&q=zzz', 'Nothing matches'],
+  ['trash', '/?view=trash', 'Old lease.pdf'], ['links', '/?view=shares', 'Norway photos'], ['link panel', '/?view=shares&share=k3Jx9QpLm2', 'Save changes'], ['shared folder panel', '/?view=shares&share=c8Wq1', 'Contents'],
+  ['new shared folder', '/?view=shares&tab=newfolder', 'Create shared folder'], ['new file drop', '/?view=shares&tab=newdrop', 'Create file drop'],
+  ['file changes', '/?view=activity', 'cabin.jpg'], ['link activity', '/?view=activity&tab=links', 'Downloaded'], ['overview', '/?view=overview', 'Size by library'],
+  ['users', '/?view=users', 'anna'], ['user panel', '/?view=users&user=2', 'Folder access'], ['new user', '/?view=users&tab=newuser', 'Create user'],
+  ['settings', '/?view=settings', 'New token'],
+];
+for (const scene of ['off', 'on']) for (const [name, url, shows] of VIEWS) {
+  await test(`${scene}: ${name}`, { scene, url }, async ({ p, w }) => {
+    await p.getByText(shows).first().waitFor();
+    assert.equal(await p.getByText('Couldn’t load this view.').count(), 0);
+    assert.equal(await p.title(), scene === 'on' ? 'Netspline' : 'Burrow');
+    assert.equal(await p.locator('.brand span').innerText(), scene === 'on' ? 'Netspline' : 'Burrow');
+    if (scene === 'off') assert.deepEqual(w.log.filter(l => /\/api\/(app|peer)\//.test(l)), [], 'a Burrow without the line is never asked about devices');
+  });
+}
+for (const scene of ['off', 'on']) {
+  await test(`${scene}: a user who isn’t an admin`, { scene, url: '/?view=settings', before: w => { w.admin = false; w.user = 'anna'; } }, async ({ p, text }) => {
+    await text('New token').waitFor();
+    assert.equal(await p.getByText('Admin access').count(), 0);
+    assert.equal(await p.locator('#nav', { hasText: 'Users' }).count(), 0);
+  });
+  await test(`${scene}: files are renamed, moved to the trash and put back`, { scene, url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt') }, async ({ p, w, btn }) => {
+    const T = w.trees[''].files;
+    await btn('Rename').click();
+    await p.getByLabel('New name').fill('Ideas.txt');
+    await p.keyboard.press('Enter');
+    await until(() => T.has('DOCUMENTS/Ideas.txt'), 'renamed');
+    await p.locator('.panel h2', { hasText: 'Ideas.txt' }).waitFor();
+    await btn('Delete').click(); await btn('Move to trash').click();
+    await until(() => !T.has('DOCUMENTS/Ideas.txt'), 'deleted');
+    await p.goto(p.url().split('?')[0] + '?view=trash');
+    await p.locator('tr', { hasText: 'Ideas.txt' }).getByRole('button', { name: 'Restore' }).click();
+    await until(() => T.has('DOCUMENTS/Ideas.txt'), 'restored');
+  });
+  await test(`${scene}: a link is made, and a favorite`, { scene, url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt') }, async ({ p, w, btn }) => {
+    await btn('Favorite').click();
+    await until(() => w.trees[''].files.get('DOCUMENTS/Notes.txt').fav, 'favorite');
+    await btn('New link').click(); await btn('Create link').click();
+    await until(() => w.shares.length === 6, 'link');
+    await btn('Add to shared folder').waitFor();
+  });
+  await test(`${scene}: upload, new folder, keys`, { scene, url: '/?path=DOCUMENTS' }, async ({ p, w, btn, row }) => {
+    await p.locator('input[type=file]').setInputFiles({ name: 'scan.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+    await until(() => w.trees[''].files.get('DOCUMENTS/scan.txt')?.size === 5, 'uploaded');
+    await btn('New folder').click(); await p.getByLabel('New folder name').fill('2027'); await p.keyboard.press('Enter');
+    await p.getByText('This folder is empty.').waitFor();
+    await p.keyboard.press('Escape'); await p.keyboard.press('Backspace');
+    await row('House').waitFor();
+    await p.keyboard.press('ArrowDown');
+    await p.locator('.files tr[aria-selected=true]', { hasText: '2027' }).waitFor();
+    await p.keyboard.press('/'); await p.keyboard.type('gridfinity');
+    await row('gridfinity bin.stl').waitFor();
+    await p.keyboard.press('ArrowDown');
+    await p.locator('.panel h2', { hasText: 'gridfinity bin.stl' }).waitFor();
+  });
+  await test(`${scene}: signing out and in with a code`, { scene, url: '/?view=settings', before: w => { w.twofa = '123456'; } }, async ({ p, w, btn }) => {
+    await btn('Sign out').click();
+    await p.getByRole('heading', { name: scene === 'on' ? 'Netspline' : 'Burrow' }).waitFor();
+    const f = p.locator('.gate form');
+    if (scene === 'on') { await f.getByText('netspline.example.com').waitFor(); assert.equal(await f.locator('[name=code]').isVisible(), false); }
+    await f.locator('[name=user]').fill('jared'); await f.locator('[name=password]').fill('wrong'); await btn('Sign in').click();
+    await f.getByText('wrong username or password').waitFor();
+    await f.locator('[name=password]').fill(w.password); await btn('Sign in').click();
+    await until(() => f.locator('[name=code]').evaluate(e => e.required), 'the code is asked for');
+    await f.locator('[name=code]').fill('123456'); await btn('Sign in').click();
+    await p.locator('.shell').waitFor();
+  });
+  await test(`${scene}: first setup`, { scene, before: w => { w.setup = w.signed = false; } }, async ({ p, w, btn }) => {
+    await p.getByText(scene === 'on' ? 'Set up Netspline' : 'Set up Burrow').waitFor();
+    await p.locator('[name=password]').fill('a long password'); await btn('Finish setup').click();
+    await p.locator('.shell').waitFor();
+    assert.ok(w.setup);
+  });
+}
+await test('off: the first page, and an address with a device in it', {}, async ({ p, go, text, row }) => {
+  await row('DOCUMENTS').waitFor();
+  assert.equal(await p.locator('.files thead').isVisible(), true);
+  await text('All libraries').waitFor();
+  await go('/?dev=pc&path=DOCUMENTS'); await row('Notes.txt').waitFor();
+  await go('/?view=devices'); await row('DOCUMENTS').waitFor();
+});
+await test('failed: Settings says why, everything else is as it was', { scene: 'failed' }, async ({ p, go, text }) => {
+  await text('All libraries').waitFor();
+  assert.equal(await p.title(), 'Burrow');
+  await go('/?view=settings');
+  await p.getByText('Connect didn’t start.').waitFor();
+  await p.getByText('there is no port to serve it on').waitFor();
+});
+
+// ---------- the other devices ----------
+await test('devices: the first page shows every device and its folders', { scene: 'on' }, async ({ p, row, text, side }) => {
+  await row('Desktop').waitFor(); await row('Movies').waitFor(); await row('PHOTOS').waitFor();
+  await p.locator('.everything section', { hasText: 'Den PC' }).getByText('Off, last seen 3 days ago').waitFor();
+  assert.equal(await p.locator('.everything', { hasText: 'Pixel 9' }).count(), 0, 'phones share no files');
+  await p.locator('.everything section', { hasText: 'Office PC' }).locator('a.label', { hasText: 'Documents' }).click();
+  await row('Invoices').waitFor();
+  assert.match(p.url(), /dev=pc/);
+  await p.locator('.crumbs').getByText('Office PC').click();
+  await row('Desktop').waitFor();
+  await p.locator('.crumbs').getByLabel('All files').click();
+  await row('PHOTOS').waitFor();
+  await side('Office PC').click(); await row('Desktop').waitFor();
+  await text('Projects').waitFor();
+});
+await test('devices: everything done to files on another device goes there', { scene: 'on', url: '/?dev=pc&path=Documents' }, async ({ p, w, btn, row, sent }) => {
+  const T = w.trees.pc.files;
+  await p.locator('input[type=file]').setInputFiles({ name: 'scan.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await until(() => T.get('Documents/scan.txt')?.size === 5, 'uploaded');
+  await btn('New folder').click(); await p.getByLabel('New folder name').fill('2027'); await p.keyboard.press('Enter');
+  await until(() => T.has('Documents/2027'), 'folder');
+  await p.getByText('This folder is empty.').waitFor();
+  assert.match(p.url(), /dev=pc/);
+  await p.goBack();
+  await row('Budget.xlsx').locator('td').last().click();
+  await p.locator('.panel').getByText('Office PC').waitFor();
+  await p.getByText('Links are made for files on the NAS.').waitFor();
+  for (const b of ['New link', 'Favorite', 'Add to shared folder']) assert.equal(await btn(b).count(), 0, b);
+  assert.equal(await p.locator('.panel a', { hasText: 'Download' }).getAttribute('href'), '/api/peer/pc/api/raw?path=Documents%2FBudget.xlsx&dl=1');
+  await btn('Rename').click(); await p.getByLabel('New name').fill('Budget 2027.xlsx'); await p.keyboard.press('Enter');
+  await until(() => T.has('Documents/Budget 2027.xlsx'), 'renamed');
+  await p.locator('.panel h2', { hasText: 'Budget 2027.xlsx' }).waitFor();
+  await btn('Delete').click(); await btn('Move to trash').click();
+  await until(() => !T.has('Documents/Budget 2027.xlsx'), 'deleted');
+  await p.goto(p.url().split('?')[0] + '?view=trash');
+  await p.getByLabel('Device').selectOption('pc');
+  await p.locator('tr', { hasText: 'Budget 2027.xlsx' }).getByRole('button', { name: 'Restore' }).click();
+  await until(() => T.has('Documents/Budget 2027.xlsx'), 'restored');
+  assert.match(p.url(), /dev=pc/);
+  assert.deepEqual(sent(/^(POST|PUT|DELETE|PATCH) (?!\/api\/peer\/pc\/)/), [], 'nothing was changed on the NAS');
+});
+await test('devices: a row moves within its device and not to another', { scene: 'on' }, async ({ p, w, go, row }) => {
+  // Playwright's own drag doesn't carry custom types across elements reliably, so the events are made here.
+  const drag = (from, to) => p.evaluate(([from, to]) => {
+    const find = ([dev, path]) => [...document.querySelectorAll('[data-drop], tr[data-path]')].find(e => (e.dataset.path || e.dataset.drop) === path && (e.dataset.dev || '') === dev);
+    const a = find(from), b = find(to), dt = new DataTransfer(), ev = n => new DragEvent(n, { bubbles: true, cancelable: true, dataTransfer: dt });
+    a.dispatchEvent(ev('dragstart')); b.dispatchEvent(ev('dragover'));
+    const marked = b.classList.contains('drop-on');
+    b.dispatchEvent(ev('drop')); a.dispatchEvent(ev('dragend'));
+    return marked;
+  }, [from, to]);
+  await go('/?view=search&q=norway'); await row('Norway raw').waitFor(); await row('norway cut.mp4').waitFor();
+  assert.equal(await drag(['mac', 'Movies/norway cut.mp4'], ['pc', 'Pictures/Norway raw']), false);
+  assert.equal(await drag(['pc', 'Desktop/Norway itinerary.docx'], ['', 'PHOTOS/2026 Norway']), false);
+  assert.ok(w.trees.pc.files.has('Desktop/Norway itinerary.docx'));
+  assert.equal(await drag(['pc', 'Desktop/Norway itinerary.docx'], ['pc', 'Pictures/Norway raw']), true);
+  await until(() => w.trees.pc.files.has('Pictures/Norway raw/Norway itinerary.docx'), 'moved on the PC');
+  assert.equal(await drag(['', 'PHOTOS/2026 Norway/fjord.jpg'], ['', 'PHOTOS/2026 Norway']), false, 'it is there already');
+});
+await test('devices: search asks each one that is on, and says who wasn’t asked', { scene: 'on', url: '/?view=search&q=norway', before: w => { w.slow.mac = 700; } }, async ({ p, w, row, sent, btn }) => {
+  await row('fjord.jpg').waitFor(); await row('Norway itinerary.docx').waitFor();
+  await p.getByText('Searching…').waitFor();
+  await row('norway cut.mp4').waitFor();
+  await p.getByText('Den PC is off, so it wasn’t searched.').waitFor();
+  const heads = await p.locator('.dev-head').allInnerTexts();
+  assert.match(heads[0], /^NAS/);
+  const asked = sent(/peer\/pc\/api\/search/).length;
+  await row('Norway itinerary.docx').locator('td').last().click();
+  await p.locator('.panel').getByText('Office PC').waitFor();
+  assert.equal(sent(/peer\/pc\/api\/search/).length, asked, 'choosing a row doesn’t search again');
+  assert.equal(await p.locator('.files tr[aria-selected=true]').count(), 1);
+  await p.keyboard.press('Escape');
+  await p.getByLabel('Library').selectOption('PHOTOS');
+  await until(async () => await p.locator('.dev-head').count() === 1, 'one library means only the NAS');
+});
+await test('devices: the same path on two devices is two files', { scene: 'on', url: '/?view=search&q=notes', before: w => { w.trees.pc.files.set('DOCUMENTS/Notes.txt', { dir: false, size: 7, mtime: 1 }); } }, async ({ p }) => {
+  const rows = p.locator('.files tr', { hasText: 'Notes.txt' });
+  await until(async () => await rows.count() === 2, 'both');
+  await p.keyboard.press('ArrowDown'); await until(async () => await rows.nth(0).getAttribute('aria-selected') === 'true', 'first');
+  await p.locator('.panel').getByText('1.2 KB').waitFor();
+  await p.keyboard.press('ArrowDown'); await until(async () => await rows.nth(1).getAttribute('aria-selected') === 'true', 'second');
+  assert.equal(await rows.nth(0).getAttribute('aria-selected'), 'false');
+  await p.locator('.panel').getByText('7 B (7 bytes)').waitFor();
+});
+await test('devices: one that is off says so, and opens by itself when it comes on', { scene: 'on', url: '/?dev=den' }, async ({ p, w, poke, row, side }) => {
+  await p.getByText('Den PC is off.').waitFor();
+  w.trees.den = w.trees.mac;
+  Object.assign(w.devices.find(d => d.id === 'den'), { online: true, link: 'home' }); poke();
+  await row('Movies').waitFor();
+  await side('Den PC').waitFor();
+  w.devices = w.devices.filter(d => d.id !== 'den'); poke();
+  await p.getByText('That device isn’t on your account.').waitFor();
+});
+await test('devices: links on the NAS lead to the NAS', { scene: 'on', url: '/?view=search&dev=pc&path=Documents&q=fjord' }, async ({ p, row }) => {
+  await row('fjord.jpg').locator('td').last().click();
+  await p.locator('.panel a', { hasText: 'PHOTOS/2026 Norway' }).click();
+  await until(() => !p.url().includes('dev='), 'left the PC');
+  await row('cabin.jpg').waitFor();
+});
+
+// ---------- letting devices in ----------
+await test('join: noticed anywhere, approved with its digits', { scene: 'on', url: '/?view=shares' }, async ({ p, w, btn, poke, side, row, go }) => {
+  await p.getByText('Norway photos').waitFor();
+  asks(w); poke();
+  await p.getByText('A Windows PC wants to join your account.').waitFor();
+  assert.equal((await side('All devices').locator('.count').innerText()), '1');
+  await btn('Review').click();
+  await until(() => w.opened.includes('j1'), 'opened');
+  const f = p.getByLabel('The six digits on the new device');
+  await f.fill('111-111'); assert.equal(await f.inputValue(), '111111');
+  await btn('Approve').click(); await p.getByText('Those aren’t the digits').waitFor();
+  await f.fill('482913'); await p.keyboard.press('Enter');
+  await p.getByText('Tap Yes on the new device if it shows the same digits.').waitFor();
+  await btn('Done').click();
+  assert.equal(await p.locator('.notice').count(), 0);
+  await go('/'); await p.locator('.dev-head', { hasText: 'Kitchen PC' }).waitFor(); await row('Work').waitFor();
+});
+await test('join: asks for the password again after a while', { scene: 'on', before: w => { asks(w); w.stale = true; } }, async ({ p, w, btn }) => {
+  await btn('Review').click();
+  assert.equal(await p.locator('[name=again]').isVisible(), false);
+  await p.getByLabel('The six digits on the new device').fill('482913'); await btn('Approve').click();
+  const pw = p.locator('[name=again]');
+  await pw.waitFor();
+  assert.equal(await p.locator('.dlg .err').innerText(), '');
+  await pw.fill('nope'); await btn('Approve').click(); await p.getByText('That password is wrong').waitFor();
+  await pw.fill(w.password); await p.keyboard.press('Enter');
+  await p.getByText('Approved.').waitFor();
+  assert.ok(w.devices.some(d => d.name === 'Kitchen PC'));
+});
+await test('join: refused, or gone by itself', { scene: 'on', before: w => asks(w) }, async ({ p, w, btn, poke }) => {
+  await btn('Review').click(); await btn('Don’t allow').click();
+  await until(async () => await p.locator('dialog').count() === 0, 'closed');
+  assert.equal(w.joins.length, 0);
+  asks(w, { id: 'j2' }); poke(); await btn('Review').click(); await p.locator('dialog').waitFor();
+  w.joins = []; poke();
+  await until(async () => await p.locator('dialog').count() === 0, 'closed when it stopped asking');
+});
+await test('add: apps to get, both ways in, and what happens then', { scene: 'on', before: w => { w.stale = true; } }, async ({ p, w, btn, poke, row }) => {
+  await btn('Add device').click();
+  assert.equal(await p.locator('.apps a', { hasText: 'Windows' }).getAttribute('href'), 'https://downloads.example.com/Netspline-setup.exe');
+  assert.match(await p.locator('.apps span.btn').innerText(), /Linux\s+Not available yet/);
+  await p.locator('.panel').getByText('netspline.example.com').waitFor();
+  await btn('Use a code').click(); await btn('Show code').click();
+  await p.locator('[name=again]').fill(w.password); await p.keyboard.press('Enter');
+  await p.getByAltText('QR code that adds a device').waitFor();
+  poke(); w.devices.find(d => d.id === 'pc').link = 'relay'; poke();
+  await p.waitForTimeout(300);
+  assert.equal(await p.getByAltText('QR code that adds a device').count(), 1, 'news doesn’t take the code away');
+  w.trees.new = w.trees.mac; w.devices.push({ id: 'new', name: 'Loft PC', kind: 'windows', manager: true, this: false, online: true, link: 'ready', last_seen: now(), folders: 3 }); poke();
+  await p.getByText('Loft PC was added.').waitFor();
+  await btn('Show its files').click(); await row('Movies').waitFor();
+});
+await test('devices view: remove, rename, advice', { scene: 'on', url: '/?view=devices', before: w => { w.two_factor = false; w.connect.home = ''; } }, async ({ p, w, btn, go, poke }) => {
+  await p.getByText('Turn on two-factor sign-in.').waitFor();
+  await p.locator('.devs tr', { hasText: 'Office PC' }).locator('td').first().click();
+  await btn('Remove device').click(); await btn('Remove Office PC').click();
+  await until(async () => !w.devices.some(d => d.id === 'pc') && await p.locator('.devs tr', { hasText: 'Office PC' }).count() === 0, 'removed');
+  await p.locator('.devs tr', { hasText: 'This server' }).locator('td').first().click();
+  assert.equal(await btn('Remove device').count(), 0, 'the NAS stays');
+  const n = p.locator('.panel [name=name]');
+  await n.fill('Half a na'); w.devices[1].link = 'home'; poke(); await p.waitForTimeout(300);
+  assert.equal(await n.inputValue(), 'Half a na', 'news doesn’t wipe what is being typed');
+  await n.fill('Vault'); await btn('Rename').click();
+  await p.locator('.devs tr', { hasText: 'Vault' }).waitFor();
+  await btn('Set home address').click();
+  const lan = p.locator('[name=lan]');
+  await lan.waitFor(); await lan.fill('https://192.168.5.9:47823');
+  await go('/?view=devices'); await btn('Set it up').click(); await btn('Set up two-factor sign-in').waitFor();
+});
+await test('devices view: only the NAS yet', { scene: 'alone' }, async ({ p, btn, go }) => {
+  await p.getByText('Files on your computers show up here once they’re added.').waitFor();
+  await go('/?view=devices'); await p.getByText('Only this NAS so far.').waitFor();
+  await btn('Add device').waitFor();
+});
+await test('devices view: a user who isn’t an admin can’t rename the NAS', { scene: 'on', url: '/?view=devices&dev=nas', before: w => { w.admin = false; w.connect.home = ''; } }, async ({ p }) => {
+  await p.locator('.panel h2', { hasText: 'NAS' }).waitFor();
+  assert.equal(await p.locator('.panel [name=name]').count(), 0);
+  assert.equal(await p.getByText('Set home address').count(), 0);
+});
+await test('devices: when their state can’t be read, the NAS still works', { scene: 'on', before: w => { w.broken = 'Connect is starting'; } }, async ({ p, go, row }) => {
+  await row('PHOTOS').waitFor();
+  await go('/?view=devices'); await p.getByText('Your devices can’t be shown right now.').waitFor();
+});
+
+// ---------- signing in for a device ----------
+const signed = async (p, w, btn) => { await p.locator('[name=user]').fill('jared'); await p.locator('[name=password]').fill(w.password); await btn('Sign in').click(); };
+await test('next: goes on to the device’s sign-in', { scene: 'on', url: '/?next=' + enc('/signin?device=abc&state=x%2By'), before: w => { w.signed = false; } }, async ({ p, w, btn }) => {
+  await p.getByText('Sign in to add your device').waitFor();
+  await signed(p, w, btn);
+  await p.locator('#consent').waitFor();
+  assert.match(p.url(), /\/signin\?device=abc&state=x%2By$/);
+});
+await test('next: nobody is sent anywhere else', { scene: 'on' }, async ({ p, m, go }) => {
+  for (const bad of ['//evil.example/signin', 'https://evil.example/signin', '/signinx', '/\\evil.example', '/s/abc', 'javascript:alert(1)', '/signin/../s/x', '/signin/password']) {
+    await go('/?next=' + enc(bad)); await p.locator('.shell').waitFor();
+    assert.ok(p.url().startsWith(m.url + '/?next='), bad);
+  }
+});
+await test('next: another person, though someone is signed in', { scene: 'on', url: '/?next=' + enc('/signin?device=abc&again=1') }, async ({ p, w, btn }) => {
+  await signed(p, w, btn);
+  await p.locator('#consent').waitFor();
+  assert.match(p.url(), /\/signin\?device=abc$/);
+});
+await test('next: signed in already goes on at once, but not in circles', { scene: 'on', url: '/?next=' + enc('/device') }, async ({ p, go }) => {
+  await p.waitForURL('**/device');
+  await go('/?next=' + enc('/device')); await p.locator('.shell').waitFor();
+});
+await test('off: next means nothing', { url: '/?next=' + enc('/signin?device=abc') }, async ({ p }) => { await p.locator('.shell').waitFor(); assert.match(p.url(), /next=/); });
+
+// ---------- tokens ----------
+await test('tokens: folders on other devices, kept while one is off', { scene: 'on', url: '/?view=settings', before: w => { w.tokens[0].scope.devices = { den: ['Videos'], pc: ['Documents/Invoices'] }; } }, async ({ p, w, btn }) => {
+  await p.getByText('Documents/Invoices on Office PC').waitFor();
+  await btn('Edit').click();
+  await p.getByLabel('Pictures').check();
+  await p.locator('.panel').getByRole('button', { name: 'Save changes' }).click();
+  await p.locator('.panel .saved', { hasText: 'Saved' }).waitFor();
+  assert.deepEqual(w.tokens[0].scope.devices, { den: ['Videos'], pc: ['Documents/Invoices', 'Pictures'] });
+  await btn('New token').click();
+  await p.locator('.panel [name=name]').fill('Phone'); await p.getByLabel('None on the NAS').check();
+  await btn('Create token').click(); await p.getByText('choose at least one folder').waitFor();
+  await p.getByLabel('Pictures').check(); await btn('Create token').click();
+  await p.getByText('Copy this token now.').waitFor();
+  assert.deepEqual([w.tokens[0].scope.none_here, w.tokens[0].scope.folders, w.tokens[0].scope.devices], [true, [], { pc: ['Pictures'] }]);
+});
+await test('off: a token is saved as it always was', { url: '/?view=settings' }, async ({ p, w, btn }) => {
+  await btn('Edit').click(); await p.locator('.panel').getByRole('button', { name: 'Save changes' }).click();
+  await p.locator('.panel .saved', { hasText: 'Saved' }).waitFor();
+  assert.deepEqual(Object.keys(w.tokens[0].scope).sort(), ['api', 'folders', 'tools']);
+});
+
+// ---------- looks: nothing cut off, everything readable ----------
+const LOOK = [['first page', '/'], ['folder on a PC', '/?dev=pc&path=Documents'], ['file on a PC', '/?dev=pc&path=Documents&sel=' + enc('Documents/Budget.xlsx')], ['PC that is off', '/?dev=den'], ['search', '/?view=search&q=norway'], ['devices', '/?view=devices'], ['device', '/?view=devices&dev=pc'], ['add', '/?view=devices&tab=add'], ['sign-in', '/?next=%2Fdevice']];
+for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'dark']) {
+  await test(`looks: ${size[0]} ${scheme}`, { scene: 'on', size, scheme, before: w => { asks(w); w.two_factor = false; w.connect.home = ''; } }, async ({ p, w, go, btn }) => {
+    const bad = [];
+    const check = async at => bad.push(...(await p.evaluate(() => {
+      const out = [], cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const rgb = c => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data]; };
+      const lum = c => c.slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+      const bg = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3] > 250) return c; } return [255, 255, 255]; };
+      if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
+      for (const e of document.querySelectorAll('#app *, dialog *')) {
+        if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !e.checkVisibility({ visibilityProperty: true }) || e.closest('.sr, .tip, option')) continue;
+        const r = e.getBoundingClientRect();
+        if (!e.closest('.side, .files, .crumbs') && (r.right > innerWidth + 1 || r.left < -1)) out.push('cut off: ' + e.textContent.slice(0, 40));
+        const [a, b] = [lum(rgb(getComputedStyle(e).color)), lum(bg(e))].sort((x, y) => y - x), q = (a + .05) / (b + .05);
+        if (q < 4.5) out.push(`contrast ${q.toFixed(2)}: "${e.textContent.trim().slice(0, 40)}" ${e.className}`);
+      }
+      return out;
+    })).map(x => at + ': ' + x));
+    for (const [name, url] of LOOK) {
+      w.signed = name !== 'sign-in';
+      await go(url); await p.waitForTimeout(350); await check(name);
+    }
+    w.signed = true; w.stale = true;
+    await go('/'); await btn('Review').click(); await p.locator('.digits:enabled').fill('482913'); await btn('Approve').click(); await p.locator('[name=again]').waitFor(); await check('approve');
+    assert.deepEqual([...new Set(bad)], []);
+  });
+}
+
+if ('icon'.includes(pick) || !pick) {
+  ran++;
+  const web = new URL('..', import.meta.url);
+  if (fs.readFileSync(new URL('netspline.svg', web), 'utf8') !== fs.readFileSync(new URL('app/icon.svg', web), 'utf8')) { failed++; console.log('FAIL netspline.svg isn’t app/icon.svg any more'); } else console.log('ok   icon');
+}
+await browser.close();
+console.log(failed ? `${failed} of ${ran} failed` : `all ${ran} passed`);
+process.exit(failed ? 1 : 0);
