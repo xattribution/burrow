@@ -443,13 +443,15 @@ func (a *App) sendList(w http.ResponseWriter, r *http.Request, d *sendDest) erro
 	return nil
 }
 
-// stillArrived: a file that arrived counts for as long as its send is under way, even if
-// the receiver has moved it since. Later it has to be there still.
+// stillArrived: while someone is sending through a link, a file that arrived counts even
+// if the receiver has moved it since. Otherwise it has to be there still.
 func (a *App) stillArrived(d *sendDest, f *sendFile) bool {
-	var n int
-	_ = a.st.db.QueryRow(`SELECT count(*) FROM sends WHERE id=? AND done=0 AND updated>?`, f.Send, time.Now().Add(-uploadKeep).Unix()).Scan(&n)
-	if n > 0 {
-		return true
+	if d.share != nil {
+		var note string
+		var at sendNote
+		if a.st.db.QueryRow(`SELECT note FROM sends WHERE id=? AND done=0 AND updated>?`, f.Send, time.Now().Add(-uploadKeep).Unix()).Scan(&note) == nil && json.Unmarshal([]byte(note), &at) == nil && !at.Ended {
+			return true
+		}
 	}
 	fi, err := os.Lstat(filepath.Join(d.root, filepath.FromSlash(f.Saved)))
 	return err == nil && fi.Mode().IsRegular() && fi.Size() == f.Size

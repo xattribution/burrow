@@ -223,6 +223,10 @@ func TestSendIntoLibrary(t *testing.T) {
 	if !l.Items[0].Done || !l.Items[1].Done {
 		t.Fatalf("again: %+v", l.Items)
 	}
+	_ = os.Remove(filepath.Join(e.data, "DOCS/New/sub/a.txt"))
+	if l = e.sendList("/api/send/", "?dir=DOCS", files, "New/sub/a.txt", "notes.txt"); l.Items[0].Done || !l.Items[1].Done {
+		t.Fatalf("one was deleted since: %+v", l.Items)
+	}
 	e.send("POST", "/api/send/list?dir=PRIVATE", []byte(`{}`), 404)
 }
 

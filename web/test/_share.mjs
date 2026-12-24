@@ -227,7 +227,7 @@ await test('a file that changes on the way starts over and says so', {}, async (
   assert.deepEqual(tree(t.in), tree(src));
   x.close();
 });
-await test('a link that is turned off, a password that changes, a full disk: it waits and goes on', { link: { password: 'hunter22' } }, async ({ p, put, src, btn, s, b, ...t }) => {
+await test('a link that is turned off, a password that changes, a full disk: it waits and goes on', { link: { password: 'hunter22' } }, async ({ p, put, src, btn, s, b, cx, ...t }) => {
   put('F/one.bin', rnd(60 * M));
   const x = await between(b, { rate: 10 * M });
   await p.goto(`${x.url}/s/${s.id}`);
@@ -242,6 +242,9 @@ await test('a link that is turned off, a password that changes, a full disk: it 
   await p.getByText('The password is needed again').waitFor();
   await p.fill('#pw2', 'wrong'); await btn('Go on').click(); await p.getByText('That password is wrong.').waitFor();
   await p.fill('#pw2', 'another33'); await btn('Go on').click();
+  await cx.route(/send-piece/, r => r.fulfill({ status: 507, contentType: 'application/json', body: '{"error":"the server is almost out of space; try again later"}' }));
+  await p.getByText('The receiver\u2019s disk is full. Sending goes on when there is room.').waitFor();
+  await cx.unrouteAll(); await p.evaluate(() => dispatchEvent(new Event('online')));
   await sentAll(p);
   assert.deepEqual(tree(t.in), tree(src));
   x.close();

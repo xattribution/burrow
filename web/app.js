@@ -1432,7 +1432,7 @@ function uploadTray() {
 const uploads = new Map(); // where to -> the last upload there; the next one waits for it
 async function upload(read, { dir = '', dev = '', share = '' }) {
   const label = h('span', { class: 'label' }), st = h('span', { class: 'muted' }, 'Reading'), bar = h('progress', { max: 1, value: 0 }), note = h('span', { class: 'note' }), bad = h('ul', { class: 'up-bad', hidden: true }), stop = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Pause');
-  const li = h('li', {}, label, st, bar, note, bad, stop);
+  const li = h('li', {}, label, st, bar, note, stop, bad);
   uploadTray().append(li);
   let m, list;
   try { m = await sending(); list = await read(m); } catch (x) { label.textContent = 'Couldn’t read the files'; st.textContent = x.message; st.className = 'err'; return; }
