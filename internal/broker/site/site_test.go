@@ -30,6 +30,10 @@ func cases() map[string]struct {
 	}
 	s, own := sample(), sample()
 	own.SelfHosted = true
+	pw := own
+	pw.Passwords = true
+	only := pw
+	only.OnlyPasswords = true
 	full := sample()
 	full.Downloads[0].URL, full.Downloads[0].Version = "https://example.com/setup.exe", "2.0.0"
 	full.Price.RelayGB, full.Price.RelaySlowMbit, full.SourceURL = 100, 5, "https://example.com/src"
@@ -41,7 +45,15 @@ func cases() map[string]struct {
 	}
 	out := map[string]c{
 		"landing": {"landing.html", s}, "landing full": {"landing.html", full}, "landing own": {"landing.html", own},
-		"signin":      {"signin.html", SignIn{Site: s, DeviceKind: "windows", Providers: []Provider{{"google", "/a"}, {"apple", "/b"}}}},
+		"signin":          {"signin.html", SignIn{Site: s, DeviceKind: "windows", Providers: []Provider{{"google", "/a"}, {"apple", "/b"}}}},
+		"signin both":     {"signin.html", SignIn{Site: pw, Providers: []Provider{{"google", "/a"}}, Password: "/signin/password?a=b", CSRF: "tok"}},
+		"signin password": {"signin.html", SignIn{Site: pw, Password: "/signin/password", Others: "/signin", CSRF: "tok", Username: `"><script>`, Error: "Wrong."}},
+		"signin first":    {"signin.html", SignIn{Site: pw, Providers: []Provider{{"google", "/a"}}, Setup: "/setup"}},
+		"setup first":     {"setup.html", Setup{Site: only, First: true, CSRF: "tok", Action: "/setup"}},
+		"setup":           {"setup.html", Setup{Site: only, DeviceKind: "mac", CSRF: "tok", Action: "/setup?a=b", Key: `"><script>`, Username: "ann", Error: "Taken.", Field: "username"}},
+		"reset key":       {"reset.html", Reset{Site: only, CSRF: "tok"}},
+		"reset":           {"reset.html", Reset{Site: only, CSRF: "tok", Key: "K", Username: "ann"}},
+		"pw privacy":      {"privacy.html", pw}, "only privacy": {"privacy.html", only}, "pw security": {"security.html", pw}, "only security": {"security.html", only},
 		"signin none": {"signin.html", SignIn{Site: s, Error: "Google didn't answer."}},
 		"consent":     {"consent.html", Consent{Site: s, DeviceKind: "mac", Email: "a@example.com", CSRF: "tok", Action: "/signin/confirm", Cancel: "burrow://signin?error=canceled"}},
 		"device":      {"device.html", Device{Site: s, CSRF: "tok", Code: `"><script>`, Error: "That code isn't right."}},
@@ -53,6 +65,13 @@ func cases() map[string]struct {
 	for _, st := range []string{"trial", "active", "past_due", "ended", "self_hosted"} {
 		out["account "+st] = c{"account.html", acct(st, st == "active")}
 	}
+	login := acct("self_hosted", true)
+	login.Site, login.Email, login.Username, login.Provider = only, "ann", "ann", "password"
+	out["account password"] = c{"account.html", login}
+	login.Site, login.Email, login.Provider = pw, "a@example.com", "google"
+	out["account both"] = c{"account.html", login}
+	login.Username = ""
+	out["account add login"] = c{"account.html", login}
 	return out
 }
 
@@ -119,6 +138,31 @@ func TestConsentCanReturnToTheApp(t *testing.T) {
 	}
 	if strings.Contains(csp, "unsafe") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Error("consent must not be cached or allow inline code")
+	}
+}
+
+// What password managers go by, and what a phone's keyboard must not change.
+func TestPasswordManagers(t *testing.T) {
+	for name, want := range map[string][]string{
+		"signin password":   {`autocomplete="username"`, `autocomplete="current-password"`, `name="username"`, `autocapitalize="none"`},
+		"setup":             {`autocomplete="username"`, `autocomplete="new-password"`},
+		"reset":             {`value="ann" readonly autocomplete="username"`, `autocomplete="new-password"`},
+		"account password":  {`autocomplete="username"`, `autocomplete="current-password"`, `autocomplete="new-password"`},
+		"account add login": {`autocomplete="username"`, `autocomplete="new-password"`},
+	} {
+		c := cases()[name]
+		b := render(t, c.page, c.data).Body.String()
+		for _, w := range want {
+			if !strings.Contains(b, w) {
+				t.Errorf("%s: no %s", name, w)
+			}
+		}
+		if regexp.MustCompile(`type="password"[^>]*maxlength`).MatchString(b) {
+			t.Errorf("%s: a long password would be cut without a word", name)
+		}
+	}
+	if c := cases()["only privacy"]; strings.Contains(render(t, c.page, c.data).Body.String(), "Google") {
+		t.Error("the privacy page names companies this server has nothing to do with")
 	}
 }
 

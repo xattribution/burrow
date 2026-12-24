@@ -65,14 +65,17 @@ func NewTest(t testing.TB, opts ...func(*broker.Config)) *Server {
 	many := broker.DefaultLimits() // everything in a test comes from one address
 	many.IPRate, many.IPBurst, many.SigninRate, many.SigninBurst = 1e5, 1e5, 1e5, 1e5
 	many.DeviceRate, many.DeviceBurst, many.RelayRate, many.RelayBurst = 1e5, 1e5, 1e5, 1e5
+	many.PasswordRate, many.PasswordBurst, many.NameRate, many.NameBurst = 1e5, 1e5, 1e5, 1e5
+	many.HashRate, many.HashBurst = 1e5, 1e5
 	many.JoinsPerHour, many.RosterPerMinute = 1e6, 1e6
 	cfg := broker.Config{
 		URL: s.URL, Hosts: []string{s.TLSAddr}, LinksDomain: LinksDomain, DBPath: s.DBPath,
-		Version: "test", Dev: true, Limits: many, Logf: func(f string, a ...any) { t.Logf("connect: "+f, a...) },
+		Version: "test", Dev: true, Limits: many, PasswordCost: 4, Logf: func(f string, a ...any) { t.Logf("connect: "+f, a...) },
 	}
 	for _, o := range opts {
 		o(&cfg)
 	}
+	s.DBPath = cfg.DBPath
 	var err error
 	if s.Server, err = broker.New(cfg); err != nil {
 		t.Fatal(err)
@@ -145,6 +148,52 @@ func (s *Server) SignIn(signinURL, email string) string {
 	return s.consent(b, s.start(signinURL, email))
 }
 
+// Passwords is an option for NewTest: a server as its owner starts it with nothing but
+// an address. Dev stays off, so SignIn and ApproveCode don't work on it.
+func Passwords(c *broker.Config) { c.Dev, c.Passwords = false, true }
+
+// AddLogin makes a username and password, the first or one more, like someone who was
+// given the key. It returns the page the browser is sent to.
+func (s *Server) AddLogin(name, password string) string {
+	s.t.Helper()
+	key, _, err := broker.Invite(s.DBPath)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	b := Browser()
+	res, err := b.PostForm(s.URL+"/setup", url.Values{"csrf": {s.csrf(s.page(b.Get(s.URL + "/setup")))}, "key": {key}, "username": {name}, "password": {password}})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return s.sent(res)
+}
+
+// SignInAs is SignIn with a username and password.
+func (s *Server) SignInAs(signinURL, name, password string) string {
+	s.t.Helper()
+	b := Browser()
+	page := s.page(b.Get(signinURL))
+	m := formPost.FindStringSubmatch(page)
+	if m == nil {
+		s.t.Fatalf("no form on the sign-in page: %s", page)
+	}
+	res, err := b.PostForm(s.URL+html.UnescapeString(m[1]), url.Values{"csrf": {s.csrf(page)}, "username": {name}, "password": {password}})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return s.agree(b, s.sent(res))
+}
+
+func (s *Server) sent(res *http.Response) string {
+	s.t.Helper()
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther {
+		s.t.Fatalf("not sent on: %d %s", res.StatusCode, body)
+	}
+	return res.Header.Get("Location")
+}
+
 // ApproveCode types a user code (POST /v1/signin/device) into the website as email.
 func (s *Server) ApproveCode(userCode, email string) {
 	s.t.Helper()
@@ -178,22 +227,24 @@ func (s *Server) consent(b *http.Client, start string) string {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	body, _ := io.ReadAll(res.Body)
-	res.Body.Close()
-	to := res.Header.Get("Location")
-	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(to, "/consent") {
-		s.t.Fatalf("sign-in didn't reach the consent page: %d %s", res.StatusCode, body)
+	return s.agree(b, s.sent(res))
+}
+
+func (s *Server) agree(b *http.Client, to string) string {
+	s.t.Helper()
+	if !strings.HasPrefix(to, "/consent") {
+		s.t.Fatalf("sign-in went to %s, not the consent page", to)
 	}
 	page := s.page(b.Get(s.URL + to))
 	m := formPost.FindStringSubmatch(page)
 	if m == nil {
 		s.t.Fatalf("no form on the consent page: %s", page)
 	}
-	res, err = b.PostForm(s.URL+html.UnescapeString(m[1]), url.Values{"csrf": {s.csrf(page)}})
+	res, err := b.PostForm(s.URL+html.UnescapeString(m[1]), url.Values{"csrf": {s.csrf(page)}})
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	body, _ = io.ReadAll(res.Body)
+	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
 	if res.StatusCode != http.StatusSeeOther && res.StatusCode != 200 {
 		s.t.Fatalf("consent was refused: %d %s", res.StatusCode, body)

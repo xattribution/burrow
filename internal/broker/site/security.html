@@ -13,11 +13,24 @@
 
 <h2>Adding a device</h2>
 <div class="box prose">
-<p>Signing in with Google or Apple isn't enough to reach your files. A device you already have must approve the new one, by comparing six digits, or you use a join code or your recovery code.</p>
+<p>Signing in{{if not .Passwords}} with Google or Apple{{end}} isn't enough to reach your files. A device you already have must approve the new one, by comparing six digits, or you use a join code or your recovery code.</p>
 <p>Your devices sign the list of devices themselves and check every change to it. We store the list, but we can't add to it, change it, or show one of your devices an older version than it has already seen. If we tried to swap in a device of ours during an approval, the digits would match by chance once in a million attempts.</p>
 </div>
 
-<h2>Links you send</h2>
+{{if .Passwords}}<h2>Your password</h2>
+<div class="box prose">
+<p>The server keeps a bcrypt hash of it, not the password. Wrong tries are limited, and the answer doesn't say whether a username exists.</p>
+<p>Someone who has your password can't open your files, because one of your devices must still approve theirs. They could do this:</p>
+<ul>
+<li>See how many devices you have, what kind they are and when they were last on</li>
+<li>Ask to add a device. Deny any request that isn't yours</li>
+<li>Start your device list over, if no computer or phone on it was on in the last day. Your devices then have to be added again</li>
+<li>Change the password, or delete the account from this server</li>
+</ul>
+<p>Your files stay where they are in every one of these cases. If you think someone knows your password, change it on the <a href="/account">account page</a>. That signs out other browsers and drops devices that are still waiting for approval.</p>
+</div>
+
+{{end}}<h2>Links you send</h2>
 <div class="box prose">
 <p>A link opens in any browser, so it uses ordinary web encryption (TLS). That connection ends on your device, and our server passes it on unopened.</p>
 <p>There is one limit, and you should know it. We control the web address in the link. In theory we, or someone who took over our server, could get a certificate for it and stand in for your device. That would leave a permanent record in the public certificate logs. Everything between your own devices is safe even from that.</p>
@@ -26,7 +39,7 @@
 <h2>What an attacker with our server would get</h2>
 <div class="box prose">
 <ul>
-<li>Email addresses, the number and kind of devices, their internet addresses, and when they're online</li>
+<li>{{if .OnlyPasswords}}Usernames and password hashes{{else}}Email addresses{{if .Passwords}}, usernames and password hashes{{end}}{{end}}, the number and kind of devices, their internet addresses, and when they're online</li>
 <li>The ability to stop devices from finding each other from outside the home</li>
 <li>For links, the one possibility described above</li>
 </ul>

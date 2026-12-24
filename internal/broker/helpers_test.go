@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -360,6 +361,18 @@ func sqlExec(t testing.TB, s *brokertest.Server, q string, args ...any) {
 	if _, err := db.Exec(q, args...); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func mustPrefixes(t testing.TB, nets ...string) (out []netip.Prefix) {
+	t.Helper()
+	for _, n := range nets {
+		p, err := netip.ParsePrefix(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func host(t testing.TB, d *dev) string {

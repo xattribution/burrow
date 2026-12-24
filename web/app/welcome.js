@@ -48,11 +48,11 @@ async function signIn(b, provider, err) {
 }
 // ways is what signs in on the server that is on: its own buttons, and when it isn't the
 // one this app comes with, its name. The app's own server isn't asked first.
-const LABEL = { google: 'Continue with Google', apple: 'Continue with Apple', dev: 'Continue without a password' };
+const LABEL = { google: 'Continue with Google', apple: 'Continue with Apple', password: 'Sign in with a password', dev: 'Continue without a password' };
 function ways(s, err) {
   const v = s.server || {};
   if (!v.address) return [h('div', { class: 'brands' }, btn('Use my own server', ownServer, { cls: 'primary big' })), err];
-  const one = (id, text) => { const b = h('button', { type: 'button', class: 'brand ' + (LABEL[id] && id !== 'dev' ? id : 'neutral'), onclick: () => signIn(b, id, err) }, id === 'google' ? googleMark() : id === 'apple' && appleMark(), h('span', {}, text)); return b; };
+  const one = (id, text) => { const b = h('button', { type: 'button', class: 'brand ' + (id === 'google' || id === 'apple' ? id : 'neutral'), onclick: () => signIn(b, id, err) }, id === 'google' ? googleMark() : id === 'apple' && appleMark(), h('span', {}, text)); return b; };
   const list = v.own ? v.providers : ['google', 'apple'];
   const back = btn(`Use ${APP}`, () => busy(back, async () => { try { await api('/api/app/server', { method: 'DELETE' }); await refresh(); } catch (x) { fail(err, x); } }), { cls: 'plain' });
   return [

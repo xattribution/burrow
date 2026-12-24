@@ -612,6 +612,10 @@ func (s *Server) getMe(c *call) error {
 	if err != nil || a == nil {
 		return errors.Join(err, errNoAccount(a))
 	}
+	name, provider, _, err := s.shown(a)
+	if err != nil {
+		return err
+	}
 	m, err := s.meter(a.ID)
 	if err != nil {
 		return err
@@ -621,7 +625,7 @@ func (s *Server) getMe(c *call) error {
 		host = ""
 	}
 	return c.json(map[string]any{
-		"account": a.ID, "email": a.Email, "provider": a.Provider, "plan": s.plan(a),
+		"account": a.ID, "email": name, "provider": provider, "plan": s.plan(a),
 		"relay": map[string]int64{"used": m.used(), "limit": s.cfg.Limits.MonthlyRelay}, "host": host,
 	})
 }

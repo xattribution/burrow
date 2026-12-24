@@ -8,9 +8,36 @@
 {{if .Notice}}<p class="notice" role="status">{{template "i-check"}}<span>{{.Notice}}</span></p>{{end}}
 
 <div class="box line">
-<div class="grow"><strong class="wrap">{{or .Email "Your account"}}</strong><span>Signed in with {{provider .Provider}}</span></div>
+<div class="grow"><strong class="wrap">{{or .Email "Your account"}}</strong><span>{{if and .Username (ne .Provider "password")}}Signs in with {{provider .Provider}} or as {{.Username}}{{else}}Signed in with {{provider .Provider}}{{end}}</span></div>
 <form method="post" action="/account/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">Sign out</button></form>
 </div>
+
+{{if .Passwords}}{{if .Username}}
+<h2 id="password-title">Password</h2>
+<form method="post" action="/account/password" class="box pad fields">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if ne .Username .Email}}<p>This is the password for <strong class="wrap">{{.Username}}</strong>.</p>{{end}}
+<div class="hide" aria-hidden="true"><input type="text" name="username" value="{{.Username}}" autocomplete="username" readonly tabindex="-1"></div>
+<label for="current">Current password</label>
+<input id="current" name="current" type="password" required autocomplete="current-password">
+{{template "newpassword" dict "label" "New password" "bad" false "focus" false}}
+<p><button class="btn" type="submit">Change password</button></p>
+</form>
+<p class="fine">Other browsers are signed out when you change it. Your devices stay connected.</p>
+{{else}}
+<h2 id="login">Username and password</h2>
+<div class="box pad stack">
+<p>Add a username and password, and you can sign in to this same account without {{provider .Provider}}. Your devices stay as they are.</p>
+{{if .Recent}}<form method="post" action="/account/login" class="fields">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="username">Username</label>
+<input id="username" name="username" type="text" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="2" maxlength="64">
+{{template "newpassword" dict "label" "Password" "bad" false "focus" false}}
+<p><button class="btn" type="submit">Add username</button></p>
+</form>
+{{else}}<p><a class="btn" href="{{.ReauthURL}}">Sign in again to add one</a></p>{{end}}
+</div>
+{{end}}{{end}}
 
 {{if ne .Plan.State "self_hosted"}}
 <h2 id="plan">Plan</h2>
@@ -42,15 +69,15 @@
 {{range .Devices}}<li>{{template "i-device" .Kind}}<p><strong>{{kind .Kind}}</strong></p>{{if .Online}}<span class="st on">{{template "i-on"}}On</span>{{else}}<span class="st">{{template "i-moon"}}{{if .LastSeen.IsZero}}Never connected{{else}}Last seen {{template "day" .LastSeen}}{{end}}</span>{{end}}</li>
 {{end}}</ul>
 <p class="fine">We can't show their names here, because only your devices can read them. To rename or remove one, use the app.</p>
-{{else}}<p class="box pad">No devices yet. <a href="/#download">Download {{.Name}}</a> and sign in on it.</p>{{end}}
+{{else}}<p class="box pad">No devices yet. {{if .SelfHosted}}Install {{.Name}} on one{{else}}<a href="/#download">Download {{.Name}}</a>{{end}} and sign in on it.</p>{{end}}
 
 <h2 id="delete">Delete account</h2>
 <div class="box pad stack">
-<p>This removes your email address, your list of devices and your billing link from our server, and ends your plan. The links you've sent stop working and your devices no longer find each other from outside your home. <strong>Your files aren't touched.</strong> You can't undo it.</p>
+<p>This removes your {{if .Username}}login{{if ne .Provider "password"}}, email address{{end}}{{else}}email address{{end}}{{if .SelfHosted}} and your list of devices from this server.{{else}}, your list of devices and your billing link from our server, and ends your plan.{{end}} The links you've sent stop working and your devices no longer find each other from outside your home. <strong>Your files aren't touched.</strong> You can't undo it.</p>
 {{if .Recent}}<form method="post" action="/account/delete" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 {{if .Email}}<label for="confirm">To confirm, type <span class="wrap">{{.Email}}</span></label>
-<input id="confirm" name="confirm" type="email" required autocomplete="off" spellcheck="false">
+<input id="confirm" name="confirm" type="{{if eq .Provider "password"}}text{{else}}email{{end}}" autocapitalize="none" required autocomplete="off" spellcheck="false">
 {{end}}<p><button class="btn bad" type="submit">Delete account</button></p>
 </form>
 {{else}}<p><a class="btn" href="{{.ReauthURL}}">Sign in again to delete</a></p>{{end}}

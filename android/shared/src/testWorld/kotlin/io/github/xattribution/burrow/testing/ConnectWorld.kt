@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * A real Connect server with the developer sign-in and real `burrow app` nodes, built
  * from the Go code in the repo and run as processes, for the shared and the app tests.
  */
-class ConnectWorld : AutoCloseable {
+class ConnectWorld(private val passwords: Boolean = false) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("burrow-connect-test").toFile()
     private val port = freePort()
     val url = "http://127.0.0.1:$port"
@@ -31,16 +31,18 @@ class ConnectWorld : AutoCloseable {
         startServer()
     }
 
-    fun startServer() {
-        val pb = ProcessBuilder(connect.absolutePath)
-        pb.environment().apply {
+    private fun connect(vararg args: String) = ProcessBuilder(connect.absolutePath, *args).apply {
+        environment().apply {
             keys.removeIf { it.startsWith("BURROW_") }
-            put("BURROW_CONNECT_DEV", "1")
+            if (passwords) put("BURROW_CONNECT_URL", url) else put("BURROW_CONNECT_DEV", "1") // nothing but its address, as an owner starts it
             put("BURROW_CONNECT_HTTP_ADDR", "127.0.0.1:$port")
             put("BURROW_CONNECT_HEALTH_ADDR", "127.0.0.1:${freePort()}") // others may run one on this machine
             put("BURROW_CONNECT_DATA", File(dir, "connect").apply { mkdirs() }.absolutePath)
         }
-        server = pb.redirectErrorStream(true).redirectOutput(log).start().also { procs += it }
+    }
+
+    fun startServer() {
+        server = connect().redirectErrorStream(true).redirectOutput(log).start().also { procs += it }
         waitFor("the Connect server", log) { get("$url/healthz").first == 200 }
     }
 
@@ -58,15 +60,45 @@ class ConnectWorld : AutoCloseable {
         dir.deleteRecursively()
     }
 
+    /** Makes a login with a key from the server, like the person who runs it. */
+    fun addLogin(name: String, password: String) {
+        val said = connect("invite").redirectErrorStream(true).start().let { p -> p.inputStream.bufferedReader().readText().also { p.waitFor() } }
+        val key = Regex("/setup#([A-Z-]+)").find(said)?.groupValues?.get(1) ?: error(said)
+        val b = browser()
+        b.fill("$url/setup", "key" to key, "username" to name, "password" to password)
+    }
+
+    /** Plays the browser on a server with usernames and passwords. */
+    fun signInAs(signinUrl: String, name: String, password: String): String {
+        val b = browser()
+        return b.agree(b.fill(signinUrl, "username" to name, "password" to password))
+    }
+
+    /** Fills in the form on [page] and returns where that leads. */
+    private fun okhttp3.OkHttpClient.fill(page: String, vararg fields: Pair<String, String>): String {
+        val html = newCall(Request.Builder().url(page).build()).execute().use { it.body.string() }
+        val form = FormBody.Builder().add("csrf", Regex("name=\"csrf\" value=\"([^\"]+)\"").find(html)!!.groupValues[1])
+        fields.forEach { (k, v) -> form.add(k, v) }
+        val action = Regex("<form method=\"post\" action=\"([^\"]+)\"").find(html)!!.groupValues[1].replace("&amp;", "&")
+        return newCall(Request.Builder().url(url + action).post(form.build()).build()).execute().use {
+            check(it.code == 303) { "$page: ${it.code} ${it.body.string()}" }
+            url + it.header("Location")
+        }
+    }
+
     /** Plays the browser: signs in as [email], agrees, and returns where it is sent back to. */
     fun signIn(signinUrl: String, email: String): String {
         val b = browser()
         val u = signinUrl.toHttpUrl().newBuilder().encodedPath("/signin/dev").setQueryParameter("as", email).build()
         val consent = b.newCall(Request.Builder().url(u).build()).execute().use { check(it.code == 303) { "sign-in: ${it.code} ${it.body.string()}" }; url + it.header("Location") }
-        val (page, csp) = b.newCall(Request.Builder().url(consent).build()).execute().use { it.body.string() to it.header("Content-Security-Policy").orEmpty() }
+        return b.agree(consent)
+    }
+
+    private fun okhttp3.OkHttpClient.agree(consent: String): String {
+        val (page, csp) = newCall(Request.Builder().url(consent).build()).execute().use { it.body.string() to it.header("Content-Security-Policy").orEmpty() }
         val csrf = Regex("name=\"csrf\" value=\"([^\"]+)\"").find(page)!!.groupValues[1]
         val action = Regex("<form method=\"post\" action=\"([^\"]+)\"").find(page)!!.groupValues[1].replace("&amp;", "&")
-        return b.newCall(Request.Builder().url(url + action).post(FormBody.Builder().add("csrf", csrf).build()).build()).execute().use {
+        return newCall(Request.Builder().url(url + action).post(FormBody.Builder().add("csrf", csrf).build()).build()).execute().use {
             check(it.code == 303) { "consent: ${it.code} ${it.body.string()}" }
             // a browser holds a form to the page's form-action, also where its answer redirects to
             val back = it.header("Location")!!

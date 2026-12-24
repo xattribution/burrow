@@ -31,7 +31,10 @@ import (
 // two people.
 
 // who is a person as the provider vouches for them.
-type who struct{ Iss, Sub, Provider, Email string }
+type who struct {
+	Iss, Sub, Provider, Email string
+	hash                      string // of the password, for a login
+}
 
 const (
 	oidcLeeway = 2 * time.Minute

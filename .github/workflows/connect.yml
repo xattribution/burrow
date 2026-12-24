@@ -139,13 +139,14 @@ jobs:
       - name: The TrueNAS app starts as it is written
         run: |
           docker tag burrow-connect ghcr.io/xattribution/burrow:connect-preview # this commit's, not the published one
-          sudo install -d -o 568 -g 568 -m 700 /mnt/pool/apps/connect/data /mnt/pool/apps/connect/secrets
-          echo not-a-secret | sudo tee /mnt/pool/apps/connect/secrets/google > /dev/null
-          sudo chown 568:568 /mnt/pool/apps/connect/secrets/google
-          docker compose -f deploy/connect/truenas-app.yaml up -d --wait --wait-timeout 90 || { docker compose -f deploy/connect/truenas-app.yaml logs; exit 1; }
-          docker compose -f deploy/connect/truenas-app.yaml exec -T connect /burrow-connect backup /data/backup.db
-          sudo test -s /mnt/pool/apps/connect/data/backup.db
-          docker compose -f deploy/connect/truenas-app.yaml down
+          app="docker compose -f deploy/connect/truenas-app.yaml"
+          $app up -d --wait --wait-timeout 90 || { $app logs; exit 1; }
+          curl -fsS http://127.0.0.1:47834/v1/config | grep -F '"providers":["password"]'
+          $app logs | grep -F 'first launch: open https://connect.example.com/setup#'
+          $app exec -T connect /burrow-connect invite | grep -F https://connect.example.com/setup#
+          $app exec -T connect /burrow-connect backup /data/backup.db
+          $app cp connect:/data/backup.db backup.db && test -s backup.db
+          $app down -v
 
   # An image to try the Connect server with before any release. It never touches :latest.
   preview:

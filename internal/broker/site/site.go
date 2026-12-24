@@ -23,17 +23,19 @@ var files embed.FS
 // Site is what every page knows. Change the product's name, price or downloads here
 // and nowhere else.
 type Site struct {
-	Name        string // the product; may change for trademark reasons
-	Origin      string // "https://connect.example.com", no slash at the end
-	LinksDomain string // share hostnames are <random>.<LinksDomain>
-	SelfHosted  bool   // no price and no sales copy
-	Operator    string // who runs the service, as a legal name
-	Contact     string // an email address people can write to
-	LegalDate   string // "January 5, 2027": when the legal pages last changed
-	SourceURL   string
-	Image       string // container image, with tag
-	Price       Price
-	Downloads   []Download
+	Name          string // the product; may change for trademark reasons
+	Origin        string // "https://connect.example.com", no slash at the end
+	LinksDomain   string // share hostnames are <random>.<LinksDomain>
+	SelfHosted    bool   // no price and no sales copy
+	Passwords     bool   // people can sign in with a username and password kept on this server
+	OnlyPasswords bool   // and in no other way
+	Operator      string // who runs the service, as a legal name
+	Contact       string // an email address people can write to
+	LegalDate     string // "January 5, 2027": when the legal pages last changed
+	SourceURL     string
+	Image         string // container image, with tag
+	Price         Price
+	Downloads     []Download
 }
 
 type Price struct {
@@ -58,7 +60,32 @@ type SignIn struct {
 	Site
 	DeviceKind string // "" when signing in on the web
 	Providers  []Provider
+	Password   string // where the username and password go; "" when the server takes none
+	Setup      string // the page for the first login, while there is none
+	Others     string // the page with the other ways, when only the fields are shown
+	CSRF       string
+	Username   string // what was typed, after an error
 	Error      string
+}
+
+// Setup makes a login, with the setup key or an invitation.
+type Setup struct {
+	Site
+	DeviceKind    string
+	First         bool // nobody has a login yet
+	CSRF          string
+	Action        string
+	Key, Username string // what was typed, after an error about something else
+	Error         string
+	Field         string // what the error is about: key, username or password
+}
+
+// Reset sets a new password. It asks for the key first, then shows whose password it is.
+type Reset struct {
+	Site
+	CSRF          string
+	Key, Username string // "" until the key was right
+	Error         string
 }
 
 type Consent struct {
@@ -103,7 +130,8 @@ type AccountDevice struct {
 
 type Account struct {
 	Site
-	Email, Provider string
+	Email, Provider string // Email is the username for someone who signs in with one
+	Username        string // "" without a login
 	Plan            Plan
 	RelayUsed       int64 // bytes this month
 	RelayLimit      int64 // 0: no limit
@@ -193,7 +221,9 @@ var funcs = template.FuncMap{
 		return map[string]string{"windows": "Windows", "mac": "Mac", "linux": "Linux",
 			"android": "Android", "nas": "NAS or server", "iphone": "iPhone"}[p]
 	},
-	"provider": func(p string) string { return map[string]string{"google": "Google", "apple": "Apple"}[p] },
+	"provider": func(p string) string {
+		return map[string]string{"google": "Google", "apple": "Apple", "password": "a password"}[p]
+	},
 	"dict": func(kv ...any) map[string]any {
 		m := map[string]any{}
 		for i := 0; i+1 < len(kv); i += 2 {

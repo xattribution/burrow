@@ -166,7 +166,7 @@ func (c *acct) keepServer(ctx context.Context, srv string, offers []string) erro
 }
 
 // The ways to sign in that the app has a button for.
-var signinWays = []string{"google", "apple", "dev"}
+var signinWays = []string{"google", "apple", "password", "dev"}
 
 const askTimeout = 8 * time.Second
 

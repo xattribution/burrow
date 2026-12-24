@@ -120,11 +120,18 @@ await test('own server: typed, checked, named, and back', { scene: 'welcome' }, 
   await text('connect.home.example:8443').waitFor();
   w.server = { ...w.server, providers: ['apple', 'dev'] }; poke();
   await btn('Continue without a password').waitFor(); await btn('Continue with Apple').waitFor(); assert.equal(await btn('Continue with Google').count(), 0);
+  w.server = { ...w.server, providers: ['password'] }; poke();
+  await btn('Sign in with a password').waitFor(); assert.equal(await p.locator('.brands button').count(), 1, 'nothing else to choose');
+  await btn('Sign in with a password').click(); await text('Waiting for the browser').waitFor(); await btn('Cancel').click();
   w.server = { ...w.server, providers: [] }; poke(); await btn('Continue in the browser').waitFor();
   await btn('Change server').click(); assert.equal(await field.inputValue(), 'connect.home.example:8443'); await btn('Cancel').click();
   await btn('Use Netspline').click();
   await btn('Continue with Apple').waitFor(); await btn('Use my own server').waitFor();
   assert.equal(await p.locator('.gate .server').count(), 0);
+});
+await test('settings: a username stands where the email does', { before: w => { w.email = 'mara'; w.provider = 'password'; } }, async ({ p, go }) => {
+  await go('#/settings');
+  await p.getByText('mara', { exact: true }).waitFor(); await p.getByText('Signed in with a password').waitFor();
 });
 await test('own server: closing the question gives up on it', { scene: 'welcome', before: w => { w.askDelay = 700; } }, async ({ p, w, btn }) => {
   await btn('Use my own server').click();

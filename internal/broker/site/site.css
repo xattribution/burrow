@@ -70,10 +70,24 @@ main > .act .btn:not(.main), .hero .btn:not(.main), form.act:not(.in) .btn:not(.
 .error, .notice { display: flex; gap: 10px; margin: 16px 0; font-weight: 600; }
 .error { color: var(--bad); }
 .notice .i { color: var(--ok); }
-input[type="email"], .code { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--ink-2); border-radius: var(--r-fill); background: var(--fill); color: var(--ink); font: 400 var(--t-l)/1.3 var(--font); }
+input:is([type="email"], [type="text"], [type="password"]), .code { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--ink-2); border-radius: var(--r-fill); background: var(--fill); color: var(--ink); font: 400 var(--t-l)/1.3 var(--font); }
 /* ledger: mono because the code is compared character by character with another screen */
 .code { font-family: var(--mono); font-size: var(--t-xl); letter-spacing: .12em; text-align: center; text-transform: uppercase; }
-.code[aria-invalid] { border: 2px solid var(--bad); }
+input[aria-invalid] { border: 2px solid var(--bad); }
+input[readonly] { border-color: transparent; }
+/* ledger: mono because the key is copied from a log */
+input.key[type] { font-family: var(--mono); text-transform: uppercase; }
+
+/* a labeled field over another */
+.fields { display: grid; gap: 8px; }
+.fields label { font-weight: 600; }
+.fields input:not([type="hidden"]) + label, .fields .hint + label, .fields .check + label { margin-top: 12px; }
+.fields .btn { margin-top: 12px; }
+.fields .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.hint { font-size: var(--t-s); color: var(--ink-2); }
+.or { display: flex; align-items: center; gap: 12px; color: var(--ink-2); font-size: var(--t-s); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
 
 /* rows inside a section */
 .rows > li { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 12px 20px; }

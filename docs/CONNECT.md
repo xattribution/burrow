@@ -13,7 +13,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 | Moment | What happens |
 |---|---|
 | Install | One app on Windows, Mac or Linux. One container on a NAS. One Android app |
-| Sign in | Google or Apple, in the system browser |
+| Sign in | Google or Apple, in the system browser. On a server of one's own: a username and password |
 | Second device | Sign in there too. It shows six digits, you type them on the first device. Or scan a QR code / paste a join code |
 | Choose folders | Nothing is preselected. Files stay where they are |
 | Use it | A **Netspline** drive in Explorer, Finder and Files, with a folder per device. The same in the app and on the phone |
@@ -24,7 +24,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 1. We don't store your files, thumbnails or file names.
 2. We can't read what passes through the relay. Two of your devices encrypt to each other with keys we never have.
 3. We can't add a device to your account. Only a device you already have, or your recovery code, can.
-4. We do see: your email, how many devices you have and what kind, their IP addresses, when they're online, how much was relayed, and billing. Device names and home addresses are stored encrypted with a key only your devices have.
+4. We do see: your email (or username, on a server that takes passwords), how many devices you have and what kind, their IP addresses, when they're online, how much was relayed, and billing. Device names and home addresses are stored encrypted with a key only your devices have.
 5. Files are available while their device is on. Netspline isn't a backup.
 6. If you stop paying, everything on your home network keeps working. Reaching devices from outside stops.
 7. An AI sees only the folders you give it. What it reads goes to that AI's company.
@@ -79,8 +79,8 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 
 | Call | Does |
 |---|---|
-| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"] (and `dev` on a developer server), self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
-| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google` or `/signin/apple` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Burrow build of the phone app). Ends with `redirect?code=…&state=…` |
+| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple","password"] (those that are set up, and `dev` on a developer server), self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
+| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google`, `/signin/apple` or `/signin/password` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Burrow build of the phone app). Ends with `redirect?code=…&state=…` |
 | `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
 | `POST /v1/signin/device/poll` `{user_code}` (signed) | `202` while waiting, else as `redeem` |
@@ -102,6 +102,34 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `ANY /r/{device}/api/d…` (signed as `stream`) | relays to that device of the same account |
 | `POST /v1/billing/checkout`, `/portal` | `{url}` for Stripe |
 | `DELETE /v1/account` (listed, signed in within 10 minutes) | deletes everything |
+
+`email` in these answers is what to call the account: an email address, or the username of someone who signs in with a password (`provider` is `password` then).
+
+### Usernames and passwords
+
+For a server a person runs for themselves. On when neither Google nor Apple is set up, or with `BURROW_CONNECT_PASSWORDS=1`; never together with payments. Nobody can sign up. A key is needed for every login:
+
+| Page (browser) | Does |
+|---|---|
+| `GET`, `POST /setup` | makes a login with a key. While there is no login, the key is the setup key, which the log shows at every start until it was used. It follows from the database's secret, so it isn't stored and a restart doesn't change it. After that, `burrow-connect invite` prints keys. If passwords are the only way to sign in, `/` and `/signin` lead here until the first login exists. The query of `/signin` is kept, so an app that was signing in goes on |
+| `POST /signin/password` | the sign-in form. Goes on to the same consent page, app redirect, typed code or account page as Google and Apple |
+| `GET`, `POST /reset` | sets a new password with a key from `burrow-connect reset-password <username>` |
+| `POST /account/password` | changes the password; needs the current one |
+| `POST /account/login` | adds a login to an account from Google or Apple, within 10 minutes of signing in. The account and its devices stay the same, also when Google is later turned off |
+
+- Invitations and reset keys work once, for 24 hours, and are stored as hashes. They travel after the `#` of a link or in a form, never in a query.
+- Passwords have at least 10 characters and at most 72 bytes, and are kept as bcrypt hashes, cost 12. At most two are computed at a time and 16 wait, no more than four of these for one address.
+- An unknown username gets the same answer after the same time as a wrong password. Wrong tries are limited per address (10, then 2 a minute) and per username (30, then 6 a minute). One address runs out before a username does. A browser that signed in as this person before has tries of its own, so a flood from many addresses doesn't keep the owner out there.
+- Right passwords count too, because each takes a third of a second of processor time to check: 20 per address, then 10 a minute, together with the wrong ones and with setting a new password. Otherwise anyone with a login could keep everyone else waiting by signing in over and over. If an address has used up its share, a browser that signed in as this person before goes on with a share of the person's own.
+- A new password ends that person's other browser sessions, sign-ins under way, and devices that aren't on the list yet. Devices on the list have their own keys and stay.
+- Deleting the account deletes the login. Without any login the server is at its first launch again, with a new setup key.
+
+**What a stolen password can do.** The same as a stolen Google session. It doesn't reach files, device names or addresses, because a device needs a place on the signed list for that: another device's approval, a join code or the recovery code. It can
+
+- show the account page: how many devices there are, their kinds, and when they were last on;
+- ask to be approved, which shows a request on the owner's devices until they deny it;
+- start the device list over (`/v1/roster/reset`), but only while no listed device that can approve was on in the last day (`still_used`). The owner's devices then stop and have to be added again. The thief's list has only the thief's device, and no files;
+- change the password, or delete the account on the website. The owner gets a new password with `reset-password`; a deleted account starts new. `DELETE /v1/account` refuses a device that isn't on the list.
 
 **Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server of the build that made it, also if a person chose it there.
 
@@ -160,7 +188,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 - `phase` **check**: this device got on the list with a recovery code. It serves nobody, connects to nobody and has no drive, tunnel or published address until the person has looked at `devices` and answered with `/check`. `DELETE /devices/{id}` works. The phase survives a restart and is skipped when no other device is listed.
 - `approve.code` is there from the moment the digits appear, and stays during `ask:"confirm"`: the question is whether the other device says "Approved" with these same digits. `waiting` says what for: the Connect server (`error` says what is wrong; it tries again by itself), another device, or a recovery `code` because no listed device can approve. `ask:"again"` only follows an attempt whose digits nobody saw.
-- `server`: the Connect server this device uses, without `https://`; empty when there is none. `own`: it isn't the one the build comes with. `default`: the build comes with one. While this device isn't on an account and the server is its `own`, `providers` says how people sign in there (`google`, `apple`, `dev`, as in `/v1/config`), or is `null` until it is known, and `error` why it isn't. The build's own server isn't asked: Google and Apple are always offered there.
+- `server`: the Connect server this device uses, without `https://`; empty when there is none. `own`: it isn't the one the build comes with. `default`: the build comes with one. While this device isn't on an account and the server is its `own`, `providers` says how people sign in there (`google`, `apple`, `password`, `dev`, as in `/v1/config`), or is `null` until it is known, and `error` why it isn't. The build's own server isn't asked: Google and Apple are always offered there.
 - **Which server:** the account's own while on an account, else the one the person typed in, else `BURROW_CONNECT_URL`, else the build's default (`-X main.connectURL`). What was typed is kept in `account.json` and survives a restart, a canceled sign-in, signing out and being removed. A join code that names a server uses that one and changes nothing here; one that names none means the build's default. Keys kept for `leaving` go only to the server they were made for.
 - `leaving`: this device left an account while the Connect server couldn't be reached, and no device that stays could take it off the list. It keeps that key for this alone and tries in the background, also after a restart. Until it got through (or a day has passed), another device gets in only with the recovery code, so the welcome screen says to keep Netspline open.
 - `signin.declined`: the approval ended after the digits were up, so the other device may have listed this one. `error` says to look there first. Signing in again makes a new key.

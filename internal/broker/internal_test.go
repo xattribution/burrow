@@ -1,8 +1,10 @@
 package broker
 
 import (
+	"context"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -91,5 +93,76 @@ func TestMeterMonth(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if m.used() != 0 || m.add(50) != 0 || m.used() != 50 {
 		t.Fatal("a new month doesn't start at zero")
+	}
+}
+
+func TestSlots(t *testing.T) {
+	s := newSlots(1, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	if !s.take(ctx) {
+		t.Fatal("the first has to wait")
+	}
+	waiting := make(chan bool)
+	go func() { waiting <- s.take(ctx) }()
+	for len(s.all) < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	if s.take(ctx) {
+		t.Fatal("more wait than there is room for")
+	}
+	s.drop()
+	if !<-waiting {
+		t.Fatal("never got its turn")
+	}
+	cancel()
+	if s.take(ctx) {
+		t.Fatal("ran after the visitor left")
+	}
+	s.drop()
+	if len(s.all) != 0 || len(s.busy) != 0 {
+		t.Fatal("a place was lost")
+	}
+}
+
+// One address gets a few places in the queue for hashing, and pays for them even if it
+// leaves before its turn.
+func TestHashingPerAddress(t *testing.T) {
+	s := &Server{url: &url.URL{Scheme: "https"}, hashLimit: newBuckets(1e-9, 5), hashing: newSlots(1, 16)}
+	from := func(ctx context.Context, ip string) *http.Request {
+		return (&http.Request{}).WithContext(context.WithValue(ctx, ipKey, ip))
+	}
+	run := func() error { return nil }
+	ctx, leave := context.WithCancel(context.Background())
+	if !s.hashing.take(ctx) {
+		t.Fatal("the first has to wait")
+	}
+	left := make(chan error)
+	for range hashesPerAddress {
+		go func() { left <- s.hashFor(from(ctx, "198.51.100.1"), nil, run) }()
+	}
+	for len(s.hashing.all) < 1+hashesPerAddress {
+		time.Sleep(time.Millisecond)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.hashFor(from(gone, "198.51.100.1"), nil, run); err != errBusy {
+		t.Fatal(err)
+	}
+	leave()
+	for range hashesPerAddress {
+		if err := <-left; err != errBusy {
+			t.Fatal(err)
+		}
+	}
+	s.hashing.drop()
+	ctx = context.Background()
+	if err := s.hashFor(from(ctx, "198.51.100.1"), nil, run); err != nil {
+		t.Fatal("one address took more places than it has, or lost one:", err)
+	}
+	if err := s.hashFor(from(ctx, "198.51.100.1"), nil, run); err != errTries {
+		t.Fatal("waiting and leaving was free:", err)
+	}
+	if err := s.hashFor(from(ctx, "192.0.2.1"), nil, run); err != nil {
+		t.Fatal(err)
 	}
 }

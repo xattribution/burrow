@@ -136,7 +136,7 @@ To remove a folder, delete its line under `volumes` and run `sudo docker compose
 - Don't mount `/`, a home folder, `/etc`, `~/.ssh`, the Docker socket or a password store. Mount only the folders the person named.
 - Don't run the container as root or with `--privileged` to get past a permission error.
 - Don't make port 47823 reachable from the internet, forward it on the router, or turn off a firewall.
-- Don't ask for the person's recovery code (it starts with `BR-`), or for their Google or Apple password. You never need them.
+- Don't ask for the person's recovery code (it starts with `BR-`), or for the password they sign in with. You never need them.
 - Don't use one state folder for two containers, and don't copy it to another machine.
 - Don't tell the person this is a backup. It isn't: a file is only on the disk it was on before.
 
@@ -151,9 +151,9 @@ Ask the person for these before you start:
 
 - A server that is on all the time and reachable from the internet on port 443
 - A domain name for the server, and a separate one for the links people send
-- Their own Google or Apple sign-in credentials, which they create in their own account
+- How people should sign in. A username and password needs nothing else, and the first one is made with the setup key from the server's log. Google or Apple needs credentials the person creates in their own account
 
-Don't put those credentials in the repository, and don't switch off certificate checks to get past an error.
+Don't make or ask for the person's password, don't put credentials in the repository, and don't switch off certificate checks to get past an error.
 
 ## More
 

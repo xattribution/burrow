@@ -40,7 +40,7 @@ export function settingsScreen(main) {
         : row(`${APP} drive`, null, { note: dr.error || 'Not available on this device. Your files are all here in the app.' })),
       section('Folders on this device', mine().map(folderRow), row(mine().length ? 'Files stay where they are' : 'No folders are shared yet', btn('Add folder', () => addFolder(), { ic: 'plus', 'data-k': 'addf' }), { cls: 'quiet' })),
       section('Account',
-        row(a.email || 'Signed in', null, { note: { google: 'Signed in with Google', apple: 'Signed in with Apple' }[a.provider] }),
+        row(a.email || 'Signed in', null, { note: { google: 'Signed in with Google', apple: 'Signed in with Apple', password: 'Signed in with a password' }[a.provider] }),
         s.server?.own && row('Server', h('span', { class: 'value' }, s.server.address)),
         row('Plan', url && a.plan?.state !== 'self_hosted' && ext('Manage', url), { note: PLAN(a) }),
         r.limit > 0 ? h('div', { class: 'row meter-row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `Through ${CONNECT} this month`)), h('span', { class: 'value num' }, `${size(r.used)} of ${size(r.limit)}`),
