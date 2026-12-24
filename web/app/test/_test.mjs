@@ -1,0 +1,388 @@
+// The app's main flows, in Chromium, against the stand-in node in _mock.mjs.
+//
+//   node web/app/test/_test.mjs [name part]
+//
+// Needs Playwright with Chromium; NODE_PATH or a global install both work.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { serve, world } from './_mock.mjs';
+
+const need = createRequire(import.meta.url);
+let pw;
+try { pw = need('playwright'); } catch { pw = createRequire(process.env.NODE_PATH ? process.env.NODE_PATH + '/' : execSync('npm root -g').toString().trim() + '/')('playwright'); }
+const browser = await pw.chromium.launch();
+const pick = process.argv[2] || '';
+let failed = 0, ran = 0;
+
+async function test(name, { scene = 'ready', size = [1280, 850], touch = false, hash = '', init, before } = {}, fn) {
+  if (!name.includes(pick)) return;
+  ran++;
+  const w = world(scene);
+  await before?.(w);
+  const m = await serve(w);
+  const cx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: touch, isMobile: touch, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
+  const p = await cx.newPage(), errors = [];
+  p.setDefaultTimeout(4000);
+  p.on('pageerror', e => errors.push(String(e)));
+  p.on('console', c => { if (c.type() === 'error' && /Content Security|Refused/.test(c.text())) errors.push(c.text()); });
+  p.on('request', r => { if (!r.url().startsWith(m.url) && !/^(blob|data):/.test(r.url())) errors.push('outside request: ' + r.url()); });
+  if (init) await p.addInitScript(init);
+  const t = { p, w, m, btn: n => p.getByRole('button', { name: n, exact: true }), text: s => p.getByText(s, { exact: true }).first(), poke: m.poke, go: h => p.goto(m.url + h),
+    row: n => p.locator('.file', { has: p.getByText(n, { exact: true }) }), names: () => p.locator('.files .fname').allTextContents(),
+    act: async (file, item) => { await p.getByRole('button', { name: `Actions for ${file}` }).click(); await p.getByRole('menuitem', { name: item }).click(); } };
+  try {
+    await p.goto(m.url + hash);
+    await fn(t);
+    assert.deepEqual(errors, []);
+    console.log('ok   ' + name);
+  } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e.stack || e).split('\n').slice(0, 8).join('\n     ')); }
+  await cx.close(); m.close();
+}
+const desk = 'd-desk', norway = '#/files/d-desk/Photos/Norway%202026';
+const until = async (fn, what) => { for (let i = 0; i < 80; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never happened: ' + what); };
+
+await test('first run: sign in, choose folders, add a device, recovery code', { scene: 'welcome' }, async ({ p, w, btn, text, poke }) => {
+  await btn('Continue with Google').click();
+  await text('Waiting for the browser').waitFor();
+  w.phase = 'approve'; w.approve = { code: '', opened: false, error: '' }; poke();
+  await p.getByText('Six digits appear here').waitFor();
+  w.approve = { code: '482913', opened: true, error: '' }; poke();
+  assert.equal((await p.locator('.digits-out').innerText()).replace(/\s/g, ''), '482913');
+  w.phase = 'ready'; poke();
+  await text('Suggested').waitFor();
+  assert.equal(Object.keys(w.folderPaths).length, 0, 'nothing is chosen for the person');
+  await btn('Add Documents').click();
+  await text('/home/mara/Documents').waitFor();
+  await p.locator('.gate').getByRole('button', { name: 'Choose another folder' }).click();
+  await p.locator('.pick-list').getByText('Pictures').click();
+  await p.locator('.pick-list').getByText('Norway 2026').click();
+  await p.locator('.pick-where', { hasText: 'Norway 2026' }).waitFor();
+  await btn('Add this folder').click();
+  await until(() => w.folderPaths['Norway 2026'], 'the picked folder is shared');
+  await btn('Continue').click();
+  assert.ok(!w.log.includes('POST /api/app/invites'), 'no join code is made before it is asked for');
+  await btn('Show QR code').click();
+  await p.locator('.join-code').waitFor();
+  // a device that joins moves the setup along
+  w.ds.push({ ...world().ds[1] }); poke();
+  await btn('I saved it').waitFor();
+  assert.match(await p.locator('.code-big').first().innerText(), /^BR-/);
+  assert.equal(w.recovery, false);
+  poke(); await p.waitForTimeout(150); poke(); await p.waitForTimeout(150);
+  assert.equal(w.log.filter(l => l === 'POST /api/app/recovery').length, 1, 'news from the node never replaces the code on show');
+  await btn('I saved it').click();
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  assert.equal(w.recovery, true);
+});
+await test('a join code that is not one is explained without asking the server', { scene: 'welcome' }, async ({ p, w, btn }) => {
+  await btn('Use a join code').click();
+  await p.getByRole('textbox', { name: 'Join code' }).fill('hello');
+  await btn('Join').click();
+  await p.getByText('A join code starts with BJ-').waitFor();
+  assert.ok(!w.log.some(l => l.includes('/join')));
+  await p.getByRole('textbox', { name: 'Join code' }).fill('BJ-7Q2M-XK9D-4TWA@abc');
+  await btn('Join').click();
+  await p.getByText('Suggested').waitFor();
+});
+await test('removed from the account', { scene: 'removed' }, async ({ p, btn }) => {
+  await p.getByRole('heading', { name: 'This device was removed from your account' }).waitFor();
+  await btn('Continue with Apple').waitFor();
+});
+
+await test('files: every device, then into a folder and back', {}, async ({ p, text }) => {
+  await text('Same network').waitFor(); await text('Through Burrow Connect').waitFor(); await p.getByText('Offline since').waitFor();
+  await p.getByText('Photos', { exact: true }).click();
+  await p.getByRole('heading', { name: 'Photos' }).waitFor();
+  await p.getByRole('link', { name: 'Norway 2026' }).click();
+  await p.getByRole('heading', { name: 'Norway 2026' }).waitFor();
+  await p.goBack();
+  await p.getByRole('heading', { name: 'Photos' }).waitFor();
+});
+await test('files: a slow folder keeps the old list until the new one is there', { hash: '#/files/d-desk/Photos' }, async ({ p, w, names }) => {
+  await p.getByRole('link', { name: 'Garden' }).waitFor();
+  await p.waitForTimeout(100);
+  w.ds[0].slow = 700;
+  await p.getByRole('link', { name: 'Garden' }).click();
+  await p.waitForTimeout(350);
+  assert.ok((await names()).includes('Garden'), 'the old list is still up');
+  assert.ok(await p.locator('.progress').isVisible());
+  await p.getByRole('link', { name: 'Tomatoes in July.jpg' }).waitFor();
+  assert.equal(await p.locator('.progress').isVisible(), false);
+  // going back is instant, from the listing already read
+  await p.goBack();
+  await p.waitForTimeout(60);
+  assert.ok((await names()).includes('Garden'));
+});
+await test('files: 12,000 pictures draw only what is on screen', { hash: '#/files/d-nas/Camera%20archive' }, async ({ p }) => {
+  await p.getByText('12,000 files').waitFor();
+  assert.ok(await p.locator('.files .file').count() < 60);
+  await p.locator('.files .file').first().focus();
+  await p.keyboard.press('End');
+  await p.getByRole('link', { name: 'IMG_11999.jpg' }).waitFor();
+  assert.ok(await p.locator('.files .file').count() < 60);
+  await p.locator('[aria-rowindex="12000"]').evaluate(e => { if (document.activeElement !== e) throw new Error('focus was lost'); });
+  const y = await p.evaluate(() => scrollY);
+  await p.getByRole('link', { name: 'IMG_11998.jpg' }).click(); await p.locator('.viewer').waitFor(); await p.keyboard.press('Escape');
+  await until(async () => Math.abs(await p.evaluate(() => scrollY) - y) < 100, 'the place in the list is kept');
+});
+await test('files: sort, keyboard selection, delete and undo', { hash: '#/files/d-desk/Documents' }, async ({ p, w, btn, names }) => {
+  await p.getByRole('link', { name: 'Budget.xlsx' }).waitFor();
+  await p.getByRole('button', { name: /^Sort by size/ }).click();
+  assert.equal((await names()).filter(n => n.includes('.'))[0], 'Rental agreement 2026.pdf');
+  await p.getByRole('button', { name: /^Sort by name/ }).click();
+  await p.locator('.file', { hasText: 'Budget.xlsx' }).focus();
+  await p.keyboard.press(' '); await p.keyboard.press('ArrowDown'); await p.keyboard.press(' ');
+  await p.getByText('2 selected').waitFor();
+  await p.keyboard.press('Delete');
+  await p.getByText('Deleted 2 items').waitFor();
+  assert.ok(!w.ds[0].tree.has('Documents/Budget.xlsx') && !w.ds[0].tree.has('Documents/export.js'));
+  assert.ok(!(await names()).includes('Budget.xlsx'));
+  await btn('Undo').click();
+  await p.getByRole('link', { name: 'Budget.xlsx' }).waitFor();
+  assert.ok(w.ds[0].tree.has('Documents/export.js'));
+});
+await test('files: new folder, rename, move, and a name that is taken', { hash: '#/files/d-desk/Documents' }, async ({ p, w, btn, act }) => {
+  const f = p.locator('dialog input');
+  await btn('New folder').click(); await f.fill('Taxes'); await btn('Create').click();
+  await p.getByText('already there').waitFor();
+  await f.fill('a/b'); await btn('Create').click(); await p.getByText('can\u2019t contain').waitFor();
+  await f.fill('Receipts'); await btn('Create').click();
+  await p.getByRole('link', { name: 'Receipts' }).waitFor();
+  await act('export.js', 'Rename'); await f.fill('parts.js'); await btn('Rename').click();
+  await p.getByRole('link', { name: 'parts.js' }).waitFor();
+  await act('parts.js', 'Move');
+  await p.locator('.pick-list').getByText('Receipts').click();
+  await btn('Move here').click();
+  await p.getByText('Moved parts.js to Receipts').waitFor();
+  assert.ok(w.ds[0].tree.has('Documents/Receipts/parts.js'));
+});
+await test('upload: progress, a dropped connection, and carrying on', { hash: '#/files/d-desk/Projects/Lamp' }, async ({ p, w, btn }) => {
+  w.failPut = 1; w.putDelay = 60;
+  const body = Buffer.alloc(9 << 20, 7); body.write('start'); body.write('end', body.length - 3);
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), btn('Upload').click()]);
+  await fc.setFiles([{ name: 'shade.stl', mimeType: 'model/stl', buffer: body }, { name: 'README.md', mimeType: 'text/plain', buffer: Buffer.from('new') }]);
+  await p.getByText('2 files uploaded').waitFor({ timeout: 9000 });
+  const got = w.ds[0].tree.get('Projects/Lamp/shade.stl');
+  assert.ok(got.data.equals(body), 'every byte arrived once, in order');
+  await p.getByText('Saved as README (2).md').waitFor();
+  await p.getByRole('link', { name: 'shade.stl' }).waitFor();
+});
+await test('upload: closed half way, the same file goes on from there', { hash: '#/files/d-desk/Projects/Lamp' }, async ({ p, w, btn }) => {
+  const file = async () => p.evaluate(() => { const b = new Uint8Array(10 << 20).fill(3); b[b.length - 1] = 9; const t = new DataTransfer(); t.items.add(new File([b], 'big.bin', { lastModified: 1e12 })); document.querySelector('[data-dev]').dispatchEvent(new DragEvent('drop', { dataTransfer: t, bubbles: true, cancelable: true })); });
+  await btn('Upload').waitFor();
+  w.putDelay = 250;
+  await file();
+  await until(() => [...w.ds[0].up.values()][0]?.off >= 4 << 20, 'the first piece');
+  p.on('dialog', d => d.accept());
+  await p.reload();
+  await btn('Upload').waitFor();
+  await until(() => p.evaluate(() => !document.querySelector('.tray')), 'a fresh page');
+  const before = [...w.ds[0].up.values()][0].off;
+  assert.ok(before < 10 << 20);
+  await file();
+  await p.getByText('1 file uploaded').waitFor({ timeout: 6000 });
+  assert.equal(w.log.filter(l => l.endsWith('/api/uploads')).length, 1, 'no second upload was started');
+  const d = w.ds[0].tree.get('Projects/Lamp/big.bin').data;
+  assert.equal(d.length, 10 << 20); assert.equal(d[d.length - 1], 9);
+});
+await test('viewer: pictures, text, sound, PDF, a broken file, next and previous', { hash: '#/files/d-desk/Documents' }, async ({ p, go, btn }) => {
+  await p.getByRole('link', { name: 'export.js' }).click();
+  await p.locator('.viewer pre', { hasText: 'parts list' }).waitFor();
+  await p.keyboard.press('Escape');
+  await until(async () => !await p.locator('.viewer').count(), 'Escape closes it');
+  assert.equal(await p.evaluate(() => document.activeElement.textContent.includes('export.js')), true, 'focus goes back to the file');
+  await p.getByRole('link', { name: 'Broken picture.jpg' }).click();
+  await p.getByText('didn\u2019t send this file').waitFor();
+  await p.keyboard.press('ArrowRight');
+  await p.locator('.viewer').getByText('There\u2019s no preview for this kind of file').waitFor();
+  await btn('Close').click();
+  await go('#/files/d-desk/Documents?open=Interview.wav'); await p.locator('.viewer audio').waitFor();
+  await go('#/files/d-desk/Documents?open=Rental%20agreement%202026.pdf'); await p.locator('.viewer').locator('iframe, .none').first().waitFor();
+  await go(norway + '?open=DSC_4103.jpg');
+  await p.locator('.viewer img').waitFor();
+  await btn('Next').click();
+  await p.locator('#v-name', { hasText: 'DSC_4106.jpg' }).waitFor();
+  assert.match(p.url(), /open=DSC_4106/);
+  await p.goBack();
+  await until(async () => !(await p.locator('#v-name').count()) || !(await p.locator('#v-name').textContent()).includes('4106'), 'back leaves the picture');
+});
+await test('downloads: a file as itself, a folder as a zip', { hash: '#/files/d-desk/Photos' }, async ({ p, act }) => {
+  const get = async (n, i) => (await Promise.all([p.waitForEvent('download'), act(n, i)]))[0].suggestedFilename();
+  assert.equal(await get('Cover.jpg', 'Download'), 'Cover.jpg');
+  assert.match(await get('Garden', 'Download as zip'), /\.zip$/);
+});
+await test('downloads in the desktop window go through Burrow', { hash: '#/files/d-desk/Photos', before: w => { w.shell = true; } }, async ({ p, w, act, btn, poke }) => {
+  await act('Garden', 'Download as zip');
+  await p.getByText('977 KB of 3.8 MB').waitFor();
+  Object.assign(w.saves[0], { state: 'done', done: 4e6 }); poke();
+  await btn('Show').click();
+  await until(() => w.shown?.save === 1, 'its folder opens');
+  await btn('Clear transfers').click();
+  await until(async () => !await p.locator('.tray').count(), 'the panel goes away');
+});
+await test('a join link fills in the code but never joins by itself', { scene: 'welcome', hash: '#join%3Fcode=BJ-7Q2M-XK9D%2540abc%2523my.example' }, async ({ p, w }) => {
+  await p.getByRole('textbox', { name: 'Join code' }).waitFor();
+  assert.equal(await p.getByRole('textbox', { name: 'Join code' }).inputValue(), 'BJ-7Q2M-XK9D@abc#my.example');
+  assert.ok(!w.log.some(l => l.startsWith('POST')));
+});
+await test('search: grouped by device, honest about the one that is off', {}, async ({ p }) => {
+  await p.getByLabel('Search all devices').waitFor();
+  await p.keyboard.press('/');
+  await p.keyboard.type('budget');
+  for (const n of ['Budget.xlsx', '02 Budget blues.mp3', 'Autumn budget.pdf']) await p.getByRole('link', { name: n }).waitFor();
+  await p.getByText('isn\u2019t reachable right now, so its files aren\u2019t searched').waitFor();
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'q', 'typing is never interrupted');
+  await p.getByLabel('Search all devices').fill('nothing like this');
+  await p.getByText('Nothing found for').waitFor();
+});
+await test('a sleeping device says so, and its files open when it is back', { hash: '#/files/d-lap' }, async ({ p, w, poke }) => {
+  await p.getByRole('heading', { name: 'Kitchen laptop is offline' }).waitFor();
+  Object.assign(w.ds[4], { online: true, link: 'home' }); poke();
+  await p.getByRole('link', { name: 'Recipes' }).waitFor();
+});
+await test('a device that drops out leaves its list up, and says from when', { hash: '#/files/d-mac/Work' }, async ({ p, w, poke, btn }) => {
+  await p.getByRole('link', { name: 'Notes.md' }).waitFor();
+  Object.assign(w.ds[2], { online: false, link: 'offline' }); poke();
+  await p.getByText('This is the list from').waitFor();
+  await p.getByRole('link', { name: 'Notes.md' }).waitFor();
+  assert.equal(await btn('Upload').count(), 0);
+});
+await test('links: make one with a tap, change it, turn it off, undo', { hash: '#/files/d-desk/Documents' }, async ({ p, w, btn, act }) => {
+  await act('Budget.xlsx', 'Share link');
+  await btn('Make link').waitFor();
+  assert.equal(w.ds[0].shares.length, 2, 'opening the sheet shares nothing');
+  await btn('Make link').click();
+  await p.getByAltText('QR code for this link').waitFor();
+  const s = w.ds[0].shares[0];
+  assert.equal(s.path, 'Documents/Budget.xlsx');
+  assert.equal(Math.round((s.expires - s.created) / 86400), 7, 'it ends by default');
+  await btn('Copy link').click();
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), new RegExp(s.id));
+  await p.getByRole('radio', { name: 'Never' }).check();
+  await until(() => s.expires === 0, 'the new end is saved');
+  await p.getByRole('switch', { name: 'Password' }).click();
+  await p.getByLabel('Password for this link').fill('rain'); await p.keyboard.press('Tab');
+  await until(() => s.has_password, 'the password is saved');
+  await btn('Turn off').click();
+  await until(() => s.revoked, 'it is off');
+});
+await test('links: all devices, visits, detail', { hash: '#/links' }, async ({ p, text }) => {
+  await text('3 visits, 3 downloads').waitFor(); await text('1 visit, 1 download').waitFor();
+  await p.getByText('Links on Kitchen laptop aren\u2019t listed').waitFor();
+  await p.getByRole('link', { name: /The Long Winter/ }).first().click();
+  await p.getByRole('heading', { name: 'The Long Winter (2019).mp4' }).waitFor();
+});
+await test('devices: approve by six digits, wrong ones first', { hash: '#/files', before: w => { w.joins = [{ id: 'j1', kind: 'mac', created: w.t, ip: '84.210.14.9' }]; } }, async ({ p, w, btn }) => {
+  await btn('Review').click();
+  await p.getByText('open, change and delete files in every shared folder').waitFor();
+  await until(() => w.log.includes('POST /api/app/joins/j1/open'), 'the digits are asked for');
+  const f = p.locator('.digits');
+  await f.fill('000 000'); await btn('Approve').click();
+  await p.getByText('don\u2019t match').waitFor();
+  await f.fill('482 913'); await btn('Approve').click();
+  await p.getByText('is on your account').waitFor();
+  assert.equal(w.joins.length, 0);
+});
+await test('devices: removing one takes its name typed', { hash: '#/devices/d-lap' }, async ({ p, w, btn }) => {
+  await btn('Remove from account').click();
+  assert.ok(await btn('Remove device').isDisabled());
+  await p.getByLabel(/^Type Kitchen laptop/).fill('kitchen laptop');
+  await btn('Remove device').click();
+  await until(() => !w.ds.some(d => d.id === 'd-lap'), 'it is gone');
+});
+await test('devices: the line drawn matches the connection', { hash: '#/devices' }, async ({ p }) => {
+  await p.locator('.branch').first().waitFor();
+  assert.deepEqual(await p.locator('.branch').evaluateAll(e => e.map(x => x.classList[1])), ['home', 'direct', 'relay', 'offline']);
+  const w = await p.locator('.branch').evaluateAll(e => e.map(x => +x.getAttribute('width')));
+  assert.ok(w[0] < w[1]);
+  assert.equal(await p.locator('.branch.relay rect').count(), 1); assert.equal(await p.locator('.branch.offline .broken').count(), 1);
+});
+await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai' }, async ({ p, w, btn }) => {
+  await p.getByText('Read a file').first().waitFor();
+  await btn('Make a key').click();
+  await p.getByLabel('Which AI is it for').fill('Desk helper');
+  await btn('Make key').click();
+  await p.getByText('Pick at least one folder').waitFor();
+  await p.getByLabel('Documents').check();
+  await btn('Make key').click();
+  await p.getByText('isn\u2019t shown again').waitFor();
+  const k = w.tokens[0];
+  assert.deepEqual(k.scope.folders, ['Documents']);
+  assert.ok(k.expires > w.t);
+  for (const t of ['write_text_file', 'delete_item', 'move_item', 'create_share_link', 'create_file_drop']) assert.ok(!(t in k.scope.tools), t + ' is off');
+  assert.equal(k.scope.tools.read_text_file, 'on');
+  await btn('Done').click();
+  await p.getByRole('link', { name: /Desk helper/ }).click();
+  await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click();
+  await until(() => !w.tokens.includes(k), 'it is off');
+});
+await test('AI: a node that can\u2019t end keys is not claimed to', { hash: '#/ai', before: w => { w.tokenEnds = false; } }, async ({ p, btn }) => {
+  await btn('Make a key').first().click();
+  await p.getByLabel('Which AI is it for').fill('X'); await p.getByLabel('Documents').check(); await btn('Make key').click();
+  await p.getByText('can\u2019t end keys by itself').waitFor();
+});
+await test('settings: drive, folders, appearance, recovery code, sign out', { hash: '#/settings', before: w => { w.shell = true; } }, async ({ p, w, btn }) => {
+  await p.getByRole('switch', { name: 'Burrow drive' }).click();
+  await until(() => !w.drive.on, 'the drive is off');
+  await p.getByRole('switch', { name: 'Start with the computer' }).click();
+  await until(() => w.auto === true, 'starting with the computer is on');
+  await p.getByRole('link', { name: 'Manage' }).click();
+  await until(() => w.opened === 'https://connect.example/account', 'web pages open in the browser');
+  await p.getByRole('radio', { name: 'Dark' }).check();
+  assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+  await p.reload();
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await btn('Stop sharing').first().click(); await p.locator('dialog').getByRole('button', { name: 'Stop sharing' }).click();
+  await until(() => !w.folderPaths.Photos, 'the folder is off');
+  await btn('Make recovery code').click(); await btn('I saved it').click();
+  await until(() => w.recovery, 'the code is saved');
+  await btn('Sign out').click(); await p.locator('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await btn('Continue with Google').waitFor();
+});
+await test('plan ended, and Burrow stopping and coming back', { scene: 'ended' }, async ({ p, m }) => {
+  await p.getByText('Your plan ended').waitFor();
+  await p.route('**/api/app/state', r => r.abort());
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await p.getByText('Burrow stopped.').waitFor();
+  await p.unroute('**/api/app/state');
+  await until(async () => !await p.getByText('Burrow stopped.').count(), 'it notices the return');
+  assert.ok(m);
+});
+await test('names from other devices are text, never markup', { hash: '#/files/d-mac/Shared', before: w => { w.ds[2].tree.set('Shared/<img src=x onerror=alert(1)>.txt', { dir: false, size: 3, mtime: w.t }); w.ds[2].name = '<b>Mac</b>'; } }, async ({ p }) => {
+  await p.getByText('<img src=x onerror=alert(1)>.txt').waitFor();
+  assert.equal(await p.locator('img[src=x], h1 b, .crumbs b').count(), 0);
+});
+
+// every place at every size: nothing wider than the screen, targets big enough, names on controls, contrast
+for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
+  await test(`layout ${w} ${theme}`, { size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
+    const bad = [];
+    for (const at of ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone']) {
+      await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
+      bad.push(...(await p.evaluate(({ w, touch }) => {
+        const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };
+        if (document.documentElement.scrollWidth > w || innerWidth > w) out.push(`page is ${Math.max(document.documentElement.scrollWidth, innerWidth)} wide`);
+        for (const e of document.querySelectorAll('main button, main a, main input, .nav a')) {
+          const r = see(e); if (!r || e.closest('.crumbs li, .fine, h2') || e.matches('.fname, .info, .check, .skip')) continue;
+          if (!(e.getAttribute('aria-label') || e.innerText || e.labels?.[0]?.innerText || e.closest('label')?.innerText || '').trim()) out.push('no name: ' + e.outerHTML.slice(0, 90));
+          const hit = e.closest('label, .file.plain')?.getBoundingClientRect() || r;
+          if (touch && Math.max(r.height, hit.height) < (e.type === 'checkbox' && e.role === 'switch' ? 30 : 40)) out.push(`only ${r.height} high: ${e.outerHTML.slice(0, 90)}`);
+          if (r.right > w + 1) out.push('cut off: ' + e.outerHTML.slice(0, 90));
+        }
+        const rgb = c => c.match(/[\d.]+/g).map(Number), lum = c => c.slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+        const bg = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length < 4 || c[3] > .99) return c; } return [255, 255, 255]; };
+        for (const e of document.querySelectorAll('body *')) {
+          if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !see(e) || e.closest('.sr, svg, :disabled, noscript')) continue;
+          const [a, b] = [lum(rgb(getComputedStyle(e).color)), lum(bg(e))].sort((x, y) => y - x), q = (a + .05) / (b + .05);
+          if (q < 4.5) out.push(`contrast ${q.toFixed(2)}: "${e.textContent.trim().slice(0, 40)}" ${e.className}`);
+        }
+        return out;
+      }, { w, touch })).map(x => at + ' ' + x));
+    }
+    assert.deepEqual([...new Set(bad)], []);
+  });
+}
+await browser.close();
+console.log(failed ? `${failed} of ${ran} failed` : `all ${ran} passed`);
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,175 @@
+// Devices: who is on the account and how each one is connected right now.
+import { h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, info } from './util.js';
+import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
+import { split } from './split.js';
+import { treeLink } from './links-drawn.js';
+
+const HOW = {
+  home: 'Straight across your own network.',
+  direct: 'Straight between the two devices, over the internet.',
+  relay: 'Burrow Connect passes the data along, because no direct way was found. It\u2019s sealed on one device and opened on the other, so Burrow Connect can\u2019t read it. This is slower than a direct connection.',
+  ready: 'It\u2019s on. The way there is chosen when you open something on it.',
+};
+
+export function devicesScreen(main) {
+  const head = h('header', { class: 'top' }), body = h('div', { class: 'content' });
+  main.append(head, body);
+  const sp = split(body, { view: 'devices' });
+  let sel, seen = '', drawn = '';
+  const manager = () => S.state.account?.manager !== false;
+
+  function draw() {
+    const me = here(), others = devices().filter(d => !d.this).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    const joins = S.state.joins || [];
+    const key = JSON.stringify([devices(), joins, manager()]);
+    if (key !== drawn) {
+      drawn = key;
+      put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' }));
+      sp.list(
+        joins.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Waiting to join'), h('div', { class: 'section' }, joins.map(j => h('div', { class: 'row' }, icon(kindOf(j.kind).icon, 'lead'),
+          h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `A ${kindOf(j.kind).word}`), h('span', { class: 'note' }, `Asked ${when(j.created)}`)), btn('Review', () => reviewJoin(j), { cls: 'primary' }))))),
+        h('div', { class: 'section tree' },
+          h('a', { class: 'twig root', href: href('devices', [me.id]), 'data-id': me.id }, h('span', { class: 'dev-ic' }, icon(kindOf(me.kind).icon)), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, me.name), h('span', { class: 'note' }, 'This device'))),
+          others.map(d => h('a', { class: 'twig' + (reachable(d) ? '' : ' off'), href: href('devices', [d.id]), 'data-id': d.id }, h('span', { class: 'line' }, treeLink(d, wideTree())),
+            h('span', { class: 'dev-ic' }, icon(kindOf(d.kind).icon)), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, d.name), h('span', { class: 'note' }, linkWords(d))), icon('chevron', 'go')))),
+        !others.length && h('div', { class: 'alone' }, h('p', {}, 'Add a second device to open this one\u2019s files on it, and its files here.')));
+    }
+    pick();
+  }
+  const rank = d => ({ home: 0, direct: 1, ready: 2, relay: 3 }[reachable(d) ? d.link : ''] ?? 4);
+  const wideTree = () => body.clientWidth > 520;
+  function pick() {
+    let d = device(sel);
+    if (!d && !sel && sp.wide()) d = here();
+    sp.mark(d?.id);
+    if (!d) { seen = ''; sp.detail(sel ? empty('That device isn\u2019t on your account any more') : null, 'Devices'); return; }
+    const key = JSON.stringify([d, manager()]);
+    if (key === seen && sp.has()) return;
+    seen = key;
+    sp.detail(detail(d), 'Devices');
+  }
+  function detail(d) {
+    const k = kindOf(d.kind), on = reachable(d);
+    const fact = (t, v, tip) => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, t, tip && info(t.toLowerCase(), tip))), h('span', { class: 'value num' }, v));
+    return h('div', {},
+      h('h2', { class: 'd-title', tabindex: -1 }, d.name),
+      h('div', { class: 'section' }, fact('Kind', k.word),
+        !d.this && fact('Connection', on ? linkWords(d) : d.online ? 'Out of reach' : 'Offline', on ? HOW[d.link] : ''),
+        !d.this && !on && fact('Last seen', d.last_seen ? cap(when(d.last_seen)) : 'Not yet'),
+        fact('Folders', d.folders ? plural(d.folders, 'folder') : 'None'),
+        fact('Can add devices', d.manager ? 'Yes' : 'No', 'Computers and phones can add and remove devices. A NAS can\u2019t.')),
+      !d.this && !on && h('p', { class: 'fine' }, d.online ? 'It\u2019s on, but no connection got through. On the same network it works.' : 'Its files can be opened again once it\u2019s on and connected. If it\u2019s asleep, wake it.'),
+      h('div', { class: 'section' },
+        h('a', { class: 'row', href: fileHref(d.id) }, icon('folder', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
+        on && !['android', 'ios', 'web'].includes(d.kind) && h('a', { class: 'row', href: href('trash', [d.id]) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Recently deleted'), icon('chevron', 'go')),
+        d.this && h('button', { type: 'button', class: 'row', onclick: renameThis }, icon('edit', 'lead'), h('span', { class: 'row-text' }, 'Rename')),
+        d.this ? h('a', { class: 'row', href: href('settings') }, icon('gear', 'lead'), h('span', { class: 'row-text' }, 'Settings for this device'), icon('chevron', 'go'))
+          : manager() && h('button', { type: 'button', class: 'row danger', onclick: () => removeDevice(d) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Remove from account'))));
+  }
+  const ro = new ResizeObserver(() => { const w = wideTree(); if (ro.w !== undefined && ro.w !== w) { drawn = ''; draw(); } ro.w = w; });
+  ro.observe(body);
+  return { show(r) { sel = r.parts[0]; draw(); }, update: draw, leave() { ro.disconnect(); sp.leave(); } };
+}
+
+export async function renameThis() {
+  await dialog('Rename this device', close => {
+    const err = errorLine(), f = h('input', { type: 'text', value: here().name, required: true, maxlength: 60, autocomplete: 'off', autofocus: true });
+    const b = h('button', { class: 'btn primary', type: 'submit' }, h('span', {}, 'Rename'));
+    setTimeout(() => f.select());
+    return h('form', { onsubmit: e => { e.preventDefault(); busy(b, async () => { try { await api('/api/app/device', { method: 'PATCH', body: { name: f.value.trim() } }); await refresh(); close(); } catch (x) { fail(err, x); } }); } },
+      h('label', { class: 'field' }, h('span', {}, 'Name'), f), err, h('div', { class: 'actions' }, btn('Cancel', () => close()), b));
+  }, { cls: 'narrow' });
+}
+async function removeDevice(d) {
+  if (!await confirm({ title: `Remove ${d.name}?`, text: ['It can\u2019t open your other devices any more, and they can\u2019t open it. Its files stay on it.', 'Anything it has already copied stays there too.'], action: 'Remove device', typed: d.name })) return;
+  try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await refresh(); toast(`${d.name} was removed`); go(href('devices'), true); } catch (x) { toast(x.message); }
+}
+
+// ---- adding a device ----
+
+const SITE = () => { try { return new URL(S.state.account.url).host; } catch { return ''; } };
+
+// joinCode makes a one-use code when asked, never before: whoever has one can join.
+export function joinCode({ nas } = {}) {
+  const box = h('div', { class: 'join' });
+  const err = errorLine();
+  const first = () => {
+    const b = btn(nas ? 'Make the setup file' : 'Show QR code', () => busy(b, async () => {
+      put(err);
+      try { shown(await post('/api/app/invites', { hours: 1 })); } catch (x) { fail(err, x); }
+    }), { cls: 'primary big', autofocus: true });
+    put(box, b, h('p', { class: 'fine' }, 'Whoever uses this code gets a device on your account that can open all your folders. It works once, for an hour.'), err);
+  };
+  const shown = v => {
+    const c = btn(nas ? 'Copy setup file' : 'Copy join code', () => copy(nas ? compose(v.code) : v.code, c), { ic: 'copy', cls: 'primary copy' });
+    put(box, nas
+      ? [h('p', {}, 'Save this as ', h('b', {}, 'compose.yaml'), ' on the NAS and put your folders in it. Then run ', h('code', {}, 'docker compose up -d'), ' next to it.'), h('pre', { class: 'code', tabindex: 0, 'aria-label': 'Setup file' }, compose(v.code))]
+      : h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: v.qr, alt: 'QR code that adds a device', width: 200, height: 200 })),
+        h('div', { class: 'qr-side' }, h('p', {}, 'Scan this with the phone\u2019s camera, or paste the code into Burrow on a computer.'), h('code', { class: 'join-code' }, v.code))),
+    h('div', { class: 'actions start' }, c), h('p', { class: 'fine' }, `Works once, until ${when(v.expires)}. Anyone who has it can add a device, so don\u2019t post it anywhere.`));
+    c.focus({ preventScroll: true });
+    say('Code ready');
+  };
+  first();
+  return box;
+}
+const compose = code => `services:
+  burrow:
+    image: ghcr.io/xattribution/burrow:latest
+    container_name: burrow
+    hostname: nas
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "47823:47823"
+    environment:
+      BURROW_JOIN: "${code}"
+    volumes:
+      - ./state:/state
+      - ./drop:/drop
+      - /path/to/photos:/data/Photos
+`;
+
+export async function addDevice() {
+  const known = new Set(devices().map(d => d.id));
+  let stop;
+  await dialog('Add a device', close => {
+    const pane = h('div', {});
+    const show = v => put(pane, v === 'nas' ? joinCode({ nas: true }) : [
+      h('ol', { class: 'steps' }, h('li', {}, 'Install Burrow on the other device', SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, 'Sign in there with the same account, then approve it here. Or use a code:')),
+      joinCode()]);
+    show('any');
+    // when the new device appears, say so and get out of the way
+    stop = onState(() => { const n = devices().find(d => !known.has(d.id)); if (n) { close(); toast(`${n.name} was added`, 'Show', () => go(href('devices', [n.id]))); } });
+    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server']], 'any', show), pane);
+  });
+  stop?.();
+}
+
+// reviewJoin: the person types the digits the new device shows. Opening it is what makes
+// the digits appear there.
+export async function reviewJoin(j) {
+  const k = kindOf(j.kind);
+  let stop;
+  await dialog(`Let this ${k.word} join?`, close => {
+    const err = errorLine();
+    const f = h('input', { class: 'digits', type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 9, placeholder: '000000', 'aria-label': 'The six digits shown on the new device', disabled: true });
+    const yes = h('button', { class: 'btn primary', type: 'submit', disabled: true }, h('span', {}, 'Approve'));
+    f.addEventListener('input', () => { const d = f.value.replace(/\D/g, '').slice(0, 6); if (d !== f.value) f.value = d; yes.disabled = d.length !== 6; put(err); });
+    const form = h('form', { onsubmit: e => {
+      e.preventDefault();
+      busy(yes, async () => {
+        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }); await refresh(); close(); toast(`The ${k.word} is on your account`); } catch (x) { fail(err, x); f.select(); f.focus(); }
+      });
+    } },
+    h('p', {}, `It will be able to open, change and delete files in every shared folder on all your devices${j.kind === 'nas' ? '.' : ', and add or remove devices.'}`),
+    h('p', {}, h('b', {}, 'Only go on if this device is yours and in front of you.')),
+    h('label', { class: 'field' }, h('span', {}, 'Type the six digits it shows'), f), err,
+    h('p', { class: 'fine num' }, `Asked ${when(j.created)}${j.ip ? ` from ${j.ip}` : ''}`),
+    h('div', { class: 'actions' }, btn('Don\u2019t allow', async () => { try { await api('/api/app/joins/' + j.id, { method: 'DELETE' }); await refresh(); close(); toast('The device wasn\u2019t added'); } catch (x) { fail(err, x); } }, { cls: 'danger' }), yes));
+    post(`/api/app/joins/${j.id}/open`).then(() => { f.disabled = false; f.focus(); }, x => fail(err, x));
+    stop = onState(() => { if (!(S.state.joins || []).some(x => x.id === j.id) && !f.value) { close(); toast('That device stopped asking'); } });
+    return form;
+  }, { cls: 'narrow' });
+  stop?.();
+}

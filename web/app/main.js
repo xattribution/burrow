@@ -1,0 +1,137 @@
+// The frame: navigation, notices, and which screen is showing.
+import { $, h, put, icon, btn, loading, date, store, toast, post } from './util.js';
+import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
+import { filesScreen, searchScreen, trashScreen } from './files.js';
+import { linksScreen } from './links.js';
+import { devicesScreen, reviewJoin } from './devices.js';
+import { aiScreen } from './ai.js';
+import { settingsScreen } from './settings.js';
+import { welcome, codeForm } from './welcome.js';
+import { guardDrops } from './uploads.js';
+
+const NAV = [['files', 'Files', 'folder'], ['links', 'Links', 'link'], ['devices', 'Devices', 'devices'], ['ai', 'AI access', 'key'], ['settings', 'Settings', 'gear']];
+const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
+const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
+
+let mode = '', screen = null, screenKey = '';
+const scrolls = new Map(); // where each place was scrolled to, for going back
+let lastHash = location.hash, returning = false;
+history.scrollRestoration = 'manual';
+
+function shell() {
+  put($('#app'),
+    h('a', { class: 'skip', href: '#main', onclick: e => { e.preventDefault(); $('#main').focus(); } }, 'Skip to content'),
+    h('nav', { class: 'nav', 'aria-label': 'Main' }, NAV.map(([v, t, ic]) =>
+      h('a', { href: href(v), 'data-view': v }, h('span', { class: 'nav-ic' }, icon(ic), h('span', { class: 'badge', hidden: true })), h('span', { class: 'nav-t' }, t)))),
+    h('div', { class: 'body' }, h('div', { id: 'notices' }), h('main', { id: 'main', tabindex: -1 })));
+}
+
+function notice(ic, title, text, ...actions) {
+  return h('div', { class: 'notice' }, icon(ic), h('p', {}, h('b', {}, title), ' ', text), actions);
+}
+function notices() {
+  const out = [], s = S.state, a = s?.account;
+  if (S.down) out.push(notice('warn', 'Burrow stopped.', 'It isn\u2019t running on this device. This page carries on when it is.', btn('Try again', refresh)));
+  else if (s) {
+    const others = devices().some(d => !d.this);
+    const url = accountURL();
+    if (a?.plan?.state === 'ended') {
+      out.push(notice('warn', a.plan.until ? `Your plan ended ${date(a.plan.until)}.` : 'Your plan ended.', 'Devices on the same network still work. Away from home they can\u2019t be reached.',
+        url && h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Renew')));
+    } else if (a?.plan?.state === 'past_due') {
+      out.push(notice('warn', 'The last payment didn\u2019t go through.', a.plan.until ? `Everything works until ${date(a.plan.until)}.` : 'Everything still works for now.',
+        url && h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, 'Update payment')));
+    }
+    if (s.alert) out.push(notice('warn', 'Something is wrong with your device list.', s.alert));
+    if (!s.online && others) out.push(notice('warn', 'Burrow Connect can\u2019t be reached.', 'Devices on the same network still work.'));
+    if (route().view !== 'devices') for (const j of s.joins || []) out.push(notice('devices', 'A new device wants to join.', '', btn('Review', () => reviewJoin(j), { cls: 'primary' })));
+  }
+  const key = out.map(n => n.textContent).join('|');
+  const box = $('#notices');
+  if (box && box.dataset.key !== key) { box.dataset.key = key; put(box, out); }
+}
+
+function navState(view) {
+  const cur = { search: 'files', trash: 'files' }[view] || view;
+  for (const a of document.querySelectorAll('.nav a')) {
+    if (a.dataset.view === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.view !== 'devices') continue;
+    const n = S.state?.joins?.length || 0, b = $('.badge', a);
+    b.hidden = !n;
+    put(b, n, h('span', { class: 'sr' }, ` waiting to join`));
+  }
+}
+
+function draw(fromState) {
+  const s = S.state;
+  if (S.locked) { mode = 'locked'; screen = null; put($('#app'), gate('Open Burrow from its icon', 'This window isn\u2019t signed in to Burrow on this device. Opening it from its icon signs it in.', btn('Try again', refresh, { cls: 'primary' }))); return; }
+  if (!s) {
+    if (S.down || S.error) { mode = 'down'; put($('#app'), gate('Burrow isn\u2019t running', S.error || 'Start it on this device. This page opens as soon as it answers.', btn('Try again', refresh, { cls: 'primary' }))); }
+    return;
+  }
+  if (welcome.wants(s)) {
+    if (mode !== 'welcome') { mode = 'welcome'; screen = null; put($('#app'), h('main', { id: 'main', class: 'gate', tabindex: -1 })); welcome.open($('#main'), () => { mode = ''; draw(); }); }
+    welcome.update(s);
+    const r = route();
+    // a join link only fills in the code: joining still takes the person's own click
+    if (r.view === 'join') { history.replaceState(history.state, '', '#/files'); if (['welcome', 'removed'].includes(s.phase)) codeForm('join', r.q.get('code') || ''); }
+    document.title = 'Burrow';
+    return;
+  }
+  if (mode !== 'app') { mode = 'app'; shell(); screen = null; screenKey = ''; }
+  const r = route();
+  if (r.view === 'join') { toast('This device is already on an account. The code is for another device.'); go(href('files'), true); return; }
+  if (!SCREENS[r.view]) { go(href('files'), true); return; }
+  notices();
+  navState(r.view);
+  // a screen stays up while its view is the same, so moving between folders never blanks it
+  if (screenKey !== r.view) {
+    screen?.leave?.();
+    screenKey = r.view;
+    const main = $('#main');
+    main.className = 'v-' + r.view;
+    put(main);
+    screen = SCREENS[r.view](main);
+    screen.show(r, { restore: restoreTo() });
+  } else if (fromState) screen.update?.();
+  else screen.show(r, { restore: restoreTo() });
+  if (!fromState) document.title = `${screen.title?.() || TITLES[r.view]} \u2013 Burrow`;
+}
+const restoreTo = () => (returning ? scrolls.get(entry) || 0 : 0);
+const gate = (title, text, ...actions) => h('main', { class: 'gate', id: 'main' }, h('div', { class: 'gate-in' }, h('h1', {}, title), h('p', {}, text), h('div', { class: 'actions' }, actions)));
+
+// Back and forward return to where the page was; a followed link starts at the top.
+// Every visited entry gets a number, so an entry that has one is being returned to.
+let entry = history.state?.n || 1;
+let entries = Math.max(entry, store('entries') || 0);
+history.replaceState({ n: entry }, '');
+addEventListener('scroll', () => { if (mode === 'app' && lastHash === location.hash) scrolls.set(entry, scrollY); }, { passive: true });
+addEventListener('hashchange', () => {
+  lastHash = location.hash;
+  returning = !!history.state?.n;
+  if (returning) entry = history.state.n;
+  else { entry = ++entries; store('entries', entries); history.replaceState({ n: entry }, ''); }
+  if (mode === 'app' || route().view === 'join') draw();
+});
+onState(() => draw(true));
+
+document.addEventListener('keydown', e => {
+  if (mode !== 'app' || e.defaultPrevented || $('dialog[open]')) return;
+  const typing = e.target.closest?.('input:not([type=checkbox], [type=radio]), textarea, select');
+  if ((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
+    e.preventDefault();
+    const f = $('#q');
+    if (f) { f.focus(); f.select(); } else go(href('files')), setTimeout(() => $('#q')?.focus(), 60);
+  }
+});
+
+// a desktop window can't open web pages; Burrow hands them to the person's browser
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a[target=_blank]');
+  if (a && S.state?.shell) { e.preventDefault(); post('/api/app/open', { url: a.href }).catch(x => toast(x.message)); }
+});
+guardDrops();
+setTimeout(() => { if (!S.state && !S.down && !S.locked) put($('#app'), h('div', { class: 'gate' }, loading('Opening'))); }, 400);
+refresh().then(listen);
+// while Burrow is stopped, look for it more often
+setInterval(() => { if (S.down || S.locked) refresh(); }, 3000);

@@ -1,0 +1,322 @@
+// Files: every device's folders, one folder, search over all devices, and what was deleted.
+import { h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, loading, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say } from './util.js';
+import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh } from './state.js';
+import { cache, load, warm, onChange, changed } from './cache.js';
+import { FileList, plainRow, skeleton, count } from './list.js';
+import { fileMenu, newFolder, remove, rename, moveTo, download } from './actions.js';
+import { shareSheet } from './share.js';
+import { openViewer, closeViewer } from './viewer.js';
+import { chooseFiles, onSent } from './uploads.js';
+import { miniLink } from './links-drawn.js';
+import { addFolder } from './folders.js';
+import { addDevice } from './devices.js';
+
+export const prefs = { grid: store('grid') === true, sort: store('sort') || { by: 'name', desc: false } };
+
+export function searchBox(value = '') {
+  let t;
+  const run = v => { clearTimeout(t); if (v) go(href('search', [], { q: v }), route0() === 'search'); else if (route0() === 'search') history.length > 1 ? go(back) : go(href('files')); };
+  const f = h('input', { id: 'q', type: 'search', value, placeholder: 'Search all devices', 'aria-label': 'Search all devices', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search',
+    oninput: () => { clearTimeout(t); t = setTimeout(() => run(f.value.trim()), 160); },
+    onkeydown: e => { if (e.key === 'Enter') run(f.value.trim()); if (e.key === 'Escape' && f.value) { e.preventDefault(); f.value = ''; run(''); } } });
+  return h('label', { class: 'search' }, icon('search'), f, h('kbd', { 'aria-hidden': 'true' }, '/'));
+}
+const route0 = () => location.hash.split(/[/?]/)[1] || 'files';
+let back = '#/files'; // where search was started from
+
+const sleeping = (d, retry, seen) => h('div', { class: 'empty' },
+  h('div', { class: 'big-link' }, miniLink(d, 120)),
+  h('h2', {}, d.online ? `${d.name} can\u2019t be reached from here` : `${d.name} is offline`),
+  h('p', {}, d.online ? 'It\u2019s on, but no connection got through. On the same network it works.' : lastSeen(d) + '. Its files are on it, so they open again once it\u2019s on and connected.'),
+  h('ul', { class: 'still' },
+    h('li', {}, icon(seen ? 'check' : 'x'), seen ? 'Folders you opened earlier can still be looked at' : 'Folders you haven\u2019t opened yet can\u2019t be listed'),
+    h('li', {}, icon('check'), 'Files on your other devices work as usual'),
+    h('li', {}, icon('x'), `Links to files on ${d.name} don\u2019t open until it\u2019s back`)),
+  h('div', { class: 'actions' }, btn('Try again', async e => { e.currentTarget.setAttribute('aria-disabled', 'true'); await refresh(); retry(); }, { ic: 'retry' })));
+
+export function filesScreen(main) {
+  const head = h('header', { class: 'top' }), bar = h('div', { class: 'progress', hidden: true }), body = h('div', { class: 'content' });
+  main.append(bar, head, body);
+  let view = null, seq = 0, cur = null;
+
+  function show(r, { restore }) {
+    back = location.hash;
+    const [dev, ...segs] = r.parts, path = segs.join('/');
+    const open = r.q.get('open');
+    if (cur && cur.dev === dev && cur.path === path && view) { view.viewer?.(open); return; }
+    const n = ++seq;
+    const done = () => { bar.hidden = true; };
+    const place = v => { view?.leave?.(); view = v; cur = { dev, path }; done(); scrollTo(0, restore); v.after?.(restore); document.title = `${title()} \u2013 Burrow`; if (open) v.viewer?.(open); };
+    if (!dev) { place(home(head, body)); return; }
+    const d = device(dev);
+    if (!d) { place(plain('Files', empty('That device isn\u2019t on your account any more', '', btn('Show all files', () => go(href('files')), { cls: 'primary' })))); return; }
+    const known = cache.get(dev, path);
+    if (known) place(folder(head, body, d, path, known));
+    if (!known && !reachable(d)) { place(plain(d, sleeping(d, () => { cur = null; show(r, { restore: 0 }); }, false), path)); return; }
+    const t = known ? 0 : setTimeout(() => {
+      if (n !== seq) return;
+      if (view) bar.hidden = false; else { crumbs(head, d, path); put(body, h('div', { class: 'section' }, skeleton())); }
+    }, 180);
+    if (reachable(d)) load(dev, path).then(v => {
+      if (n !== seq) return;
+      if (known) view.fresh(v); else place(folder(head, body, d, path, v));
+    }).catch(x => {
+      if (n !== seq) return;
+      done();
+      if (known) { view.stale?.(); return; }
+      if (x.away) { refresh(); place(plain(d, sleeping({ ...d, link: 'offline' }, () => { cur = null; show(r, { restore: 0 }); }, false), path)); return; }
+      place(plain(d, x.status === 404 || x.status === 403
+        ? empty('This folder isn\u2019t here any more', 'It may have been moved, renamed or deleted.', btn(path.includes('/') ? 'Open the folder above' : `Show ${d.name}`, () => go(fileHref(dev, parent(path))), { cls: 'primary' }))
+        : empty('This folder couldn\u2019t be opened', x.message, btn('Try again', () => { cur = null; show(r, { restore: 0 }); }, { cls: 'primary' })), path));
+    }).finally(() => clearTimeout(t));
+  }
+  const plain = (d, el, path = '') => { if (typeof d === 'string') put(head, h('h1', {}, d), searchBox()); else crumbs(head, d, path); put(body, el); return { kind: 'plain', dev: d.id }; };
+  const title = () => (cur?.path ? base(cur.path) : cur?.dev ? nameOf(cur.dev) : 'Files');
+  return {
+    show, title, leave() { view?.leave?.(); closeViewer(true); },
+    update() {
+      if (!cur) return;
+      const d = device(cur.dev);
+      // a device that came back shows its files without being asked
+      if (view.kind === 'plain' && d && reachable(d) && !view.tried) { cur = null; const r = { parts: location.hash.replace(/^#\/?/, '').split('?')[0].split('/').slice(1).map(decodeURIComponent), q: new URLSearchParams() }; show(r, { restore: 0 }); view && (view.tried = true); return; }
+      view.update?.();
+    },
+  };
+}
+
+function crumbs(head, d, path) {
+  const segs = path ? path.split('/') : [];
+  const items = [h('li', {}, h('a', { href: href('files') }, 'Files')), h('li', {}, h('a', { href: fileHref(d.id) }, d.name)),
+    ...segs.map((s, i) => h('li', {}, h('a', { href: fileHref(d.id, segs.slice(0, i + 1).join('/')) }, s)))];
+  const last = items.pop();
+  const up = segs.length > 1 ? fileHref(d.id, segs.slice(0, -1).join('/')) : segs.length ? fileHref(d.id) : href('files');
+  put(head, h('div', { class: 'place' },
+    h('nav', { class: 'crumbs', 'aria-label': 'Folder' }, h('a', { class: 'iconbtn plain up', href: up, 'aria-label': 'Up one folder', title: 'Up one folder' }, icon('back')), h('ol', {}, items)),
+    h('h1', {}, last.textContent)), searchBox());
+}
+
+// ---- all devices ----
+
+function home(head, body) {
+  put(head, h('h1', {}, 'Files'), searchBox());
+  let shown = '';
+  const parts = new Map();
+  const unwatch = onChange((dev, path) => path === '' && parts.get(dev)?.fill());
+  function part(d) {
+    const list = h('div', { class: 'section folders' });
+    const name = h('h2', {}, h('a', { href: fileHref(d.id) }, d.name), h('span', { class: 'link-words' }, miniLink(d), linkWords(d)));
+    const rows = v => {
+      if (!v.entries.length) {
+        put(list, h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'note' }, d.this ? 'No folders chosen yet' : `No folders are shared on ${d.name}`)), d.this && btn('Choose a folder', () => addFolder(), { cls: 'primary' })));
+        return;
+      }
+      const lost = d.this ? (S.state.folders || []).filter(f => !f.ok) : [];
+      put(list, v.entries.map(e => {
+        const f = d.this && S.state.folders?.find(x => x.name === e.name);
+        return plainRow(d.id, e, { href: fileHref(d.id, e.path), open: () => go(fileHref(d.id, e.path)), note: f && f.files ? `${plural(f.files, 'file')}, ${size(f.bytes)}` : null });
+      }), lost.filter(f => !v.entries.some(e => e.name === f.name)).map(f => h('div', { class: 'file plain gone' }, h('span', { class: 'pic' }, icon('warn')), h('span', { class: 'names' }, h('span', { class: 'fname' }, f.name), h('span', { class: 'note' }, 'Not found. Its disk may be disconnected.')))));
+    };
+    const fill = async () => {
+      const known = cache.get(d.id, '');
+      if (known) rows(known);
+      if (!reachable(d)) {
+        if (!known) put(list, h('a', { class: 'row', href: fileHref(d.id) }, h('span', { class: 'row-text' }, h('span', { class: 'note' }, d.online ? 'Can\u2019t be reached from here right now' : 'Its files open again when it\u2019s on')), icon('chevron', 'go')));
+        return;
+      }
+      if (!known) put(list, skeleton(Math.min(d.folders || 2, 4)));
+      try { rows(await load(d.id, '')); } catch (x) {
+        if (!known) put(list, h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'note' }, x.away ? `${d.name} didn\u2019t answer` : x.message)), btn('Try again', fill)));
+      }
+    };
+    fill();
+    return { el: h('section', { class: 'group' + (reachable(d) ? '' : ' off') }, name, list), fill };
+  }
+  function draw() {
+    const ds = [...devices()].sort((a, b) => (!!b.this - !!a.this) || (reachable(b) - reachable(a)) || a.name.localeCompare(b.name));
+    const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, d.folders]), S.state.folders]);
+    if (key === shown) return;
+    shown = key;
+    const had = document.activeElement?.getAttribute?.('href');
+    parts.clear();
+    put(body, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
+      ds.length < 2 && h('div', { class: 'alone' }, h('p', {}, 'Only this device is on your account. Add another to open its files here, and these files there.'), btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
+    if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
+  }
+  draw();
+  return { kind: 'home', update: draw, leave: unwatch };
+}
+
+// ---- one folder ----
+
+function folder(head, body, d, path, first) {
+  let data = first, picking = false;
+  const dev = d.id, top = !path;
+  const live = () => reachable(device(dev));
+  crumbs(head, d, path);
+  const list = new FileList(dev, {
+    href: e => (e.dir ? fileHref(dev, e.path) : fileHref(dev, path, { open: e.name })),
+    open: e => { if (e.dir) { list.busy(e); go(fileHref(dev, e.path)); } else go(fileHref(dev, path, { open: e.name })); },
+    menu: (e, at) => {
+      if (list.sel.has(e.path) && list.sel.size > 1) { many(at); return; }
+      fileMenu(dev, e, at, { canWrite: data.canWrite, canShare: true, top, onopen: () => list.on.open(e) });
+    },
+    select: () => tools(), warm: e => live() && warm(dev, e.path), up: () => go(path ? (path.includes('/') ? fileHref(dev, parent(path)) : fileHref(dev)) : href('files')),
+    del: es => data.canWrite && live() && kill(es), rename: e => data.canWrite && live() && rename(dev, e), drop: data.canWrite,
+  });
+  const cols = h('div', { class: 'cols' });
+  const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Folder actions' });
+  const note = h('div', {}), holder = h('div', { class: 'section list-section' });
+  const kill = async es => { if (await remove(dev, es)) list.clear(); };
+  const many = at => { const es = list.chosen; menu(at, [['Download', 'download', () => download(dev, es)], data.canWrite && ['Move', 'move', () => moveTo(dev, es)], data.canWrite && ['Delete', 'trash', () => kill(es), { danger: true, sep: true }]], plural(es.length, 'item')); };
+
+  function tools() {
+    const n = list.sel.size, on = live(), w = data.canWrite && on;
+    const focus = bar.contains(document.activeElement) && document.activeElement.dataset.k;
+    bar.classList.toggle('selecting', n > 0 || list.picking);
+    if (n || list.picking) {
+      const es = list.chosen;
+      put(bar, iconBtn('x', 'Clear selection', () => list.clear(), { cls: 'plain', 'data-k': 'clear' }), h('b', { class: 'num', role: 'status' }, `${n.toLocaleString('en-US')} selected`), h('span', { class: 'grow' }),
+        n < data.entries.length && btn('Select all', () => list.all(), { cls: 'plain only-wide', 'data-k': 'all' }),
+        on && n === 1 && btn('Share', () => shareSheet(dev, es[0]), { ic: 'link', 'data-k': 'share' }),
+        on && n > 0 && btn('Download', () => download(dev, es), { ic: 'download', 'data-k': 'dl' }),
+        w && n > 0 && !top && btn('Move', () => moveTo(dev, es), { ic: 'move', 'data-k': 'mv' }),
+        w && n > 0 && !top && btn('Delete', () => kill(es), { ic: 'trash', cls: 'danger', 'data-k': 'del' }));
+    } else {
+      put(bar, h('span', { class: 'count num' }, count(data.entries)), h('span', { class: 'grow' }),
+        data.entries.length > 1 && iconBtn('sort', 'Sort', e => sortMenu(e.currentTarget), { 'data-k': 'sort', cls: 'sort-btn' }),
+        data.entries.length > 0 && segmented('Layout', [['list', 'List', 'list'], ['grid', 'Grid', 'grid']], prefs.grid ? 'grid' : 'list', v => { prefs.grid = v === 'grid'; store('grid', prefs.grid); redraw(); }),
+        data.entries.length > 0 && matchMedia('(pointer: coarse)').matches && iconBtn('check', 'Select', () => { list.picking = true; list.changed(); }, { 'data-k': 'pick' }),
+        w && btn('New folder', () => newFolder(dev, path), { ic: 'newfolder', 'data-k': 'new', cls: 'shrink' }),
+        w && btn('Upload', () => chooseFiles(dev, path), { ic: 'upload', cls: 'primary', 'data-k': 'up' }));
+    }
+    if (focus) (bar.querySelector(`[data-k="${focus}"]`) || bar.querySelector('button'))?.focus({ preventScroll: true });
+  }
+  const setSort = (by, desc) => { prefs.sort = { by, desc }; store('sort', prefs.sort); redraw(); };
+  const SORTS = [['name', 'Name', false], ['mtime', 'Newest first', true], ['mtime', 'Oldest first', false], ['size', 'Largest first', true]];
+  const sortMenu = at => menu(at, SORTS.map(([by, t, desc]) => [t, '', () => setSort(by, desc), { checked: prefs.sort.by === by && prefs.sort.desc === desc }]), 'Sort by');
+  const colBtn = (by, t, cls) => {
+    const on = prefs.sort.by === by;
+    return h('button', { type: 'button', class: cls + (on ? ' on' : ''), 'data-by': by, 'aria-label': `Sort by ${t.toLowerCase()}${on ? (prefs.sort.desc ? ', now descending' : ', now ascending') : ''}`,
+      onclick: () => { setSort(by, on ? !prefs.sort.desc : by !== 'name'); cols.querySelector(`[data-by=${by}]`)?.focus(); } }, t, on && icon('down', prefs.sort.desc ? '' : 'flip'));
+  };
+  function redraw(keep = true) {
+    const has = data.entries.length > 0;
+    put(cols, !prefs.grid && has && [h('span', { class: 'c0' }), colBtn('name', 'Name', 'c1'), colBtn('mtime', 'Changed', 'date'), colBtn('size', 'Size', 'size'), h('span', { class: 'act' })]);
+    holder.classList.toggle('as-grid', prefs.grid && has);
+    if (has) { if (!list.el.isConnected) put(holder, cols, list.el); } else {
+      put(holder, top ? empty(`No folders are shared on ${d.name}`, '', d.this && btn('Choose a folder', () => addFolder(), { cls: 'primary' }))
+        : empty('This folder is empty', data.canWrite && live() ? 'Drop files here or upload them.' : '', data.canWrite && live() && btn('Upload', () => chooseFiles(dev, path), { ic: 'upload', cls: 'primary' })));
+    }
+    list.set(data.entries, { grid: prefs.grid, sort: prefs.sort, keep });
+    tools();
+  }
+  function status() {
+    const dd = device(dev), on = live();
+    put(note, !on && h('div', { class: 'notice in' }, icon('warn'), h('p', {}, h('b', {}, dd ? `${dd.name} is offline.` : 'This device was removed.'), ` This is the list from ${when(data.at)}. Files open again when it\u2019s on.`)));
+    body.classList.toggle('off', !on);
+  }
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x.path === b[i].path && x.size === b[i].size && x.mtime === b[i].mtime && x.shared === b[i].shared);
+  const fresh = v => { const eq = same(v.entries, data.entries) && v.canWrite === data.canWrite; data = v; list.on.drop = v.canWrite; dropZone(); if (!eq) redraw(); };
+  const again = () => load(dev, path).then(v => !dead && fresh(v)).catch(() => {});
+  let dead = false;
+  const unwatch = onChange((dv, p, read) => { if (dv !== dev || p !== path) return; const c = cache.get(dev, path); if (c) fresh(c); if (read) again(); });
+  const dropZone = () => { if (data.canWrite && live()) { body.dataset.drop = path; body.dataset.dev = dev; } else { delete body.dataset.drop; delete body.dataset.dev; } };
+
+  put(body, note, bar, holder);
+  status(); dropZone();
+  redraw(false);
+  let wasLive = live();
+  return {
+    kind: 'folder', fresh, stale: status,
+    update() { status(); dropZone(); const now = live(); if (now !== wasLive) { wasLive = now; tools(); if (now) again(); } },
+    viewer(name) {
+      if (!name) { closeViewer(true); return; }
+      const files = list.entries.filter(e => !e.dir), i = files.findIndex(e => e.name === name);
+      if (i < 0) { toast(`${name} isn\u2019t in this folder any more`); go(fileHref(dev, path), true); return; }
+      openViewer(files.map(e => ({ dev, e })), i, { canWrite: data.canWrite && !top, at: x => fileHref(dev, path, { open: x.e.name }), out: fileHref(dev, path),
+        gone: x => { const k = list.index.get(x.e.path); if (k != null) list.focus(k); } });
+    },
+    leave() { dead = true; unwatch(); list.destroy(); delete body.dataset.drop; body.classList.remove('off'); },
+  };
+}
+
+// ---- search ----
+
+export function searchScreen(main) {
+  const head = h('header', { class: 'top' }), body = h('div', { class: 'content', 'aria-live': 'off' }), bar = h('div', { class: 'progress', hidden: true });
+  main.append(bar, head, body);
+  let ctl, last = null, results = [];
+  function draw(q, d) {
+    const groups = new Map();
+    for (const r of d.results || []) { if (!groups.has(r.device)) groups.set(r.device, []); groups.get(r.device).push(r); }
+    results = d.results || [];
+    const files = results.filter(r => !r.dir);
+    const missing = (d.missing || []).map(id => device(id)).filter(Boolean);
+    const n = results.length;
+    say(n ? `${plural(n, 'result')}` : 'Nothing found');
+    put(body,
+      missing.map(m => h('p', { class: 'missing' }, icon('warn'), h('span', {}, h('b', {}, m.name), ` isn\u2019t reachable right now, so its files aren\u2019t searched. ${m.online ? '' : lastSeen(m) + '.'}`))),
+      !n && empty(`Nothing found for \u201c${q}\u201d`, 'Search looks at file and folder names, not inside files.'),
+      [...groups].map(([dev, es]) => h('section', { class: 'group' }, h('h2', {}, nameOf(dev), h('span', { class: 'link-words num' }, plural(es.length, 'result') + (es.length >= 100 ? ' shown' : ''))),
+        h('div', { class: 'section' }, es.map(e => plainRow(dev, e, {
+          href: e.dir ? fileHref(dev, e.path) : fileHref(dev, parent(e.path), { open: e.name }), note: parent(e.path).replaceAll('/', ' / '), right: e.dir ? '' : size(e.size),
+          open: () => (e.dir ? go(fileHref(dev, e.path)) : view(files, files.indexOf(e), q)),
+          menu: (x, at) => fileMenu(dev, x, at, { canWrite: true, canShare: true, reveal: true, top: !x.path.includes('/'), onopen: () => (x.dir ? go(fileHref(dev, x.path)) : view(files, files.indexOf(x), q)) }),
+        }))))));
+  }
+  const view = (files, i, q) => openViewer(files.map(e => ({ dev: e.device, e })), i, { canWrite: true, out: href('search', [], { q }) });
+  const unwatch = onChange((dv, p, read) => { if (read && last) run(last, true); });
+  async function run(q, quiet) {
+    ctl?.abort();
+    ctl = new AbortController();
+    const t = setTimeout(() => { bar.hidden = false; if (!last) put(body, loading('Searching')); }, 200);
+    try {
+      const d = await api('/api/app/search?' + new URLSearchParams({ q }), { signal: ctl.signal });
+      last = q;
+      const y = scrollY;
+      draw(q, d);
+      if (quiet) scrollTo(0, y);
+      bar.hidden = true;
+    } catch (x) {
+      if (x.name === 'AbortError') return;
+      bar.hidden = true;
+      put(body, empty('Search didn\u2019t work', x.message, btn('Try again', () => run(q), { cls: 'primary' })));
+    } finally { clearTimeout(t); }
+  }
+  return {
+    show(r) {
+      const q = r.q.get('q') || '';
+      if (!head.firstChild) { put(head, h('h1', {}, 'Search'), searchBox(q)); const f = $('#q', head); f.focus(); f.setSelectionRange(q.length, q.length); } else if (document.activeElement !== $('#q', head)) $('#q', head).value = q;
+      closeViewer(true);
+      if (q) run(q); else put(body);
+    },
+    leave() { ctl?.abort(); unwatch(); closeViewer(true); },
+  };
+}
+
+// ---- recently deleted ----
+
+export function trashScreen(main) {
+  const head = h('header', { class: 'top' }), body = h('div', { class: 'content narrow' });
+  main.append(head, body);
+  let dev;
+  async function show(r) {
+    dev = r.parts[0];
+    const d = device(dev);
+    put(head, h('div', { class: 'place' }, h('nav', { class: 'crumbs', 'aria-label': 'Place' }, h('a', { class: 'iconbtn plain up', href: href('devices', [dev]), 'aria-label': 'Back', title: 'Back' }, icon('back')), h('ol', {}, h('li', {}, h('a', { href: href('devices', [dev]) }, d?.name || 'Devices')))), h('h1', {}, 'Recently deleted')));
+    const t = setTimeout(() => put(body, loading()), 200);
+    try {
+      const items = await api(peerURL(dev, 'trash'));
+      put(body, items.length ? h('div', { class: 'section' }, items.map(x => h('div', { class: 'row' }, icon(x.dir ? 'folder' : 'file', 'lead'),
+        h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, x.name), h('span', { class: 'note' }, `${parent(x.path).replaceAll('/', ' / ')}. Goes for good ${when(x.deleted + 30 * 86400).split(',')[0]}`)),
+        btn('Put back', async () => { try { const v = await post(peerURL(dev, `trash/${x.id}/restore`)); changed(dev, parent(x.path)); toast(`${base(v.path)} is back`); show(r); } catch (e) { toast(e.message); } }),
+        iconBtn('trash', `Delete ${x.name} for good`, async () => {
+          if (!await confirm({ title: `Delete ${x.name} for good?`, text: 'It can\u2019t be brought back after this.', action: 'Delete for good' })) return;
+          try { await api(peerURL(dev, `trash/${x.id}`), { method: 'DELETE' }); show(r); } catch (e) { toast(e.message); }
+        }, { cls: 'plain' })))) : empty('Nothing here', 'Deleted files wait here for 30 days.'));
+    } catch (x) { put(body, empty(x.away ? `${d?.name || 'This device'} can\u2019t be reached right now` : 'This list couldn\u2019t be opened', x.away ? '' : x.message, btn('Try again', () => show(r), { cls: 'primary' }))); } finally { clearTimeout(t); }
+  }
+  return { show };
+}
+
+onSent((dev, path) => changed(dev, path));

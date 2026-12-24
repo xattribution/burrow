@@ -1,0 +1,86 @@
+// What the app knows: the node's state, kept current by its event stream, and the route.
+import { api, when, cap } from './util.js';
+
+export const S = { state: null, down: false, locked: false };
+const subs = new Set();
+export const onState = fn => { subs.add(fn); return () => subs.delete(fn); };
+const tell = () => subs.forEach(fn => fn());
+
+let inflight = null, again = false;
+export function refresh() {
+  if (inflight) { again = true; return inflight; }
+  inflight = (async () => {
+    do {
+      again = false;
+      try {
+        S.state = await api('/api/app/state');
+        S.down = S.locked = false;
+      } catch (e) {
+        if (e.status === 401) S.locked = true; else if (!e.status) S.down = true;
+        else { S.down = !S.state; S.error = e.message; }
+      }
+    } while (again);
+    inflight = null;
+    tell();
+  })();
+  return inflight;
+}
+
+let es = null, timer = null;
+export function listen() {
+  es?.close();
+  es = new EventSource('/api/app/events');
+  es.addEventListener('state', refresh);
+  es.onopen = () => { if (S.down) refresh(); };
+  // the stream can end quietly (sleep, a restart), so the state is also read now and then
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (es.readyState === EventSource.CLOSED) listen();
+    if (!document.hidden) refresh();
+  }, 20000);
+}
+addEventListener('burrow-down', () => { if (!S.down) { S.down = true; tell(); } });
+addEventListener('burrow-locked', () => { if (!S.locked) { S.locked = true; tell(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.state) refresh(); });
+
+export const devices = () => S.state?.devices || [];
+export const device = id => devices().find(d => d.id === id);
+export const here = () => devices().find(d => d.this) || { id: S.state?.device?.id, name: S.state?.device?.name || 'This device', kind: S.state?.device?.kind, this: true, online: true, link: 'this' };
+export const reachable = d => !!d && (d.this || (d.online && d.link !== 'offline'));
+
+// linkWords says how a device is connected, in the words used everywhere.
+export function linkWords(d) {
+  if (d.this || d.link === 'this') return 'This device';
+  if (reachable(d)) return { home: 'Same network', direct: 'Direct', relay: 'Through Burrow Connect' }[d.link] || 'On'; // "ready": reachable, nothing opened yet
+  if (d.online) return 'On, but out of reach from here';
+  return d.last_seen ? 'Offline since ' + when(d.last_seen) : 'Offline';
+}
+export const lastSeen = d => (d.last_seen ? `Last seen ${when(d.last_seen)}` : 'Not seen yet');
+export const nameOf = id => device(id)?.name || 'a removed device';
+export const capLink = d => cap(linkWords(d));
+
+// The account page on the Connect server, for the plan and for deleting the account.
+export function accountURL(hash = '') {
+  const u = S.state?.account?.url;
+  try { return u && ['https:', 'http:'].includes(new URL(u).protocol) ? u + hash : ''; } catch { return ''; }
+}
+
+// ---- routes: #/files/<device>/<folders>?open=<name> ----
+
+export function route() {
+  let hash = location.hash.replace(/^#\/?/, '');
+  // what the desktop app opens (/open?go=join?code=…) arrives escaped once more
+  if (!location.hash.startsWith('#/')) try { hash = decodeURIComponent(hash); } catch { /* as it is */ }
+  const [p, q] = hash.split('?');
+  const parts = p.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+  return { view: parts[0] || 'files', parts: parts.slice(1), q: new URLSearchParams(q || '') };
+}
+export function href(view, parts = [], q) {
+  const s = q ? new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString() : '';
+  return '#/' + [view, ...parts].map(encodeURIComponent).join('/') + (s ? '?' + s : '');
+}
+export const fileHref = (dev, path = '', q) => href('files', [dev, ...path.split('/').filter(Boolean)], q);
+export function go(to, replace) {
+  if (to === location.hash) { dispatchEvent(new HashChangeEvent('hashchange')); return; }
+  if (replace) { history.replaceState(history.state, '', to); dispatchEvent(new HashChangeEvent('hashchange')); } else location.hash = to;
+}

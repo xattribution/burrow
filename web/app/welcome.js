@@ -1,0 +1,161 @@
+// The first run: sign in, get approved, choose folders, add another device, keep the
+// recovery code. Also what a device shows after it was taken off the account.
+import { h, put, svg, icon, btn, busy, post, api, errorLine, fail, store, copy, dialog, loading, toast, when } from './util.js';
+import { S, refresh, devices, here } from './state.js';
+import { addFolder, addPath, folderRow, mine } from './folders.js';
+import { joinCode, reviewJoin } from './devices.js';
+import { recoveryCode } from './settings.js';
+
+// The providers' own marks and button colors, as their sign-in rules ask.
+const googleMark = () => svg('svg', { viewBox: '0 0 48 48', class: 'mark', 'aria-hidden': 'true' }, ...[
+  ['g-r', 'M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'],
+  ['g-b', 'M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'],
+  ['g-y', 'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'],
+  ['g-g', 'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'],
+].map(([c, d]) => svg('path', { class: c, d })));
+const appleMark = () => svg('svg', { viewBox: '0 0 24 24', class: 'mark', 'aria-hidden': 'true' }, svg('path', { fill: 'currentColor', d: 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701' }));
+
+let box, done, at = '', step = '';
+
+// The steps after sign-in are remembered on this device: folders, device, code, or done.
+const setup = () => store('setup') || {};
+const isFresh = s => s.phase === 'ready' && !setup().done && (setup().step || !(s.folders || []).length);
+
+export const welcome = {
+  wants: s => s.phase !== 'ready' || isFresh(s),
+  open(el, ondone) { box = el; done = ondone; at = ''; step = ''; },
+  update(s) {
+    if (s.phase !== 'ready') { step = ''; if (setup().done) store('setup', null); }
+    const f = { welcome: start, removed, signin: waiting, approve, ready: steps }[s.phase] || start;
+    f(s);
+  },
+};
+// screen draws once per name, so a state update never takes away what someone is typing
+function screen(name, title, ...kids) {
+  if (at === name) return false;
+  at = name;
+  const h1 = h('h1', { tabindex: -1 }, title);
+  put(box, h('div', { class: 'gate-in s-' + name.split(':')[0] }, h1, kids));
+  scrollTo(0, 0);
+  if (!box.contains(document.activeElement)) (box.querySelector('[autofocus]') || h1).focus({ preventScroll: true });
+  return true;
+}
+
+// ---- signing in ----
+
+async function signIn(b, provider, err) {
+  await busy(b, async () => { try { await post('/api/app/signin', { provider }); await refresh(); } catch (x) { fail(err, x); } });
+}
+function providers(err) {
+  const g = h('button', { type: 'button', class: 'brand google', onclick: () => signIn(g, 'google', err) }, googleMark(), h('span', {}, 'Continue with Google'));
+  const a = h('button', { type: 'button', class: 'brand apple', onclick: () => signIn(a, 'apple', err) }, appleMark(), h('span', {}, 'Continue with Apple'));
+  return h('div', { class: 'brands' }, g, a);
+}
+function start() {
+  const err = errorLine();
+  screen('start', 'Your devices\u2019 files, on all your devices', providers(err), err,
+    h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' })),
+    h('p', { class: 'fine' }, 'Files stay on your devices. Burrow doesn\u2019t store them, and it isn\u2019t a backup.'));
+}
+function removed() {
+  const err = errorLine();
+  screen('removed', 'This device was removed from your account',
+    h('p', {}, 'It can\u2019t open your other devices, and they can\u2019t open it. Nothing on this device was deleted. If you didn\u2019t do this, check the devices on your account.'),
+    providers(err), err, h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' })));
+}
+export function codeForm(kind, code = '') {
+  const join = kind === 'join';
+  return dialog(join ? 'Use a join code' : 'Use your recovery code', close => {
+    const err = errorLine();
+    const f = h('input', { type: 'text', autocomplete: 'off', value: code, autocapitalize: 'characters', spellcheck: 'false', placeholder: join ? 'BJ-' : 'BR-', required: true, autofocus: true, class: 'mono' });
+    const b = h('button', { class: 'btn primary', type: 'submit' }, h('span', {}, join ? 'Join' : 'Recover account'));
+    return h('form', { onsubmit: e => {
+      e.preventDefault();
+      const code = f.value.trim();
+      if (!code.toUpperCase().startsWith(join ? 'BJ-' : 'BR-')) { fail(err, join ? 'A join code starts with BJ-. Copy all of it, including the part after @.' : 'A recovery code starts with BR-.'); f.focus(); return; }
+      busy(b, async () => { try { await post(`/api/app/${join ? 'join' : 'recover'}`, { code }); close(); await refresh(); } catch (x) { fail(err, x); f.focus(); } });
+    } },
+    h('p', {}, join ? 'On a device you already use, open Devices, choose Add device and copy the code.' : 'It\u2019s the code you saved when you set up Burrow. Sign in first if you haven\u2019t.'),
+    h('label', { class: 'field' }, h('span', {}, join ? 'Join code' : 'Recovery code'), f), err, h('div', { class: 'actions' }, btn('Cancel', () => close()), b));
+  }, { cls: 'narrow' });
+}
+async function cancel() { try { await api('/api/app/signin', { method: 'DELETE' }); } catch (x) { toast(x.message); } refresh(); }
+
+function waiting(s) {
+  const v = s.signin || {};
+  const err = errorLine();
+  if (v.error) { screen('failed:' + v.error, 'Signing in didn\u2019t work', h('p', {}, v.error), providers(err), err, h('div', { class: 'other' }, btn('Back', cancel, { cls: 'plain' }))); return; }
+  if (v.user_code) {
+    const c = btn('Copy code', () => copy(v.user_code, c), { ic: 'copy' });
+    screen('code:' + v.user_code, 'Sign in on another screen', h('p', {}, 'On a phone or computer, open ', h('a', { href: v.url, target: '_blank', rel: 'noopener' }, v.url.replace(/^https:\/\//, '')), ' and type this code.'),
+      h('div', { class: 'digits-out', role: 'text' }, v.user_code), h('div', { class: 'actions mid' }, c, btn('Cancel', cancel)));
+    return;
+  }
+  screen('waiting', 'Finish signing in in your browser', loading('Waiting for the browser'),
+    h('div', { class: 'actions mid' }, v.url && h('a', { class: 'btn', href: v.url, target: '_blank', rel: 'noopener' }, 'Open the page again'), btn('Cancel', cancel)));
+}
+
+function approve(s) {
+  const a = s.approve || {};
+  const others = h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), btn('I have no other device', lost, { cls: 'plain' }), btn('Cancel', cancel, { cls: 'plain' }));
+  const bad = a.error && h('p', { class: 'err' }, icon('warn'), h('span', {}, a.error));
+  if (a.code) {
+    screen(`digits:${a.code}:${a.error}`, 'Type these digits on your other device', h('div', { class: 'digits-out', role: 'img', 'aria-label': `The digits are ${[...a.code].join(' ')}` }, [...a.code].map((d, i) => h('span', { class: i === 3 ? 'gap' : '' }, d))), bad, loading('Waiting for your other device'), others);
+    return;
+  }
+  screen(`ask:${a.error}`, 'Approve this device on one you already use', h('ol', { class: 'steps' }, h('li', {}, 'Open Burrow on that device.'), h('li', {}, 'Choose Review where it says a new device wants to join.'), h('li', {}, 'Six digits appear here. Type them there.')), bad, loading('Waiting for your other device'), others);
+}
+function lost() {
+  return dialog('No other device?', close => {
+    const err = errorLine(), b = btn('Start over', () => busy(b, async () => { try { await post('/api/app/startover'); close(); await refresh(); } catch (x) { fail(err, x); } }), { cls: 'bad' });
+    return h('div', {}, h('p', {}, 'If you saved a recovery code, use that: it brings this account back as it was.'), h('p', {}, 'Without it you can start over with a new device list. Your other devices are taken off the account and their links stop working. No files are deleted, because Burrow never had them.'), err,
+      h('div', { class: 'actions' }, btn('Use recovery code', () => { close(); codeForm('recover'); }), b));
+  }, { cls: 'narrow' });
+}
+
+// ---- the steps after it ----
+
+function steps(s) {
+  if (!step) { step = setup().step || 'folders'; store('setup', { step }); }
+  if (step === 'device' && devices().length > 1) next('device');
+  ({ folders, device: another, code: codeStep })[step]?.(s);
+}
+function next(from) {
+  const s = S.state;
+  let to = { folders: 'device', device: 'code' }[from] || '';
+  if (to === 'device' && (devices().length > 1 || s.account?.manager === false)) to = 'code';
+  if (to === 'code' && (s.account?.recovery_saved || s.account?.manager === false)) to = '';
+  step = to;
+  store('setup', to ? { step: to } : { done: true });
+  if (to) steps(s); else { at = ''; done(); }
+}
+function folders() {
+  const list = h('div', { class: 'section' }), sug = h('div', { class: 'section' }), title = h('h2', {}, 'Suggested'), err = errorLine();
+  const go = btn('Continue', () => next('folders'), { cls: 'primary big' });
+  const later = btn('Not now', () => next('folders'), { cls: 'plain' });
+  let places = null;
+  if (!screen('folders', 'Choose folders for your other devices', h('p', {}, 'Files stay where they are.'), h('div', { class: 'left' }, h('section', { class: 'group' }, list), h('section', { class: 'group' }, title, sug), err), h('div', { class: 'actions mid' }, later, go))) { box.draw?.(); return; }
+  box.draw = () => {
+    if (at !== 'folders') return;
+    const m = mine(), key = JSON.stringify([m, places]);
+    if (box.key === key) return;
+    box.key = key;
+    put(list, m.map(folderRow), h('button', { type: 'button', class: 'row', onclick: addFolder }, icon('plus', 'lead'), h('span', { class: 'row-text' }, m.length ? 'Choose another folder' : 'Choose a folder')));
+    const left = (places || []).filter(p => !m.some(f => f.path === p.path));
+    title.hidden = sug.hidden = !left.length;
+    put(sug, left.map(p => { const b = btn('Add', () => busy(b, async () => { put(err); try { await addPath(p.path); } catch (x) { fail(err, x); } }), { 'aria-label': `Add ${p.name}` }); return h('div', { class: 'row' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, p.name), h('span', { class: 'note path' }, p.path)), b); }));
+    go.hidden = !m.length; later.hidden = !!m.length;
+  };
+  box.key = null;
+  box.draw();
+  api('/api/app/browse?path=').then(v => { places = (v.places || []).slice(0, 6); box.draw(); }, () => {});
+}
+function another(s) {
+  if (at !== 'device') screen('device', 'Add your other devices', h('p', {}, `Then you can open ${here().name}\u2019s files there, and theirs here.`), h('div', { class: 'left section pad' }, joinCode()), h('div', { id: 'asks' }), h('div', { class: 'actions mid' }, btn('Later', () => next('device'), { cls: 'plain' })));
+  const asks = box.querySelector('#asks');
+  if (asks) put(asks, (s.joins || []).map(j => h('div', { class: 'notice' }, icon('devices'), h('p', {}, h('b', {}, 'A new device wants to join.'), ` Asked ${when(j.created)}`), btn('Review', () => reviewJoin(j), { cls: 'primary' }))));
+}
+function codeStep() {
+  if (at === 'code') return; // making the screen makes a code, and a new code ends the one on show
+  screen('code', 'Save your recovery code', h('p', {}, 'It\u2019s the way back in if you lose every device. Nobody else can help with that, including us.'), h('div', { class: 'left section pad printable' }, recoveryCode(() => next('code'), () => next('code'))));
+}
