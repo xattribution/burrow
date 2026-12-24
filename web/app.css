@@ -288,7 +288,9 @@ dl.facts.big { font-size: 15px; gap: 10px 14px; align-items: center; }
   [data-connect] .side .nav:not(.more-menu) > * { flex: 1 1 auto; justify-content: center; min-block-size: 44px; padding-inline: 6px; gap: 6px; }
   [data-connect] .side .nav a.hide-s { display: none; }
   .nav .more { align-items: center; gap: 6px; border: 0; border-radius: var(--r); background: none; color: var(--ink); cursor: pointer; }
-  .nav .more[data-current], .nav .more[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .nav .more .icon { stroke-width: 3.5; }
+  .nav .more[aria-expanded="true"] { background: var(--surface-2); }
+  .nav .more[data-current] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
   .side .more-menu { position: absolute; inset: 100% 4px auto auto; z-index: 25; display: grid; min-inline-size: 220px; padding: 6px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: 0 8px 24px oklch(0 0 0 / .25); }
   .more-menu a { min-block-size: 44px; padding-inline: 12px; }
   .files.tiles tbody { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }

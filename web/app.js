@@ -175,8 +175,8 @@ function gate(form) {
 
 function loginScreen(next) {
   const err = h('p', { class: 'err', role: 'alert' });
-  const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code', info('The 6-digit code from your authenticator app, or one of your recovery codes.')),
-    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }));
+  const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code'),
+    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.')); // no info button: it would open under the pointer that just pressed Sign in
   const f = h('form', {},
     h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()),
     hosting() ? signInWhere(next) : null,
@@ -1221,12 +1221,12 @@ async function viewSettings(s, seq) {
     admin ? [section('Public address', 'Share links and QR codes are built from this address.',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { public_url: f.url.value } })),
-    section(hosting() ? 'Home address for phones and computers' : 'Home address for phones', (hosting() ? 'Computers and paired phones use' : 'Paired phones use') + ' this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
-      h('input', { name: 'lan', value: st.lan_url, placeholder: location.origin, inputmode: 'url' }),
+    section(hosting() ? 'Home address for phones and computers' : 'Home address for phones', hosting() ? 'Computers and phones use this address on your home network, and go through the proxy everywhere else. Leave it empty to use the address you last opened this page on at home.' : 'Paired phones use this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
+      h('input', { name: 'lan', value: st.lan_url, placeholder: hosting() ? ME.connect.home || 'https://192.168.1.10:47823' : location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } }).then(() => { if (hosting()) ME.connect.home = f.lan.value || ME.connect.home; })),
-    section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. It always serves share links, and nothing else unless you turn it on here.`,
+    section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. ` + (hosting() ? `Under ${hostOf(ME.connect.url)} it serves this page and your devices. Under every other name it serves share links, and nothing else unless you turn it on here.` : 'It always serves share links, and nothing else unless you turn it on here.'),
       h('div', { class: 'checks' },
-        h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), 'Also serve the web UI and its API'),
+        h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), hosting() ? 'Serve the web UI under every name, and take API tokens from the internet' : 'Also serve the web UI and its API'),
         h('label', {}, h('input', { type: 'checkbox', name: 'pmcp', checked: st.public_mcp }), 'Also serve MCP (still needs an API token)')),
       f => api('/api/settings', { method: 'PUT', body: { public_ui: f.pui.checked, public_mcp: f.pmcp.checked } })),
     section('Reach from anywhere', 'Paired phones reach Burrow away from home over tethersys, with no port forwarded on your router: directly when the two networks allow it, through an encrypted relay when they don\u2019t. It carries what the public port serves (the phone app and share links), still end-to-end encrypted, and only for phones paired here. Removing a phone cuts it off.',
