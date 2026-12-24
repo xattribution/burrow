@@ -615,3 +615,62 @@ func TestVisitorAddresses(t *testing.T) {
 		t.Error("a device's id isn't an address")
 	}
 }
+
+// A NAS container: one environment variable, no browser. Folders mounted later are
+// shared after a restart.
+func TestAccountJoinOnStart(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	pc := newDevice(t, srv, "PC", "windows", true)
+	pc.signIn(srv, "gil@example.test")
+	pc.ready()
+	var inv struct{ Code string }
+	pc.do("POST", "/api/app/invites", map[string]int{"hours": 1}, 200, &inv)
+	t.Setenv("BURROW_JOIN", inv.Code)
+	t.Setenv("BURROW_NAME", "Attic")
+	dir := t.TempDir()
+	cfg := Config{Addr: "127.0.0.1:0", StateDir: filepath.Join(dir, "state"), DataDir: filepath.Join(dir, "data"), DropDir: filepath.Join(dir, "drop"), ScanInterval: time.Hour}
+	for _, d := range []string{cfg.StateDir, filepath.Join(cfg.DataDir, "Media"), filepath.Join(cfg.DataDir, "Backups")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() (*App, func()) {
+		st, err := openStore(filepath.Join(cfg.StateDir, "burrow.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := newApp(cfg, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if err := a.joinOnStart(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return a, func() { cancel(); a.acct.stop(); st.db.Close() }
+	}
+	a, stop := start()
+	pc.until("the NAS and its two folders", func(s appState) bool {
+		for _, d := range s.Devices {
+			if d.Name == "Attic" && d.Kind == "nas" && d.Folders == 2 {
+				return true
+			}
+		}
+		return false
+	})
+	if !a.setupDone() {
+		t.Fatal("first-launch setup is still open")
+	}
+	stop()
+	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "Films"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a, stop = start() // the code is still set, and used up
+	defer stop()
+	if n := len(a.idx.enabledRoots()); n != 3 {
+		t.Fatalf("%d folders shared after the restart, want 3", n)
+	}
+	if _, _, ok := a.acct.ready(); !ok {
+		t.Fatal("no longer on the account")
+	}
+}

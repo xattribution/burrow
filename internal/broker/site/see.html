@@ -1,0 +1,13 @@
+{{define "see"}}<div class="box tbl"><table aria-label="What we can and cannot see">
+<thead><tr><th scope="col">About you</th><th scope="col">Can we see it?</th></tr></thead>
+<tbody>
+<tr><th scope="row">Your files, their names, photo previews</th><td class="n">{{template "i-cross"}}No. They never reach us in a form we can read</td></tr>
+<tr><th scope="row">What passes through our server</th><td class="n">{{template "i-cross"}}No. Your devices hold the keys, we don't</td></tr>
+<tr><th scope="row">Names of your devices, their addresses at home</th><td class="n">{{template "i-cross"}}No. Stored sealed</td></tr>
+<tr><th scope="row">Your email address</th><td class="y">{{template "i-check"}}Yes</td></tr>
+<tr><th scope="row">How many devices you have, and what kind</th><td class="y">{{template "i-check"}}Yes</td></tr>
+<tr><th scope="row">Their internet (IP) addresses, and when they're online</th><td class="y">{{template "i-check"}}Yes</td></tr>
+<tr><th scope="row">How much data passes through our server</th><td class="y">{{template "i-check"}}Yes, the amount</td></tr>
+<tr><th scope="row">Your plan and payments</th><td class="y">{{template "i-check"}}Yes. Stripe has your card number, we don't</td></tr>
+</tbody>
+</table></div>{{end}}

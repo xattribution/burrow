@@ -1,0 +1,19 @@
+{{template "head" dict "title" (print "Add a device to " .Name)}}
+</head>
+<body>
+<main id="main" class="small">
+<h1>Sign in this {{kind .DeviceKind}}?</h1>
+<div class="box">
+<dl class="facts">
+<div><dt>Device</dt><dd>{{template "i-device" .DeviceKind}}{{kind .DeviceKind}}</dd></div>
+<div><dt>Account</dt><dd class="wrap">{{or .Email "The one you just signed in with"}}</dd></div>
+</dl>
+</div>
+<p class="fine">Continue only if you just started this yourself, on your own device. If someone sent you here or gave you a code, cancel.</p>
+<form method="post" action="{{.Action}}" class="act">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn main" type="submit">Sign in this device</button>
+<a class="btn" href="{{.Cancel}}">Cancel</a>
+</form>
+</main>
+{{template "foot" .}}

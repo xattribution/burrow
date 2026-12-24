@@ -1,0 +1,60 @@
+{{template "head" dict "title" (print "Your " .Name " account")}}
+</head>
+<body>
+{{template "nav" .}}
+<main id="main" class="mid">
+<h1>Account</h1>
+{{if .Error}}{{template "error" .Error}}{{end}}
+{{if .Notice}}<p class="notice" role="status">{{template "i-check"}}<span>{{.Notice}}</span></p>{{end}}
+
+<div class="box line">
+<div class="grow"><strong class="wrap">{{or .Email "Your account"}}</strong><span>Signed in with {{provider .Provider}}</span></div>
+<form method="post" action="/account/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">Sign out</button></form>
+</div>
+
+{{if ne .Plan.State "self_hosted"}}
+<h2 id="plan">Plan</h2>
+<div class="box">
+<div class="line">
+<div class="grow">
+{{if eq .Plan.State "trial"}}<strong>Free trial</strong><span>Ends {{template "day" .Plan.Until}}. After that, reaching your devices from outside your home stops unless you choose a plan.</span>
+{{else if eq .Plan.State "active"}}<strong class="ok">{{template "i-check"}}Active</strong><span>Paid until {{template "day" .Plan.Until}}</span>
+{{else if eq .Plan.State "past_due"}}<strong class="warn">{{template "i-alert"}}Your last payment didn't go through</strong><span>Update your card by {{template "day" .Plan.Until}} to keep reaching your devices from outside your home.</span>
+{{else}}<strong class="warn">{{template "i-alert"}}Ended</strong><span>Your devices still reach each other on your home network. To reach them from elsewhere, choose a plan.</span>{{end}}
+</div>
+{{if and .Billing .Customer}}<form method="post" action="/account/portal"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn{{if eq .Plan.State "past_due"}} main{{end}}" type="submit">{{if eq .Plan.State "past_due"}}Update card{{else}}Manage billing{{end}}</button></form>{{end}}
+</div>
+{{if and .Billing (eq .Plan.State "trial" "ended")}}
+<form method="post" action="/account/checkout" class="act in">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<button class="btn main" name="period" value="year" type="submit">Pay {{.Price.Yearly}} a year</button>
+<button class="btn" name="period" value="month" type="submit">Pay {{.Price.Monthly}} a month</button>
+</form>
+{{end}}
+{{if .RelayLimit}}<div class="use"><p><span>Through {{.Name}} Connect this month</span><span class="num">{{size .RelayUsed}} of {{size .RelayLimit}}</span></p>
+<progress max="100" value="{{percent .RelayUsed .RelayLimit}}" aria-label="Used this month">{{percent .RelayUsed .RelayLimit}}%</progress></div>
+{{else if .RelayUsed}}<div class="use"><p><span>Through {{.Name}} Connect this month</span><span class="num">{{size .RelayUsed}}</span></p></div>{{end}}
+</div>
+{{end}}
+
+<h2 id="devices">Devices</h2>
+{{if .Devices}}<ul class="box rows devs">
+{{range .Devices}}<li>{{template "i-device" .Kind}}<p><strong>{{kind .Kind}}</strong></p>{{if .Online}}<span class="st on">{{template "i-on"}}On</span>{{else}}<span class="st">{{template "i-moon"}}{{if .LastSeen.IsZero}}Never connected{{else}}Last seen {{template "day" .LastSeen}}{{end}}</span>{{end}}</li>
+{{end}}</ul>
+<p class="fine">We can't show their names here, because only your devices can read them. To rename or remove one, use the app.</p>
+{{else}}<p class="box pad">No devices yet. <a href="/#download">Download {{.Name}}</a> and sign in on it.</p>{{end}}
+
+<h2 id="delete">Delete account</h2>
+<div class="box pad stack">
+<p>This removes your email address, your list of devices and your billing link from our server, and ends your plan. The links you've sent stop working and your devices no longer find each other from outside your home. <strong>Your files aren't touched.</strong> You can't undo it.</p>
+{{if .Recent}}<form method="post" action="/account/delete" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if .Email}}<label for="confirm">To confirm, type <span class="wrap">{{.Email}}</span></label>
+<input id="confirm" name="confirm" type="email" required autocomplete="off" spellcheck="false">
+{{end}}<p><button class="btn bad" type="submit">Delete account</button></p>
+</form>
+{{else}}<p><a class="btn" href="{{.ReauthURL}}">Sign in again to delete</a></p>{{end}}
+</div>
+</main>
+{{template "foot" .}}
+{{define "day"}}<time datetime="{{iso .}}">{{date .}}</time>{{end}}

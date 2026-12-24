@@ -1,0 +1,52 @@
+{{template "head" dict "title" (print "Security: " .Name)}}
+</head>
+<body>
+{{template "nav" .}}
+<main id="main" class="mid">
+<h1>Security</h1>
+
+<h2>Between your devices</h2>
+<div class="box prose">
+<p>Two of your devices encrypt to each other with keys that never leave them. It makes no difference whether the data goes straight across or through our server: the server only ever handles sealed data.</p>
+<p>The keys are agreed with ML-KEM-768 and X25519 together, so traffic recorded today should stay sealed even if someone builds a large quantum computer later. The data is encrypted with AES-256-GCM.</p>
+</div>
+
+<h2>Adding a device</h2>
+<div class="box prose">
+<p>Signing in with Google or Apple isn't enough to reach your files. A device you already have must approve the new one, by comparing six digits, or you use a join code or your recovery code.</p>
+<p>Your devices sign the list of devices themselves and check every change to it. We store the list, but we can't add to it, change it, or show one of your devices an older version than it has already seen. If we tried to swap in a device of ours during an approval, the digits would match by chance once in a million attempts.</p>
+</div>
+
+<h2>Links you send</h2>
+<div class="box prose">
+<p>A link opens in any browser, so it uses ordinary web encryption (TLS). That connection ends on your device, and our server passes it on unopened.</p>
+<p>There is one limit, and you should know it. We control the web address in the link. In theory we, or someone who took over our server, could get a certificate for it and stand in for your device. That would leave a permanent record in the public certificate logs. Everything between your own devices is safe even from that.</p>
+</div>
+
+<h2>What an attacker with our server would get</h2>
+<div class="box prose">
+<ul>
+<li>Email addresses, the number and kind of devices, their internet addresses, and when they're online</li>
+<li>The ability to stop devices from finding each other from outside the home</li>
+<li>For links, the one possibility described above</li>
+</ul>
+<p>They wouldn't get your files, file names or device names, and they couldn't add a device to your account.</p>
+</div>
+
+<h2>What we can't protect you from</h2>
+<div class="box prose">
+<ul>
+<li>Someone using a device of yours that is unlocked, or that has harmful software on it</li>
+<li>Someone who has your recovery code, or a join code you haven't used yet</li>
+<li>Someone who gets a link you sent. Add a password and an end date to links that matter</li>
+</ul>
+</div>
+
+{{if or .Contact .SourceURL}}<h2>Check it, or report a problem</h2>
+<div class="box prose">
+{{if .SourceURL}}<p>The <a href="{{.SourceURL}}">source code</a> is public.</p>{{end}}
+{{if .Contact}}<p>If you find a security problem, write to <a href="mailto:{{.Contact}}">{{.Contact}}</a>. Please give us time to fix it before you publish it.</p>{{end}}
+</div>{{end}}
+{{if .LegalDate}}<p class="fine">Last changed {{.LegalDate}}.</p>{{end}}
+</main>
+{{template "foot" .}}

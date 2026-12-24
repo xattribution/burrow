@@ -1023,6 +1023,7 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		rescan = true
 	}
 	if in.Roots != nil {
+		a.st.set("share_mounts", "0") // from here on folders are chosen here
 		a.saveRoots(*in.Roots)
 		rescan = true
 	}

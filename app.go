@@ -269,9 +269,19 @@ func (n *node) close() {
 	_ = n.st.db.Close()
 }
 
-// joinOnStart signs a server in with the join code in BURROW_JOIN, once. Every top
-// folder of the library is shared if nobody chose folders yet: mounting it into the
-// container was the choice.
+// shareMounts shares every top folder of the library.
+func (a *App) shareMounts() {
+	var all []string
+	for _, r := range a.availableRoots() {
+		all = append(all, r.Name)
+	}
+	a.saveRoots(all)
+	a.idx.Rescan()
+}
+
+// joinOnStart signs a server in with the join code in BURROW_JOIN, once. If
+// nobody set this Burrow up before, every top folder of the library is shared, now
+// and after each start: mounting it into the container is the choice.
 func (a *App) joinOnStart(ctx context.Context) error {
 	c, err := newAcct(a, "nas")
 	if err != nil {
@@ -288,6 +298,9 @@ func (a *App) joinOnStart(ctx context.Context) error {
 		c.s.Name = trunc(n, 60)
 	}
 	a.acct = c
+	if a.st.get("share_mounts") == "1" {
+		a.shareMounts() // folders mounted into the container since last time
+	}
 	if _, _, ok := c.ready(); ok {
 		c.start()
 		return nil
@@ -304,12 +317,8 @@ func (a *App) joinOnStart(ctx context.Context) error {
 			cancel()
 			if err == nil {
 				if fresh {
-					var all []string
-					for _, r := range a.availableRoots() {
-						all = append(all, r.Name)
-					}
-					a.saveRoots(all)
-					a.idx.Rescan()
+					a.st.set("share_mounts", "1")
+					a.shareMounts()
 					c.publishSoon()
 				}
 				return
