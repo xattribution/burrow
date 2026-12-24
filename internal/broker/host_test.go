@@ -619,6 +619,25 @@ func TestHostRoomForItsOwn(t *testing.T) {
 	})
 }
 
+// The program's own device copies folders of thousands of files: only others are slowed.
+func TestHostRelaysFreely(t *testing.T) {
+	s, _ := hosted(t, func(c *broker.Config) { c.Limits.RelayRate, c.Limits.RelayBurst = 0.001, 3 })
+	nas := nasOf(t, s, ann())
+	pc := nas.letIn("windows", true, ann())
+	ask := func(from, to *dev) reply {
+		req, _ := http.NewRequest("GET", s.URL+"/r/"+to.ID()+"/api/d/hello", nil)
+		from.SignRequest(req, nil, true)
+		return do(t, req)
+	}
+	for range 10 {
+		ask(nas, pc).want(t, 503, "offline")
+	}
+	for range 3 {
+		ask(pc, nas).want(t, 503, "offline")
+	}
+	ask(pc, nas).want(t, 429, "slow_down")
+}
+
 // An older database was put back, and the program's own device has the rest of the list.
 func TestHostCatchUp(t *testing.T) {
 	s, _ := hosted(t)

@@ -206,7 +206,7 @@ await test('devices: everything done to files on another device goes there', { s
   assert.match(p.url(), /dev=pc/);
   assert.deepEqual(sent(/^(POST|PUT|DELETE|PATCH) (?!\/api\/peer\/pc\/)/), [], 'nothing was changed on the NAS');
 });
-await test('devices: a row moves within its device and not to another', { scene: 'on' }, async ({ p, w, go, row }) => {
+await test('devices: a row moves within its device, and is copied to another', { scene: 'on' }, async ({ p, w, go, row }) => {
   // Playwright's own drag doesn't carry custom types across elements reliably, so the events are made here.
   const drag = (from, to) => p.evaluate(([from, to]) => {
     const find = ([dev, path]) => [...document.querySelectorAll('[data-drop], tr[data-path]')].find(e => (e.dataset.path || e.dataset.drop) === path && (e.dataset.dev || '') === dev);
@@ -217,8 +217,11 @@ await test('devices: a row moves within its device and not to another', { scene:
     return marked;
   }, [from, to]);
   await go('/?view=search&q=norway'); await row('Norway raw').waitFor(); await row('norway cut.mp4').waitFor();
-  assert.equal(await drag(['mac', 'Movies/norway cut.mp4'], ['pc', 'Pictures/Norway raw']), false);
-  assert.equal(await drag(['pc', 'Desktop/Norway itinerary.docx'], ['', 'PHOTOS/2026 Norway']), false);
+  assert.equal(await drag(['mac', 'Movies/norway cut.mp4'], ['pc', 'Pictures/Norway raw']), true);
+  assert.equal(await drag(['pc', 'Desktop/Norway itinerary.docx'], ['', 'PHOTOS/2026 Norway']), true);
+  await until(() => w.trees.pc.files.has('Pictures/Norway raw/norway cut.mp4') && w.trees[''].files.has('PHOTOS/2026 Norway/Norway itinerary.docx'), 'copied');
+  assert.equal(w.log.filter(l => /fs\/move/.test(l)).length, 0);
+  assert.ok(w.trees.mac.files.has('Movies/norway cut.mp4'));
   assert.ok(w.trees.pc.files.has('Desktop/Norway itinerary.docx'));
   assert.equal(await drag(['pc', 'Desktop/Norway itinerary.docx'], ['pc', 'Pictures/Norway raw']), true);
   await until(() => w.trees.pc.files.has('Pictures/Norway raw/Norway itinerary.docx'), 'moved on the PC');
@@ -562,6 +565,112 @@ await test('off: a token is saved as it always was', { url: '/?view=settings' },
   assert.deepEqual(Object.keys(w.tokens[0].scope).sort(), ['api', 'folders', 'tools']);
 });
 
+// ---------- copying to another device ----------
+const drag = (p, from, to) => p.evaluate(([from, to]) => { // the page's own drag events; a real mouse can't be steered to a row that scrolls
+  const a = document.querySelector(from), b = document.querySelector(to), dataTransfer = new DataTransfer();
+  a.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+  b.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }));
+  const hint = document.querySelector('#drophint')?.textContent || '', on = b.classList.contains('drop-on');
+  b.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  a.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
+  return { hint, on };
+}, [from, to]);
+// hover holds something over a device in the side bar until its folders show
+const hover = (p, from, dev, folder) => p.evaluate(([from, dev]) => {
+  const dataTransfer = new DataTransfer();
+  document.querySelector(from).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+  document.querySelector(`[data-unfold=${dev}] a`).dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }));
+}, [from, dev]).then(() => p.locator(`#nav [data-dev=${dev}][data-drop=${folder}]`).waitFor());
+await test('copy: a file to a folder on a PC, through the dialog', { scene: 'on', url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt') }, async ({ p, w, btn }) => {
+  await btn('Copy to…').click();
+  const d = p.locator('dialog');
+  assert.equal(await d.locator('.pick button', { hasText: 'Den PC' }).isDisabled(), true, 'a device that is off');
+  assert.equal(await d.locator('.pick button', { hasText: 'Pixel' }).count(), 0, 'a phone takes no files');
+  await d.locator('.pick button', { hasText: 'Office PC' }).click();
+  await d.locator('b', { hasText: 'Office PC' }).waitFor();
+  assert.equal(await btn('Copy here').isDisabled(), true, 'beside the shared folders is no place');
+  await d.locator('.pick button', { hasText: 'Documents' }).click();
+  await d.getByText('Office PC / Documents').waitFor();
+  await d.getByRole('button', { name: 'New folder' }).click(); await p.getByLabel('New folder name').fill('From NAS'); await p.keyboard.press('Enter');
+  await d.getByText('Office PC / Documents / From NAS').waitFor();
+  await btn('Copy here').click();
+  await until(() => w.trees.pc.files.get('Documents/From NAS/Notes.txt')?.size === 1204, 'copied');
+  assert.ok(w.trees[''].files.has('DOCUMENTS/Notes.txt'), 'the original stays');
+  await p.locator('#tray .copy', { hasText: 'Copied 1 file, 1.2 KB' }).waitFor();
+  await p.locator('#tray', { hasText: 'From NAS / DOCUMENTS to Office PC / Documents / From NAS' }).waitFor();
+  await p.locator('#tray').getByRole('button', { name: 'Close' }).click();
+  await until(() => !w.copies.length, 'taken off the list');
+});
+await test('copy: a taken name gets another one', { scene: 'on', url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt') }, async ({ p, w, btn }) => {
+  await btn('Copy to…').click();
+  await p.locator('.pick button', { hasText: 'NAS' }).click(); await p.locator('.pick button', { hasText: 'DOCUMENTS' }).click();
+  await p.getByText('Copy it as').waitFor();
+  assert.equal(await p.locator('[name=as]').inputValue(), 'Notes (2).txt');
+  await btn('Copy here').click();
+  await p.locator('.files .label', { hasText: 'Notes (2).txt' }).waitFor(); // and the folder on screen shows it
+});
+await test('copy: not into itself, not into a folder that takes nothing', { scene: 'on', url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Taxes') }, async ({ p, btn }) => {
+  await btn('Copy to…').click();
+  for (const n of ['NAS', 'DOCUMENTS', 'Taxes']) await p.locator('.pick button', { hasText: n }).first().click();
+  await p.getByText('This is inside the folder you’re copying.').waitFor();
+  assert.equal(await btn('Copy here').isDisabled(), true);
+});
+await test('copy: dropped on another device’s folder', { scene: 'on', url: '/?path=PHOTOS' }, async ({ p, w }) => {
+  await p.locator('#nav [data-unfold=pc] .fold').waitFor();
+  await hover(p, 'tr[data-path="PHOTOS/2026 Norway"]', 'pc', 'Pictures');
+  assert.deepEqual(await drag(p, 'tr[data-path="PHOTOS/2026 Norway"]', '#nav [data-dev=pc][data-drop=Pictures]'), { hint: 'Copy to Pictures on Office PC', on: true });
+  await until(() => w.trees.pc.files.has('Pictures/2026 Norway/fjord.jpg'), 'copied');
+  assert.ok(w.trees[''].files.has('PHOTOS/2026 Norway/fjord.jpg'));
+  await until(async () => !await p.locator('#nav [data-dev=pc][data-drop]').count(), 'the folders fold up again');
+  await hover(p, 'tr[data-path="PHOTOS/2026 Norway"]', 'pc', 'Pictures');
+  assert.deepEqual(await drag(p, 'tr[data-path="PHOTOS/2026 Norway"]', '#nav [data-dev=pc][data-drop=Pictures]'), { hint: 'Copy to Pictures on Office PC', on: true });
+  await p.locator('#tray .err', { hasText: 'already there' }).waitFor();
+});
+await test('copy: from a PC to the NAS and to a Mac, and a move stays a move', { scene: 'on', url: '/?dev=pc&path=Documents' }, async ({ p, w }) => {
+  await p.locator('#nav [data-unfold=mac] .fold').waitFor();
+  assert.equal((await drag(p, 'tr[data-path="Documents/Budget.xlsx"]', '#nav [data-drop=BACKUPS]')).hint, 'Copy to BACKUPS on NAS');
+  await hover(p, 'tr[data-path="Documents/Budget.xlsx"]', 'mac', 'Work');
+  assert.equal((await drag(p, 'tr[data-path="Documents/Budget.xlsx"]', '#nav [data-dev=mac][data-drop=Work]')).hint, 'Copy to Work on MacBook Air');
+  await until(() => w.trees[''].files.has('BACKUPS/Budget.xlsx') && w.trees.mac.files.has('Work/Budget.xlsx'), 'both');
+  assert.equal((await drag(p, 'tr[data-path="Documents/Budget.xlsx"]', 'tr[data-path="Documents/Invoices"]')).hint, 'Move to Invoices');
+  await until(() => w.trees.pc.files.has('Documents/Invoices/Budget.xlsx') && !w.trees.pc.files.has('Documents/Budget.xlsx'), 'moved');
+});
+await test('copy: a whole shared folder can be dragged, but not moved', { scene: 'on', url: '/' }, async ({ p, w }) => {
+  await p.locator('.tiles tr[data-dev=pc][data-path=Desktop]').waitFor();
+  assert.deepEqual(await drag(p, '.tiles tr[data-dev=pc][data-path=Desktop]', '.tiles tr[data-dev=pc][data-path=Pictures]'), { hint: '', on: false });
+  assert.equal((await drag(p, '.tiles tr[data-dev=pc][data-path=Desktop]', '.tiles tr[data-path=BACKUPS]')).hint, 'Copy to BACKUPS on NAS');
+  await until(() => w.trees[''].files.has('BACKUPS/Desktop/screenshot.png'), 'copied');
+  assert.equal(w.log.filter(l => /fs\/move/.test(l)).length, 0);
+});
+await test('copy: progress, a device that goes away and comes back, cancel, a page opened later', { scene: 'on', url: '/?path=MEDIA/Movies', before: w => { w.copyStep = 0.02; } }, async ({ p, w, poke, go }) => {
+  const pc = w.devices.find(d => d.id === 'pc'), row = p.locator('#tray .copy');
+  await p.locator('#nav [data-unfold=pc] .fold').waitFor();
+  await hover(p, 'tr[data-path="MEDIA/Movies/Family 2019.mp4"]', 'pc', 'Desktop');
+  await drag(p, 'tr[data-path="MEDIA/Movies/Family 2019.mp4"]', '#nav [data-dev=pc][data-drop=Desktop]');
+  await row.getByText(/MB of 2\.6 GB/).waitFor();
+  pc.online = false; pc.link = 'offline'; poke();
+  await row.getByText('Office PC is away. This goes on when it’s back.').waitFor();
+  pc.online = true; pc.link = 'home'; poke();
+  await row.getByText(/MB of 2\.6 GB/).waitFor();
+  await go('/'); await row.getByText(/MB of 2\.6 GB/).waitFor();
+  await p.locator('#tray').getByRole('button', { name: 'Close' }).click();
+  await p.waitForTimeout(1200); assert.equal(await row.count(), 0, 'closed, it stays out of the way');
+  await go('/'); await row.getByRole('button', { name: 'Cancel' }).click();
+  await row.getByText('Canceled.').waitFor();
+  assert.ok(!w.trees.pc.files.has('Desktop/Family 2019.mp4'));
+});
+await test('copy: what was left out is named, and a restart is told', { scene: 'on', url: '/?path=PHOTOS&sel=' + enc('PHOTOS/2026 Norway'), before: w => { w.leftOut = [{ path: 'a:b.jpg', error: 'That isn’t a valid name.' }]; } }, async ({ p, w, btn, poke }) => {
+  const start = async () => { await btn('Copy to…').click(); await p.locator('.pick button', { hasText: 'MacBook' }).click(); await p.locator('.pick button', { hasText: 'Work' }).click(); await btn('Copy here').click(); };
+  await start();
+  await p.getByText('Copied 2 files, 13.2 MB. 1 file left out').waitFor();
+  await p.getByText('What was left out').click(); await p.getByText('a:b.jpg').waitFor();
+  w.trees.mac.files.delete('Work/2026 Norway'); w.copyStep = 0.01;
+  await start();
+  await p.getByText(/KB of 13\.2 MB/).waitFor();
+  w.copies = []; poke();
+  await p.locator('#tray .err', { hasText: 'The NAS was restarted' }).waitFor();
+});
+
 // ---------- looks: nothing cut off, everything readable ----------
 const LOOK = [['first page', '/'], ['folder on a PC', '/?dev=pc&path=Documents'], ['file on a PC', '/?dev=pc&path=Documents&sel=' + enc('Documents/Budget.xlsx')], ['PC that is off', '/?dev=den'], ['search', '/?view=search&q=norway'], ['devices', '/?view=devices'], ['device', '/?view=devices&dev=pc'], ['add', '/?view=devices&tab=add'], ['sign-in', '/?next=%2Fdevice']];
 for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'dark']) {
@@ -573,7 +682,7 @@ for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'da
       const lum = c => c.slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
       const bg = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3] > 250) return c; } return [255, 255, 255]; };
       if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
-      for (const e of document.querySelectorAll('#app *, dialog *')) {
+      for (const e of document.querySelectorAll('#app *, dialog *, #tray *')) {
         if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !e.checkVisibility({ visibilityProperty: true }) || e.closest('.sr, .tip, option')) continue;
         const r = e.getBoundingClientRect();
         if (!e.closest('.side, .files, .crumbs') && (r.right > innerWidth + 1 || r.left < -1)) out.push('cut off: ' + e.textContent.slice(0, 40));
@@ -588,6 +697,9 @@ for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'da
     }
     w.signed = true; w.stale = true;
     await go('/'); await btn('Review').click(); await p.locator('.digits:enabled').fill('482913'); await btn('Approve').click(); await p.locator('[name=again]').waitFor(); await check('approve');
+    w.stale = false; w.copyStep = 0.02;
+    await go('/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt')); await btn('Copy to…').click(); await p.waitForTimeout(200); await check('copy, devices');
+    await p.locator('.pick button', { hasText: 'Office PC' }).click(); await p.locator('.pick button', { hasText: 'Documents' }).click(); await btn('Copy here').click(); await p.locator('#tray .copy').waitFor(); await check('copying');
     assert.deepEqual([...new Set(bad)], []);
   });
 }

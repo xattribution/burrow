@@ -167,6 +167,7 @@ type acct struct {
 	tr     http.RoundTripper
 	life   context.Context // until retire
 	end    context.CancelFunc
+	copies jobSet // to and from the user's other devices
 
 	mu        sync.Mutex
 	s         acctSaved

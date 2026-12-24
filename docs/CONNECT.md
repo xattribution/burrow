@@ -252,4 +252,13 @@ A browser is a stranger again after the password or the two-factor sign-in chang
 
 **Older copies.** The NAS has its own copy of each list, and gives the server what an older `connect.db` lacks. If the whole state folder is an older one, another device's longer list does the same. Neither can take the NAS off its account.
 
+**Copying between devices** (`peerside.go`). The web UI can copy a file or folder between the NAS and another device, or between two others. The NAS does the work as a job of that person's account, so the page can be closed, nobody else sees it, and it ends when the person is turned off or deleted. On the NAS side the person's folder access counts and is read again as it runs; the other device decides for itself what the NAS may do there. It never moves, and a taken name is refused.
+
+- A device that goes away is waited for, up to a day. Reading goes on at the byte where it stopped. Sending goes on after the last 4 MB piece that arrived, which waits as an unfinished upload.
+- A file that changed meanwhile is copied again from the start, so no file is half old and half new.
+- A file that can't be copied, say because Windows doesn't allow its name, is left out and named; the rest goes on. A full disk ends the copy.
+- Jobs are kept in memory: a restart of the NAS ends them. What was copied by then stays.
+- Files between two other devices pass through the NAS, which can read them.
+- The server's limit on relayed requests doesn't count the NAS's own, or a folder of thousands of files would run into it.
+
 **Codes of errors** beyond section 4: `turned_off` (the user is turned off), `signed_out` (see above), `not_ready` (the NAS is still setting up the account), `own_device` (the NAS stays on its account), `admin_only` (deleting an account is done under Users on the NAS), `roster_full`. The web UI's calls are in `web/test/_API.md`.
