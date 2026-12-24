@@ -198,8 +198,10 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 .onoff.on::before { background: var(--ok); border-color: var(--ok); }
 .nav .count { background: var(--accent); color: var(--on-accent); font-weight: 700; min-inline-size: 22px; text-align: center; border-radius: 11px; padding: 1px 6px; }
 .nav a[aria-current="page"] .count { background: var(--on-accent); color: var(--accent); }
+:root[data-connect] .nav { grid-template-columns: minmax(0, 1fr); }
 .nav .devrow { display: flex; align-items: center; }
 .nav .devrow > a { flex: 1; min-inline-size: 0; }
+.nav .devrow > a > span:not(.onoff) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav .fold { inline-size: 28px; margin-inline-start: 2px; }
 .nav .fold .icon { inline-size: 14px; block-size: 14px; }
 .nav .fold[aria-expanded="true"] .icon { transform: rotate(90deg); }
@@ -221,9 +223,11 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 .everything > section:last-child { border-bottom: 0; }
 .dev-head { display: flex; align-items: center; gap: 10px; font-size: 17px; margin: 0 0 6px; min-block-size: 32px; }
 .dev-head > .icon { inline-size: 22px; block-size: 22px; color: var(--ink-2); }
-.dev-head a { color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.dev-name, .crumb-dev, .dev-head a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.dev-head a { color: var(--ink); text-decoration: none; }
 .dev-head a:hover { text-decoration: underline; }
 .dev-head > .muted { font-size: 13px; font-weight: 400; }
+[data-connect] :is(.dev-none, .empty) { overflow-wrap: anywhere; }
 .dev-none { margin: 0; padding: 2px 0 8px 32px; color: var(--ink-2); }
 .dev-none.err { color: var(--bad); }
 .dev-pad { padding-inline-start: 32px; }
@@ -231,6 +235,8 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 .found .dev-head { padding-inline: 8px; }
 .found .dev-none { padding-inline-start: 40px; }
 .found thead { display: none; }
+.jump .btn { max-inline-size: min(100%, 320px); gap: 8px; }
+.crumb-dev { max-inline-size: min(320px, 38vw); }
 .jump { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 12px; border-bottom: 1px solid var(--rule); }
 
 /* the same rows as a list, laid out as tiles: every device fits on the first page */
@@ -270,6 +276,10 @@ dl.facts.big { font-size: 15px; gap: 10px 14px; align-items: center; }
 .digits.out { padding: 10px 0; background: var(--surface); }
 @media (max-width: 760px) {
   .side .count { margin-inline-start: 4px; }
+  /* help opens under its heading, within the page, instead of running off its right edge */
+  [data-connect] .page .info { position: static; }
+  [data-connect] .page :is(h2, .field > span) { position: relative; }
+  [data-connect] .page .tip { inset-inline: 0 auto; max-inline-size: min(34ch, 100%); }
   .files.tiles tbody { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
   .files.tiles td.name { block-size: auto; }
   .devs .phone-line { display: block; }
