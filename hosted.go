@@ -5,6 +5,7 @@ package main
 // of its users instead (App.hosted), and then has no account of its own.
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"os"
@@ -58,7 +59,31 @@ func newHostedAcct(a *App, uid int64, dir, srvURL string, tr http.RoundTripper) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return loadAcct(&acct{a: a, dir: dir, kind: "nas", uid: uid, srvURL: srvURL, tr: tr})
+	c := &acct{a: a, dir: dir, kind: "nas", uid: uid, srvURL: srvURL, tr: tr}
+	c.life, c.end = context.WithCancel(context.Background())
+	return loadAcct(c)
+}
+
+// retire ends c for good. Another may be loaded from the same folder right after, so work
+// c still has under way must not write there any more.
+func (c *acct) retire() {
+	c.stop()
+	c.mu.Lock()
+	c.retired = true
+	for id, p := range c.peers {
+		p.close()
+		delete(c.peers, id)
+	}
+	c.mu.Unlock()
+	c.end()
+	c.hc.CloseIdleConnections()
+}
+
+func (c *acct) myID() string {
+	if _, me, ok := c.listed(); ok {
+		return me.ID()
+	}
+	return ""
 }
 
 // acctOf is the account the user uid's requests are about, nil if there is none.

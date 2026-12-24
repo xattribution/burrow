@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +18,16 @@ import (
 
 const sessionCookie = "burrow_session"
 const sessionTTL = 30 * 24 * time.Hour
+
+// loginCookie is the session's cookie for the name r was sent to. On the Connect server's
+// name it is one only that exact name can set: any other site under the same domain could
+// plant a session of its own, and the next device to sign in would join that account.
+func loginCookie(r *http.Request) string {
+	if onConnectName(r) {
+		return "__Host-burrow_login" // the broker's own cookies are __Host-burrow_session and _browser
+	}
+	return sessionCookie
+}
 
 // clientIP trusts X-Forwarded-For only when the direct peer is a trusted proxy.
 func (a *App) clientIP(r *http.Request) string {
@@ -170,18 +183,18 @@ func (a *App) newSessionMode(w http.ResponseWriter, r *http.Request, uid int64, 
 	exp := time.Now().Add(sessionTTL)
 	_, _ = a.st.exec(`INSERT INTO sessions(id,created,expires,ip,ua,user_id) VALUES(?,?,?,?,?,?)`, sha(tok), now(), exp.Unix(), a.clientIP(r), trunc(r.UserAgent(), 200), uid)
 	_, _ = a.st.exec(`DELETE FROM sessions WHERE expires < ?`, now())
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", Expires: exp, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: mode})
+	http.SetCookie(w, &http.Cookie{Name: loginCookie(r), Value: tok, Path: "/", Expires: exp, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: mode})
 }
 
 func (a *App) endSession(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
+	if c, err := r.Cookie(loginCookie(r)); err == nil {
 		_, _ = a.st.exec(`DELETE FROM sessions WHERE id=?`, sha(c.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: loginCookie(r), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
 }
 
 func (a *App) sessionUser(r *http.Request) *User {
-	c, err := r.Cookie(sessionCookie)
+	c, err := r.Cookie(loginCookie(r))
 	if err != nil || c.Value == "" {
 		return nil
 	}
@@ -194,6 +207,138 @@ func (a *App) sessionUser(r *http.Request) *User {
 		a.noteLAN(r)
 	}
 	return u
+}
+
+// ---- signing in where the internet can reach it (only when hosting, connecthost.go) ----
+
+const knownTTL = 365 * 24 * time.Hour
+
+func knownCookie(r *http.Request) string {
+	if onConnectName(r) {
+		return "__Host-burrow_known"
+	}
+	return "burrow_known"
+}
+
+func (a *App) knownSig(name, id string) string {
+	return a.sign("known browser|" + strings.ToLower(strings.TrimSpace(name)) + "|" + id)
+}
+
+// knownBrowser is the name of a browser that signed in as this user before, or "".
+func (a *App) knownBrowser(r *http.Request, name string) string {
+	c, err := r.Cookie(knownCookie(r))
+	if err != nil {
+		return ""
+	}
+	id, sig, ok := strings.Cut(c.Value, ".")
+	if !ok || id == "" || !hmacEqual(sig, a.knownSig(name, id)) {
+		return ""
+	}
+	return id
+}
+
+func (a *App) rememberBrowser(w http.ResponseWriter, r *http.Request, name string) {
+	id := randToken(12)
+	http.SetCookie(w, &http.Cookie{Name: knownCookie(r), Value: id + "." + a.knownSig(name, id), Path: "/", MaxAge: int(knownTTL / time.Second), HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
+}
+
+// loginLimits are the keys r's tries to sign in as name count under: per address, per
+// username and per username for codes. Strangers on the internet can use up only their own.
+// A browser that signed in before has tries of its own, and so does the home network.
+func (a *App) loginLimits(r *http.Request, name string) (ip, user, code string) {
+	name = strings.ToLower(trunc(strings.TrimSpace(name), 64))
+	if a.hosted == nil {
+		return limitIP(a.clientIP(r)), name, ""
+	}
+	if id := a.knownBrowser(r, name); id != "" {
+		return "browser " + id, "browser " + id, " browser " + id
+	}
+	from := " at home"
+	if publicListener(r) {
+		from = " outside"
+	}
+	return limitIP(a.clientIP(r)) + from, name + from, from
+}
+
+// hashTurn waits for a turn to check a password, which keeps a processor busy for a
+// quarter of a second. There are two at a time, and one of them is never for strangers on
+// the internet. done is nil when it took too long.
+func (a *App) hashTurn(r *http.Request, name string) (done func()) {
+	if a.hosted == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	turns := []chan struct{}{a.hashing}
+	if publicListener(r) && a.knownBrowser(r, name) == "" {
+		turns = []chan struct{}{a.hashStrangers, a.hashing}
+	}
+	for i, t := range turns {
+		select {
+		case t <- struct{}{}:
+		case <-ctx.Done():
+			for _, t := range turns[:i] {
+				<-t
+			}
+			return nil
+		}
+	}
+	return func() {
+		for _, t := range turns {
+			<-t
+		}
+	}
+}
+
+const (
+	freshSession = 10 * time.Minute
+	errBusy      = "too many people are signing in right now; try again in a moment"
+)
+
+// passwordAgain guards what outlives a browser's session, like letting a device in: when
+// the person signed in a while ago, the request has to carry their password. It answers
+// for itself when it says no. Never 401, which the page takes as signed out.
+func (a *App) passwordAgain(w http.ResponseWriter, r *http.Request, pass string) bool {
+	u := userOf(r)
+	c, err := r.Cookie(loginCookie(r))
+	if err != nil {
+		httpErr(w, 403, "sign in again to do this")
+		return false
+	}
+	var created int64
+	_ = a.st.db.QueryRow(`SELECT created FROM sessions WHERE id=? AND user_id=?`, sha(c.Value), u.ID).Scan(&created)
+	if now()-created <= int64(freshSession/time.Second) {
+		return true
+	}
+	refuse := func(msg string) bool {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusForbidden)
+		_ = jsonEncode(w, map[string]string{"error": msg, "code": "password"})
+		return false
+	}
+	if pass == "" {
+		return refuse("Enter your password to go on. You signed in a while ago.")
+	}
+	key := "pw:" + strconv.FormatInt(u.ID, 10) // the same tries as for changing the password
+	if !a.limiter.take(key, 8, 15*time.Minute) {
+		httpErr(w, 429, "Too many attempts. Wait 15 minutes.")
+		return false
+	}
+	done := a.hashTurn(r, u.Name)
+	if done == nil {
+		a.limiter.refund(key)
+		httpErr(w, 503, sentence(errors.New(errBusy)))
+		return false
+	}
+	_, ok := a.checkPassword(u.Name, pass)
+	done()
+	if !ok {
+		return refuse("That password is wrong.")
+	}
+	a.limiter.refund(key)
+	_, _ = a.st.exec(`UPDATE sessions SET created=? WHERE id=?`, now(), sha(c.Value)) // the next one doesn't ask
+	return true
 }
 
 // tokenAuth is a bearer token that checked out.

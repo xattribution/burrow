@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata" // zone database baked in; the image needs no tzdata package
+
+	"burrow/internal/product"
 )
 
 //go:embed web
@@ -138,6 +140,11 @@ func main() {
 			}
 			_ = os.Chmod(os.Args[2], 0o600) // holds password hashes and 2FA secrets
 			println("backup written to " + os.Args[2])
+			if f, err := backupConnect(cfg.StateDir, os.Args[2]); err != nil {
+				log.Fatal(err)
+			} else if f != "" {
+				println("the Connect server's accounts written to " + f + "\nThis NAS's own keys on them are only in the state folder. A full backup is that folder.")
+			}
 			return
 		case "reset-password":
 			// burrow reset-password <username> [--admin]: account recovery. Sets a temporary
@@ -165,10 +172,14 @@ func main() {
 			_, _ = s.exec(`DELETE FROM tokens WHERE user_id=?`, u.ID)
 			_, _ = s.exec(`DELETE FROM devices WHERE user_id=?`, u.ID)
 			a.dropSessions(u.ID)
+			expel := a.markExpel(u.ID)
 			if makeAdmin {
 				_, _ = s.exec(`UPDATE users SET admin=1, disabled=0 WHERE id=?`, u.ID)
 			}
 			println("Temporary password for " + u.Name + ": " + tmp + "\nSign in and change it under Settings. Two-factor sign-in was turned off, and API tokens and paired phones were revoked for this user.")
+			if expel {
+				println("This user's computers and phones are signed out of " + product.Connect + " too, within a few seconds, or when Burrow starts.")
+			}
 			if a.adminCount() == 0 {
 				println("There is no active admin. Run this again with --admin to make " + u.Name + " one.")
 			} else if u.Disabled && !makeAdmin {
@@ -212,7 +223,7 @@ func main() {
 	go app.idx.run(ctx)
 	go app.maintain(ctx)
 	go app.sweepQuick(ctx)
-	if err := app.joinOnStart(ctx); err != nil {
+	if err := app.serveOrJoin(ctx); err != nil {
 		log.Fatal(err)
 	}
 	defer app.acct.stop()
@@ -232,7 +243,7 @@ func main() {
 	}
 	listeners := []listener{{"LAN", cfg.Addr, newServer(app.routes())}}
 	if cfg.PublicAddr != "" {
-		listeners = append(listeners, listener{"public", cfg.PublicAddr, newServer(app.publicRoutes())})
+		listeners = append(listeners, listener{"public", cfg.PublicAddr, newServer(app.host.front(app.publicRoutes()))})
 	}
 	errc := make(chan error, len(listeners))
 	for _, l := range listeners {
@@ -251,6 +262,7 @@ func main() {
 			log.Print(err)
 		}
 	}
+	app.host.stop()
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, l := range listeners {

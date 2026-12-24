@@ -173,6 +173,9 @@ func (a *App) lanURL(r *http.Request) string {
 	if pu, err := url.Parse(a.st.get("public_url")); err == nil && strings.EqualFold(pu.Host, host) {
 		return ""
 	}
+	if onConnectName(r) {
+		return ""
+	}
 	if a.trusted(peerOf(r)) && r.Header.Get("X-Forwarded-For") != "" {
 		return "" // came through the reverse proxy: not an address the phone can use at home
 	}
@@ -366,6 +369,9 @@ func (a *App) apiDevices(w http.ResponseWriter, r *http.Request) {
 func (a *App) ownedDevice(u *User, id string) bool {
 	var uid int64
 	if a.st.db.QueryRow(`SELECT user_id FROM devices WHERE id=?`, id).Scan(&uid) != nil {
+		return false
+	}
+	if a.hosted != nil && a.acctDevice(id) { // removed and named on its account, where it would only come back from here
 		return false
 	}
 	return uid == u.ID || u.Admin

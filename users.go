@@ -482,6 +482,7 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err.Error())
 		return
 	}
+	a.host.follow(r.Context(), u.ID)
 	u, _ = a.loadUser(u.ID)
 	writeJSON(w, u)
 }
@@ -542,6 +543,7 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 		a.dropSessions(id)
 		_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
 		a.revokeDevices(id)
+		a.markExpel(id)
 	}
 	if in.Admin != nil {
 		_, _ = a.st.exec(`UPDATE users SET admin=? WHERE id=?`, *in.Admin, id)
@@ -563,49 +565,61 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.Password != nil || in.Disabled != nil {
+		a.host.follow(r.Context(), id)
+	}
 	u, _ = a.loadUser(id)
 	writeJSON(w, u)
 }
 
 func (a *App) apiDeleteUser(w http.ResponseWriter, r *http.Request) {
+	// after deleteUser has let go of the database, which ending the account needs too
+	if u := a.deleteUser(w, r); u != nil {
+		a.host.off(u, true)
+		writeJSON(w, map[string]bool{"ok": true})
+	}
+}
+
+// deleteUser answers for itself when it returns nil.
+func (a *App) deleteUser(w http.ResponseWriter, r *http.Request) *User {
 	a.adminMu.Lock()
 	defer a.adminMu.Unlock()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	u, err := a.loadUser(id)
 	if err != nil {
 		httpErr(w, 404, "user not found")
-		return
+		return nil
 	}
 	if id == userOf(r).ID {
 		httpErr(w, 400, "you can't delete yourself")
-		return
+		return nil
 	}
 	if u.Admin && !u.Disabled && a.adminCount() <= 1 {
 		httpErr(w, 400, "keep at least one active admin")
-		return
+		return nil
 	}
 	a.st.wmu.Lock()
 	defer a.st.wmu.Unlock()
 	tx, err := a.st.db.Begin()
 	if err != nil {
 		httpErr(w, 500, err.Error())
-		return
+		return nil
 	}
 	defer tx.Rollback()
 	// Links are turned off rather than deleted so their history stays visible to admins.
 	for _, q := range []string{`DELETE FROM grants WHERE user_id=?`, `DELETE FROM favs WHERE user_id=?`, `DELETE FROM sessions WHERE user_id=?`, `DELETE FROM tokens WHERE user_id=?`, `DELETE FROM devices WHERE user_id=?`, `UPDATE shares SET revoked=1 WHERE owner_id=?`, `DELETE FROM users WHERE id=?`} {
 		if _, err := tx.Exec(q, id); err != nil {
 			httpErr(w, 500, err.Error())
-			return
+			return nil
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		httpErr(w, 500, err.Error())
-		return
+		return nil
 	}
 	a.dropDeviceSessions("", id)
 	go a.tether.reconcile()
-	writeJSON(w, map[string]bool{"ok": true})
+	return u
 }
 
 // cleanGrants normalizes grant paths and checks each one is a real library path,

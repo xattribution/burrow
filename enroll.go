@@ -223,6 +223,11 @@ func (c *acct) takeIn(after int, es []account.Entry) error {
 	if !ok {
 		return account.ErrNotIn
 	}
+	if c.uid != 0 { // the server is in this process: what it hasn't accepted, like taking the NAS off, isn't accepted here
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return c.refreshLocked(ctx)
+	}
 	n, _ := r.Head()
 	skip := n - after // what we have by now
 	if skip < 0 || skip >= len(es) {

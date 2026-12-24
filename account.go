@@ -165,6 +165,8 @@ type acct struct {
 	uid    int64 // 0: not hosted
 	srvURL string
 	tr     http.RoundTripper
+	life   context.Context // until retire
+	end    context.CancelFunc
 
 	mu        sync.Mutex
 	s         acctSaved
@@ -183,6 +185,7 @@ type acct struct {
 	subs      map[chan struct{}]bool
 	peers     map[string]*peer
 	poke      chan struct{} // publish presence now
+	retired   bool          // see retire
 
 	leftMu   sync.Mutex         // one tellLeft at a time
 	leftStop context.CancelFunc // of leftSoon
@@ -287,6 +290,9 @@ var errSave = errors.New("the settings couldn't be saved; the disk may be full")
 
 // save runs with mu held.
 func (c *acct) save() error {
+	if c.retired {
+		return nil
+	}
 	if c.roster != nil {
 		c.s.Entries = c.roster.Entries
 	}
@@ -532,6 +538,10 @@ func (c *acct) setAlert(s string) {
 // adopt makes n the list in use, and cuts off whoever is no longer on it.
 func (c *acct) adopt(n *account.Roster) {
 	c.mu.Lock()
+	if c.retired {
+		c.mu.Unlock()
+		return
+	}
 	epochChanged := c.roster == nil || c.roster.Epoch != n.Epoch
 	if c.roster != nil && c.roster.Recovery.ID() != n.Recovery.ID() {
 		had := c.s.Recovery || c.roster.HasCode()
@@ -1967,6 +1977,10 @@ func (c *acct) setFork(id string, forked bool) {
 // start runs the background work until the device leaves the account.
 func (c *acct) start() {
 	c.mu.Lock()
+	if c.retired {
+		c.mu.Unlock()
+		return
+	}
 	if c.cancel != nil {
 		c.cancel()
 	}

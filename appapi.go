@@ -383,7 +383,10 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 		return strings.ToLower(a["name"].(string)) < strings.ToLower(b["name"].(string))
 	})
 	out["shell"], out["saves"] = s.shell != nil, s.saves.list()
-	out["account"], out["devices"], out["joins"], out["folders"] = acc, devices, joins, s.folders()
+	out["account"], out["devices"], out["joins"] = acc, devices, joins
+	if c.uid == 0 { // it lists every folder and where it is, also to someone who may not see them
+		out["folders"] = s.folders()
+	}
 	if s.drive != nil {
 		out["drive"] = s.drive.Status()
 	} else {
@@ -547,10 +550,11 @@ func (s *appServer) check(w http.ResponseWriter, r *http.Request) {
 func (s *appServer) invite(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Hours int }
 	_ = readJSON(r, &in)
-	if in.Hours < 1 {
-		in.Hours = 1
-	}
-	code, exp, err := s.c.invite(r.Context(), time.Duration(min(in.Hours, 168))*time.Hour)
+	s.newInvite(w, r, in.Hours)
+}
+
+func (s *appServer) newInvite(w http.ResponseWriter, r *http.Request, hours int) {
+	code, exp, err := s.c.invite(r.Context(), time.Duration(min(max(hours, 1), 168))*time.Hour)
 	if err != nil {
 		s.reply(w, err)
 		return
@@ -563,14 +567,20 @@ func (s *appServer) invite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"code": code, "expires": exp, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)})
 }
 
+func deviceName(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 60 || strings.ContainsAny(s, "/\\<>:\"|?*\x00\r\n") || strings.HasPrefix(s, ".") {
+		return "", errors.New(`Pick a name of up to 60 characters without / \ : * ? " < > |`)
+	}
+	return s, nil
+}
+
 func (s *appServer) rename(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Name string }
-	name := ""
-	if readJSON(r, &in) == nil {
-		name = strings.TrimSpace(in.Name)
-	}
-	if name == "" || len(name) > 60 || strings.ContainsAny(name, "/\\<>:\"|?*\x00\r\n") || strings.HasPrefix(name, ".") {
-		httpErr(w, 400, `Pick a name of up to 60 characters without / \ : * ? " < > |`)
+	_ = readJSON(r, &in)
+	name, err := deviceName(in.Name)
+	if err != nil {
+		httpErr(w, 400, err.Error())
 		return
 	}
 	s.c.mu.Lock()
@@ -965,7 +975,10 @@ func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
 	} else {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
 	}
-	h.Set("X-Frame-Options", "SAMEORIGIN") // a PDF is shown inside the app
+	h.Set("X-Frame-Options", "SAMEORIGIN")                      // a PDF is shown inside the app
+	if resp.Status == http.StatusUnauthorized && s.c.uid != 0 { // the page takes a 401 as signed out here
+		resp.Status = http.StatusForbidden
+	}
 	w.WriteHeader(resp.Status)
 	if r.Method == http.MethodHead {
 		return

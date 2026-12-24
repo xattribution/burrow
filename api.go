@@ -49,10 +49,14 @@ type App struct {
 	tlsCfg    *tls.Config  // what the listeners serve, for the tether listener too
 	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
 	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
+	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
+
+	hashing, hashStrangers chan struct{} // see hashTurn
 }
 
 func newApp(cfg Config, st *Store) (*App, error) {
-	a := &App{cfg: cfg, st: st, limiter: newLimiter(), thumbSem: make(chan struct{}, 3), searchSem: make(chan struct{}, 4)}
+	a := &App{cfg: cfg, st: st, limiter: newLimiter(), thumbSem: make(chan struct{}, 3), searchSem: make(chan struct{}, 4),
+		hashing: make(chan struct{}, 2), hashStrangers: make(chan struct{}, 1)}
 	for _, c := range cfg.TrustedProxies {
 		if !strings.Contains(c, "/") {
 			if strings.Contains(c, ":") {
@@ -221,6 +225,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/devices/{id}", ses(a.apiRenameDevice))
 	mux.HandleFunc("DELETE /api/devices/{id}", ses(a.apiRevokeDevice))
 	a.channelRoutes(mux)
+	a.connectRoutes(mux)
 	return a.secure(mux)
 }
 
@@ -504,6 +509,9 @@ func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
 		u = a.sessionUser(r)
 	}
 	out := map[string]any{"setup_done": done, "signed_in": u != nil, "version": version}
+	if c := a.connectState(u); c != nil {
+		out["connect"] = c
+	}
 	if !done {
 		out["needs_key"] = a.needsSetupKey(r)
 	}
@@ -606,6 +614,7 @@ func (a *App) apiSetup(w http.ResponseWriter, r *http.Request) {
 	a.st.set("setup_done", "1")
 	a.newSession(w, r, u.ID)
 	a.idx.Rescan()
+	a.host.follow(r.Context(), u.ID)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -663,8 +672,8 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// Guesses are limited per client (8 per 15 minutes) and per account (30 per
 	// hour, so many addresses can't share the work). A correct password is refunded.
-	ipKey := "login:" + limitIP(a.clientIP(r))
-	userKey := "login-user:" + strings.ToLower(trunc(strings.TrimSpace(in.User), 64))
+	ipKey, userKey, codeFrom := a.loginLimits(r, in.User)
+	ipKey, userKey = "login:"+ipKey, "login-user:"+userKey
 	if !a.limiter.take(ipKey, 8, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
@@ -674,7 +683,15 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts for this account; wait an hour")
 		return
 	}
+	done := a.hashTurn(r, in.User)
+	if done == nil {
+		a.limiter.refund(ipKey)
+		a.limiter.refund(userKey)
+		httpErr(w, 503, errBusy)
+		return
+	}
 	u, ok := a.checkPassword(in.User, in.Password)
+	done()
 	if !ok {
 		httpErr(w, 401, "wrong username or password")
 		return
@@ -689,7 +706,7 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// codes are limited per account, wherever the guesses come from
-		codeKey := "2fa-code:" + strconv.FormatInt(u.ID, 10)
+		codeKey := "2fa-code:" + strconv.FormatInt(u.ID, 10) + codeFrom
 		if !a.limiter.take(codeKey, 10, 15*time.Minute) {
 			httpErr(w, 429, "too many codes tried; wait 15 minutes")
 			return
@@ -701,6 +718,9 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 		a.limiter.refund(codeKey)
 	}
 	a.newSession(w, r, u.ID)
+	if a.hosted != nil {
+		a.rememberBrowser(w, r, u.Name)
+	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -1078,7 +1098,11 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	a.dropSessions(u.ID) // sign out everywhere else
 	a.newSession(w, r, u.ID)
-	writeJSON(w, map[string]bool{"ok": true})
+	out := map[string]any{"ok": true}
+	if a.hosted != nil {
+		out["note"] = "Changed. Your computers and phones stay signed in. Remove any you don't trust under Devices."
+	}
+	writeJSON(w, out)
 }
 
 // ---- favorites (per user) ----

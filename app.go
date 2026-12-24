@@ -364,20 +364,13 @@ func (a *App) joinOnStart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if v := env("BURROW_LAN_URL", ""); v != "" {
-		u, err := normalizeURL(v)
-		if err != nil {
-			return errors.New("BURROW_LAN_URL must look like https://192.168.1.20:47823")
-		}
-		a.st.set("lan_url", u)
+	if err := a.settingsFromEnv(); err != nil {
+		return err
 	}
 	if n := env("BURROW_NAME", ""); n != "" {
 		c.s.Name = trunc(n, 60)
 	}
 	a.acct = c
-	if a.st.get("share_mounts") == "1" {
-		a.shareMounts() // folders mounted into the container since last time
-	}
 	c.leftSoon()
 	if c.on() {
 		c.start()
@@ -408,5 +401,21 @@ func (a *App) joinOnStart(ctx context.Context) error {
 			sleep(ctx, min(time.Duration(try+1)*5*time.Second, time.Minute))
 		}
 	}()
+	return nil
+}
+
+// settingsFromEnv is what a server on an account takes from the container's settings,
+// whether it is on someone else's or runs its own (connecthost.go).
+func (a *App) settingsFromEnv() error {
+	if v := env("BURROW_LAN_URL", ""); v != "" {
+		u, err := normalizeURL(v)
+		if err != nil {
+			return errors.New("BURROW_LAN_URL must look like https://192.168.1.20:47823")
+		}
+		a.st.set("lan_url", u)
+	}
+	if a.st.get("share_mounts") == "1" {
+		a.shareMounts() // folders mounted into the container since last time
+	}
 	return nil
 }
