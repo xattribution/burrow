@@ -71,6 +71,7 @@ type Indexer struct {
 	status   IndexStatus
 	excludes []string
 	roots    map[string]bool
+	mapped   map[string]string // library folders that live outside DataDir: name -> absolute path
 
 	kick    chan struct{}
 	dirtyMu sync.Mutex
@@ -93,6 +94,8 @@ func newIndexer(cfg Config, st *Store) *Indexer {
 func (ix *Indexer) reloadSettings() {
 	var roots []string
 	ix.st.getJSON("roots", &roots)
+	mapped := map[string]string{}
+	ix.st.getJSON("folders", &mapped)
 	excl := defaultExcludes
 	if v := ix.st.get("excludes"); v != "" {
 		excl = nil
@@ -108,7 +111,38 @@ func (ix *Indexer) reloadSettings() {
 		ix.roots[r] = true
 	}
 	ix.excludes = excl
+	ix.mapped = mapped
 	ix.mu.Unlock()
+}
+
+// baseOf splits a library path into the directory on disk it hangs from and the
+// path below that. Most libraries are the top folders of DataDir; the desktop app
+// shares folders from anywhere, each under its own name.
+func (ix *Indexer) baseOf(rel string) (base, inner string) {
+	top, rest, _ := strings.Cut(rel, "/")
+	ix.mu.Lock()
+	dir, ok := ix.mapped[top]
+	ix.mu.Unlock()
+	if ok {
+		return dir, rest
+	}
+	return ix.cfg.DataDir, rel
+}
+
+// abs is where a library path is on disk.
+func (ix *Indexer) abs(rel string) string {
+	base, inner := ix.baseOf(rel)
+	return filepath.Join(base, filepath.FromSlash(inner))
+}
+
+func (ix *Indexer) mappedDirs() []string {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	out := make([]string, 0, len(ix.mapped))
+	for _, d := range ix.mapped {
+		out = append(out, d)
+	}
+	return out
 }
 
 func (ix *Indexer) excluded(name string) bool {
@@ -281,7 +315,7 @@ func (ix *Indexer) fullScan() {
 
 	var scanErr error
 	for _, r := range enabled {
-		abs := filepath.Join(ix.cfg.DataDir, filepath.FromSlash(r))
+		abs := ix.abs(r)
 		info, err := os.Stat(abs)
 		if err != nil || !info.IsDir() {
 			ix.deleteTree(r)
@@ -337,7 +371,7 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 	if !ix.allowed(rel) {
 		return nil
 	}
-	abs := filepath.Join(ix.cfg.DataDir, filepath.FromSlash(rel))
+	abs := ix.abs(rel)
 	entries, err := os.ReadDir(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -515,6 +549,10 @@ func (ix *Indexer) addWatch(abs string) {
 		return
 	}
 	ix.mu.Lock()
+	if !ix.wFull && maxWatches > 0 && len(ix.watched) >= maxWatches {
+		ix.wFull = true
+		ix.status.WatchNote = "Many folders: some update on the periodic rescan and when you open them."
+	}
 	if ix.watched[abs] || ix.wFull {
 		ix.mu.Unlock()
 		return
@@ -535,6 +573,14 @@ func (ix *Indexer) addWatch(abs string) {
 }
 
 func (ix *Indexer) relFromAbs(abs string) (string, bool) {
+	ix.mu.Lock()
+	for name, dir := range ix.mapped {
+		if r, err := filepath.Rel(dir, abs); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
+			ix.mu.Unlock()
+			return strings.TrimSuffix(name+"/"+filepath.ToSlash(r), "/."), true
+		}
+	}
+	ix.mu.Unlock()
 	r, err := filepath.Rel(ix.cfg.DataDir, abs)
 	if err != nil || r == "." || strings.HasPrefix(r, "..") {
 		return "", false

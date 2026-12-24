@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -48,7 +49,11 @@ func env(k, def string) string {
 }
 
 func loadConfig() Config {
-	hours, _ := strconv.ParseFloat(env("BURROW_SCAN_HOURS", "6"), 64)
+	scan, watch := "6", "true"
+	if runtime.GOOS == "darwin" { // no cheap way to watch folders: see maxWatches
+		scan, watch = "0.25", "false"
+	}
+	hours, _ := strconv.ParseFloat(env("BURROW_SCAN_HOURS", scan), 64)
 	if hours <= 0 {
 		hours = 6
 	}
@@ -62,7 +67,7 @@ func loadConfig() Config {
 		DropDir:      env("BURROW_DROP", "/drop"),
 		StateDir:     env("BURROW_STATE", "/state"),
 		ScanInterval: time.Duration(hours * float64(time.Hour)),
-		Watch:        env("BURROW_WATCH", "true") != "false",
+		Watch:        env("BURROW_WATCH", watch) != "false",
 	}
 	if strings.EqualFold(c.PublicAddr, "off") {
 		c.PublicAddr = ""

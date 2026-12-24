@@ -1,0 +1,25 @@
+//go:build unix
+
+package main
+
+import (
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+const oNoFollow = syscall.O_NOFOLLOW
+
+func accessWrite(p string) bool { return unix.Access(p, unix.W_OK) == nil }
+
+func diskSpace(p string) (avail, total uint64, err error) {
+	var st unix.Statfs_t
+	if err = unix.Statfs(p, &st); err != nil {
+		return 0, 0, err
+	}
+	return uint64(st.Bavail) * uint64(st.Bsize), uint64(st.Blocks) * uint64(st.Bsize), nil
+}
+
+func osNameOK(string) bool { return true }
+
+func hideFile(string) {} // a leading dot already hides it

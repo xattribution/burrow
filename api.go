@@ -523,6 +523,11 @@ func (a *App) availableRoots() []rootInfo {
 		}
 		out = append(out, rootInfo{Name: d.Name(), Enabled: en[d.Name()]})
 	}
+	mapped := map[string]string{}
+	a.st.getJSON("folders", &mapped)
+	for name := range mapped {
+		out = append(out, rootInfo{Name: name, Enabled: en[name]})
+	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
 }

@@ -1,0 +1,97 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	oNoFollow = 0
+	// every watched folder costs a handle and a buffer; folders beyond this update on
+	// the periodic rescan and when someone opens them
+	maxWatches = 2000
+)
+
+func longPath(p string) string {
+	if len(p) < 240 || strings.HasPrefix(p, `\\`) || !filepath.IsAbs(p) {
+		return p
+	}
+	return `\\?\` + p
+}
+
+func accessWrite(p string) bool {
+	u, err := windows.UTF16PtrFromString(longPath(p))
+	if err != nil {
+		return false
+	}
+	// asks for the right to add files, which checks the real permissions and touches nothing
+	h, err := windows.CreateFile(u, windows.FILE_WRITE_DATA, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		return true // someone has the file open; that says nothing about permission
+	}
+	if err != nil {
+		return false
+	}
+	_ = windows.CloseHandle(h)
+	return true
+}
+
+func diskSpace(p string) (avail, total uint64, err error) {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return 0, 0, err
+	}
+	err = windows.GetDiskFreeSpaceEx(u, &avail, &total, nil)
+	return avail, total, err
+}
+
+func mountOf(abs string) string { return strings.ToUpper(filepath.VolumeName(abs)) + `\` }
+
+// osNameOK refuses what Windows would change or treat specially: reserved
+// characters (a colon would open a hidden stream of the file), device names, and
+// a trailing dot or space, which Windows drops.
+func osNameOK(n string) bool {
+	if strings.ContainsAny(n, `<>:"|?*`) || strings.HasSuffix(n, ".") || strings.HasSuffix(n, " ") {
+		return false
+	}
+	return filepath.IsLocal(n)
+}
+
+func hideFile(p string) {
+	if u, err := windows.UTF16PtrFromString(longPath(p)); err == nil {
+		if at, err := windows.GetFileAttributes(u); err == nil {
+			_ = windows.SetFileAttributes(u, at|windows.FILE_ATTRIBUTE_HIDDEN)
+		}
+	}
+}
+
+// renameNoReplace renames without ever overwriting what is at to.
+func renameNoReplace(from, to string) error {
+	f, err := windows.UTF16PtrFromString(longPath(from))
+	if err != nil {
+		return err
+	}
+	t, err := windows.UTF16PtrFromString(longPath(to))
+	if err != nil {
+		return err
+	}
+	err = windows.MoveFileEx(f, t, windows.MOVEFILE_WRITE_THROUGH)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, windows.ERROR_ALREADY_EXISTS), errors.Is(err, windows.ERROR_FILE_EXISTS):
+		return errExists
+	case errors.Is(err, windows.ERROR_NOT_SAME_DEVICE):
+		return errCrossMount
+	case errors.Is(err, windows.ERROR_ACCESS_DENIED):
+		if _, serr := os.Lstat(to); serr == nil { // a folder there reports access denied
+			return errExists
+		}
+	}
+	return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+}

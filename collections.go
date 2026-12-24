@@ -17,8 +17,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 type collSource struct {
@@ -570,13 +568,9 @@ func uploadErrCode(err error) int {
 
 // freeSpace reports bytes available to Burrow and the volume size where uploads land.
 var freeSpace = func(dir string) (avail, total uint64, err error) {
-	var st unix.Statfs_t
 	for p := dir; ; p = filepath.Dir(p) {
-		if err = unix.Statfs(p, &st); err == nil {
-			return st.Bavail * uint64(st.Bsize), st.Blocks * uint64(st.Bsize), nil
-		}
-		if filepath.Dir(p) == p {
-			return 0, 0, err
+		if avail, total, err = diskSpace(p); err == nil || filepath.Dir(p) == p {
+			return avail, total, err
 		}
 	}
 }

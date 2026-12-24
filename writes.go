@@ -26,8 +26,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const writeSchema = `
@@ -107,6 +105,9 @@ func (a *App) validName(n string) error {
 		if r < 32 || r == 127 {
 			return errBadName
 		}
+	}
+	if !osNameOK(n) {
+		return errBadName
 	}
 	if strings.HasPrefix(strings.ToLower(n), ".burrow-") {
 		return errReserved
@@ -197,68 +198,10 @@ func (u *User) canWriteTree(rel string) bool {
 	return true
 }
 
-// mountOf returns the mount point holding abs, from /proc/self/mountinfo.
-func mountOf(abs string) string {
-	b, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return ""
-	}
-	best := ""
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 5 {
-			continue
-		}
-		mp := unescapeMount(f[4])
-		if (abs == mp || mp == "/" || strings.HasPrefix(abs, mp+"/")) && len(mp) > len(best) {
-			best = mp
-		}
-	}
-	return best
-}
-
-// unescapeMount undoes mountinfo's octal escapes (\040 for a space and so on).
-func unescapeMount(s string) string {
-	if !strings.Contains(s, `\`) {
-		return s
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+3 < len(s) {
-			if n, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
-				b.WriteByte(byte(n))
-				i += 3
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
-}
-
 func sameMount(a, b string) bool {
 	ra, err1 := filepath.EvalSymlinks(a)
 	rb, err2 := filepath.EvalSymlinks(b)
 	return err1 == nil && err2 == nil && mountOf(ra) == mountOf(rb)
-}
-
-// renameNoReplace renames without ever overwriting what is at to.
-func renameNoReplace(from, to string) error {
-	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, unix.EEXIST):
-		return errExists
-	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EINVAL):
-		if _, err := os.Lstat(to); err == nil {
-			return errExists
-		}
-		return os.Rename(from, to)
-	case errors.Is(err, unix.EXDEV):
-		return errCrossMount
-	}
-	return err
 }
 
 func mtimeMs(fi os.FileInfo) int64 { return fi.ModTime().UnixMilli() }
@@ -426,11 +369,11 @@ func (a *App) moveLocal(u *User, fromP, toP string) (string, error) {
 // trashDir is where something at abs goes when deleted: a hidden folder on the
 // same mount (so deleting is a rename), at the mount's top or the library folder's.
 func (a *App) trashDir(abs, rel string) string {
-	root := filepath.Join(a.cfg.DataDir, strings.SplitN(rel, "/", 2)[0])
+	root := a.idx.abs(strings.SplitN(rel, "/", 2)[0])
 	base := root
 	if real, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
 		if rroot, err := filepath.EvalSymlinks(root); err == nil {
-			if m := mountOf(real); strings.HasPrefix(m, rroot+"/") {
+			if m := mountOf(real); strings.HasPrefix(m, rroot+string(os.PathSeparator)) {
 				base = m
 			}
 		}
@@ -458,6 +401,7 @@ func (a *App) toTrash(u *User, abs, rel string, fi os.FileInfo) (string, error) 
 	if err := os.MkdirAll(slot, 0o770); err != nil {
 		return "", errors.New("could not make room in the trash")
 	}
+	hideFile(dir)
 	dst := filepath.Join(slot, filepath.Base(abs))
 	size := fi.Size()
 	if fi.IsDir() {
@@ -930,7 +874,7 @@ func (a *App) apiUploadStatus(w http.ResponseWriter, r *http.Request) {
 
 // openPart opens an upload's partial file without following a symlink put in its place.
 func openPart(dabs, id string) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(dabs, partName(id)), os.O_WRONLY|unix.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(filepath.Join(dabs, partName(id)), os.O_WRONLY|oNoFollow, 0)
 	if err != nil {
 		return nil, err
 	}

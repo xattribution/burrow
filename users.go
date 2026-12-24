@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
-	"golang.org/x/sys/unix"
 )
 
 // AUTOINCREMENT so a deleted user's id is never handed to a new user, who would
@@ -424,7 +423,7 @@ var mountWritable = func(abs string) bool {
 	p := abs
 	for {
 		if _, err := os.Stat(p); err == nil {
-			return unix.Access(p, unix.W_OK) == nil
+			return accessWrite(p)
 		}
 		parent := filepath.Dir(p)
 		if parent == p {
