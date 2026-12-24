@@ -71,7 +71,7 @@ class ConnectWorld : AutoCloseable {
             // a browser holds a form to the page's form-action, also where its answer redirects to
             val back = it.header("Location")!!
             val allowed = csp.substringAfter("form-action ", "").substringBefore(';').split(' ')
-            check(back.substringBefore("//") in allowed) { "a browser wouldn't go back to $back, only to $allowed" }
+            check(allowed.any { if (it.endsWith(":*")) back.startsWith(it.dropLast(1)) else back.substringBefore("//") == it }) { "a browser wouldn't go back to $back, only to $allowed" }
             back
         }
     }
