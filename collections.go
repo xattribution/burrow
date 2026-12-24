@@ -229,12 +229,12 @@ func (a *App) collResolve(s Share, owner *User, sub string) (string, string, err
 func (a *App) handleCollection(w http.ResponseWriter, r *http.Request, s Share, owner *User, action string) {
 	// recipient uploads write outside every folder grant, so they need an admin owner
 	s.AllowUp = s.AllowUp && owner != nil && owner.Admin
-	if action == "upload" {
+	if action == "upload" || strings.HasPrefix(action, "upload-") {
 		if !s.AllowUp {
 			http.NotFound(w, r)
 			return
 		}
-		a.handleDrop(w, r, s, "upload")
+		a.handleDrop(w, r, s, action)
 		return
 	}
 	allow := zipAllow(owner, permShare)
@@ -479,7 +479,9 @@ func (a *App) apiDeleteUpload(w http.ResponseWriter, r *http.Request) {
 // under a hidden temporary name, flushed to disk, then renamed into place, so a half-sent
 // file is never visible and an interrupted one leaves nothing behind.
 func (a *App) receiveUploads(w http.ResponseWriter, r *http.Request, s Share, dir string, logIt bool) (int, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, a.maxUploadBytes()+(1<<20))
+	if limit := a.maxUploadBytes(); limit > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, limit+(1<<20))
+	}
 	mr, err := r.MultipartReader()
 	if err != nil {
 		return 0, errors.New("expected a multipart upload")
@@ -508,7 +510,7 @@ func (a *App) receiveUploads(w http.ResponseWriter, r *http.Request, s Share, di
 			return n, err
 		}
 		name := safeFileName(part.FileName())
-		saved, written, err := saveUpload(dir, name, part)
+		saved, written, err := saveUpload(dir, name, &spaceReader{r: part, check: func() error { return a.checkSpaceAt(dir, 0) }})
 		part.Close()
 		if err != nil {
 			return n, err
@@ -539,6 +541,9 @@ func saveUpload(dir, name string, src io.Reader) (string, int64, error) {
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
+		if errors.Is(err, errNoSpace) || diskFull(err) {
+			return "", 0, errNoSpace
+		}
 		return "", 0, errors.New("upload interrupted")
 	}
 	_ = os.Chmod(tmp.Name(), 0o664) // CreateTemp makes 0600
@@ -580,7 +585,7 @@ var freeSpace = func(dir string) (avail, total uint64, err error) {
 func (a *App) checkSpace(incoming int64) error {
 	avail, total, err := freeSpace(a.cfg.DropDir)
 	if err != nil {
-		return nil // can't tell; the size limit per file still applies
+		return nil // can't tell
 	}
 	reserve := min(max(total/100, 1<<30), 50<<30)
 	need := reserve
@@ -593,10 +598,11 @@ func (a *App) checkSpace(incoming int64) error {
 	return nil
 }
 
-// cleanPartials removes upload leftovers older than a day (from a crash mid-upload).
+// cleanPartials removes upload leftovers older than a day (from a crash mid-upload),
+// or a week for uploads that can still be resumed.
 // Upload folders sit directly under /drop, so this only looks one level deep.
 func (a *App) cleanPartials() {
-	cut := time.Now().Add(-24 * time.Hour)
+	day, week := time.Now().Add(-24*time.Hour), time.Now().Add(-uploadKeep-24*time.Hour)
 	dirs, _ := os.ReadDir(a.cfg.DropDir)
 	for _, d := range dirs {
 		if !d.IsDir() || d.Type()&os.ModeSymlink != 0 {
@@ -606,6 +612,10 @@ func (a *App) cleanPartials() {
 		for _, f := range files {
 			if !strings.HasPrefix(f.Name(), partPrefix) || !f.Type().IsRegular() {
 				continue
+			}
+			cut := day
+			if strings.HasPrefix(f.Name(), partName("")) {
+				cut = week
 			}
 			if info, err := f.Info(); err == nil && info.ModTime().Before(cut) {
 				_ = os.Remove(filepath.Join(a.cfg.DropDir, d.Name(), f.Name()))

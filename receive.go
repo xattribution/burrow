@@ -34,7 +34,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"burrow/internal/receive"
@@ -347,7 +346,7 @@ func (x *rxLink) serve(w http.ResponseWriter, r *http.Request, what string) {
 		writeJSON(w, out)
 	case errors.Is(err, errLinkFull):
 		httpErr(w, 413, err.Error())
-	case errors.Is(err, errNoSpace), errors.Is(err, syscall.ENOSPC):
+	case errors.Is(err, errNoSpace), diskFull(err):
 		httpErr(w, 507, errNoSpace.Error())
 	case errors.Is(err, errRxDamaged):
 		httpErr(w, 422, err.Error())
