@@ -506,7 +506,7 @@
         const live = !this.end;
         put(this.el,
           this.state === 'done' ? h('p', { class: 'head ok' }, icon('check'), h('strong', {}, `${plural(this.done, 'file')}, ${size(this.total)}, checked on arrival`)) : null,
-          this.state === 'done' && h('p', {}, 'You can close this page.'),
+          this.state === 'done' && h('p', {}, this.failed.length ? 'These weren\u2019t sent:' : 'You can close this page.'),
           this.state === 'stopped' && h('p', {}, this.why || 'What arrived so far stays there. Send the same files again to go on where it stopped.'),
           live && this.held && h('p', {}, 'The other side paused this. It goes on when they let it.'),
           live && h('progress', { 'aria-label': 'How much is sent' }), live && (this.line = h('p', { class: 'num' })), live && (this.more = h('p', { class: 'fine num' })),
