@@ -874,7 +874,11 @@ func (a *App) apiUploadStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.checkSpaceAt(dabs, in.Size+a.heldSpace(dabs, "")); err != nil {
+	need := in.Size
+	if need > wholeMax { // thousands of small ones need not each add up what else is coming
+		need += a.heldSpace(dabs, "")
+	}
+	if err := a.checkSpaceAt(dabs, need); err != nil {
 		writeErr(w, err)
 		return
 	}

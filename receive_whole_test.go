@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -151,4 +152,29 @@ func TestReceiveRoomForAll(t *testing.T) {
 	e.do("POST", "/api/uploads", up, 200)
 	up["name"] = "b.bin"
 	e.do("POST", "/api/uploads", up, 507)
+}
+
+// Many uploads that begin at the same moment, each adding up what the others need.
+func TestManyUploadsBeginAtOnce(t *testing.T) {
+	e := setup(t)
+	if err := os.MkdirAll(filepath.Join(e.app.cfg.DataDir, "DOCS", "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 64)
+	for i := range cap(done) {
+		go func() {
+			b := e.do("POST", "/api/uploads", map[string]any{"dir": "DOCS/a/b", "name": fmt.Sprintf("%d.bin", i), "size": 2 << 20}, 200)
+			done <- len(b)
+		}()
+	}
+	for range cap(done) {
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Fatal("they wait for each other")
+		}
+	}
+	if n := e.app.heldSpace(filepath.Join(e.app.cfg.DataDir, "DOCS"), ""); n != int64(cap(done))*2<<20 {
+		t.Fatal(n, "held")
+	}
 }

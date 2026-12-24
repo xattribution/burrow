@@ -473,14 +473,18 @@ func (a *App) heldSpace(dir, except string) int64 {
 	}
 	need := map[string]int64{}
 	read := func(rows *sql.Rows, folder func(string) string) {
-		defer rows.Close()
+		found := map[string]int64{}
 		for rows.Next() {
 			var at string
 			var n int64
 			if rows.Scan(&at, &n) == nil && n > 0 {
-				if at = folder(at); at != "" {
-					need[at] += n
-				}
+				found[at] = n
+			}
+		}
+		rows.Close() // first: folder may ask the database too, and there are only so many connections
+		for at, n := range found {
+			if at = folder(at); at != "" {
+				need[at] += n
 			}
 		}
 	}
