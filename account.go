@@ -189,6 +189,7 @@ type acct struct {
 	retired   bool          // see retire
 	held      bool          // a password reset is still to be carried out here: see hosting.expel
 	stuck     string        // why the list can't change any more, for the person
+	plainTo   string        // the server whose tunnel only opens without a WebSocket
 
 	leftMu   sync.Mutex         // one tellLeft at a time
 	leftStop context.CancelFunc // of leftSoon

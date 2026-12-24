@@ -17,11 +17,13 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"burrow/internal/account"
 	"burrow/internal/broker/brokertest"
+	"burrow/internal/ws"
 
 	"github.com/hashicorp/yamux"
 )
@@ -187,9 +189,13 @@ func (d *dev) remove(ids ...string) {
 	d.r = r
 }
 
+// webTunnels: over a WebSocket instead of the way of the first apps.
+var webTunnels atomic.Bool
+
 // dialTunnel opens the tunnel and returns the device's end of it.
 func (d *dev) dialTunnel() (*yamux.Session, reply) {
 	d.t.Helper()
+	web := webTunnels.Load()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(d.s.URL, "http://"))
 	if err != nil {
 		d.t.Fatal(err)
@@ -197,6 +203,10 @@ func (d *dev) dialTunnel() (*yamux.Session, reply) {
 	req, _ := http.NewRequest("GET", d.s.URL+"/v1/tunnel", nil)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "burrow-tunnel/1")
+	var key string
+	if web {
+		key = ws.Offer(req)
+	}
 	d.SignRequest(req, nil, false)
 	if err := req.Write(conn); err != nil {
 		d.t.Fatal(err)
@@ -213,7 +223,14 @@ func (d *dev) dialTunnel() (*yamux.Session, reply) {
 	}
 	cfg := yamux.DefaultConfig()
 	cfg.LogOutput = io.Discard
-	sess, err := yamux.Server(pre{conn, br}, cfg)
+	var line net.Conn = pre{conn, br}
+	if web {
+		if !ws.Answered(res.Header, key) {
+			d.t.Fatal("not a WebSocket:", res.Header)
+		}
+		line = ws.New(line, true)
+	}
+	sess, err := yamux.Server(line, cfg)
 	if err != nil {
 		d.t.Fatal(err)
 	}

@@ -14,13 +14,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"burrow/internal/ws"
+
 	"github.com/hashicorp/yamux"
 )
 
 // Tunnels: each device keeps one connection to the server open, and the server
 // opens streams on it for the account's other devices and for visitors of the
 // device's share hostname. In yamux terms the server is the client side, because
-// it opens the streams.
+// it opens the streams. The connection is a WebSocket, which every proxy that passes on
+// any kind of upgrade knows, or the plain one of the first apps.
 
 const tunnelProto = "burrow-tunnel/1"
 
@@ -124,8 +127,10 @@ func (g gated) Write(p []byte) (int, error) {
 }
 
 func (s *Server) openTunnel(c *call) error {
-	if !headerHas(c.r, "Connection", "upgrade") || !headerHas(c.r, "Upgrade", tunnelProto) || c.r.ProtoMajor != 1 {
-		c.w.Header().Set("Upgrade", tunnelProto)
+	key, web := ws.Offered(c.r)
+	if !web && (!ws.Has(c.r.Header, "Connection", "upgrade") || !ws.Has(c.r.Header, "Upgrade", tunnelProto) || c.r.ProtoMajor != 1) {
+		c.w.Header().Set("Upgrade", "websocket, "+tunnelProto)
+		c.w.Header().Set("Sec-WebSocket-Version", "13")
 		return fail(426, "upgrade", "This address only opens tunnels, over HTTP/1.1.")
 	}
 	if ok, err := s.planOpen(c.dev.Account); err != nil {
@@ -150,7 +155,12 @@ func (s *Server) openTunnel(c *call) error {
 	cfg.StreamCloseTimeout = 30 * time.Second
 	cfg.LogOutput = io.Discard
 	ready := make(chan struct{})
-	sess, err := yamux.Client(gated{buffered{conn, rw.Reader}, ready}, cfg)
+	answer := "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + tunnelProto + "\r\n\r\n"
+	var line net.Conn = gated{buffered{conn, rw.Reader}, ready}
+	if web {
+		answer, line = ws.Switch(key), ws.New(line, false)
+	}
+	sess, err := yamux.Client(line, cfg)
 	if err != nil {
 		conn.Close()
 		return nil
@@ -171,7 +181,7 @@ func (s *Server) openTunnel(c *call) error {
 		return nil
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+tunnelProto+"\r\n\r\n")
+	_, err = io.WriteString(conn, answer)
 	_ = conn.SetWriteDeadline(time.Time{})
 	if err != nil {
 		conn.Close()
@@ -200,17 +210,6 @@ func (s *Server) openTunnel(c *call) error {
 		}
 		st.Close()
 	}
-}
-
-func headerHas(r *http.Request, name, want string) bool {
-	for _, v := range r.Header.Values(name) {
-		for _, f := range strings.Split(v, ",") {
-			if strings.EqualFold(strings.TrimSpace(f), want) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // open starts a stream to the device and says what it is for.
