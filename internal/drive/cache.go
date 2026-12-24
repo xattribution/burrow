@@ -116,7 +116,7 @@ func newDrive(f FS, opt Options, h hooks) (*Drive, error) {
 // start begins the work behind the scenes, once the adapter is ready for hooks.
 func (d *Drive) start() {
 	d.wg.Add(3)
-	go d.watch()
+	go d.watch(d.fs.Changes(d.ctx)) // listening before anyone can list, so no change falls in between
 	go d.sendLoop()
 	go func() {
 		defer d.wg.Done()

@@ -434,11 +434,11 @@ func (f driveFS) Changes(ctx context.Context) <-chan string {
 				if err != nil {
 					continue
 				}
-				last, had := seen[n]
+				last := seen[n] // the first time: what changed in the minutes before, in case it was listed by then
 				top, dirs := last, map[string]bool{}
 				for _, c := range cs {
 					top = max(top, c.ID)
-					if had && c.ID > last {
+					if c.ID > last {
 						dirs[path.Dir(c.Path)] = true
 					}
 				}

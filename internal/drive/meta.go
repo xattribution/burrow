@@ -35,6 +35,7 @@ type listing struct {
 }
 
 type refreshing struct {
+	again bool // something changed while it ran; under Drive.mu
 	done  chan struct{}
 	err   error
 	start time.Time
@@ -197,10 +198,17 @@ func (d *Drive) refreshLocked(dir string) *refreshing {
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		r.err = d.ask(dir)
-		d.mu.Lock()
-		delete(d.refreshes, dir)
-		d.mu.Unlock()
+		for {
+			r.err = d.ask(dir)
+			d.mu.Lock()
+			again := r.again && r.err == nil && !d.closed
+			if r.again = false; !again {
+				delete(d.refreshes, dir)
+				d.mu.Unlock()
+				break
+			}
+			d.mu.Unlock()
+		}
 		close(r.done)
 	}()
 	return r
@@ -343,9 +351,8 @@ func (d *Drive) online(p string) bool {
 }
 
 // watch follows the changes other devices make.
-func (d *Drive) watch() {
+func (d *Drive) watch(ch <-chan string) {
 	defer d.wg.Done()
-	ch := d.fs.Changes(d.ctx)
 	if ch == nil {
 		return
 	}
@@ -378,7 +385,12 @@ func (d *Drive) remoteChange(p string) {
 	if l != nil {
 		l.stale = true
 		if d.online(p) {
-			d.refreshLocked(p)
+			// one that is running may be past its last look, so it looks once more
+			if r := d.refreshes[p]; r != nil {
+				r.again = true
+			} else {
+				d.refreshLocked(p)
+			}
 		}
 	}
 	d.mu.Unlock()
