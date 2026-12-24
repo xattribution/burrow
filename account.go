@@ -47,10 +47,6 @@ const (
 	phaseApprove = "approve"
 	phaseReady   = "ready"
 	phaseRemoved = "removed"
-
-	acctSchema = `
-ALTER TABLE devices ADD COLUMN acct TEXT NOT NULL DEFAULT '';
-ALTER TABLE devices ADD COLUMN enrolled INTEGER NOT NULL DEFAULT 0;`
 )
 
 // acctSaved is what survives a restart, in <state>/account.json (0600). The device
@@ -180,11 +176,6 @@ func (a *App) acctPort() string {
 }
 
 func newAcct(a *App, kind string) (*acct, error) {
-	for _, q := range strings.Split(acctSchema, "\n") {
-		if q != "" {
-			_, _ = a.st.db.Exec(q) // "duplicate column" means already there
-		}
-	}
 	c := &acct{a: a, dir: a.cfg.StateDir, kind: kind, port: a.acctPort(), phase: phaseWelcome,
 		devices: map[string]*acctDevice{}, approvals: map[string]*approving{}, subs: map[chan struct{}]bool{}, peers: map[string]*peer{},
 		poke: make(chan struct{}, 1),

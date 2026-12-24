@@ -110,6 +110,12 @@ func openStore(path string) (*Store, error) {
 	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema); err != nil {
 		return nil, err
 	}
+	for _, q := range []string{ // devices of an account (enroll.go); empty for paired phones
+		`ALTER TABLE devices ADD COLUMN acct TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE devices ADD COLUMN enrolled INTEGER NOT NULL DEFAULT 0`,
+	} {
+		_, _ = db.Exec(q) // "duplicate column" means already applied
+	}
 	// the database holds password hashes, 2FA secrets and the key that signs share
 	// cookies: readable by Burrow's user only
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {
