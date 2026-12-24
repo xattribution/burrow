@@ -30,6 +30,8 @@ import (
 
 type connectKey struct{}
 
+type tunnelUserKey struct{}
+
 // viaConnect: the request came through the Connect server.
 func viaConnect(r *http.Request) bool {
 	v, _ := r.Context().Value(connectKey{}).(bool)
@@ -78,6 +80,9 @@ func (c *acct) dialUpgrade(ctx context.Context) (net.Conn, error) {
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second}}
+	if c.tr != nil {
+		hc.Transport = c.tr
+	}
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
@@ -145,7 +150,8 @@ func (c *acct) tunnel(ctx context.Context) error {
 			for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-IP", "Forwarded"} {
 				r.Header.Del(k)
 			}
-			h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), connectKey{}, true)))
+			ctx := context.WithValue(r.Context(), connectKey{}, true)
+			h.ServeHTTP(w, r.WithContext(context.WithValue(ctx, tunnelUserKey{}, c.uid)))
 		})
 	}
 	as := &http.Server{Handler: mark(am), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}

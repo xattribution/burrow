@@ -234,7 +234,7 @@ func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 		}
 	}
 	var err error
-	out.Devices, err = a.cleanDevices(in.Devices)
+	out.Devices, err = a.cleanDevices(u, in.Devices)
 	if out.NoneHere = in.NoneHere; out.NoneHere && (len(out.Folders) > 0 || len(out.Devices) == 0) {
 		return out, errors.New("choose at least one folder")
 	}

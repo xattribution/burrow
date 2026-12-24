@@ -215,7 +215,11 @@ func (a *App) serverInfo(u *User, deviceID, deviceName string, r *http.Request) 
 		"ttl":         int(devSessionTTL.Seconds()),
 		"tether":      a.tether.running(),
 	}
-	if list, _, ok := a.acct.ready(); ok { // devices compare lists, so none can be shown a false one
+	c := a.acctOf(u.ID)
+	if c != nil && c.uid != 0 && !a.acctDevice(deviceID) { // a phone paired with a QR code has no part in it
+		c = nil
+	}
+	if list, _, ok := c.ready(); ok { // devices compare lists, so none can be shown a false one
 		seq, head := list.Head()
 		info["roster"] = map[string]any{"seq": seq, "head": head}
 	}
@@ -326,9 +330,11 @@ type Device struct {
 
 func (a *App) listDevices(u *User, all bool) ([]Device, error) {
 	q := `SELECT d.id,d.user_id,coalesce(u.username,''),d.name,d.platform,d.model,d.app_version,d.created,d.last_seen,d.last_ip,d.last_via FROM devices d LEFT JOIN users u ON u.id=d.user_id`
-	var args []any
+	// When hosting, account devices are listed with their account: removing only the row wouldn't remove them.
+	q += ` WHERE (d.acct='' OR ?)`
+	args := []any{a.hosted == nil}
 	if !(all && u.Admin) {
-		q += ` WHERE d.user_id=?`
+		q += ` AND d.user_id=?`
 		args = append(args, u.ID)
 	}
 	rows, err := a.st.db.Query(q+` ORDER BY d.created DESC`, args...)
@@ -498,7 +504,7 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 
 // handleHello starts a session for a paired device.
 func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
-	ipKey := "hello:" + limitIP(a.clientIP(r))
+	ipKey := "hello:" + a.limitFrom(r)
 	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return

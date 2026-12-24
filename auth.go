@@ -189,7 +189,11 @@ func (a *App) sessionUser(r *http.Request) *User {
 	if err := a.st.db.QueryRow(`SELECT expires,user_id FROM sessions WHERE id=?`, sha(c.Value)).Scan(&exp, &uid); err != nil || exp <= now() {
 		return nil
 	}
-	return a.activeUser(uid)
+	u := a.activeUser(uid)
+	if u != nil && u.Admin {
+		a.noteLAN(r)
+	}
+	return u
 }
 
 // tokenAuth is a bearer token that checked out.

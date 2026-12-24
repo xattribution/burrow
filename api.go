@@ -48,6 +48,7 @@ type App struct {
 	tether    *tether      // reach from anywhere, over tethersys
 	tlsCfg    *tls.Config  // what the listeners serve, for the tether listener too
 	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
+	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
 }
 
 func newApp(cfg Config, st *Store) (*App, error) {
