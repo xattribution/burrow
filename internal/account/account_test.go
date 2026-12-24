@@ -181,6 +181,16 @@ func TestRosterRefusesTampering(t *testing.T) {
 	if _, err := r2.Extend([]Entry{{Body: raw, Sig: evil.SignMsg(signLabel, raw)}}); err == nil {
 		t.Fatal("forged signature accepted")
 	}
+	// a list of the server's own making, for someone who holds only a join code
+	_, _, inv, _ := r2.NewInvite(pc, false, time.Hour)
+	fake := body{V: 1, Account: acct, Seq: 2, Prev: other.head, TS: 1, Op: OpInvite, By: evil.ID(), Epoch: 1, Invite: &Invite{Public: inv.Public, Expires: 2}, Keys: map[string][]byte{inv.ID(): {1}}}
+	for _, proof := range [][]byte{nil, inv.SignMsg(anchorLabel, anchorMsg(acct, pc.ID()))} { // the real proof names the real first device
+		fake.Proof = proof
+		raw, _ = json.Marshal(fake)
+		if _, err := other.Extend([]Entry{{Body: raw, Sig: evil.SignMsg(signLabel, raw)}}); err == nil {
+			t.Fatal("a made-up list took over a join code")
+		}
+	}
 	// unknown fields are a rule we don't know
 	raw = []byte(strings.Replace(string(r.Entries[0].Body), `{"v":1`, `{"new":1,"v":1`, 1))
 	if _, err := Verify(acct, []Entry{{Body: raw, Sig: pc.SignMsg(signLabel, raw)}}); err == nil {

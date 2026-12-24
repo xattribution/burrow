@@ -203,7 +203,7 @@ func (a *App) certPins() []string {
 
 // serverInfo is what a device learns about the server, inside the channel.
 func (a *App) serverInfo(u *User, deviceID, deviceName string, r *http.Request) map[string]any {
-	return map[string]any{
+	info := map[string]any{
 		"device_id":   deviceID,
 		"device_name": deviceName,
 		"user":        u.Name,
@@ -215,6 +215,11 @@ func (a *App) serverInfo(u *User, deviceID, deviceName string, r *http.Request) 
 		"ttl":         int(devSessionTTL.Seconds()),
 		"tether":      a.tether.running(),
 	}
+	if list, _, ok := a.acct.ready(); ok { // devices compare lists, so none can be shown a false one
+		seq, head := list.Head()
+		info["roster"] = map[string]any{"seq": seq, "head": head}
+	}
+	return info
 }
 
 // ---- pairing, from the web UI ----
@@ -571,6 +576,9 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 func (a *App) via(r *http.Request) string {
 	if viaTether(r) {
 		return "tether"
+	}
+	if viaConnect(r) {
+		return "connect"
 	}
 	if publicListener(r) {
 		return "public"

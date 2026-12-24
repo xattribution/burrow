@@ -47,6 +47,7 @@ type App struct {
 	jobs      jobSet       // copies between libraries
 	tether    *tether      // reach from anywhere, over tethersys
 	tlsCfg    *tls.Config  // what the listeners serve, for the tether listener too
+	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
 }
 
 func newApp(cfg Config, st *Store) (*App, error) {
@@ -227,6 +228,7 @@ func (a *App) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/d/pair", a.handlePair)
 	mux.HandleFunc("POST /api/d/hello", a.handleHello)
 	mux.HandleFunc("POST /api/d", a.handleTunnel)
+	mux.HandleFunc("POST /api/d/enroll", a.handleEnroll)
 }
 
 // deviceRoutes is what a paired device can call through the channel: the same
@@ -328,7 +330,7 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	png, err := qrPNG(a.baseURL(r)+"/s/"+s.ID, atoiDef(r.URL.Query().Get("size"), 512))
+	png, err := qrPNG(a.linkURL(r, s.ID), atoiDef(r.URL.Query().Get("size"), 512))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -1164,7 +1166,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
-	s.URL = a.baseURL(r) + "/s/" + s.ID
+	s.URL = a.linkURL(r, s.ID)
 	writeJSON(w, s)
 }
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -23,3 +24,5 @@ func diskSpace(p string) (avail, total uint64, err error) {
 func osNameOK(string) bool { return true }
 
 func hideFile(string) {} // a leading dot already hides it
+
+func hiddenDir(os.DirEntry) bool { return false } // names with a dot are left out already

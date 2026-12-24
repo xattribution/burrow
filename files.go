@@ -129,6 +129,7 @@ type Entry struct {
 	IsDir  bool   `json:"dir"`
 	Size   int64  `json:"size"`
 	Mtime  int64  `json:"mtime"`
+	Ms     int64  `json:"mtime_ms,omitempty"` // the same, in milliseconds, when read from the disk
 	Kind   string `json:"kind,omitempty"`
 	Ext    string `json:"ext,omitempty"`
 	Shared int    `json:"shared,omitempty"` // number of active share links on this path
@@ -196,7 +197,7 @@ func (a *App) listRoots(u *User) []Entry {
 }
 
 func entryFromInfo(rel string, info os.FileInfo) Entry {
-	e := Entry{Path: rel, Name: info.Name(), IsDir: info.IsDir(), Mtime: info.ModTime().Unix()}
+	e := Entry{Path: rel, Name: info.Name(), IsDir: info.IsDir(), Mtime: info.ModTime().Unix(), Ms: mtimeMs(info)}
 	if e.IsDir {
 		e.Kind = "folder"
 	} else {

@@ -65,6 +65,7 @@ type body struct {
 	Targets []string          `json:"targets,omitempty"`
 	Invite  *Invite           `json:"invite,omitempty"`
 	Recover *Public           `json:"recovery,omitempty"`
+	Proof   []byte            `json:"proof,omitempty"` // made with the new invite's or recovery key: see anchorMsg
 	Epoch   int               `json:"epoch,omitempty"`
 	Keys    map[string][]byte `json:"keys,omitempty"` // the account key of Epoch, sealed to each id
 }
@@ -92,6 +93,7 @@ type Roster struct {
 	Recovery Public
 	Epoch    int
 	head     string
+	anchor   string // id of the first device
 	keys     map[int]map[string][]byte
 	removed  map[string]bool
 }
@@ -126,6 +128,14 @@ func (r *Roster) IDs() []string {
 	sort.Strings(out)
 	return out
 }
+
+// anchorMsg is what a recovery key and an invite sign when they are made: which
+// account, and which first device its list starts from. Someone holding only a code
+// has never seen the real list, and the server knows the code's public key, so it
+// could show them a list of its own making. It can't make this signature.
+func anchorMsg(account, first string) []byte { return []byte(account + " " + first) }
+
+const anchorLabel = "anchor"
 
 // Verify checks a whole chain from its first entry.
 func Verify(account string, entries []Entry) (*Roster, error) {
@@ -213,7 +223,8 @@ func (r *Roster) apply(e Entry) error {
 	var signer Public
 	var isManager, viaInvite, viaRecovery bool
 	if b.Op == OpStart {
-		if seq != 1 || b.Device == nil || b.By != b.Device.ID() || !b.Device.Manager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != 1 {
+		if seq != 1 || b.Device == nil || b.By != b.Device.ID() || !b.Device.Manager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != 1 ||
+			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, b.By), b.Proof) {
 			return bad(seq, "bad start")
 		}
 		signer = b.Device.Public
@@ -249,6 +260,7 @@ func (r *Roster) apply(e Entry) error {
 
 	switch b.Op {
 	case OpStart:
+		r.anchor = b.By
 		r.Recovery = *b.Recover
 		r.Devices[b.By] = *b.Device
 		if err := newKeys(); err != nil {
@@ -283,7 +295,8 @@ func (r *Roster) apply(e Entry) error {
 			return bad(seq, "bad invite")
 		}
 		id := b.Invite.ID()
-		if _, dup := r.Invites[id]; dup || r.Has(id) || r.removed[id] || b.Invite.Expires > b.TS+int64(InviteMax/time.Second) || len(b.Keys[id]) == 0 || len(b.Keys) != 1 {
+		if _, dup := r.Invites[id]; dup || r.Has(id) || r.removed[id] || b.Invite.Expires > b.TS+int64(InviteMax/time.Second) || len(b.Keys[id]) == 0 || len(b.Keys) != 1 ||
+			!b.Invite.Verify(anchorLabel, anchorMsg(r.Account, r.anchor), b.Proof) {
 			return bad(seq, "bad invite")
 		}
 		r.Invites[id] = *b.Invite
@@ -308,7 +321,8 @@ func (r *Roster) apply(e Entry) error {
 			return err
 		}
 	case OpRecover:
-		if !isManager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != r.Epoch || len(b.Keys) != 1 || len(b.Keys[b.Recover.ID()]) == 0 {
+		if !isManager || b.Recover == nil || b.Recover.Valid() != nil || b.Epoch != r.Epoch || len(b.Keys) != 1 || len(b.Keys[b.Recover.ID()]) == 0 ||
+			!b.Recover.Verify(anchorLabel, anchorMsg(r.Account, r.anchor), b.Proof) {
 			return bad(seq, "bad recovery key")
 		}
 		r.Recovery = *b.Recover
@@ -371,7 +385,8 @@ func Start(account string, first *Identity, kind string) (*Roster, *Identity, er
 	rec := NewIdentity()
 	key := Random(KeyLen)
 	r := &Roster{Account: account, Devices: map[string]Member{}, Invites: map[string]Invite{}, keys: map[int]map[string][]byte{}, removed: map[string]bool{}}
-	b := body{Op: OpStart, Device: &Member{Public: first.Public, Kind: kind, Manager: true}, Recover: &rec.Public, Epoch: 1, Keys: map[string][]byte{}}
+	b := body{Op: OpStart, Device: &Member{Public: first.Public, Kind: kind, Manager: true}, Recover: &rec.Public,
+		Proof: rec.SignMsg(anchorLabel, anchorMsg(account, first.ID())), Epoch: 1, Keys: map[string][]byte{}}
 	for _, p := range []Public{first.Public, rec.Public} {
 		s, err := p.SealTo(key, keyCtx(account, 1))
 		if err != nil {
@@ -415,7 +430,7 @@ func (r *Roster) NewInvite(by *Identity, manager bool, ttl time.Duration) (*Rost
 	}
 	ts := time.Now().Unix()
 	n, e, err := r.sign(by, body{Op: OpInvite, TS: ts, Invite: &Invite{Public: inv.Public, Manager: manager, Expires: ts + int64(min(ttl, InviteMax)/time.Second)},
-		Epoch: r.Epoch, Keys: map[string][]byte{inv.ID(): s}})
+		Proof: inv.SignMsg(anchorLabel, anchorMsg(r.Account, r.anchor)), Epoch: r.Epoch, Keys: map[string][]byte{inv.ID(): s}})
 	return n, e, inv, err
 }
 
@@ -450,6 +465,6 @@ func (r *Roster) NewRecovery(by *Identity) (*Roster, Entry, *Identity, error) {
 	if err != nil {
 		return nil, Entry{}, nil, err
 	}
-	n, e, err := r.sign(by, body{Op: OpRecover, Recover: &rec.Public, Epoch: r.Epoch, Keys: map[string][]byte{rec.ID(): s}})
+	n, e, err := r.sign(by, body{Op: OpRecover, Recover: &rec.Public, Proof: rec.SignMsg(anchorLabel, anchorMsg(r.Account, r.anchor)), Epoch: r.Epoch, Keys: map[string][]byte{rec.ID(): s}})
 	return n, e, rec, err
 }

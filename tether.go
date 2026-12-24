@@ -27,6 +27,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +79,7 @@ type tether struct {
 	next     uint64
 	lastErr  string
 	restarts int
+	relays   []string // set for an account: use these and nothing public
 
 	lnOnce sync.Once
 	lnAddr string
@@ -197,6 +200,11 @@ func (t *tether) run(ctx context.Context) error {
 	if p := strings.TrimSpace(os.Getenv("BURROW_TETHER_PORT")); p != "" {
 		args = append(args, "--port", p)
 	}
+	t.mu.Lock()
+	for _, r := range t.relays {
+		args = append(args, "--relay", r)
+	}
+	t.mu.Unlock()
 	if os.Getenv("BURROW_TETHER_LOCAL") == "1" { // tests: no relays, no discovery
 		args = append(args, "--local")
 	}
@@ -448,4 +456,81 @@ func (a *App) apiDeviceTether(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"id": id, "invite": inv})
+}
+
+// ---- account devices (docs/CONNECT.md): a direct path without an invite ----
+
+const accountTagPrefix = "account:"
+
+// setRelays makes the bridge serve this device's account: it runs whenever the
+// Connect server names relays, and then uses only those. Turned on by hand in
+// Settings (a Burrow without an account), it works as it always did.
+func (t *tether) setRelays(relays []string) {
+	t.mu.Lock()
+	same := slices.Equal(t.relays, relays)
+	t.relays = relays
+	t.mu.Unlock()
+	if same || t.bin == "" {
+		return
+	}
+	t.stop()
+	t.set(len(relays) > 0 || t.a.st.get("tether") == "1")
+}
+
+// address is this bridge's address for the sealed note other devices read.
+func (t *tether) address() string {
+	t.mu.Lock()
+	ours := len(t.relays) > 0
+	t.mu.Unlock()
+	if !ours || t.running() == "" {
+		return ""
+	}
+	m, err := t.call("status", nil)
+	if err != nil {
+		return ""
+	}
+	s, _ := m["addr"].(string)
+	return s
+}
+
+// trustAccount makes the bridge accept exactly these devices of the account:
+// id -> address.
+func (t *tether) trustAccount(devs map[string]string) {
+	if t.running() == "" {
+		return
+	}
+	ps, _, err := t.peers()
+	if err != nil {
+		return
+	}
+	for _, p := range ps {
+		for _, tag := range p.Tags {
+			if id, ok := strings.CutPrefix(tag, accountTagPrefix); ok && devs[id] == "" {
+				_, _ = t.call("forget", map[string]any{"tag": tag})
+			}
+		}
+	}
+	for id, addr := range devs {
+		if addr != "" {
+			_, _ = t.call("trust", map[string]any{"tag": accountTagPrefix + id, "addr": addr})
+		}
+	}
+}
+
+// forward returns a local address that leads straight to another device of the
+// account, or "" when there is no direct path (yet: the first try starts looking).
+func (t *tether) forward(ctx context.Context, addr string) string {
+	var a struct{ ID string }
+	if json.Unmarshal([]byte(addr), &a) != nil || a.ID == "" || t.running() == "" {
+		return ""
+	}
+	m, err := t.call("forward", map[string]any{"peer": a.ID})
+	if err != nil || ctx.Err() != nil || m["direct"] != true {
+		return ""
+	}
+	port, _ := m["port"].(float64)
+	if port < 1 || port > 65535 {
+		return ""
+	}
+	return "https://127.0.0.1:" + strconv.Itoa(int(port))
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -94,4 +95,13 @@ func renameNoReplace(from, to string) error {
 		}
 	}
 	return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+}
+
+func hiddenDir(d os.DirEntry) bool {
+	fi, err := d.Info()
+	if err != nil {
+		return true
+	}
+	at, ok := fi.Sys().(*syscall.Win32FileAttributeData)
+	return ok && at.FileAttributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM|windows.FILE_ATTRIBUTE_REPARSE_POINT) != 0
 }

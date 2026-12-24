@@ -115,6 +115,11 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "app":
+			if err := appMain(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
 		case "backup":
 			// burrow backup /state/backups/burrow-2026-10-11.db  (safe while running)
 			if len(os.Args) < 3 {
@@ -206,6 +211,10 @@ func main() {
 	go app.idx.run(ctx)
 	go app.maintain(ctx)
 	go app.sweepQuick(ctx)
+	if err := app.joinOnStart(ctx); err != nil {
+		log.Fatal(err)
+	}
+	defer app.acct.stop()
 
 	newServer := func(h http.Handler) *http.Server {
 		return &http.Server{

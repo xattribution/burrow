@@ -1,0 +1,831 @@
+package main
+
+// The consumer app's API and its loopback listener (docs/CONNECT.md section 7).
+//
+// The app is a window onto this Burrow: it opens http://127.0.0.1:<port>/ with a
+// session made from a secret only this computer's user can read. Files on other
+// devices are reached with the same calls as local ones, under /api/peer/<device>/.
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"burrow/internal/account"
+)
+
+const appCSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+// driveCtl is the OS drive, when this build and system have one.
+type driveCtl interface {
+	Status() driveStatus
+	Set(on bool) error
+	Stop()
+}
+
+type driveStatus struct {
+	Available bool   `json:"available"`
+	On        bool   `json:"on"`
+	Path      string `json:"path"`
+	Error     string `json:"error"`
+	Pending   int    `json:"pending"`
+	Failed    int    `json:"failed"`
+}
+
+type appServer struct {
+	a      *App
+	c      *acct
+	secret string // opens a session: in the state folder, readable by this user only
+	host   string // 127.0.0.1:port; any other Host is refused, against DNS rebinding
+	drive  driveCtl
+	open   func(url string) // the system browser
+}
+
+func (s *appServer) routes() http.Handler {
+	a := s.a
+	m := http.NewServeMux()
+	m.HandleFunc("GET /open", s.handleOpen)
+	m.HandleFunc("GET /{$}", s.page)
+	m.HandleFunc("GET /app/{file...}", s.asset)
+	m.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("file", "favicon.svg")
+		a.handleAsset(w, r)
+	})
+	adm := a.requireAdminSession
+	for pat, h := range map[string]http.HandlerFunc{
+		"GET /api/app/state":               s.state,
+		"GET /api/app/events":              s.events,
+		"POST /api/app/signin":             s.signin,
+		"DELETE /api/app/signin":           func(w http.ResponseWriter, r *http.Request) { s.c.cancelSignin(); ok(w) },
+		"POST /api/app/join":               s.join,
+		"POST /api/app/recover":            s.recover,
+		"POST /api/app/startover":          func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.startOver(r.Context())) },
+		"POST /api/app/joins/{id}/open":    func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.openJoin(r.Context(), r.PathValue("id"))) },
+		"POST /api/app/joins/{id}/approve": s.approve,
+		"DELETE /api/app/joins/{id}":       func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.deny(r.Context(), r.PathValue("id"))) },
+		"POST /api/app/invites":            s.invite,
+		"PATCH /api/app/device":            s.rename,
+		"DELETE /api/app/devices/{id}": func(w http.ResponseWriter, r *http.Request) {
+			s.reply(w, s.c.removeDevice(r.Context(), r.PathValue("id")))
+		},
+		"POST /api/app/recovery":           s.recovery,
+		"POST /api/app/recovery/saved":     s.recoverySaved,
+		"GET /api/app/browse":              s.browse,
+		"POST /api/app/folders":            s.addFolder,
+		"DELETE /api/app/folders/{name}":   s.removeFolder,
+		"POST /api/app/drive":              s.setDrive,
+		"GET /api/app/search":              s.search,
+		"POST /api/app/signout":            func(w http.ResponseWriter, r *http.Request) { s.signout(w, r) },
+		"/api/peer/{device}/api/{rest...}": s.peerProxy,
+		"GET /api/tokens":                  a.apiTokens,
+		"POST /api/tokens":                 a.apiNewToken,
+		"DELETE /api/tokens/{id}":          a.apiDelToken,
+		"PATCH /api/tokens/{id}":           a.apiPatchToken,
+		"GET /api/tokens/tools":            a.apiTokenTools,
+	} {
+		m.HandleFunc(pat, adm(h))
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != s.host {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		m.ServeHTTP(w, r)
+	})
+}
+
+func ok(w http.ResponseWriter) { writeJSON(w, map[string]bool{"ok": true}) }
+
+func (s *appServer) reply(w http.ResponseWriter, err error) {
+	if err == nil {
+		ok(w)
+		return
+	}
+	httpErr(w, errCode(err), sentence(err))
+}
+
+func errCode(err error) int {
+	var ce *connectErr
+	switch {
+	case errors.As(err, &ce):
+		if ce.Status == 401 { // the app's own 401 means "open the app again"
+			return http.StatusForbidden
+		}
+		return ce.Status
+	case errors.Is(err, errPeerOffline), errors.Is(err, errConnectDown):
+		return http.StatusServiceUnavailable
+	case errors.Is(err, errPeerGone):
+		return http.StatusNotFound
+	case errors.Is(err, account.ErrManager):
+		return http.StatusForbidden
+	}
+	return http.StatusBadRequest
+}
+
+// sentence makes an error read like one: a capital at the start.
+func sentence(err error) string {
+	m := err.Error()
+	if m == "" {
+		return "Something went wrong"
+	}
+	return strings.ToUpper(m[:1]) + m[1:]
+}
+
+// handleOpen turns the secret into a session, once per click.
+func (s *appServer) handleOpen(w http.ResponseWriter, r *http.Request) {
+	if !hmacEqual(r.URL.Query().Get("k"), s.secret) {
+		http.Error(w, "Open Burrow from its icon to sign in here.", http.StatusForbidden)
+		return
+	}
+	uid, err := s.a.acctOwner()
+	if err != nil {
+		http.Error(w, "Burrow couldn't open its settings.", 500)
+		return
+	}
+	s.a.newSession(w, r, uid)
+	to := "/"
+	if v := r.URL.Query().Get("go"); v != "" { // a place in the app, never another site
+		to = "/#" + url.PathEscape(v)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+func (s *appServer) page(w http.ResponseWriter, r *http.Request) {
+	if s.a.sessionUser(r) == nil {
+		http.Error(w, "Open Burrow from its icon to sign in here.", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Security-Policy", appCSP)
+	s.file(w, r, "index.html")
+}
+
+func (s *appServer) asset(w http.ResponseWriter, r *http.Request) {
+	f := path.Clean("/" + r.PathValue("file"))[1:]
+	if strings.HasPrefix(f, "test/") || strings.HasSuffix(f, ".html") {
+		http.NotFound(w, r)
+		return
+	}
+	s.file(w, r, f)
+}
+
+func (s *appServer) file(w http.ResponseWriter, r *http.Request, f string) {
+	b, err := fs.ReadFile(webFS, "web/app/"+f)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if ct := mime.TypeByExtension(filepath.Ext(f)); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, "", startTime, strings.NewReader(string(b)))
+}
+
+// ---- state ----
+
+func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
+	c := s.c
+	roster, me, ready := c.ready()
+	c.mu.Lock()
+	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": c.alert}
+	dev := map[string]any{"name": c.s.Name, "kind": c.kind, "id": ""}
+	if c.me != nil {
+		dev["id"] = c.me.ID()
+	}
+	out["device"] = dev
+	if f := c.signin; f != nil {
+		out["signin"] = map[string]any{"url": f.URL, "user_code": f.UserCode, "error": f.Err}
+	}
+	out["approve"] = map[string]any{"code": c.digits, "opened": c.digits != "", "error": c.digitsErr}
+	acc := map[string]any{"email": c.s.Email, "provider": c.s.Provider, "plan": c.me2.Plan, "relay": c.me2.Relay, "recovery_saved": c.s.Recovery, "manager": false, "url": ""}
+	if srv := c.serverLocked(); srv != "" {
+		acc["url"] = srv + "/account"
+	}
+	devices := []map[string]any{}
+	if ready {
+		acc["manager"] = roster.Devices[me.ID()].Manager
+		for id, m := range roster.Devices {
+			d := map[string]any{"id": id, "kind": m.Kind, "manager": m.Manager, "this": id == me.ID(), "online": false, "link": "offline", "name": "", "last_seen": 0, "folders": 0}
+			if x := c.devices[id]; x != nil {
+				d["name"], d["online"], d["last_seen"], d["folders"] = x.P.Name, x.Online, x.LastSeen, x.P.Folders
+				if x.Online {
+					d["link"] = "ready" // reachable, nothing opened yet
+				}
+			}
+			if id == me.ID() {
+				d["name"], d["online"], d["link"], d["last_seen"] = c.s.Name, true, "this", now()
+			} else if p := c.peers[id]; p != nil {
+				if l := p.link(); l != "" {
+					d["online"], d["link"] = true, l
+				}
+			}
+			if d["name"] == "" {
+				d["name"] = kindName(m.Kind)
+			}
+			devices = append(devices, d)
+		}
+	}
+	joins := []map[string]any{}
+	for _, j := range c.joins {
+		joins = append(joins, map[string]any{"id": j.ID, "kind": j.Kind, "created": j.Created, "ip": j.IP})
+	}
+	c.mu.Unlock()
+	sort.Slice(devices, func(i, j int) bool {
+		a, b := devices[i], devices[j]
+		if a["this"] != b["this"] {
+			return a["this"].(bool)
+		}
+		return strings.ToLower(a["name"].(string)) < strings.ToLower(b["name"].(string))
+	})
+	out["account"], out["devices"], out["joins"], out["folders"] = acc, devices, joins, s.folders()
+	if s.drive != nil {
+		out["drive"] = s.drive.Status()
+	} else {
+		out["drive"] = driveStatus{}
+	}
+	writeJSON(w, out)
+}
+
+func kindName(k string) string {
+	switch k {
+	case "windows":
+		return "Windows PC"
+	case "mac":
+		return "Mac"
+	case "linux":
+		return "Linux computer"
+	case "nas":
+		return "NAS"
+	case "android":
+		return "Android phone"
+	case "ios":
+		return "iPhone"
+	}
+	return "Device"
+}
+
+type sharedFolder struct {
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	OK    bool   `json:"ok"`
+	Files int64  `json:"files"`
+	Bytes int64  `json:"bytes"`
+}
+
+func (s *appServer) folders() []sharedFolder {
+	out := []sharedFolder{}
+	for _, name := range s.a.idx.enabledRoots() {
+		f := sharedFolder{Name: name, Path: s.a.idx.abs(name)}
+		if fi, err := os.Stat(f.Path); err == nil && fi.IsDir() {
+			f.OK = true
+		}
+		_ = s.a.st.db.QueryRow(`SELECT count(*), coalesce(sum(size),0) FROM files WHERE is_dir=0 AND path >= ? AND path < ?`, name+"/", name+"0").Scan(&f.Files, &f.Bytes)
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
+}
+
+func (s *appServer) events(w http.ResponseWriter, r *http.Request) {
+	ch := make(chan struct{}, 1)
+	s.c.mu.Lock()
+	s.c.subs[ch] = true
+	s.c.mu.Unlock()
+	defer func() {
+		s.c.mu.Lock()
+		delete(s.c.subs, ch)
+		s.c.mu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	rc := http.NewResponseController(w)
+	_, _ = io.WriteString(w, "event: state\ndata: {}\n\n")
+	_ = rc.Flush()
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for {
+		msg := ": still here\n\n"
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ch:
+			msg = "event: state\ndata: {}\n\n"
+		case <-t.C:
+		}
+		if _, err := io.WriteString(w, msg); err != nil || rc.Flush() != nil {
+			return
+		}
+	}
+}
+
+// ---- account ----
+
+func (s *appServer) signin(w http.ResponseWriter, r *http.Request) {
+	u, err := s.c.startSignin()
+	if err != nil {
+		s.reply(w, err)
+		return
+	}
+	if s.open != nil {
+		s.open(u)
+	}
+	writeJSON(w, map[string]string{"url": u})
+}
+
+type codeIn struct{ Code string }
+
+func (s *appServer) join(w http.ResponseWriter, r *http.Request) {
+	var in codeIn
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	s.reply(w, s.c.join(r.Context(), in.Code))
+}
+
+func (s *appServer) recover(w http.ResponseWriter, r *http.Request) {
+	var in codeIn
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	s.reply(w, s.c.recover(r.Context(), in.Code))
+}
+
+func (s *appServer) approve(w http.ResponseWriter, r *http.Request) {
+	var in codeIn
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	s.reply(w, s.c.approve(r.Context(), r.PathValue("id"), in.Code))
+}
+
+func (s *appServer) invite(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Hours int }
+	_ = readJSON(r, &in)
+	if in.Hours < 1 {
+		in.Hours = 1
+	}
+	code, exp, err := s.c.invite(r.Context(), time.Duration(min(in.Hours, 168))*time.Hour)
+	if err != nil {
+		s.reply(w, err)
+		return
+	}
+	png, err := qrPNG("burrow://join?code="+url.QueryEscape(code), 480)
+	if err != nil {
+		httpErr(w, 500, "could not draw the QR code")
+		return
+	}
+	writeJSON(w, map[string]any{"code": code, "expires": exp, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)})
+}
+
+func (s *appServer) rename(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Name string }
+	name := ""
+	if readJSON(r, &in) == nil {
+		name = strings.TrimSpace(in.Name)
+	}
+	if name == "" || len(name) > 60 || strings.ContainsAny(name, "/\\<>:\"|?*\x00\r\n") || strings.HasPrefix(name, ".") {
+		httpErr(w, 400, `Pick a name of up to 60 characters without / \ : * ? " < > |`)
+		return
+	}
+	s.c.mu.Lock()
+	s.c.s.Name = name
+	s.c.save()
+	s.c.mu.Unlock()
+	s.c.publishSoon()
+	s.c.changed()
+	ok(w)
+}
+
+func (s *appServer) recovery(w http.ResponseWriter, r *http.Request) {
+	code, err := s.c.newRecovery(r.Context())
+	if err != nil {
+		s.reply(w, err)
+		return
+	}
+	writeJSON(w, map[string]string{"code": code})
+}
+
+func (s *appServer) recoverySaved(w http.ResponseWriter, r *http.Request) {
+	s.c.mu.Lock()
+	s.c.s.Recovery = true
+	s.c.save()
+	s.c.mu.Unlock()
+	s.c.changed()
+	ok(w)
+}
+
+func (s *appServer) signout(w http.ResponseWriter, r *http.Request) {
+	if s.drive != nil {
+		_ = s.drive.Set(false)
+	}
+	if err := s.c.leave(r.Context()); err != nil { // it left either way
+		writeJSON(w, map[string]any{"ok": true, "note": "This device is signed out, but Burrow Connect couldn't be told. Remove it from the list on another device."})
+		return
+	}
+	ok(w)
+}
+
+func (s *appServer) setDrive(w http.ResponseWriter, r *http.Request) {
+	var in struct{ On bool }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	if s.drive == nil {
+		httpErr(w, 400, "This device can't show a Burrow drive")
+		return
+	}
+	err := s.drive.Set(in.On)
+	s.c.mu.Lock()
+	s.c.s.Drive = in.On && err == nil
+	s.c.save()
+	s.c.mu.Unlock()
+	s.c.changed()
+	s.reply(w, err)
+}
+
+// ---- folders on this device ----
+
+type place struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+func (s *appServer) browse(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	home, _ := os.UserHomeDir()
+	if p == "" {
+		p = home
+	}
+	if !filepath.IsAbs(p) {
+		httpErr(w, 400, "Not a folder")
+		return
+	}
+	p = filepath.Clean(p)
+	des, err := os.ReadDir(p)
+	if err != nil {
+		msg := "That folder can't be opened"
+		if errors.Is(err, fs.ErrPermission) && runtime.GOOS == "darwin" {
+			msg = "macOS keeps this folder private. Allow Burrow under System Settings, Privacy & Security, Files and Folders"
+		}
+		httpErr(w, 400, msg)
+		return
+	}
+	dirs := []place{}
+	for _, d := range des {
+		if strings.HasPrefix(d.Name(), ".") || s.a.idx.excluded(d.Name()) || !d.IsDir() || hiddenDir(d) {
+			continue
+		}
+		dirs = append(dirs, place{d.Name(), filepath.Join(p, d.Name())})
+	}
+	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name) })
+	parent := filepath.Dir(p)
+	if parent == p {
+		parent = ""
+	}
+	writeJSON(w, map[string]any{"path": p, "parent": parent, "places": places(home), "dirs": dirs})
+}
+
+// places are the folders people usually mean, then the drives.
+func places(home string) []place {
+	out := []place{}
+	add := func(name, p string) {
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			out = append(out, place{name, p})
+		}
+	}
+	for _, n := range []string{"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies"} {
+		add(n, filepath.Join(home, n))
+	}
+	switch runtime.GOOS {
+	case "windows":
+		for d := 'C'; d <= 'Z'; d++ {
+			add("Drive "+string(d), string(d)+`:\`)
+		}
+	case "darwin":
+		if des, err := os.ReadDir("/Volumes"); err == nil {
+			for _, d := range des {
+				add(d.Name(), "/Volumes/"+d.Name())
+			}
+		}
+	default:
+		for _, base := range []string{"/media", "/run/media", "/mnt"} {
+			if des, err := os.ReadDir(base); err == nil {
+				for _, d := range des {
+					add(d.Name(), filepath.Join(base, d.Name()))
+				}
+			}
+		}
+	}
+	return out
+}
+
+var folderMu sync.Mutex
+
+func (s *appServer) addFolder(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Path, Name string }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	name, err := s.a.shareFolder(in.Path, in.Name)
+	if err != nil {
+		s.reply(w, err)
+		return
+	}
+	s.c.publishSoon()
+	s.c.changed()
+	writeJSON(w, map[string]string{"name": name})
+}
+
+// shareFolder makes a folder anywhere on this computer a library of its own.
+func (a *App) shareFolder(p, name string) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", errors.New("choose a folder")
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(p))
+	if err != nil {
+		return "", errors.New("that folder isn't there any more")
+	}
+	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
+		return "", errors.New("that isn't a folder")
+	}
+	if _, err := os.ReadDir(real); err != nil {
+		return "", errors.New("Burrow isn't allowed to open that folder")
+	}
+	inside := func(p, dir string) bool {
+		r, err := filepath.Rel(dir, p)
+		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator))
+	}
+	if state, err := filepath.EvalSymlinks(a.cfg.StateDir); err == nil && (inside(state, real) || inside(real, state)) {
+		return "", errors.New("that folder holds Burrow's own keys, so it can't be shared; choose a folder inside it, such as Documents")
+	}
+	if runtime.GOOS != "windows" && filepath.Dir(real) == real {
+		return "", errors.New("choose a folder, not the whole disk")
+	}
+	folderMu.Lock()
+	defer folderMu.Unlock()
+	mapped := map[string]string{}
+	a.st.getJSON("folders", &mapped)
+	for n, dir := range mapped {
+		switch {
+		case inside(real, dir):
+			return "", errors.New("that folder is already shared as part of " + n)
+		case inside(dir, real):
+			return "", errors.New("part of that folder is already shared as " + n + "; stop sharing that one first")
+		}
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		if name = filepath.Base(real); filepath.Dir(real) == real { // a whole drive
+			name = "Drive " + strings.TrimRight(filepath.VolumeName(real), `:\`)
+		}
+	}
+	if a.validName(name) != nil {
+		return "", errors.New("that name can't be used for a shared folder")
+	}
+	taken := map[string]bool{}
+	for _, ri := range a.availableRoots() {
+		taken[strings.ToLower(ri.Name)] = true
+	}
+	for _, n := range a.remoteNames() {
+		taken[strings.ToLower(n)] = true
+	}
+	base := name
+	for i := 2; taken[strings.ToLower(name)]; i++ {
+		name = base + " " + strconv.Itoa(i)
+	}
+	mapped[name] = real
+	a.st.setJSON("folders", mapped)
+	var roots []string
+	a.st.getJSON("roots", &roots)
+	a.st.setJSON("roots", append(roots, name))
+	a.idx.reloadSettings()
+	a.idx.Rescan()
+	return name, nil
+}
+
+// removeFolder stops sharing. The files stay where they are; links into the folder stop.
+func (s *appServer) removeFolder(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	folderMu.Lock()
+	defer folderMu.Unlock()
+	a := s.a
+	mapped := map[string]string{}
+	a.st.getJSON("folders", &mapped)
+	var roots, keep []string
+	a.st.getJSON("roots", &roots)
+	found := false
+	for _, x := range roots {
+		if x == name {
+			found = true
+			continue
+		}
+		keep = append(keep, x)
+	}
+	if !found {
+		httpErr(w, 404, "That folder isn't shared")
+		return
+	}
+	if keep == nil {
+		keep = []string{}
+	}
+	delete(mapped, name)
+	a.st.setJSON("folders", mapped)
+	a.st.setJSON("roots", keep)
+	// another folder may take this name later: nothing that pointed here may point there
+	_, _ = a.st.exec(`UPDATE shares SET revoked=1 WHERE mode='link' AND (path=? OR (path >= ? AND path < ?))`, name, name+"/", name+"0")
+	_, _ = a.st.exec(`DELETE FROM share_items WHERE path=? OR (path >= ? AND path < ?)`, name, name+"/", name+"0")
+	_, _ = a.st.exec(`DELETE FROM favs WHERE path=? OR (path >= ? AND path < ?)`, name, name+"/", name+"0")
+	a.idx.reloadSettings()
+	a.idx.Rescan()
+	s.c.publishSoon()
+	s.c.changed()
+	ok(w)
+}
+
+// ---- files on any device ----
+
+// peerHeaders are the reply headers of another device that are passed on. Anything
+// about cookies, framing or script policy is decided here instead.
+var peerHeaders = []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Content-Disposition", "Etag", "Last-Modified", "Cache-Control"}
+
+func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
+	dev := r.PathValue("device")
+	uri := "/api/" + strings.TrimPrefix(r.URL.EscapedPath(), "/api/peer/"+dev+"/api/")
+	if r.URL.RawQuery != "" {
+		uri += "?" + r.URL.RawQuery
+	}
+	_, me, on := s.c.ready()
+	if dev == "this" || (on && dev == me.ID()) {
+		u, err := url.ParseRequestURI(uri)
+		if err != nil {
+			httpErr(w, 400, "bad request")
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL, r2.RequestURI = u, uri
+		s.a.devMux.ServeHTTP(w, r2)
+		return
+	}
+	p, err := s.c.peer(dev)
+	if err != nil {
+		s.reply(w, err)
+		return
+	}
+	hdr := map[string]string{}
+	for _, k := range innerHeaders {
+		if v := r.Header.Get(k); v != "" {
+			hdr[k] = v
+		}
+	}
+	var body io.Reader
+	if r.ContentLength != 0 {
+		body = r.Body
+	}
+	resp, err := p.do(r.Context(), r.Method, uri, hdr, body, r.ContentLength)
+	if err != nil {
+		if r.Context().Err() == nil {
+			s.reply(w, err)
+		}
+		return
+	}
+	defer resp.Body.Close()
+	h := w.Header()
+	for _, k := range peerHeaders {
+		if v := resp.Header[k]; v != "" {
+			h.Set(k, v)
+		}
+	}
+	// A file from another device is content, never part of the app.
+	if ct, _, _ := mime.ParseMediaType(h.Get("Content-Type")); ct != "application/pdf" {
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	}
+	w.WriteHeader(resp.Status)
+	if r.Method == http.MethodHead {
+		return
+	}
+	bp := copyBufs.Get().(*[]byte)
+	defer copyBufs.Put(bp)
+	if _, err := io.CopyBuffer(onlyWriter{w}, resp.Body, *bp); err != nil {
+		panic(http.ErrAbortHandler) // cut the connection, so half a file isn't taken for all of it
+	}
+}
+
+type onlyWriter struct{ io.Writer }
+
+type foundEntry struct {
+	Device string `json:"device"`
+	Entry
+}
+
+// search asks every reachable device at once and doesn't wait long for any.
+func (s *appServer) search(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if err := checkQuery(q.Get("q")); err != nil {
+		httpErr(w, 400, sentence(err))
+		return
+	}
+	roster, me, on := s.c.ready()
+	out := struct {
+		Results []foundEntry `json:"results"`
+		Missing []string     `json:"missing"`
+	}{[]foundEntry{}, []string{}}
+	self := "this"
+	if on {
+		self = me.ID()
+	}
+	res, err := s.a.search(userOf(r), SearchQuery{Q: q.Get("q"), Kind: q.Get("kind"), Limit: 100})
+	if err != nil {
+		httpErr(w, 400, sentence(err))
+		return
+	}
+	for _, e := range res.Entries {
+		out.Results = append(out.Results, foundEntry{self, e})
+	}
+	if on {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, id := range roster.IDs() {
+			if id == me.ID() || !hasFiles(roster.Devices[id].Kind) {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var got SearchResult
+				p, err := s.c.peer(id)
+				if err == nil {
+					err = p.json(ctx, "GET", "/api/search?limit=100&kind="+url.QueryEscape(q.Get("kind"))+"&q="+url.QueryEscape(q.Get("q")), nil, &got)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					out.Missing = append(out.Missing, id)
+					return
+				}
+				for _, e := range got.Entries {
+					out.Results = append(out.Results, foundEntry{id, e})
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	sort.Strings(out.Missing)
+	writeJSON(w, out)
+}
+
+// hasFiles: phones open files but don't serve any yet.
+func hasFiles(kind string) bool { return kind != "android" && kind != "ios" && kind != "web" }
+
+// openBrowser shows url in the person's own browser.
+func openBrowser(u string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+	case "darwin":
+		cmd = exec.Command("open", u)
+	default:
+		cmd = exec.Command("xdg-open", u)
+	}
+	if err := cmd.Start(); err != nil {
+		log.Printf("could not open a browser: %v", err)
+		return
+	}
+	go func() { _ = cmd.Wait() }()
+}
+
+func listenLoopback(port string) (net.Listener, error) {
+	if ln, err := net.Listen("tcp", "127.0.0.1:"+port); err == nil {
+		return ln, nil
+	}
+	return net.Listen("tcp", "127.0.0.1:0")
+}

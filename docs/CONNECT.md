@@ -62,6 +62,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 - **Approval by six digits.** Commit, challenge, reveal (`join.go`). A server in the middle has one chance in a million per attempt, and each attempt needs a person to go through an approval.
 - **Join code** (`BJ-…`). The seed of a one-use invite signed into the list. Whoever has it can add one device, so no approval is needed. For NAS boxes, QR codes and AI agents that set up a machine.
 - **Recovery code** (`BR-…`). The seed of the recovery key. Adds a device when all others are gone.
+- **Codes vouch for the list.** A recovery key and an invite each sign the id of the account's first device when they are made. Someone who holds only a code can tell the real list from one the server made up.
 - **Lost everything, no code.** Start over with a new list. No file is lost, since none were stored. Old devices notice and stop.
 - **Signatures are Ed25519.** Key exchange and sealing are hybrid post-quantum now, because recorded traffic can be attacked later. Signatures can't be attacked retroactively; the entry version (`v`) leaves room for ML-DSA.
 
@@ -73,7 +74,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 
 | Call | Does |
 |---|---|
-| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"], self_hosted}` |
+| `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple"], self_hosted, relays:[url]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/` |
 | `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>` (browser) | sign-in page. `redirect` is `http://127.0.0.1:<port>/…` or `burrow://signin`. Ends with `redirect?code=…&state=…` |
 | `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices}`. `devices` is 0 for a new account. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
@@ -99,7 +100,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 
 **Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server.
 
-`Presence`, sealed with label `presence`: `{name, model, version, lan:["https://192.168.1.5:47823"], public, pins:[…], tether, host, folders, files}`.
+`Presence`, sealed with label `presence`: `{name, model, version, lan:["https://192.168.1.5:47823"], public, pins:[…], tether (the bridge's address as JSON), host, folders, files}`.
 
 ---
 

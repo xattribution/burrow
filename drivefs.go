@@ -1,0 +1,453 @@
+package main
+
+// What the OS drive (internal/drive) needs from the node: the files of the
+// account's other devices as one tree, "Device/Folder/…". This device's own folders
+// are left out: they are already on this computer.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"burrow/internal/drive"
+)
+
+type driveFS struct{ c *acct }
+
+// deviceDirs names each device with files. Two with the same name get a number, by
+// id so the same one always gets it.
+func (f driveFS) deviceDirs() map[string]string {
+	r, me, ok := f.c.ready()
+	if !ok {
+		return nil
+	}
+	out, taken := map[string]string{}, map[string]bool{}
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	for _, id := range r.IDs() {
+		m := r.Devices[id]
+		if id == me.ID() || !hasFiles(m.Kind) {
+			continue
+		}
+		name := ""
+		if d := f.c.devices[id]; d != nil {
+			name = safeDirName(d.P.Name)
+		}
+		if name == "" {
+			name = kindName(m.Kind)
+		}
+		base := name
+		for i := 2; taken[strings.ToLower(name)]; i++ {
+			name = fmt.Sprintf("%s (%d)", base, i)
+		}
+		taken[strings.ToLower(name)] = true
+		out[name] = id
+	}
+	return out
+}
+
+// safeDirName makes a device's name usable as a folder name on every system. The
+// name came from another device, so nothing about it is assumed.
+func safeDirName(n string) string {
+	n = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 || strings.ContainsRune(`/\<>:"|?*`, r) {
+			return '-'
+		}
+		return r
+	}, n)
+	return strings.Trim(trunc(n, 60), " .")
+}
+
+// at finds the device a path is on and the rest of the path.
+func (f driveFS) at(p string) (*peer, string, error) {
+	dev, rest, _ := strings.Cut(p, "/")
+	id := f.deviceDirs()[dev]
+	if id == "" {
+		return nil, "", drive.ErrNotExist
+	}
+	pe, err := f.c.peer(id)
+	if err != nil {
+		return nil, "", drive.ErrOffline
+	}
+	return pe, rest, nil
+}
+
+func driveErr(err error) error {
+	var es *errStatus
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &es):
+		switch es.Status {
+		case 404:
+			return drive.ErrNotExist
+		case 403:
+			return drive.ErrReadOnly
+		case 409:
+			if strings.Contains(es.Msg, "changed") {
+				return drive.ErrChanged
+			}
+			return drive.ErrExist
+		case 507:
+			return drive.ErrNoSpace
+		case 502, 503:
+			return drive.ErrOffline
+		}
+		if es.Msg != "" {
+			return errors.New(es.Msg)
+		}
+		return fmt.Errorf("the device answered with error %d", es.Status)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	}
+	return drive.ErrOffline
+}
+
+func infoOf(e Entry) drive.Info {
+	ms := e.Ms
+	if ms == 0 {
+		ms = e.Mtime * 1000
+	}
+	return drive.Info{Name: e.Name, Dir: e.IsDir, Size: e.Size, Mtime: ms}
+}
+
+func (f driveFS) List(ctx context.Context, p string) ([]drive.Info, error) {
+	if p == "" {
+		if _, _, ok := f.c.ready(); !ok {
+			return nil, drive.ErrOffline
+		}
+		out := []drive.Info{}
+		for n := range f.deviceDirs() {
+			out = append(out, drive.Info{Name: n, Dir: true})
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+		return out, nil
+	}
+	pe, rest, err := f.at(p)
+	if err != nil {
+		return nil, err
+	}
+	var ls struct {
+		Entries []Entry `json:"entries"`
+	}
+	if err := pe.json(ctx, "GET", "/api/ls?path="+url.QueryEscape(rest), nil, &ls); err != nil {
+		var es *errStatus
+		if errors.As(err, &es) && es.Status == 403 { // "can't open": gone, or not readable
+			return nil, drive.ErrNotExist
+		}
+		return nil, driveErr(err)
+	}
+	out := make([]drive.Info, 0, len(ls.Entries))
+	for _, e := range ls.Entries {
+		out = append(out, infoOf(e))
+	}
+	return out, nil
+}
+
+func (f driveFS) Stat(ctx context.Context, p string) (drive.Info, error) {
+	dev, rest, _ := strings.Cut(p, "/")
+	if rest == "" {
+		if _, ok := f.deviceDirs()[dev]; !ok {
+			return drive.Info{}, drive.ErrNotExist
+		}
+		return drive.Info{Name: dev, Dir: true}, nil
+	}
+	pe, rest, err := f.at(p)
+	if err != nil {
+		return drive.Info{}, err
+	}
+	var in struct {
+		Entry Entry `json:"entry"`
+	}
+	if err := pe.json(ctx, "GET", "/api/info?path="+url.QueryEscape(rest), nil, &in); err != nil {
+		return drive.Info{}, driveErr(err)
+	}
+	return infoOf(in.Entry), nil
+}
+
+func (f driveFS) ReadAt(ctx context.Context, p string, v drive.Version, b []byte, off int64) (int, error) {
+	pe, rest, err := f.at(p)
+	if err != nil {
+		return 0, err
+	}
+	if off >= v.Size {
+		return 0, io.EOF
+	}
+	n := min(int64(len(b)), v.Size-off)
+	resp, err := pe.do(ctx, "GET", "/api/raw?path="+url.QueryEscape(rest), map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", off, off+n-1)}, nil, 0)
+	if err != nil {
+		return 0, driveErr(err)
+	}
+	defer resp.Body.Close()
+	switch resp.Status {
+	case http.StatusPartialContent:
+	case http.StatusRequestedRangeNotSatisfiable:
+		return 0, drive.ErrChanged
+	default:
+		return 0, driveErr(&errStatus{resp.Status, ""})
+	}
+	// still the version asked for? the size is exact, the time to the second
+	_, total, _ := strings.Cut(resp.Header["Content-Range"], "/")
+	size, _ := strconv.ParseInt(total, 10, 64)
+	if t, err := http.ParseTime(resp.Header["Last-Modified"]); size != v.Size || (err == nil && t.Unix() != time.UnixMilli(v.Mtime).Unix()) {
+		return 0, drive.ErrChanged
+	}
+	got := 0
+	for int64(got) < n {
+		m, err := resp.Body.Read(b[got:n])
+		if m > 0 {
+			got += m
+			drive.Progress(ctx)
+		}
+		if err == io.EOF && int64(got) == n {
+			break
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return got, ctx.Err()
+			}
+			return got, drive.ErrOffline
+		}
+	}
+	return got, nil
+}
+
+func (f driveFS) Create(ctx context.Context, p string, r io.Reader, size int64, mtime time.Time) (drive.Info, error) {
+	return f.upload(ctx, p, r, size, map[string]any{"mtime": mtime.UnixMilli(), "conflict": "fail"})
+}
+
+func (f driveFS) Replace(ctx context.Context, p string, r io.Reader, size int64, mtime time.Time, expect drive.Version) (drive.Info, error) {
+	return f.upload(ctx, p, r, size, map[string]any{"mtime": mtime.UnixMilli(), "conflict": "overwrite", "expect_size": expect.Size, "expect_mtime": expect.Mtime})
+}
+
+const driveChunk = 16 << 20
+
+func (f driveFS) upload(ctx context.Context, p string, r io.Reader, size int64, req map[string]any) (drive.Info, error) {
+	pe, rest, err := f.at(p)
+	if err != nil {
+		return drive.Info{}, err
+	}
+	req["dir"], req["name"], req["size"] = path.Dir(rest), path.Base(rest), size
+	var up struct{ ID string }
+	if err := pe.json(ctx, "POST", "/api/uploads", req, &up); err != nil {
+		return drive.Info{}, driveErr(err)
+	}
+	fail := func(err error) (drive.Info, error) {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = pe.json(cctx, "DELETE", "/api/uploads/"+up.ID, nil, nil)
+		return drive.Info{}, err
+	}
+	for off := int64(0); off < size; {
+		n := min(size-off, driveChunk)
+		resp, err := pe.do(ctx, "PUT", fmt.Sprintf("/api/uploads/%s?offset=%d", up.ID, off), nil, &driveBody{ctx, io.LimitReader(r, n)}, n)
+		if err != nil {
+			return fail(driveErr(err))
+		}
+		b, _ := readAllLimited(resp.Body, 4096)
+		resp.Body.Close()
+		if resp.Status != 200 {
+			var e struct{ Error string }
+			_ = json.Unmarshal(b, &e)
+			return fail(driveErr(&errStatus{resp.Status, e.Error}))
+		}
+		off += n
+		drive.Progress(ctx)
+	}
+	var done struct {
+		Name  string `json:"name"`
+		Size  int64  `json:"size"`
+		Mtime int64  `json:"mtime"`
+	}
+	if err := pe.json(ctx, "POST", "/api/uploads/"+up.ID+"/finish", map[string]string{}, &done); err != nil {
+		return fail(driveErr(err))
+	}
+	return drive.Info{Name: done.Name, Size: done.Size, Mtime: done.Mtime}, nil
+}
+
+type driveBody struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (p *driveBody) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		drive.Progress(p.ctx)
+	}
+	return n, err
+}
+
+func (f driveFS) Mkdir(ctx context.Context, p string) (drive.Info, error) {
+	pe, rest, err := f.at(p)
+	if err != nil {
+		return drive.Info{}, err
+	}
+	var e Entry
+	if err := pe.json(ctx, "POST", "/api/fs/mkdir", map[string]any{"path": rest}, &e); err != nil {
+		return drive.Info{}, driveErr(err)
+	}
+	return infoOf(e), nil
+}
+
+func (f driveFS) Rename(ctx context.Context, from, to string) error {
+	pe, a, err := f.at(from)
+	if err != nil {
+		return err
+	}
+	pt, b, err := f.at(to)
+	if err != nil {
+		return err
+	}
+	if pe != pt {
+		return drive.ErrCrossDevice
+	}
+	var out struct{ Job string }
+	if err := pe.json(ctx, "POST", "/api/fs/move", map[string]string{"from": a, "to": b}, &out); err != nil {
+		return driveErr(err)
+	}
+	// between two disks the owner copies in the background; the move isn't done before that is
+	for out.Job != "" {
+		var j job
+		if err := pe.json(ctx, "GET", "/api/jobs/"+out.Job, nil, &j); err != nil {
+			return driveErr(err)
+		}
+		switch j.State {
+		case "done":
+			return nil
+		case "failed":
+			return errors.New(j.Error)
+		}
+		drive.Progress(ctx)
+		if !sleep(ctx, 500*time.Millisecond) {
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+func (f driveFS) Remove(ctx context.Context, p string) error {
+	pe, rest, err := f.at(p)
+	if err != nil {
+		return err
+	}
+	var res []struct {
+		OK    bool
+		Error string
+		Code  int
+	}
+	if err := pe.json(ctx, "POST", "/api/fs/delete", map[string]any{"paths": []string{rest}}, &res); err != nil {
+		return driveErr(err)
+	}
+	if len(res) == 1 && !res[0].OK {
+		return driveErr(&errStatus{res[0].Code, res[0].Error})
+	}
+	return nil
+}
+
+func (f driveFS) Online(p string) (bool, time.Time) {
+	dev, _, _ := strings.Cut(p, "/")
+	id := f.deviceDirs()[dev]
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	d := f.c.devices[id]
+	if pe := f.c.peers[id]; pe != nil && pe.link() == linkHome {
+		return true, time.Now()
+	}
+	if d == nil {
+		return false, time.Time{}
+	}
+	return d.Online, time.Unix(d.LastSeen, 0)
+}
+
+const changesEvery = 20 * time.Second
+
+// Changes watches each device's change log, and devices coming and going.
+func (f driveFS) Changes(ctx context.Context) <-chan string {
+	out := make(chan string, 64)
+	send := func(s string) {
+		select {
+		case out <- s:
+		case <-ctx.Done():
+		}
+	}
+	poke := make(chan struct{}, 1)
+	f.c.mu.Lock()
+	f.c.subs[poke] = true
+	f.c.mu.Unlock()
+	go func() {
+		defer close(out)
+		defer func() {
+			f.c.mu.Lock()
+			delete(f.c.subs, poke)
+			f.c.mu.Unlock()
+		}()
+		was := map[string]bool{}   // device folder -> online
+		seen := map[string]int64{} // device folder -> last change id
+		t := time.NewTicker(changesEvery)
+		defer t.Stop()
+		for {
+			is := map[string]bool{}
+			for n := range f.deviceDirs() {
+				is[n], _ = f.Online(n)
+			}
+			same := len(is) == len(was)
+			for n, on := range is {
+				if old, had := was[n]; !had {
+					same = false
+				} else if old != on {
+					send(n)
+				}
+			}
+			if !same {
+				send("")
+			}
+			was = is
+			select {
+			case <-ctx.Done():
+				return
+			case <-poke:
+				continue
+			case <-t.C:
+			}
+			for n, on := range is {
+				if !on {
+					continue
+				}
+				pe, _, err := f.at(n)
+				if err != nil {
+					continue
+				}
+				cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				var cs []Change
+				err = pe.json(cctx, "GET", "/api/changes?limit=300&since="+strconv.FormatInt(now()-300, 10), nil, &cs)
+				cancel()
+				if err != nil {
+					continue
+				}
+				last, had := seen[n]
+				top, dirs := last, map[string]bool{}
+				for _, c := range cs {
+					top = max(top, c.ID)
+					if had && c.ID > last {
+						dirs[path.Dir(c.Path)] = true
+					}
+				}
+				seen[n] = top
+				for d := range dirs {
+					send(strings.TrimSuffix(n+"/"+d, "/."))
+				}
+			}
+		}
+	}()
+	return out
+}

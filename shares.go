@@ -99,6 +99,9 @@ func (a *App) baseURL(r *http.Request) string {
 	if u := strings.TrimRight(a.st.get("public_url"), "/"); u != "" {
 		return u
 	}
+	if h := a.acct.shareHost(); h != "" {
+		return "https://" + h
+	}
 	scheme := "http"
 	if a.isHTTPS(r) {
 		scheme = "https"
@@ -176,7 +179,7 @@ func (a *App) listShares(r *http.Request, u *User, pathFilter string, activeOnly
 		if (activeOnly && s.State != "active") || !a.shareInScope(u, s) {
 			continue
 		}
-		s.URL = base + "/s/" + s.ID
+		s.URL = a.linkOn(base, s.ID)
 		if s.Mode == "collection" {
 			_ = a.st.db.QueryRow(`SELECT count(*) FROM share_items WHERE share_id=?`, s.ID).Scan(&s.Items)
 		}
@@ -327,7 +330,7 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	}
 	s, err := a.getShare(id)
 	s.State = a.shareState(&s)
-	s.URL = a.baseURL(r) + "/s/" + s.ID
+	s.URL = a.linkURL(r, s.ID)
 	return s, err
 }
 
@@ -592,7 +595,7 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "qr.png" {
-		png, err := qrPNG(a.baseURL(r)+"/s/"+s.ID, atoiDef(r.URL.Query().Get("size"), 512))
+		png, err := qrPNG(a.linkURL(r, s.ID), atoiDef(r.URL.Query().Get("size"), 512))
 		if err != nil {
 			httpErr(w, 500, err.Error())
 			return
