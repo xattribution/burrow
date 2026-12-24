@@ -21,6 +21,7 @@ import android.provider.DocumentsProvider
 import android.util.Log
 import android.webkit.MimeTypeMap
 import io.github.xattribution.burrow.AppGraph
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.BurrowApp
 import io.github.xattribution.burrow.R
 import io.github.xattribution.burrow.core.AccountPhase
@@ -67,17 +68,17 @@ class BurrowDocuments : DocumentsProvider() {
         val app = context?.applicationContext as? BurrowApp
         repeat(100) {
             app?.graphOrNull?.let { return it }
-            if (onMain()) throw FileNotFoundException("Burrow is starting")
+            if (onMain()) throw FileNotFoundException("The app is starting")
             Thread.sleep(50)
         }
-        throw FileNotFoundException("Burrow is starting")
+        throw FileNotFoundException("The app is starting")
     }
 
     private fun onMain() = Looper.myLooper() == Looper.getMainLooper()
 
     /** Waits for [block], at most [ms]. Never on the main thread, whoever asks. */
     private fun <T> wait(ms: Long, block: suspend () -> T): T {
-        check(!onMain()) { "Burrow can't be asked for this on the main thread." }
+        check(!onMain()) { "This can't be asked for on the main thread." }
         return runBlocking {
             try {
                 withTimeout(ms) { block() }
@@ -98,7 +99,7 @@ class BurrowDocuments : DocumentsProvider() {
         c.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT)
             add(Root.COLUMN_DOCUMENT_ID, Documents.TOP)
-            add(Root.COLUMN_TITLE, "Burrow")
+            add(Root.COLUMN_TITLE, BuildConfig.APP_NAME)
             add(Root.COLUMN_SUMMARY, d.summary())
             add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
             add(Root.COLUMN_MIME_TYPES, "*/*")
@@ -131,7 +132,7 @@ class BurrowDocuments : DocumentsProvider() {
         val d = docs()
         val c = Rows(projection ?: DOC_COLUMNS)
         if (documentId == Documents.TOP) {
-            c.newRow().add(Document.COLUMN_DOCUMENT_ID, documentId).add(Document.COLUMN_DISPLAY_NAME, "Burrow").add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR).add(Document.COLUMN_FLAGS, 0)
+            c.newRow().add(Document.COLUMN_DOCUMENT_ID, documentId).add(Document.COLUMN_DISPLAY_NAME, BuildConfig.APP_NAME).add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR).add(Document.COLUMN_FLAGS, 0)
             return c
         }
         val at = DocId.parse(documentId) ?: throw FileNotFoundException(documentId)

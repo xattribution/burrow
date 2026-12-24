@@ -617,7 +617,7 @@ class DocumentsTest {
             val roots = ask { docs.queryRoots(null) }
             assertEquals(1, roots.count)
             roots.moveToFirst()
-            assertEquals("Burrow", roots.getString(roots.getColumnIndexOrThrow(Root.COLUMN_TITLE)))
+            assertEquals(BuildConfig.APP_NAME, roots.getString(roots.getColumnIndexOrThrow(Root.COLUMN_TITLE)))
             val top = roots.getString(roots.getColumnIndexOrThrow(Root.COLUMN_DOCUMENT_ID))
             val device = docs.list(top).single()
             assertEquals("Study PC", device.name)

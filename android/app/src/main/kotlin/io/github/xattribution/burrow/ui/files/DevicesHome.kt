@@ -38,6 +38,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.account.AddDeviceSheet
@@ -77,7 +78,7 @@ fun DevicesHome(places: List<Place>, compact: Boolean, split: Boolean?, onSplit:
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (devices.isEmpty()) EmptyState(
                 Icons.Outlined.Computer, "No shared folders yet",
-                "Install Burrow on a computer or NAS, sign in there and choose folders. They show up here.", action = "Add a device",
+                "Install ${BuildConfig.APP_NAME} on a computer or NAS, sign in there and choose folders. They show up here.", action = "Add a device",
             ) { adding = true }
             else PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
                 refreshing = true

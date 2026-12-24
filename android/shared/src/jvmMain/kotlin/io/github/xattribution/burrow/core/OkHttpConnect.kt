@@ -136,7 +136,7 @@ class DeviceTransport(
             "offline" -> DeviceAsleepException("That device is asleep or off.")
             "busy", "slow_down" -> UnreachableException(e.error)
             "unreachable" -> java.net.SocketException(e.error) // it broke on the way: worth trying again
-            "plan_ended" -> RelayException(r.code, e.code, "Your Burrow plan has ended. Devices still reach each other on the same network.")
+            "plan_ended" -> RelayException(r.code, e.code, "Your plan has ended. Devices still reach each other on the same network.")
             else -> RelayException(r.code, e.code, e.error)
         }
     }

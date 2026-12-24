@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Share
 import io.github.xattribution.burrow.core.ShareInput
 import io.github.xattribution.burrow.AppGraph
@@ -299,7 +300,7 @@ fun ExtendLink(s: Share, place: String, onExtended: (Share) -> Unit) {
 }
 
 fun copy(ctx: Context, text: String, secret: Boolean = false) {
-    val clip = ClipData.newPlainText(if (secret) "Burrow" else "Burrow link", text)
+    val clip = ClipData.newPlainText(if (secret) BuildConfig.APP_NAME else "${BuildConfig.APP_NAME} link", text)
     // the system then doesn't show it in the copy preview
     if (secret) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)

@@ -40,7 +40,7 @@ class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val pho
     val connection = Connection(app, device, tether)
     val account = AccountClient(
         AccountFiles(app, keyWrapper("burrow-account")), connectHttp, connectUrl, kind = "android",
-        defaultName = Build.MODEL, model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(), version = BuildConfig.VERSION_NAME, scope = scope,
+        defaultName = Build.MODEL, model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(), version = BuildConfig.VERSION_NAME, scope = scope, scheme = BuildConfig.SCHEME,
     )
     val places = Places(app, connection, tether, keyWrapper, phoneAccess, device, account, scope) { outbox }
     val notifications = Notifications(app)

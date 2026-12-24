@@ -29,7 +29,7 @@ import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
-// This device's membership of a Burrow account: signing in, being approved, keeping
+// This device's membership of an account: signing in, being approved, keeping
 // the verified device list, and hearing about changes. account.go does the same for
 // a computer or a NAS.
 
@@ -253,7 +253,7 @@ private data class Inner(
         return AccountState(
             loading = loading, phase = phase, busy = busy, online = online, server = server, email = email, provider = provider, plan = plan, relay = relay, name = name, id = myId,
             manager = roster?.devices?.get(myId)?.manager == true, error = error, digits = digits,
-            alert = alert ?: if (forks.isEmpty()) null else "One of your devices was given a different device list than this phone. Burrow stopped connecting them. Remove devices you don't recognize, or sign out and in again.",
+            alert = alert ?: if (forks.isEmpty()) null else "One of your devices was given a different device list than this phone. It no longer connects to them. Remove devices you don't recognize, or sign out and in again.",
             confirm = confirm, retry = retry, brokeOff = brokeOff, nobody = nobody, notice = notice, approved = approved, offerCode = offerCode && !check,
             lastManager = roster != null && !removed && roster.onlyManager(myId),
             recovery = when {
@@ -291,6 +291,8 @@ class AccountClient(
     private val model: String,
     private val version: String,
     private val scope: CoroutineScope,
+    /** The app's own link scheme ("netspline"), for the way back from the browser and for join links. */
+    private val scheme: String,
 ) {
     // reading and checking the list takes a moment, so it doesn't happen where the app starts
     private val s = MutableStateFlow(Inner(loading = store.read(AccountStore.SECRETS) != null, name = defaultName, server = defaultServer))
@@ -390,7 +392,7 @@ class AccountClient(
         }
     }
 
-    private fun api(server: String = s.value.server) = ConnectApi(server.ifEmpty { throw AccountException("This copy of Burrow has no Connect server set.") }, http)
+    private fun api(server: String = s.value.server) = ConnectApi(server.ifEmpty { throw AccountException("This app has no Connect server set.") }, http)
 
     /** The list and this device's identity while it is on an account, looked at by the person or not: for keeping the list itself. */
     private fun own(): Pair<Roster, Identity>? = s.value.takeIf { it.phase == AccountPhase.READY || it.phase == AccountPhase.CHECK }?.let { it.roster!! to it.me!! }
@@ -440,15 +442,15 @@ class AccountClient(
         val f = SavedSignin(randomWord(32), randomWord(24), nowSeconds() + SIGNIN_LIMIT)
         change { it.blank(defaultServer).copy(me = me, signin = f, brokeOff = it.brokeOff) }
         save() // the app may be closed while the browser is open
-        api().signinUrl(me.id, f.verifier, f.state, kind, provider)
+        api().signinUrl(me.id, f.verifier, f.state, kind, provider, "$scheme://signin")
     }
 
     /**
-     * The browser came back to burrow://signin. Any app can open that address, so it
+     * The browser came back to the app's signin link. Any app can open that address, so it
      * counts only while a sign-in is under way and only with the state made for it.
      */
     suspend fun finishSignin(link: String): Boolean {
-        if (!link.startsWith(ConnectApi.REDIRECT + "?")) return false
+        if (!link.startsWith("$scheme://signin?")) return false
         loaded()
         return alone { finish(parseQuery(link.substringAfter('?').substringBefore('#'))) }
     }
@@ -477,6 +479,9 @@ class AccountClient(
         save()
         return true
     }
+
+    /** The link in the QR code that adds a device with join code [code]. */
+    fun joinLink(code: String): String = JoinCode.link(scheme, code)
 
     /** Gives up signing in or waiting for approval. Once the digits were up, the other device may have let this one in all the same. */
     suspend fun cancelSignin() = alone {
@@ -883,14 +888,14 @@ class AccountClient(
             api().roster(me, r.seq).second
         } catch (e: ConnectException) {
             // only a signed entry can remove this device, so say so and keep working at home
-            if (e.status == 401) alert("Burrow Connect no longer recognizes this phone. If you deleted the account or started it over, sign out here and sign in again.")
+            if (e.status == 401) alert("The Connect server no longer recognizes this phone. If you deleted the account or started it over, sign out here and sign in again.")
             throw e
         }
         if (more.isEmpty()) return
         val n = try {
             withContext(ioDispatcher) { r.extend(more) }
         } catch (e: AccountException) {
-            alert("Burrow Connect sent a device list that doesn't check out. This phone keeps using the last good one.")
+            alert("The Connect server sent a device list that doesn't check out. This phone keeps using the last good one.")
             throw e
         }
         adopt(n)
@@ -1016,7 +1021,7 @@ class AccountClient(
                 a.join(me, id).reveal?.takeIf { it.isNotEmpty() }?.let { return@withTimeoutOrNull it }
             }
             @Suppress("UNREACHABLE_CODE") null
-        } ?: throw AccountException("The new device didn't answer. Check that Burrow is open there.")
+        } ?: throw AccountException("The new device didn't answer. Check that the app is open there.")
         // everything but the nonce comes from the first look: nothing may change after the challenge
         if (!Approval.checkCommit(commit, j.device, answer)) {
             runCatching { a.dropJoin(me, id) }

@@ -6,6 +6,7 @@ import android.os.Environment
 import android.os.FileObserver
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Stamp
 import io.github.xattribution.burrow.core.UploadDone
 import io.github.xattribution.burrow.core.Uploader
@@ -106,7 +107,7 @@ class Outbox(private val context: Context, private val db: () -> BurrowDb, priva
         for (t in q.edits().executeAsList().filter { it.state == "writing" }) {
             val f = own(t.local_uri)
             if (f == null || !changed(f, t.seed)) q.remove(t.id)
-            else q.broke(f.length(), f.lastModified(), "Burrow stopped while this file was being written, so it may be incomplete.", now(), t.id)
+            else q.broke(f.length(), f.lastModified(), "${BuildConfig.APP_NAME} stopped while this file was being written, so it may be incomplete.", now(), t.id)
         }
         val used = (q.waiting().executeAsList() + q.kept().executeAsList()).mapNotNull { own(it.local_uri)?.parentFile }.toSet()
         dir.canonicalFile.listFiles()?.filter { it !in used }?.forEach { it.deleteRecursively() }
@@ -130,7 +131,7 @@ class Outbox(private val context: Context, private val db: () -> BurrowDb, priva
         if (uri.scheme == "file") {
             // opened as Burrow, so another app could name Burrow's own files, and by more than one path
             val f = File(uri.path.orEmpty()).canonicalFile
-            if (!shared(f)) throw SecurityException("Burrow only takes files from the phone's shared storage that way.")
+            if (!shared(f)) throw SecurityException("${BuildConfig.APP_NAME} only takes files from the phone's shared storage that way.")
             return stage(f.name) { out -> FileInputStream(f).use { it.copyTo(out) } }
         }
         var name = ""

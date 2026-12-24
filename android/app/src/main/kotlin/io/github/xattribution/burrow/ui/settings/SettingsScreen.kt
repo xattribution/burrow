@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import io.github.xattribution.burrow.core.JoinCode
 import io.github.xattribution.burrow.ui.files.rememberPhoneAccessRequest
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
@@ -63,6 +64,7 @@ import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.RoutePreference
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.work.SAVED_IN
 import io.github.xattribution.burrow.work.unplace
 import androidx.compose.material.icons.outlined.Lan
 import io.github.xattribution.burrow.ui.common.Load
@@ -187,7 +189,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                 }
                 val others = places.filter { it.id != Place.HOME && it !is Place.Phone && it !is Place.Device && it !is Place.All }
                 if (others.isEmpty()) item {
-                    Text("Other Burrows and SMB shares you add stay on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Text((if (p != null) "Other Burrows" else "Burrow servers") + " and SMB shares you add stay on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
                 items(others, key = { "p${it.id}" }) { pl -> ConnectionRow(pl, homeIsAdmin = p?.info?.admin == true) { message = it } }
                 item {
@@ -227,9 +229,9 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                             supportingContent = {
                                 Column {
                                     val (dst, dir) = unplace(t.remote_dir)
-                                    val placeName = g.places.get(dst)?.name ?: "Burrow"
+                                    val placeName = g.places.nameOf(dst)
                                     val where = when (t.direction) {
-                                        "down" -> "to Downloads/Burrow"
+                                        "down" -> "to $SAVED_IN"
                                         else -> if (dir.startsWith("@share/")) "for a QR link" else "to $placeName" + if (dir.isNotEmpty()) "/$dir" else ""
                                     }
                                     val (doing, did) = when (t.direction) {
@@ -292,16 +294,16 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         trailingContent = { TextButton(onClick = { unpairing = true }) { Text("Remove") } },
                     )
                     ListItem(
-                        headlineContent = { Text("Burrow ${BuildConfig.VERSION_NAME}") },
-                        supportingContent = { Text((if (p != null) "Your files only go to your own server." else "Your files only go to your own devices.") + " New versions come from the project's GitHub releases.") },
-                        trailingContent = { TextButton(onClick = { checkingUpdate = true }) { Text("Check for updates") } },
+                        headlineContent = { Text("${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}") },
+                        supportingContent = { Text((if (p != null) "Your files only go to your own server." else "Your files only go to your own devices.") + if (BuildConfig.SELF_UPDATE) " New versions come from the project's GitHub releases." else "") },
+                        trailingContent = if (BuildConfig.SELF_UPDATE) ({ TextButton(onClick = { checkingUpdate = true }) { Text("Check for updates") } }) else null,
                     )
                 }
             }
         }
     }
-    if (checkingUpdate) UpdatePrompt(force = true, onDone = { checkingUpdate = false })
-    if (pairLink?.startsWith("burrow://join") == true) {
+    if (BuildConfig.SELF_UPDATE && checkingUpdate) UpdatePrompt(force = true, onDone = { checkingUpdate = false })
+    if (pairLink != null && JoinCode.isLink(pairLink)) {
         AlertDialog(
             onDismissRequest = onLinkUsed,
             title = { Text("Join with this code?") },

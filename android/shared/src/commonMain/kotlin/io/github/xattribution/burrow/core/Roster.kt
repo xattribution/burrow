@@ -27,7 +27,7 @@ class Invite(val keys: PublicKeys, val manager: Boolean, val expires: Long)
 class RosterException(seq: Int, why: String) : AccountException("The device list doesn't check out: entry $seq: $why")
 
 /** The server sent a different or older list than this device has seen. */
-class RollbackException : AccountException("Burrow Connect sent a different or older device list than this phone has seen.")
+class RollbackException : AccountException("The Connect server sent a different or older device list than this phone has seen.")
 
 class NotManagerException : AccountException("This device isn't allowed to manage devices.")
 

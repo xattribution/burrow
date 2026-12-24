@@ -8,6 +8,9 @@ import io.github.xattribution.burrow.core.ConnectReply
 import io.github.xattribution.burrow.core.OkHttpConnect
 import io.github.xattribution.burrow.data.KeyWrapper
 
+/** Where screenshots go: each edition's in its own folder. */
+const val SHOTS = "build/outputs/roborazzi/" + BuildConfig.FLAVOR
+
 /** The app under Robolectric: a test WorkManager, and no Android Keystore (Robolectric has none). */
 class TestApp : BurrowApp() {
     override fun onCreate() {
@@ -20,7 +23,7 @@ class TestApp : BurrowApp() {
 
     override fun phoneAccess() = allFiles
 
-    /** The Connect server a test runs; empty, as in builds that name none, unless it sets one. */
+    /** The Connect server a test runs; empty, as in the edition without accounts, unless it sets one. */
     override fun connectUrl() = connect
 
     /** Calls to the Connect server matching [failing] ("POST /v1/roster") get this far and are answered with an error. */

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
 import io.github.xattribution.burrow.core.safeName
@@ -47,7 +48,7 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
         val c = try {
             cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId), cols, null, null, null)
         } catch (e: SecurityException) {
-            throw IOException("Burrow can't open this folder any more. Add it again.", e)
+            throw IOException("${BuildConfig.APP_NAME} can't open this folder any more. Add it again.", e)
         } ?: throw IOException("The app that holds this folder didn't answer.")
         c.use { while (it.moveToNext()) out += it.kid() }
         return out
@@ -57,7 +58,7 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
         val c = try {
             cr.query(doc(docId), cols, null, null, null)
         } catch (e: SecurityException) {
-            throw IOException("Burrow can't open this folder any more. Add it again.", e)
+            throw IOException("${BuildConfig.APP_NAME} can't open this folder any more. Add it again.", e)
         }
         return c?.use { if (it.moveToFirst()) it.kid() else null } ?: throw IOException("It isn't there any more.")
     }

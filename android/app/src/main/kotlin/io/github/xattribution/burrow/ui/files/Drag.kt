@@ -87,7 +87,7 @@ class DragDrop(
                 m.place == place -> "Move to "
                 else -> "Copy to "
             }
-            hint = verb + dir.substringAfterLast('/').ifEmpty { ctx.graph.places.get(place)?.name ?: "Burrow" }
+            hint = verb + dir.substringAfterLast('/').ifEmpty { ctx.graph.places.nameOf(place) }
         }
 
         override fun onExited(event: DragAndDropEvent) {
@@ -116,7 +116,7 @@ class DragDrop(
     private fun drop(event: DragAndDropEvent, dir: String): Boolean {
         val m = moving(event)
         if (m != null) {
-            val where = dir.substringAfterLast('/').ifEmpty { ctx.graph.places.get(place)?.name ?: "Burrow" }
+            val where = dir.substringAfterLast('/').ifEmpty { ctx.graph.places.nameOf(place) }
             val what = if (m.entries.size == 1) m.entries[0].name else "${m.entries.size} items"
             if (m.place != place) {
                 // between places: a copy through the phone, the originals stay

@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.SyncMode
 import io.github.xattribution.burrow.core.db.Pair as PairRow
 import io.github.xattribution.burrow.data.MediaTree
@@ -103,7 +104,7 @@ fun SyncMode.explain(where: String = "Burrow") = when (this) {
 }
 
 /** What to call the place a pair's folder is in. */
-private fun AppGraph.placeName(place: String): String = if (place == Place.HOME) "Burrow" else places.get(place)?.name ?: "a device that is gone"
+private fun AppGraph.placeName(place: String): String = places.nameOf(place)
 
 private fun SyncMode.icon() = when (this) {
     SyncMode.BACKUP -> Icons.Outlined.Backup
@@ -138,7 +139,7 @@ fun SyncScreen() {
                         if (pairs.isEmpty()) {
                             EmptyState(
                                 Icons.Outlined.Backup, "Nothing syncs yet",
-                                if (g.device.current != null) "Back up your photos, keep a folder in sync with Burrow both ways, or keep a copy of a Burrow folder on this phone."
+                                if (g.places.onlyHome) "Back up your photos, keep a folder in sync with Burrow both ways, or keep a copy of a Burrow folder on this phone."
                                 else "Copy your photos to one of your devices as you take them, or keep a folder the same on both.",
                                 action = "Add a folder",
                             ) { adding = true }
@@ -292,7 +293,7 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
     var remote by rememberSaveable { mutableStateOf<String?>(null) }
     var place by rememberSaveable { mutableStateOf(Place.HOME) }
     // before a device is chosen it has no name yet
-    val general = if (g.device.current != null) "Burrow" else "a device"
+    val general = if (g.places.onlyHome) "Burrow" else "a device"
     var wifi by rememberSaveable { mutableStateOf(true) }
     var charging by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -320,7 +321,7 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
             name = "Photos"
             mode = SyncMode.BACKUP
             step = 2
-        } else permError = "To back up every photo, allow Burrow access to all photos and videos (not just selected ones)."
+        } else permError = "To back up every photo, allow ${BuildConfig.APP_NAME} access to all photos and videos (not just selected ones)."
     }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // any folder on the phone (Downloads, the top of a memory card) needs All files access;
@@ -351,7 +352,7 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
     if (step == 2) {
         Dialog(onDismissRequest = { step = if (photos) 0 else 1 }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             BurrowFolderPicker(
-                title = if (g.device.current != null) (if (mode == SyncMode.DOWNLOAD) "Which Burrow folder?" else "Where on Burrow?") else if (mode == SyncMode.DOWNLOAD) "Which folder?" else "Where to?",
+                title = if (g.places.onlyHome) (if (mode == SyncMode.DOWNLOAD) "Which Burrow folder?" else "Where on Burrow?") else if (mode == SyncMode.DOWNLOAD) "Which folder?" else "Where to?",
                 needWrite = mode != SyncMode.DOWNLOAD, confirm = "Use this folder",
                 onPick = { p, dir -> place = p; remote = dir; step = 3 }, onCancel = { step = if (photos) 0 else 1 },
             )

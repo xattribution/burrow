@@ -197,11 +197,11 @@ class BurrowApi(val channel: BurrowChannel) {
 
     private fun <T> decode(r: Response, ser: KSerializer<T>): T {
         val text = r.text()
-        if (!r.ok) throw ApiException(r.status, errorText(text.encodeToByteArray(), "Burrow answered ${r.status}."), text)
+        if (!r.ok) throw ApiException(r.status, errorText(text.encodeToByteArray(), "The other device answered with error ${r.status}."), text)
         return try {
             json.decodeFromString(ser, text)
         } catch (e: IllegalArgumentException) {
-            throw ApiException(502, "Burrow's answer couldn't be read.")
+            throw ApiException(502, "The other device's answer couldn't be read.")
         }
     }
 

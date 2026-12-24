@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.xattribution.burrow.AppGraph
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.core.LastManagerException
@@ -47,13 +48,13 @@ fun AccountSection() {
     var leaving by remember { mutableStateOf(false) }
 
     if (s.phase != AccountPhase.READY) {
-        if (g.connectUrl.isEmpty() && s.phase == AccountPhase.WELCOME) return
+        if (g.connectUrl.isEmpty()) return
         ListItem(
             headlineContent = {
                 Text(when (s.phase) {
                     AccountPhase.REMOVED -> "This phone was taken off the account"
                     AccountPhase.CHECK -> "Look at the list of your devices"
-                    else -> "Burrow account"
+                    else -> "${BuildConfig.APP_NAME} account"
                 })
             },
             supportingContent = { Text(if (s.phase == AccountPhase.CHECK) "This phone connects to them after you say they're all still yours." else "Reach the folders on all your devices, without setting up a server.") },
@@ -67,7 +68,7 @@ fun AccountSection() {
     }
     Column(Modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = { Text(s.email.ifEmpty { "Burrow account" }) },
+            headlineContent = { Text(s.email.ifEmpty { "${BuildConfig.APP_NAME} account" }) },
             supportingContent = {
                 val lines = planLines(s)
                 if (lines.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { lines.forEach { Text(it) } }
@@ -113,7 +114,7 @@ fun SignOutDialog(s: AccountState, onClose: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("Sign out of Burrow?") },
+        title = { Text("Sign out of ${BuildConfig.APP_NAME}?") },
         text = {
             Text(
                 "This phone can no longer reach your devices, and folder syncing with them stops. Nothing is deleted. " + when {

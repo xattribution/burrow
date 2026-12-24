@@ -48,7 +48,7 @@ class FirstScreenTest {
         for ((size, q) in listOf("phone" to AccountUiTest.PHONE, "cover" to AccountUiTest.COVER, "open" to AccountUiTest.OPEN)) for (dark in listOf(false, true)) {
             RuntimeEnvironment.setQualifiers(if (dark) q.replace("-x", "-night-x") else q)
             compose.waitForIdle()
-            captureScreenRoboImage("build/outputs/roborazzi/account-$name-$size${if (dark) "-dark" else ""}.png")
+            captureScreenRoboImage("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.png")
         }
         RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
     }

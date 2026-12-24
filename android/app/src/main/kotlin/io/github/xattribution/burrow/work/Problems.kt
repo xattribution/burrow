@@ -46,7 +46,7 @@ class Problems(private val app: Application) {
         val quick = if (lastStart > 0 && lastHealthy < lastStart && endedBadly) prefs.getInt("quickFails", 0) + 1 else 0
         safeStart = quick >= 2
         prefs.edit().putLong("lastStart", started).putInt("quickFails", quick).putBoolean("crashed", false).apply()
-        if (safeStart) write("safe-start", "Burrow started without Reach from anywhere: the last $quick runs ended within a minute of starting.")
+        if (safeStart) write("safe-start", "${BuildConfig.APP_NAME} started without Reach from anywhere: the last $quick runs ended within a minute of starting.")
         // a run that lasts a minute is a good one
         Handler(Looper.getMainLooper()).postDelayed({ prefs.edit().putLong("lastHealthy", System.currentTimeMillis()).putInt("quickFails", 0).apply() }, 60_000)
     }
@@ -113,7 +113,7 @@ class Problems(private val app: Application) {
         runCatching {
             // the newest 30 at most, in case the phone can't reach Burrow for a long time
             dir.listFiles()?.sortedBy { it.name }?.dropLast(29)?.forEach { it.delete() }
-            val header = "Burrow ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n"
+            val header = "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n"
             File(dir, "${System.currentTimeMillis()}_$kind.txt").writeText(header + text)
         }.onFailure { Log.w(TAG, "could not write a problem report", it) }
     }

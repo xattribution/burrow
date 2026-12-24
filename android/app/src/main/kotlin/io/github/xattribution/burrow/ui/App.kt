@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.PendingJoin
 import io.github.xattribution.burrow.graph
@@ -51,13 +52,11 @@ fun BurrowUi(pairLink: String?, onLinkUsed: () -> Unit) {
     val paired by g.device.state.collectAsState()
     val account by g.account.state.collectAsState()
     if (account.loading) return // a moment: the saved account is being checked
-    UpdatePrompt()
+    if (BuildConfig.SELF_UPDATE) UpdatePrompt()
     val onAccount = account.phase == AccountPhase.READY
     if (paired == null && !onAccount) {
-        val joining = pairLink?.startsWith("burrow://join") == true || account.phase != AccountPhase.WELCOME
-        var welcome by rememberSaveable { mutableStateOf(g.connectUrl.isNotEmpty()) }
-        if (joining) welcome = true
-        if (welcome) WelcomeScreen(link = pairLink, onLinkUsed = onLinkUsed, onClose = if (g.connectUrl.isEmpty()) ({ welcome = false }) else null)
+        // the edition without accounts knows only pairing
+        if (g.connectUrl.isNotEmpty()) WelcomeScreen(link = pairLink, onLinkUsed = onLinkUsed)
         else PairScreen(initialLink = pairLink, onLinkUsed = onLinkUsed)
         return
     }

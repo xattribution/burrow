@@ -49,7 +49,7 @@ class AccountE2ETest {
 
     private class Phone(val store: Memory = Memory(), name: String = "Ann's phone", server: String = world.url, kind: String = "android", http: ConnectHttp = OkHttpConnect()) : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val client = AccountClient(store, http, server, kind, name, "Test phone", "1.0", scope).also { it.setActive(true) }
+        val client = AccountClient(store, http, server, kind, name, "Test phone", "1.0", scope, "netspline").also { it.setActive(true) }
         fun reach(id: String, nearby: Boolean = true, base: OkHttpClient = OkHttpClient()) = DeviceReach(client, id, scope, { nearby }, base)
         override fun close() = scope.cancel()
 
@@ -63,7 +63,7 @@ class AccountE2ETest {
 
         fun signIn(email: String) = runBlocking {
             val back = world.signIn(client.startSignin(null), email)
-            assertTrue(back.startsWith("burrow://signin?"), back)
+            assertTrue(back.startsWith("netspline://signin?"), back)
             assertTrue(client.finishSignin(back))
         }
 
@@ -315,10 +315,10 @@ class AccountE2ETest {
         pc.first("cy@example.test")
         val code = pc.invite()
         runBlocking {
-            // nothing under way: a page that opens burrow://signin does nothing
-            assertTrue(!p.client.finishSignin("burrow://signin?code=x&state=y"))
+            // nothing under way: a page that opens netspline://signin does nothing
+            assertTrue(!p.client.finishSignin("netspline://signin?code=x&state=y"))
             val url = p.client.startSignin(null)
-            assertTrue(!p.client.finishSignin("burrow://signin?code=x&state=wrong"))
+            assertTrue(!p.client.finishSignin("netspline://signin?code=x&state=wrong"))
             assertTrue(!p.client.finishSignin("https://evil.test/?code=x&state=y"))
             assertEquals(AccountPhase.SIGNIN, p.client.state.value.phase)
             // the app was closed while the browser was open
@@ -339,9 +339,9 @@ class AccountE2ETest {
                 runBlocking {
                     q.client.startSignin(null)
                     val st = Regex("state=([^&]+)").find(q.client.startSignin(null))!!.groupValues[1]
-                    assertTrue(q.client.finishSignin("burrow://signin?error=access_denied&state=$st"))
+                    assertTrue(q.client.finishSignin("netspline://signin?error=access_denied&state=$st"))
                     assertEquals("Signing in was canceled.", q.client.state.value.error)
-                    q.client.join("burrow://join?code=" + percentEncode(code))
+                    q.client.join("netspline://join?code=" + percentEncode(code))
                 }
                 assertEquals(2, q.ready().devices.size)
                 assertTrue(q.client.state.value.manager)

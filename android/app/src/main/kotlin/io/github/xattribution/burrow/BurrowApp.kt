@@ -89,13 +89,13 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
         })
     }
 
-    /** The Connect server to sign in to; empty when this build has none (tests swap it out). */
+    /** The Connect server to sign in to; empty in the edition without accounts (tests swap it out). */
     open fun connectUrl(): String = BuildConfig.CONNECT_URL
 
     /** The way to the Connect server (tests put trouble on it). */
     open fun connectHttp(): ConnectHttp = OkHttpConnect()
 
-    /** Whether Burrow may read all of the phone's storage (tests swap it out). */
+    /** Whether the app may read all of the phone's storage (tests swap it out). */
     open fun phoneAccess(): Boolean = PhoneAccess.granted(this)
 
     /** Where keys and passwords are sealed: the Android Keystore (tests swap it out). */

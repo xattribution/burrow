@@ -59,14 +59,14 @@ internal actual object Crypto {
                 val ss1 = try {
                     MLKEMExtractor(kp.private as MLKEMPrivateKeyParameters).extractSecret(ciphertext)
                 } catch (e: Exception) {
-                    throw ChannelException("Burrow's key exchange reply is malformed.")
+                    throw ChannelException("The other device's key exchange reply is malformed.")
                 }
                 val ss2 = ByteArray(32)
                 try {
                     X25519Agreement().apply { init(xp.private as X25519PrivateKeyParameters) }
                         .calculateAgreement(X25519PublicKeyParameters(serverX25519, 0), ss2, 0)
                 } catch (e: Exception) {
-                    throw ChannelException("Burrow's key exchange reply is malformed.")
+                    throw ChannelException("The other device's key exchange reply is malformed.")
                 }
                 return concat(ss1, ss2)
             }

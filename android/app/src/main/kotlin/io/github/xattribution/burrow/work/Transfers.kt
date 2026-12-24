@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import io.github.xattribution.burrow.BuildConfig
 import java.util.concurrent.TimeUnit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -182,7 +183,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    override suspend fun getForegroundInfo() = info("Sending to Burrow", "", 0, 0)
+    override suspend fun getForegroundInfo() = info("Sending", "", 0, 0)
 
     private fun info(title: String, text: String, done: Long, total: Long) =
         ForegroundInfo(Notifications.ID_TRANSFER, g.notifications.progress(Notifications.TRANSFERS, title, text, done, total), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -246,17 +247,17 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             when (t.direction) {
                 "copy", "move" -> {
                     copyAcross(t.id, t.name, t.local_uri, t.remote_dir, t.direction == "move")
-                    q.finish("done", "${g.places.get(place)?.name ?: "Burrow"}/" + listOf(dir, t.name).filter { it.isNotEmpty() }.joinToString("/"), t.done_bytes, now(), t.id, t.local_uri)
+                    q.finish("done", "${g.places.nameOf(place)}/" + listOf(dir, t.name).filter { it.isNotEmpty() }.joinToString("/"), t.done_bytes, now(), t.id, t.local_uri)
                     if (t.direction == "move") unplace(t.local_uri).let { (sp, spath) -> g.transfers.landed.tryEmit(sp to spath.substringBeforeLast('/', "")) }
                 }
                 "up", "put" -> send(t, own, place, dir)
                 else -> {
-                    runCatching { setForeground(info("Saving ${t.name}", "to Downloads/Burrow", 0, t.size)) }
+                    runCatching { setForeground(info("Saving ${t.name}", "to $SAVED_IN", 0, t.size)) }
                     val fs = g.places.fs(place)
                     val saved = saveToDownloads(applicationContext, t.name, { fs.open(if (dir.isEmpty()) t.name else "$dir/${t.name}") }) { got ->
                         q.progress(got, "", now(), t.id, t.local_uri)
                         g.transfers.changed.value++
-                        setForegroundAsync(info("Saving ${t.name}", "to Downloads/Burrow", got, t.size))
+                        setForegroundAsync(info("Saving ${t.name}", "to $SAVED_IN", got, t.size))
                     }
                     q.finish("done", saved, t.size, now(), t.id, t.local_uri)
                 }
@@ -269,14 +270,14 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             when {
                 e.status == 403 && e.message.orEmpty().contains("read-only") -> fail(if (place.startsWith(Place.DEVICE)) "that folder is read-only" else "that folder on the NAS is read-only")
                 keep && e.status == 404 -> fail("the folder this file belongs in is gone")
-                keep && e.status == 507 -> later("The disk of that device is full. Burrow tries again every few minutes.", 600)
+                keep && e.status == 507 -> later("The disk of that device is full. ${BuildConfig.APP_NAME} tries again every few minutes.", 600)
                 keep && (e.status in listOf(408, 409, 410, 422, 429) || e.status >= 500) -> later(e.message.orEmpty())
                 else -> fail(e.message.orEmpty())
             }
         } catch (e: FileNotFoundException) {
             fail("The file on the phone is gone.")
         } catch (e: SecurityException) {
-            fail("Burrow can't read that file any more.")
+            fail("${BuildConfig.APP_NAME} can't read that file any more.")
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -333,7 +334,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val dst = g.places.fs(dp)
         val q = g.db.transferQueries
         val label = "${if (move) "Moving" else "Copying"} $name"
-        val where = "to ${g.places.get(dp)?.name ?: "Burrow"}"
+        val where = "to ${g.places.nameOf(dp)}"
         var done = 0L
         var missed = 0
         suspend fun copy(e: Entry, into: String) {
@@ -381,12 +382,15 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 }
 
-/** Streams a file into Downloads/Burrow through the media store. */
+/** Where files saved to the phone go, as it is said on screen. */
+const val SAVED_IN = "Downloads/" + BuildConfig.APP_NAME
+
+/** Streams a file into [SAVED_IN] through the media store. */
 suspend fun saveToDownloads(context: Context, name: String, open: suspend () -> Opened, progress: (Long) -> Unit = {}): String {
     val cr = context.contentResolver
     val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, name)
-        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Burrow")
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + BuildConfig.APP_NAME)
         put(MediaStore.Downloads.IS_PENDING, 1)
     }
     val uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw FileNotFoundException("Downloads isn't available")
@@ -405,7 +409,7 @@ suspend fun saveToDownloads(context: Context, name: String, open: suspend () -> 
             }
         }
         cr.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        return "Downloads/Burrow/$name"
+        return "$SAVED_IN/$name"
     } catch (e: Exception) {
         cr.delete(uri, null, null)
         throw e

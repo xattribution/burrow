@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Listing
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
@@ -70,7 +71,7 @@ fun BurrowFolderPicker(title: String, needWrite: Boolean, confirm: String, onPic
         return
     }
     val conn = g.places.conn(at)
-    val placeName = choices.firstOrNull { it.id == at }?.name ?: "Burrow"
+    val placeName = g.places.nameOf(at)
     val scope = rememberCoroutineScope()
     var path by rememberSaveable { mutableStateOf(start) }
     var state by remember { mutableStateOf<Load<Listing>>(Load.Loading) }
@@ -172,7 +173,7 @@ private fun ChooseDevice(title: String, choices: List<Place>, onCancel: () -> Un
         TopAppBar(navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, "Cancel") } }, title = { Text(title, style = MaterialTheme.typography.titleMedium) })
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (choices.isEmpty()) EmptyState(Icons.Outlined.Folder, "No shared folders yet", "Choose folders to share in Burrow on one of your computers.")
+            if (choices.isEmpty()) EmptyState(Icons.Outlined.Folder, "No shared folders yet", "Choose folders to share in ${BuildConfig.APP_NAME} on one of your computers.")
             else LazyColumn {
                 items(choices, key = { it.id }) { p ->
                     ListItem(

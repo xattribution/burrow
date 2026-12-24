@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.ui.common.formatDate
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import android.content.Context
@@ -360,7 +361,7 @@ private fun FolderPane(
     var shareFolder by remember { mutableStateOf(false) }
     val canWrite = listing?.canWrite == true
     val canShare = listing?.canShare == true
-    val here = path.substringAfterLast('/').ifEmpty { place?.name ?: "Burrow" }
+    val here = path.substringAfterLast('/').ifEmpty { ctx.graph.places.nameOf(placeId) }
     // opening a folder from search results leaves search
     val open: (Entry) -> Unit = { e ->
         if (e.dir && searching) vm.stopSearch()
@@ -427,10 +428,10 @@ private fun FolderPane(
     }
     val crumbs: @Composable (Boolean) -> Unit = { inBar ->
         Crumbs(
-            path, dd, rootName = place?.name ?: "Burrow", rootIsFolder = !isBurrow,
+            path, dd, rootName = ctx.graph.places.nameOf(placeId), rootIsFolder = !isBurrow,
             rootIcon = place?.let { placeIcon(it) } ?: Icons.Filled.Home, inBar = inBar,
             readOnly = listing != null && !canWrite && loading != path,
-            onReadOnly = { vm.message.value = if (isBurrow) "$here is read-only: Burrow can't add or change files here." else "$here is read-only." },
+            onReadOnly = { vm.message.value = if (isBurrow && place !is Place.Device) "$here is read-only: Burrow can't add or change files here." else "$here is read-only." },
         ) { vm.open(it) }
     }
     val title: @Composable () -> Unit = {
@@ -515,7 +516,7 @@ private fun FolderPane(
                 else EmptyState(Icons.Outlined.Search, "Search $here", "Type part of a file or folder name.")
                 listing == null -> when {
                     shown.error == null -> Busy()
-                    needsAccess -> EmptyState(Icons.Outlined.FolderOff, "Burrow needs access to all files", "Android asks for it once, in Settings.", action = "Allow access") { requestAccess() }
+                    needsAccess -> EmptyState(Icons.Outlined.FolderOff, "${BuildConfig.APP_NAME} needs access to all files", "Android asks for it once, in Settings.", action = "Allow access") { requestAccess() }
                     place is Place.Device && place.device.asleep -> EmptyState(Icons.Outlined.Bedtime, "${place.name} is asleep or off", seenText(place.device)?.substringAfter(", ", "")?.replaceFirstChar { it.uppercase() }?.ifEmpty { null }, action = "Try again") { vm.refresh() }
                     else -> EmptyState(Icons.Outlined.WifiOff, shown.error.orEmpty(), action = "Try again") { vm.refresh() }
                 }
@@ -539,7 +540,7 @@ private fun FolderPane(
                                 EmptyState(
                                     Icons.Outlined.Folder,
                                     if (p.isEmpty() && isBurrow) "No folders yet" else if (l.skipped > 0) "Nothing to show here" else "This folder is empty",
-                                    if (p.isEmpty() && place is Place.Device) "Choose folders to share in Burrow on ${place.name}." else if (p.isEmpty() && isBurrow) "Ask an admin to give you access to a folder." else if (l.canWrite) "Upload files or drag them here." else null,
+                                    if (p.isEmpty() && place is Place.Device) "Choose folders to share in ${BuildConfig.APP_NAME} on ${place.name}." else if (p.isEmpty() && isBurrow) "Ask an admin to give you access to a folder." else if (l.canWrite) "Upload files or drag them here." else null,
                                 )
                             } else {
                                 var pulled by remember { mutableStateOf(false) }
@@ -573,7 +574,7 @@ private fun FolderPane(
                 acting = null
                 val items = pickedEntries
                 vm.picked.value = emptySet()
-                val where = dir.substringAfterLast('/').ifEmpty { ctx.graph.places.get(dst)?.name ?: "Burrow" }
+                val where = dir.substringAfterLast('/').ifEmpty { ctx.graph.places.nameOf(dst) }
                 val what = if (items.size == 1) items[0].name else "${items.size} items"
                 if (dst == placeId && a == "move") {
                     vm.act(done = "Moved $what to $where") { fs -> items.filter { DragDrop.canMove(it.path, dir, !isBurrow) }.forEach { fs.move(it.path, if (dir.isEmpty()) it.name else "$dir/${it.name}") } }
@@ -723,7 +724,7 @@ private fun EntryRow(e: Entry, place: String, selected: Boolean, picked: Boolean
         headlineContent = { Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Column {
-                if (showWhere) Text(e.path.substringBeforeLast('/', "").ifEmpty { "Burrow" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showWhere) Text(e.path.substringBeforeLast('/', "").ifEmpty { ctx.graph.places.nameOf(place) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(formatDate(e.mtime, ctx), maxLines = 1)
                     if (!e.dir) Text(formatSize(e.size), maxLines = 1)
@@ -802,7 +803,7 @@ private fun isLibraryRoot(e: Entry, dd: DragDrop) = !e.path.contains('/') && dd.
 @Composable
 internal fun PlaceSwitcher(places: List<Place>, current: String, onPlace: (String) -> Unit, onAdd: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val name = places.firstOrNull { it.id == current }?.name ?: "Burrow"
+    val name = LocalContext.current.graph.places.nameOf(current)
     Box {
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { open = true }).padding(end = 8.dp),

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.SmbSettings
@@ -98,7 +99,7 @@ fun ConnectionRow(p: Place, homeIsAdmin: Boolean, onMessage: (String) -> Unit) {
             Text(
                 when (p) {
                     is Place.Peer -> "This phone is removed from that Burrow too. Files there stay where they are."
-                    is Place.Folder -> "Burrow lets go of the folder. Its files stay where they are."
+                    is Place.Folder -> "${BuildConfig.APP_NAME} lets go of the folder. Its files stay where they are."
                     else -> "The sign-in is forgotten. Files on the share stay where they are."
                 },
             )
