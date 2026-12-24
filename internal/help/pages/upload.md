@@ -37,7 +37,7 @@ Files are sent in pieces of 4 MB, two files at a time. The other device puts the
 
 ## Limits
 
-- Keep the window open until the panel says that the files are uploaded. If you close it too early, {app} warns you.
+- Keep {app} open until the panel says that the files are uploaded.
 - You can't upload into a read-only folder. The button isn't there then.
 - Folders can only be dropped, not picked with the button.
 

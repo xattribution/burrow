@@ -52,8 +52,8 @@
     ],
     "marks": [
       {
-        "target": ".tree .twig >> nth=1 >> .note",
-        "label": "Connection"
+        "target": ".tree .twig >> nth=1",
+        "label": "Its connection"
       }
     ]
   }

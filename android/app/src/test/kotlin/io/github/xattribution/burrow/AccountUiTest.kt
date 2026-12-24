@@ -349,7 +349,7 @@ class AccountUiTest {
         shots("wrong")
         compose.onNode(hasSetTextAction()).performTextInput(digits)
         gone("don't match")
-        shots("digits")
+        shots("type")
         compose.onNodeWithText("Let it in").performClick()
         waitFor("Approved. Now tap Yes on the new device if it shows the same digits.")
         waitFor(digits.take(3) + " " + digits.drop(3))

@@ -39,7 +39,7 @@ To use less, keep large copies for when both devices are at home.
 | **Your plan ended.** | Devices on the same network still work. Away from home they can't be reached, and links don't open for others. Choose **Renew** |
 | your plan has ended: devices still reach each other on the same network | The same, when you open a device that isn't on your network |
 
-Your files, your folders and your device list stay as they are. When you pay again, everything works again within a minute.
+Your files, your folders and your device list stay as they are. When you pay again, everything works again.
 
 ## Cancel
 

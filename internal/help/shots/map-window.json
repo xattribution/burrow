@@ -34,7 +34,7 @@
     "marks": [
       {
         "target": ".nav a[data-view=ai]",
-        "label": "The screens",
+        "label": "Switch screens",
         "side": "top"
       },
       {

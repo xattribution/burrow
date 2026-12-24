@@ -140,6 +140,9 @@ td:first-child { min-width: 150px; }
   .shot:not(.one) .wide { display: none; } .shot:not(.one) .narrow { display: block; }
   #results { position: fixed; top: 68px; left: 8px; right: 8px; max-height: calc(100dvh - 84px); } .bar:has(nav) #results { top: 120px; } .start #results { position: absolute; top: calc(100% + 8px); left: 0; right: 0; max-height: 70dvh; }
   .find > kbd { display: none; }
+  /* long names in the first column: what they do goes under them, so none is broken up */
+  table:has(td:first-child > code:first-child), table:has(td:first-child > code:first-child) :is(thead, tbody) { display: block; } table:has(td:first-child > code:first-child) thead { position: absolute; clip-path: inset(50%); height: 1px; overflow: hidden; }
+  tr:has(> td:first-child > code:first-child) { display: block; border-top: 1px solid var(--rule); padding: 11px 0; } tr:has(> td:first-child > code:first-child) td { display: block; padding: 2px 0; border: 0; }
 }
 @media (max-width: 760px) and (min-width: 641px) { .shot { margin-inline: 0; } }
 @media (pointer: coarse) { .contents a, .here a { padding-block: 11px; } }

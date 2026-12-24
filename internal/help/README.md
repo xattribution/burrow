@@ -84,10 +84,11 @@ It opens the real app with made-up data, takes the picture in light and dark, fo
 
 | Key | What it does |
 |---|---|
-| `from` | nothing: the app, on the stand-in server of `web/app/test/_mock.mjs`. `"site"`: the real Connect server. `"android"`: see below |
+| `from` | nothing: the app, on the stand-in server of `web/app/test/_mock.mjs`. `"site"`: the real Connect server. `"account"`: the account page there, of a real device that signed in. `"guest"`: what someone with a link sees, on a real server; `share` has the link's options. `"android"`: see below |
+| `answer` | for `site`: what an address should say about a device there isn't, as `{ "/l/status": { … } }` |
 | `scene`, `world`, `devices` | the stand-in's scene (`ready`, `welcome`, `approve`, `check`, `empty`, …), changes to it, and which devices there are |
 | `open`, `store` | the address after the server's, and what the app remembered from before |
-| `do` | steps: `click`, `hover`, `fill` (`[target, words]`), `press`, `wait`, `scroll`, `world` |
+| `do` | steps: `click`, `hover`, `fill` (`[target, words]`), `press`, `wait`, `scroll`, `world`, `run` (a line of JavaScript), and `files` (`[target, [name, bytes], …]`: a click, and the files the system's window then hands over) |
 | `size` | the window. Keep it close to the size of the crop, so nothing gets tiny on the page |
 | `crop`, `pad` | one or more targets that have to be in the picture, and the room around them. Marks go into that room |
 | `css` | hide or loosen something that is in the way. Never show something that isn't there |
@@ -110,13 +111,13 @@ Look at every picture on the page, wide and narrow, light and dark, before you c
 
 ## Pictures from the phone app
 
-The Android tests can leave a screen together with a list of what is on it:
+The Android tests can leave a screen together with a list of what is on it (`places` in `WikiPlaces.kt`; `wiki("name")` in a test takes it in light and dark):
 
 ```bash
 cd android && ./gradlew :app:testNetsplineDebugUnitTest --tests '*AccountUiTest*' -Proborazzi.test.record=true --max-workers=2
 ```
 
-That fills `android/app/build/outputs/roborazzi/netspline`. In the description, `"from": "android"`, `"screen": "account-ask-cover"`, and targets are `text=…`, `desc=…` or `button=…`. `area` crops, as `[x, y, width, height]` in dp. It may reach past the screen, which leaves room for marks beside it.
+That fills `android/app/build/outputs/roborazzi/netspline`. In the description, `"from": "android"`, `"screen": "account-ask-cover"`, and targets are `text=…`, `desc=…` or `button=…`. `text=` also takes the beginning. `area` crops, as `[x, y, width, height]` in dp. It may reach past the screen, which leaves room for marks beside it.
 
 ## What has to be explained
 
@@ -130,4 +131,4 @@ This brings the list in line with the code and leaves a `?` where a decision is 
 
 ## Still to be written
 
-The `?` lines in `contents.txt`. The self-hosted server's own pages (`burrow…`) wait for its new web interface. `shoot.mjs` can't open that one yet: it needs a `from` that starts the server and signs in.
+The `?` lines in `contents.txt`. The self-hosted server's own pages (`burrow…`) wait for its new web interface. For its pictures, `guest` in `shoot.mjs` already starts such a server and signs in.

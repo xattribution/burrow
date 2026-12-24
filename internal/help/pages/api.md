@@ -6,7 +6,7 @@ words: api, rest, http, endpoints, curl, developer, script, integration, webhook
 related: ai-tools, ai-agents, security
 ---
 
-If you want an AI or a script to work with your files, start with [a key](ai-access) and the address `/mcp`. It's made for that, it's limited to the folders you pick, and it stays the same between versions. Everything else here is what {app}'s own window uses. It can change without notice.
+If you want an AI or a script to work with your files, start with [a key](ai-access) and the address `/mcp`. It's made for that, and it's limited to the folders you pick. Everything else here is what {app}'s own window uses. It can change without notice.
 
 ## Rules
 

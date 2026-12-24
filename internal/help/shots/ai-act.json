@@ -21,7 +21,7 @@
   ],
   "marks": [
     {
-      "target": ".row .bad",
+      "target": ".row:has(.bad)",
       "label": "Not allowed"
     }
   ],
