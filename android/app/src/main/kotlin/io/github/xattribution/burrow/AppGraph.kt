@@ -9,6 +9,7 @@ import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import io.github.xattribution.burrow.core.db.BurrowDb
 import io.github.xattribution.burrow.core.AccountClient
+import io.github.xattribution.burrow.core.ConnectHttp
 import io.github.xattribution.burrow.core.OkHttpConnect
 import io.github.xattribution.burrow.data.AccountFiles
 import io.github.xattribution.burrow.data.Connection
@@ -28,7 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import okio.Path.Companion.toOkioPath
 
 /** The app's long-lived pieces, made once per process. */
-class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val phoneAccess: () -> Boolean, safeStart: Boolean = false, val connectUrl: String = "") {
+class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val phoneAccess: () -> Boolean, safeStart: Boolean = false, val connectUrl: String = "", connectHttp: ConnectHttp = OkHttpConnect()) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db: BurrowDb by lazy { BurrowDb(AndroidSqliteDriver(BurrowDb.Schema, app, "burrow.db")) }
     val device = DeviceStore(app, keyWrapper("burrow-device-key"))
@@ -36,7 +37,7 @@ class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val pho
         .also { if (safeStart) it.disable() }
     val connection = Connection(app, device, tether)
     val account = AccountClient(
-        AccountFiles(app, keyWrapper("burrow-account")), OkHttpConnect(), connectUrl, kind = "android",
+        AccountFiles(app, keyWrapper("burrow-account")), connectHttp, connectUrl, kind = "android",
         defaultName = Build.MODEL, model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(), version = BuildConfig.VERSION_NAME, scope = scope,
     )
     val places = Places(app, connection, tether, keyWrapper, phoneAccess, device, account, scope)

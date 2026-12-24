@@ -84,7 +84,7 @@ class DeviceReach(
         cached?.takeIf { it.first === keys }?.second?.let { return it }
         val k = keys ?: setUp(me, peer.keys)
         // devices compare lists whenever they talk; a session with one that has another list isn't used until that is settled
-        val ch = BurrowChannel(transport, routes, k, check = { if (it.roster != settled && !account.sameList(it.roster)) throw ListsDiffer(it.roster!!) })
+        val ch = BurrowChannel(transport, routes, k, check = { if (it.roster != settled && !account.sameList(id, it.roster)) throw ListsDiffer(it.roster!!) })
         BurrowApi(ch).also { cached = k to it }
     }
 
@@ -121,14 +121,27 @@ class DeviceReach(
     /** A list of that device's that was compared and is part of ours. */
     @Volatile private var settled: RosterHead? = null
 
-    private suspend fun <T> agreed(block: suspend (BurrowApi) -> T): T = try {
-        block(api())
-    } catch (e: ListsDiffer) {
-        // over a session of its own that asks for nothing but the lists
-        val keys = account.deviceKeys(id) ?: throw NotPairedException("no key")
-        account.reconcile(e.theirs, BurrowApi(BurrowChannel(transport, routes, keys)))
-        settled = e.theirs
-        block(api())
+    private val settling = Mutex()
+
+    private suspend fun <T> agreed(block: suspend (BurrowApi) -> T): T {
+        // either list can grow while the two are compared, so once may not be enough
+        repeat(4) {
+            try {
+                return block(api())
+            } catch (e: ListsDiffer) {
+                settle(e.theirs)
+            }
+        }
+        throw UnreachableException("the device lists keep changing")
+    }
+
+    /** Once for all requests that wait for it, over a session of its own that asks for nothing but the lists. */
+    private suspend fun settle(theirs: RosterHead) = settling.withLock {
+        if (theirs != settled && !account.sameList(id, theirs)) {
+            val keys = account.deviceKeys(id) ?: throw NotPairedException("no key")
+            account.reconcile(id, theirs, BurrowApi(BurrowChannel(transport, routes, keys)))
+            settled = theirs
+        }
     }
 
     /** Runs [block] against the device. */

@@ -194,7 +194,7 @@ fun WelcomeScreen(
     }
     val signIn: (String?) -> Unit = { provider -> run { openPage(ctx, g.account.startSignin(provider)) } }
 
-    if (step == Step.SERVER) {
+    if (step == Step.SERVER && s.phase != AccountPhase.CHECK) {
         val back = { step = if (offersSignin) Step.START else Step.CODE; pairLink = null }
         BackHandler { back() }
         PairScreen(initialLink = pairLink, onLinkUsed = { pairLink = null }, onBack = back)
@@ -204,6 +204,7 @@ fun WelcomeScreen(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             when {
+                s.phase == AccountPhase.CHECK -> CheckDevices(s)
                 step == Step.SCAN -> Page(onBack = { step = Step.START }) {
                     Heading("Scan the code on your other device")
                     QrScanner(
@@ -255,6 +256,7 @@ private fun Start(
                     when {
                         s.phase == AccountPhase.REMOVED -> "This phone was taken off the account"
                         recovering -> "Now sign in"
+                        s.brokeOff -> "This phone wasn't let in"
                         else -> "The folders on your computers, here on your phone"
                     },
                     style = MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
@@ -263,6 +265,7 @@ private fun Start(
                     when {
                         s.phase == AccountPhase.REMOVED -> "Another of your devices removed it. Files saved on this phone are still here."
                         recovering -> "Your recovery code is used right after that."
+                        s.brokeOff -> "Before you try again, look at Devices on your other device. If this phone is listed there, remove it."
                         else -> "Files go straight from device to device. We don't store them."
                     },
                 )
@@ -352,12 +355,13 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
     if (s.confirm) {
         Page(onBack = null) {
             Spacer(Modifier.size(24.dp))
-            Heading("Does your other device say this phone was approved?")
-            Quiet("Look at it now. It has to say “Approved. Now tap Yes on the new device.” If it says anything else, or nothing, tap No.")
+            Heading("Does your other device say “Approved” with these same digits?")
+            Digits(s.digits.orEmpty())
+            Quiet("If it shows other digits, says anything else, or shows nothing, tap No.")
             Problem(error)
             Spacer(Modifier.size(8.dp))
             // both answers weigh the same: this tap is what keeps a false device list out
-            OutlinedButton(onClick = { run { g.account.confirmApproval() } }, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Yes, it says approved") }
+            OutlinedButton(onClick = { run { g.account.confirmApproval() } }, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Yes, the same digits") }
             OutlinedButton(onClick = { run { g.account.rejectApproval() } }, enabled = !working, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("No") }
         }
         return
@@ -368,17 +372,19 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
         when {
             d != null -> {
                 Heading("Type these digits on your other device")
-                Text(
-                    d.take(3) + " " + d.drop(3), fontSize = 64.sp, lineHeight = 72.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-                    style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(vertical = 24.dp).semantics { contentDescription = d.toList().joinToString(" "); liveRegion = LiveRegionMode.Polite },
-                )
+                Digits(d)
                 Problem(problem)
             }
             s.retry -> {
                 Heading("This phone wasn't let in")
                 Problem(problem)
                 Wide("Try again", enabled = !working) { g.account.tryAgain() }
+            }
+            s.nobody -> {
+                Heading("None of your devices can let this phone in")
+                Quiet("A NAS can't do that. Use your recovery code. Without one, start over with this phone.")
+                if (s.email.isNotEmpty()) Text(s.email, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Problem(problem)
             }
             else -> {
                 Heading("Let this phone in from another device")
@@ -391,9 +397,14 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
         // with the digits up there is one thing to do
         if (d == null) {
             Spacer(Modifier.size(8.dp))
-            OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Scan a code instead") }
-            OutlinedButton(onClick = onCode, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Use a join code or recovery code") }
-            TextButton(onClick = { lost = true }) { Text("I don't have any of my devices") }
+            if (s.nobody) {
+                Wide("Use my recovery code", enabled = !working, onClick = onCode)
+                TextButton(onClick = { lost = true }) { Text("I don't have the code") }
+            } else {
+                OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Scan a code instead") }
+                OutlinedButton(onClick = onCode, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Use a join code or recovery code") }
+                TextButton(onClick = { lost = true }) { Text("I don't have any of my devices") }
+            }
         }
         TextButton(onClick = { run { g.account.cancelSignin() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text("Cancel") }
     }
@@ -426,6 +437,14 @@ internal fun Wide(label: String, enabled: Boolean = true, onClick: () -> Unit) =
 @Composable
 internal fun Heading(text: String) =
     Text(text, style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().semantics { heading() })
+
+/** The six digits of an approval, the same on both devices: large, in two groups. */
+@Composable
+internal fun Digits(d: String) = Text(
+    d.take(3) + " " + d.drop(3), fontSize = 64.sp, lineHeight = 72.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+    style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(vertical = 24.dp).semantics { contentDescription = d.toList().joinToString(" "); liveRegion = LiveRegionMode.Polite },
+)
 
 @Composable
 internal fun Quiet(text: String) =

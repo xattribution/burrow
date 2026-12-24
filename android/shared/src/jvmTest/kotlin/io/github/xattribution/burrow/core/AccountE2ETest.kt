@@ -4,12 +4,15 @@ import io.github.xattribution.burrow.testing.ConnectWorld
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.AfterClass
-import org.junit.BeforeClass
+import org.junit.After
+import org.junit.Before
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.Test
@@ -25,17 +28,18 @@ import kotlin.test.assertTrue
 class AccountE2ETest {
     companion object {
         lateinit var world: ConnectWorld
-
-        @BeforeClass @JvmStatic
-        fun up() {
-            world = ConnectWorld()
-        }
-
-        @AfterClass @JvmStatic
-        fun down() = world.close()
     }
 
-    private class Memory : AccountStore {
+    // one server each: together the tests sign in more often than a server allows from one address
+    @Before
+    fun up() {
+        world = ConnectWorld()
+    }
+
+    @After
+    fun down() = world.close()
+
+    private open class Memory : AccountStore {
         val files = ConcurrentHashMap<String, ByteArray>()
         override fun read(name: String) = files[name]
         override fun write(name: String, data: ByteArray?) {
@@ -43,10 +47,10 @@ class AccountE2ETest {
         }
     }
 
-    private class Phone(val store: Memory = Memory(), name: String = "Ann's phone", server: String = world.url) : AutoCloseable {
+    private class Phone(val store: Memory = Memory(), name: String = "Ann's phone", server: String = world.url, kind: String = "android", http: ConnectHttp = OkHttpConnect()) : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val client = AccountClient(store, OkHttpConnect(), server, "android", name, "Test phone", "1.0", scope).also { it.setActive(true) }
-        fun reach(id: String, nearby: Boolean = true) = DeviceReach(client, id, scope, { nearby })
+        val client = AccountClient(store, http, server, kind, name, "Test phone", "1.0", scope).also { it.setActive(true) }
+        fun reach(id: String, nearby: Boolean = true, base: OkHttpClient = OkHttpClient()) = DeviceReach(client, id, scope, { nearby }, base)
         override fun close() = scope.cancel()
 
         fun until(what: String, ms: Long = 30_000, ok: (AccountState) -> Boolean): AccountState = runBlocking {
@@ -66,7 +70,69 @@ class AccountE2ETest {
         fun ready() = until("ready") { it.phase == AccountPhase.READY && it.online }
     }
 
+    /** The way to the Connect server with trouble on it, or a server that lies. */
+    private class Trouble : ConnectHttp {
+        private val real = OkHttpConnect()
+
+        /** Null: as it is. Gets the call and what makes it. */
+        @Volatile var on: (suspend (call: String, go: suspend () -> ConnectReply) -> ConnectReply)? = null
+
+        override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply {
+            val go: suspend () -> ConnectReply = { real.send(method, url, headers, body) }
+            return on?.invoke("$method /" + url.substringAfter("://").substringAfter('/'), go) ?: go()
+        }
+
+        override suspend fun lines(url: String, headers: Map<String, String>, quietMs: Long, onOpen: suspend () -> Unit, onLine: suspend (String) -> Unit): ConnectReply {
+            on?.invoke("GET /v1/events") { ConnectReply(200, ByteArray(0)) }
+            return real.lines(url, headers, quietMs, onOpen, onLine)
+        }
+
+        /** The first [call] arrives, but its answer doesn't, and from then on nothing gets through. */
+        fun loseAnswerTo(call: String) {
+            val lost = java.util.concurrent.atomic.AtomicBoolean()
+            on = { c, go ->
+                if (!lost.get() && c == call) {
+                    go().also { assertEquals(200, it.status) }
+                    lost.set(true)
+                }
+                if (lost.get()) throw ConnectDownException()
+                go()
+            }
+        }
+    }
+
+    /** [b] asks, [a] opens the request and types what [b] shows. */
+    private fun letIn(a: Phone, b: Phone): String {
+        val j = a.until("a request") { it.joins.isNotEmpty() }.joins.last()
+        runBlocking { a.client.openJoin(j.id) }
+        val d = b.until("digits") { it.digits != null && !it.confirm }.digits!!
+        runBlocking { a.client.approve(j.id, d) }
+        return d
+    }
+
     private fun phone(store: Memory = Memory(), f: (Phone) -> Unit) = Phone(store).use(f)
+
+    /** A NAS that [a] let in. */
+    private fun nasOf(a: Phone, email: String) = Phone(name = "Shelf", kind = "nas").also { nas ->
+        nas.signIn(email)
+        letIn(a, nas)
+        nas.until("asked") { it.confirm }
+        runBlocking { nas.client.confirmApproval() }
+        assertTrue(!nas.ready().manager)
+    }
+
+    /** The app is killed right before or right after writing [name] with [text] in it for the first time. */
+    private class Dying(val name: String, val text: String, val after: Boolean) : Memory() {
+        @Volatile var dead = false
+        override fun write(name: String, data: ByteArray?) {
+            val now = !dead && name == this.name && data != null && text in data.decodeToString()
+            if (now && !after) dead = true
+            if (!dead) super.write(name, data)
+            if (now) dead = true
+        }
+
+        fun left() = Memory().also { it.files.putAll(files) }
+    }
 
     @Test
     fun approvedByAComputerThenReadsItsFiles() {
@@ -221,6 +287,8 @@ class AccountE2ETest {
                 assertFailsWith<BadCodeException> { q.client.recover(rec.dropLast(1)) }
                 assertFailsWith<AccountException> { q.client.recover(Codes.encode(Codes.RECOVERY, ByteArray(32))) }
                 q.client.recover(rec.lowercase())
+                assertEquals(AccountPhase.CHECK, q.client.state.value.phase)
+                q.client.confirmDevices(q.client.state.value.devices.map { it.id }.toSet())
             }
             assertEquals(3, q.ready().devices.size)
             // a new code made elsewhere: this phone's no longer counts, and it says so
@@ -323,14 +391,18 @@ class AccountE2ETest {
             runBlocking { a.client.openJoin(j.id) }
             b.until("digits") { it.digits != null }
             runBlocking { a.client.deny(j.id) }
-            val s = b.until("told") { it.retry }
+            val first = b.client.state.value.id
+            val s = b.until("told") { it.brokeOff }
             assertNotNull(s.error)
+            assertEquals(AccountPhase.WELCOME, s.phase)
             Thread.sleep(3000)
             assertTrue(a.client.state.value.joins.isEmpty(), "it asked again by itself")
-            b.client.tryAgain()
+            // the next try has a new key: the old one may be on the list
+            b.signIn("ed@example.test")
+            assertNotEquals(first, b.client.state.value.id)
             val k = a.until("another request") { it.joins.size == 1 }.joins[0]
             runBlocking { a.client.openJoin(k.id) }
-            b.until("new digits") { it.digits != null && !it.retry }
+            b.until("new digits") { it.digits != null }
         }
         // the app was closed with the digits up: they still count
         phone(store) { b ->
@@ -344,8 +416,229 @@ class AccountE2ETest {
             runBlocking { b.client.rejectApproval() }
             assertEquals(AccountPhase.WELCOME, b.client.state.value.phase)
             assertTrue("interfering" in b.client.state.value.error!!)
+            assertTrue(b.client.state.value.brokeOff)
             b.signIn("ed@example.test")
             assertNotEquals(before, b.client.state.value.id)
+        }
+    }
+
+    /** "Approved" on the other device only counts with the digits of this attempt; a try cut short after them never blocks the next. */
+    @Test
+    fun approvedMeansTheseDigits() = phone { a ->
+        a.signIn("gia@example.test")
+        a.ready()
+        val http = Trouble()
+        Phone(http = http).use { b ->
+            b.signIn("gia@example.test")
+            a.until("a request") { it.joins.isNotEmpty() }
+            // the server keeps the approval to itself: no list with b on it, and no request any more
+            var held: ConnectReply? = null
+            var hide = false
+            http.on = { c, go ->
+                when {
+                    c.startsWith("GET /v1/roster") -> held?.takeIf { hide } ?: go().also { if (!hide) held = it }
+                    c.startsWith("GET /v1/joins/") && hide -> ConnectReply(404, ByteArray(0))
+                    else -> go()
+                }
+            }
+            val j = a.client.state.value.joins[0]
+            runBlocking { a.client.openJoin(j.id) }
+            val d = b.until("digits") { it.digits != null }.digits!!
+            hide = true
+            runBlocking { a.client.approve(j.id, d) }
+            assertEquals(d, a.client.state.value.approved?.digits, "the approving side keeps showing what it accepted")
+            val old = b.client.state.value.id
+            assertTrue(b.until("broke off") { it.phase == AccountPhase.WELCOME }.brokeOff)
+            http.on = null
+
+            // b's first key is on the list. Signing in again works all the same, with other digits on both sides
+            b.signIn("gia@example.test")
+            val again = letIn(a, b)
+            assertEquals(again, b.until("asked") { it.confirm }.digits, "the question has the digits")
+            assertEquals(again, a.client.state.value.approved?.digits)
+            a.client.closeApproved()
+            assertNull(a.client.state.value.approved)
+            runBlocking { b.client.confirmApproval() }
+            b.ready()
+            // nobody has the first key any more, so this phone took it off
+            val s = a.until("two devices") { it.devices.size == 2 }
+            assertTrue(s.devices.none { it.id == old })
+        }
+    }
+
+    /** A busy server or a dropped connection in the middle of an approval doesn't use it up. */
+    @Test
+    fun anApprovalSurvivesHiccups() = phone { a ->
+        a.signIn("hal@example.test")
+        a.ready()
+        val http = Trouble()
+        Phone(http = http).use { b ->
+            b.signIn("hal@example.test")
+            val n = java.util.concurrent.atomic.AtomicInteger()
+            http.on = { c, go ->
+                val k = n.incrementAndGet()
+                when {
+                    c.endsWith("/reveal") && k % 2 == 0 -> { go(); throw ConnectDownException() } // it arrived, the answer didn't
+                    k % 3 == 0 -> ConnectReply(503, ByteArray(0))
+                    k % 5 == 0 -> throw ConnectDownException()
+                    else -> go()
+                }
+            }
+            val d = letIn(a, b)
+            assertEquals(d, b.until("asked") { it.confirm }.digits)
+            http.on = null
+            runBlocking { b.client.confirmApproval() }
+            assertEquals(2, b.ready().devices.size)
+        }
+    }
+
+    @Test
+    fun theFirstAnswerGetsLost() {
+        // the connection comes back: what was stored counts
+        val http = Trouble()
+        Phone(http = http).use { p ->
+            http.loseAnswerTo("POST /v1/roster")
+            p.signIn("ivy@example.test")
+            p.until("no connection") { it.error != null }
+            http.on = null
+            p.client.nudge()
+            assertEquals(1, p.ready().devices.size)
+        }
+        // the app is closed instead, and opened again
+        val store = Memory()
+        Phone(store, http = http).use { p ->
+            http.loseAnswerTo("POST /v1/roster")
+            p.signIn("jo@example.test")
+            p.until("no connection") { it.error != null }
+        }
+        http.on = null
+        Phone(store, http = http).use { p -> assertEquals(1, p.ready().devices.size) }
+        // the person calls it off: the next sign-in is still the first device, not one nobody can approve
+        Phone(http = http).use { p ->
+            http.loseAnswerTo("POST /v1/roster")
+            p.signIn("kay@example.test")
+            p.until("no connection") { it.error != null }
+            runBlocking { p.client.cancelSignin() }
+            assertEquals(AccountPhase.WELCOME, p.client.state.value.phase)
+            assertFailsWith<ConnectDownException> { runBlocking { p.client.startSignin(null) } }
+            http.on = null
+            p.signIn("kay@example.test")
+            assertEquals(1, p.ready().devices.size)
+            runBlocking { p.client.signOut() }
+            assertTrue(p.store.files.isEmpty())
+        }
+    }
+
+    @Test
+    fun theOnlyDeviceSignsOutAndIn() = phone { p ->
+        p.signIn("lee@example.test")
+        p.ready()
+        runBlocking { p.client.newRecoveryCode(); p.client.signOut() }
+        assertEquals(AccountPhase.WELCOME, p.client.state.value.phase)
+        p.signIn("lee@example.test")
+        val s = p.ready()
+        assertEquals(1, s.devices.size)
+        assertEquals(Recovery.NONE, s.recovery)
+    }
+
+    /** Only a NAS stays: it can't let anyone in. The code is the way back, and what it leads to is looked at first. */
+    @Test
+    fun theLastManagerLeavesAndComesBackWithTheCode() = phone { a ->
+        a.signIn("mo@example.test")
+        a.ready()
+        val nas = Phone(name = "Shelf", kind = "nas")
+        nas.signIn("mo@example.test")
+        letIn(a, nas)
+        nas.until("asked") { it.confirm }
+        runBlocking { nas.client.confirmApproval() }
+        assertTrue(!nas.ready().manager)
+        val nasId = nas.client.state.value.id
+        a.until("last manager") { it.lastManager }
+        assertFailsWith<LastManagerException> { runBlocking { a.client.signOut() } }
+        assertEquals(AccountPhase.READY, a.client.state.value.phase)
+        val code = runBlocking { a.client.newRecoveryCode() }
+        runBlocking { a.client.signOut(last = true) }
+
+        val store = Memory()
+        val http = Trouble()
+        Phone(store, "Mo's Fold", http = http).use { b ->
+            b.signIn("mo@example.test")
+            b.until("nobody can approve") { it.nobody && it.phase == AccountPhase.APPROVE }
+            assertTrue(nas.client.state.value.joins.isEmpty())
+            // the network goes away while the code is used: nothing changes, and the code still works
+            http.on = { _, _ -> throw ConnectDownException() }
+            assertFailsWith<ConnectDownException> { runBlocking { b.client.recover(code) } }
+            assertEquals(AccountPhase.APPROVE, b.client.state.value.phase)
+            // it arrives, but the answer doesn't
+            http.loseAnswerTo("POST /v1/roster")
+            assertFailsWith<ConnectDownException> { runBlocking { b.client.recover(code) } }
+            http.on = null
+            b.client.nudge()
+            val s = b.until("the question") { it.phase == AccountPhase.CHECK && it.online && it.devices.any { d -> d.name == "Shelf" } }
+            assertEquals(setOf(nasId, s.id), s.devices.map { it.id }.toSet())
+            assertNull(b.client.membership())
+            assertFailsWith<AccountException> { runBlocking { b.reach(nasId).use { it.ls("") } } }
+            assertFailsWith<AccountException> { runBlocking { b.client.invite(1) } }
+            assertFailsWith<AccountException> { runBlocking { b.client.newRecoveryCode() } }
+            assertFailsWith<AccountException> { runBlocking { b.client.startSignin(null) } }
+        }
+        Phone(store, "Mo's Fold").use { b ->
+            assertEquals(AccountPhase.CHECK, b.until("loaded") { !it.loading }.phase, "closing the app doesn't answer the question")
+            assertFailsWith<AccountException>("a device nobody was shown") { runBlocking { b.client.confirmDevices(emptySet()) } }
+            assertEquals(AccountPhase.CHECK, b.client.state.value.phase)
+            assertTrue(nas.client.state.value.devices.none { it.name == "Mo's Fold" }, "it told the others its name")
+            runBlocking { b.client.confirmDevices(setOf(nasId)) }
+            assertEquals(Recovery.REPLACE, b.ready().recovery, "a used code is replaced")
+            nas.until("the name") { st -> st.devices.any { it.name == "Mo's Fold" } }
+            runBlocking { b.client.newRecoveryCode() }
+            assertEquals(Recovery.UNSAVED, b.client.state.value.recovery)
+        }
+        nas.close()
+    }
+
+    /** Not theirs any more: it can go right there, and with nobody left there is nothing to ask. */
+    @Test
+    fun aDeviceIsRemovedWhileLookingAtTheList() = phone { a ->
+        a.signIn("nia@example.test")
+        a.ready()
+        val code = runBlocking { a.client.newRecoveryCode() }
+        phone { b ->
+            b.signIn("nia@example.test")
+            b.until("asking") { it.phase == AccountPhase.APPROVE }
+            runBlocking { b.client.recover(code) }
+            assertEquals(AccountPhase.CHECK, b.client.state.value.phase)
+            runBlocking { b.client.removeDevice(a.client.state.value.id) }
+            val s = b.ready()
+            assertEquals(1, s.devices.size)
+            assertTrue(s.offerCode)
+            a.until("removed") { it.phase == AccountPhase.REMOVED }
+        }
+    }
+
+    /** A code tried while waiting for approval: only one that works ends the waiting. */
+    @Test
+    fun aCodeThatFailsLeavesTheApprovalRunning() = phone { a ->
+        a.signIn("oz@example.test")
+        a.ready()
+        val used = runBlocking { a.client.invite(1) }.first
+        phone { q -> runBlocking { q.client.join(used) } }
+        phone { b ->
+            b.signIn("oz@example.test")
+            b.until("asking") { it.phase == AccountPhase.APPROVE }
+            val id = b.client.state.value.id
+            assertFailsWith<AccountException> { runBlocking { b.client.join(used) } }
+            assertFailsWith<AccountException> { runBlocking { b.client.recover(Codes.encode(Codes.RECOVERY, ByteArray(32))) } }
+            assertFailsWith<ConnectException> { runBlocking { b.client.startOver() } }
+            assertEquals(id, b.client.state.value.id)
+            val d = letIn(a, b)
+            assertEquals(d, b.until("asked") { it.confirm }.digits)
+            // and one that works does, wherever the approval was
+            val good = runBlocking { a.client.invite(1) }.first
+            runBlocking { b.client.join(good) }
+            assertNotEquals(id, b.ready().id)
+            Thread.sleep(3000)
+            assertEquals(AccountPhase.READY, b.client.state.value.phase)
+            assertTrue(!b.client.state.value.confirm)
         }
     }
 
@@ -371,10 +664,246 @@ class AccountE2ETest {
                     pc.until("three devices") { "Second phone" in it }
                     w.stopServer()
                     assertTrue(longer.seq > p.client.membership()!!.first.seq)
-                    runBlocking { assertEquals("a", p.reach(id).use { it.raw("Docs/a.txt") }.text()) }
+                    // the PC stumbles while it is asked for its list: that is no false list, and nothing goes on without it
+                    val fail = java.util.concurrent.atomic.AtomicInteger(1)
+                    val bumpy = p.reach(id, base = OkHttpClient.Builder().addInterceptor { c ->
+                        if (c.request().url.encodedPath == "/api/d" && fail.getAndDecrement() > 0)
+                            okhttp3.Response.Builder().request(c.request()).protocol(okhttp3.Protocol.HTTP_1_1).code(503).message("busy").body("{}".toResponseBody()).build()
+                        else c.proceed(c.request())
+                    }.build())
+                    assertFailsWith<DeviceAsleepException> { runBlocking { bumpy.use { it.raw("Docs/a.txt") } } }
+                    assertNull(p.client.state.value.alert)
+                    assertTrue(longer.seq > p.client.membership()!!.first.seq)
+                    // several requests at once wait for one exchange
+                    runBlocking { List(4) { async(Dispatchers.Default) { bumpy.use { it.raw("Docs/a.txt") }.text() } }.forEach { assertEquals("a", it.await()) } }
                     assertEquals(longer.head, p.client.membership()!!.first.head)
+
+                    // a list that contradicts this one is an alarm that stays until the two agree
+                    val api = BurrowApi(BurrowChannel(OkHttpTransport(OkHttpClient()), StaticRoutes(emptyList()), p.client.deviceKeys(id)!!))
+                    assertFailsWith<ForkException> { runBlocking { p.client.reconcile(id, RosterHead(longer.seq, "00".repeat(32)), api) } }
+                    assertNotNull(p.client.state.value.alert)
+                    assertFailsWith<ForkException> { runBlocking { p.client.reconcile(id, RosterHead(2, "00".repeat(32)), api) } }
+                    runBlocking { assertEquals("a", p.reach(id).use { it.raw("Docs/a.txt") }.text()) }
+                    assertNull(p.client.state.value.alert)
                 }
             }
+        }
+    }
+
+    /** The other one that could approve left, and this phone hasn't heard: the list fetched while signing out says so. */
+    @Test
+    fun theLastManagerIsToldOnTheNewestList() {
+        val http = Trouble()
+        Phone(http = http).use { a ->
+            a.signIn("pia@example.test")
+            a.ready()
+            nasOf(a, "pia@example.test").use { nas ->
+                Phone(name = "Laptop", kind = "mac").use { b ->
+                    runBlocking { b.client.join(a.client.invite(1).first) }
+                    b.ready()
+                    a.until("three devices") { it.devices.size == 3 }
+                    a.client.setActive(false)
+                    a.until("offline") { !it.online }
+                    http.on = { c, go -> if ("events" in c) throw ConnectDownException() else go() }
+                    a.client.setActive(true)
+                    runBlocking { b.client.signOut() }
+                }
+                nas.until("two devices") { it.devices.size == 2 }
+                assertTrue(!a.client.state.value.lastManager)
+                assertFailsWith<LastManagerException> { runBlocking { a.client.signOut() } }
+                val s = a.client.state.value
+                assertEquals(AccountPhase.READY, s.phase)
+                assertTrue(s.lastManager, "what the person is told next")
+                runBlocking { a.client.signOut(last = true) }
+                assertEquals(AccountPhase.WELCOME, a.client.state.value.phase)
+                nas.until("alone") { it.devices.size == 1 }
+            }
+        }
+    }
+
+    /** The server can't take the removal: the key is kept for that, so the only device isn't locked out by itself. */
+    @Test
+    fun theOnlyDeviceSignsOutWithoutTheServer() {
+        val http = Trouble()
+        for ((email, trouble) in listOf<Pair<String, suspend () -> ConnectReply>>("quin@example.test" to { ConnectReply(503, ByteArray(0)) }, "ray@example.test" to { throw ConnectDownException() })) {
+            val store = Memory()
+            Phone(store, http = http).use { p ->
+                p.signIn(email)
+                p.ready()
+                http.on = { _, _ -> trouble() }
+                runBlocking { p.client.signOut() }
+                assertEquals(AccountPhase.WELCOME, p.client.state.value.phase)
+                // nor does leaving again from the first screen, or calling off a sign-in, lose it
+                runBlocking { p.client.signOut(); p.client.cancelSignin() }
+            }
+            Phone(store, http = http).use { p ->
+                assertEquals(AccountPhase.WELCOME, p.until("loaded") { !it.loading }.phase)
+                http.on = null
+                p.signIn(email)
+                assertEquals(1, p.ready().devices.size)
+                p.until("nothing kept") { "\"left\"" !in store.files[AccountStore.SECRETS]!!.decodeToString() }
+            }
+        }
+    }
+
+    /** Killed around the writes that finish getting in: the next start is on the account. */
+    @Test
+    fun killedWhileGettingIn() {
+        for ((email, after) in listOf("sue@example.test" to false, "tim@example.test" to true)) {
+            val dying = Dying(AccountStore.STATE, "\"entries\"", after)
+            Phone(dying).use { p -> p.signIn(email); p.ready() }
+            assertTrue(dying.dead)
+            phone(dying.left()) { p -> assertEquals(1, p.ready().devices.size) }
+        }
+    }
+
+    /** The same with a join code, which brings a new key along. */
+    @Test
+    fun killedWhileJoining() = phone { a ->
+        a.signIn("uma@example.test")
+        a.ready()
+        // the list was written, the keys not yet
+        val late = Dying(AccountStore.STATE, "\"entries\"", after = true)
+        val first = Phone(late).use { p -> runBlocking { p.client.join(a.client.invite(1).first) }; p.client.state.value.id }
+        phone(late.left()) { p ->
+            assertEquals(first, p.ready().id)
+            Thread.sleep(1500)
+            assertEquals(AccountPhase.READY, p.client.state.value.phase, "it took itself off")
+            runBlocking { p.client.signOut() }
+        }
+        a.until("alone") { it.devices.size == 1 }
+        // neither was: the key nobody uses goes off the list again
+        val early = Dying(AccountStore.STATE, "\"entries\"", after = false)
+        Phone(early).use { p -> runBlocking { p.client.join(a.client.invite(1).first) } }
+        a.until("two devices") { it.devices.size == 2 }
+        phone(early.left()) { p ->
+            a.until("alone again") { it.devices.size == 1 }
+            assertEquals(AccountPhase.WELCOME, p.client.state.value.phase)
+        }
+    }
+
+    /** Called off with the digits up, just when the other device approved them. */
+    @Test
+    fun cancelingWithTheDigitsUp() = phone { a ->
+        a.signIn("vic@example.test")
+        a.ready()
+        val store = Memory()
+        phone(store) { b ->
+            b.signIn("vic@example.test")
+            letIn(a, b)
+            runBlocking { b.client.cancelSignin() }
+            assertEquals(AccountPhase.WELCOME, b.client.state.value.phase)
+            assertTrue(b.client.state.value.brokeOff)
+            a.until("alone") { it.devices.size == 1 }
+
+            // the other way round: called off first, approved after
+            b.signIn("vic@example.test")
+            val j = a.until("a request") { it.joins.isNotEmpty() }.joins.last()
+            runBlocking { a.client.openJoin(j.id) }
+            val d = b.until("digits") { it.digits != null }.digits!!
+            runBlocking { b.client.cancelSignin(); a.client.approve(j.id, d) }
+            assertEquals(2, a.client.state.value.devices.size)
+        }
+        phone(store) { b ->
+            assertTrue(b.until("loaded") { !it.loading }.brokeOff, "a restart doesn't forget where to look")
+            a.until("alone again") { it.devices.size == 1 }
+            assertTrue(a.client.state.value.lastManager.not())
+            b.signIn("vic@example.test")
+            assertTrue(!b.client.state.value.brokeOff)
+            letIn(a, b)
+            b.until("asked") { it.confirm }
+            runBlocking { b.client.confirmApproval() }
+            assertEquals(2, b.ready().devices.size)
+        }
+    }
+
+    /** What is said about the code while the list is looked at is true, and the offer of a new one waits until it was answered. */
+    @Test
+    fun theCodeDuringTheCheck() = phone { a ->
+        a.signIn("wes@example.test")
+        a.ready()
+        nasOf(a, "wes@example.test").use { nas ->
+            val code = runBlocking { a.client.newRecoveryCode() }
+            val store = Memory()
+            phone(store) { b ->
+                b.signIn("wes@example.test")
+                b.until("asking") { it.phase == AccountPhase.APPROVE }
+                runBlocking { b.client.recover(code) }
+                val s = b.client.state.value
+                assertEquals(listOf(a.client.state.value.id), s.devices.filter { it.endsCode }.map { it.id })
+                assertEquals(Recovery.REPLACE, s.recovery)
+                runBlocking { b.client.removeDevice(a.client.state.value.id) }
+                assertEquals(Recovery.NONE, b.client.state.value.recovery)
+                assertEquals(AccountPhase.CHECK, b.client.state.value.phase)
+                assertTrue(!b.client.state.value.offerCode)
+            }
+            phone(store) { b ->
+                b.until("the question") { it.phase == AccountPhase.CHECK && it.online }
+                runBlocking { b.client.confirmDevices(setOf(nas.client.state.value.id)) }
+                assertTrue(b.ready().offerCode)
+            }
+            phone(store) { b ->
+                assertTrue(b.ready().offerCode, "still not answered")
+                b.client.closeOffer()
+                b.until("closed") { !it.offerCode && "offer_code" !in store.files[AccountStore.STATE]!!.decodeToString() }
+            }
+        }
+    }
+
+    /** The server stores the approval, and something in front of it answers with an error: the same digits work again. */
+    @Test
+    fun anApprovalAnsweredWithAnError() {
+        val http = Trouble()
+        Phone(http = http).use { a ->
+            a.signIn("xia@example.test")
+            a.ready()
+            phone { b ->
+                b.signIn("xia@example.test")
+                val j = a.until("a request") { it.joins.isNotEmpty() }.joins.last()
+                runBlocking { a.client.openJoin(j.id) }
+                val d = b.until("digits") { it.digits != null }.digits!!
+                val stored = java.util.concurrent.atomic.AtomicBoolean()
+                http.on = { c, go ->
+                    if (c == "POST /v1/roster") { go(); stored.set(true) }
+                    if (stored.get()) ConnectReply(502, ByteArray(0)) else go()
+                }
+                val e = assertFailsWith<ConnectException> { runBlocking { a.client.approve(j.id, d) } }
+                assertTrue(transient(e))
+                http.on = null
+                runBlocking { a.client.approve(j.id, d) }
+                assertEquals(d, a.client.state.value.approved?.digits)
+                assertEquals(d, b.until("asked") { it.confirm }.digits)
+            }
+        }
+    }
+
+    /** The other device's list grows while the two are compared: one more round, and if it never rests, a device that can't be reached. */
+    @Test
+    fun aListThatGrowsWhileComparing() = ConnectWorld().use { w ->
+        val pc = w.node("PC")
+        pc.file("Docs/a.txt", "a")
+        pc.first("yan@example.test", "Docs")
+        Phone(server = w.url).use { p ->
+            runBlocking { p.client.join(pc.invite()) }
+            p.ready()
+            val id = p.until("the PC") { st -> st.devices.any { it.hasFiles } }.devices.single { it.hasFiles }.id
+            runBlocking { p.reach(id).use { it.ls("") } }
+            p.client.setActive(false)
+            p.until("offline") { !it.online }
+            var hours = 0
+            fun grow() = pc.api("POST", "/api/app/invites", """{"hours":${++hours}}""")
+            fun growing(at: (Int) -> Boolean): DeviceReach {
+                val n = java.util.concurrent.atomic.AtomicInteger()
+                return p.reach(id, base = OkHttpClient.Builder().addInterceptor { c ->
+                    if (c.request().url.encodedPath == "/api/d/hello" && at(n.incrementAndGet())) grow()
+                    c.proceed(c.request())
+                }.build())
+            }
+            grow()
+            assertEquals(listOf("Docs"), runBlocking { growing { it == 2 }.use { it.ls("") } }.entries.map { it.name })
+            grow()
+            assertFailsWith<DeviceAsleepException> { runBlocking { growing { true }.use { it.ls("") } } }
+            assertNull(p.client.state.value.alert)
         }
     }
 }

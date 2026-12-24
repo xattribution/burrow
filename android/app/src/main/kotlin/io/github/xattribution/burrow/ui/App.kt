@@ -26,7 +26,9 @@ import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.PendingJoin
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.account.DevicesScreen
+import io.github.xattribution.burrow.ui.account.ApprovedSheet
 import io.github.xattribution.burrow.ui.account.JoinPrompt
+import io.github.xattribution.burrow.ui.account.RecoverySheet
 import io.github.xattribution.burrow.ui.account.WelcomeScreen
 import io.github.xattribution.burrow.ui.files.FilesScreen
 import io.github.xattribution.burrow.ui.links.LinksScreen
@@ -69,7 +71,12 @@ fun BurrowUi(pairLink: String?, onLinkUsed: () -> Unit) {
             reviewing = j
         }
     }
-    reviewing?.let { JoinPrompt(it) { reviewing = null } }
+    val approved = account.approved
+    when {
+        approved != null -> ApprovedSheet(approved) { g.account.closeApproved() }
+        reviewing != null -> JoinPrompt(reviewing!!) { reviewing = null }
+        account.offerCode && onAccount -> RecoverySheet(account.recovery) { g.account.closeOffer() }
+    }
     var place by rememberSaveable { mutableStateOf<String?>(null) }
     var dest by rememberSaveable { mutableStateOf(Dest.FILES) }
     if (dest == Dest.DEVICES && !onAccount) dest = Dest.FILES

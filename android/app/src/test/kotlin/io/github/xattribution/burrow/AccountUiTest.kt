@@ -18,12 +18,15 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.xattribution.burrow.core.AccountClient
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.testing.ConnectWorld
 import io.github.xattribution.burrow.ui.MainActivity
+
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -77,6 +80,7 @@ class AccountUiTest {
 
     @After
     fun close() {
+        app.failing = null
         scenario?.close()
     }
 
@@ -104,7 +108,7 @@ class AccountUiTest {
             compose.waitUntil(ms) { settle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (e: Throwable) {
             runCatching { shot("fail") }
-            throw AssertionError("waiting for \"$text\"; on screen: ${texts()}\n${app.graph.account.state.value}\nserver: ${kotlinx.coroutines.runBlocking { runCatching { app.graph.account.config() } }}", e)
+            throw AssertionError("waiting for \"$text\"; on screen: ${texts()}\n${app.graph.account.state.value}\nserver: ${runBlocking { runCatching { app.graph.account.config() } }}", e)
         }
     }
 
@@ -178,10 +182,11 @@ class AccountUiTest {
         waitFor(d.take(3) + " " + d.drop(3))
         shots("digits")
         pc.api("POST", "/api/app/joins/${pc.joins()[0]}/approve", """{"code":"$d"}""")
-        waitFor("Does your other device say this phone was approved?")
+        waitFor("Does your other device say “Approved” with these same digits?")
+        waitFor(d.take(3) + " " + d.drop(3))
         shots("confirm")
         assertEquals(AccountPhase.APPROVE, app.graph.account.state.value.phase)
-        compose.onNodeWithText("Yes, it says approved").performClick()
+        compose.onNodeWithText("Yes, the same digits").performClick()
 
         // every device that shares folders is there without any setting up
         waitFor("Study PC")
@@ -288,8 +293,12 @@ class AccountUiTest {
         shots("wrong")
         compose.onNode(hasSetTextAction()).performTextInput(digits)
         compose.onNodeWithText("Let it in").performClick()
-        waitFor("Approved")
-        shot("approved")
+        waitFor("Approved. Now tap Yes on the new device if it shows the same digits.")
+        waitFor(digits.take(3) + " " + digits.drop(3))
+        shots("approved")
+        back() // the digits aren't lost to a stray gesture
+        compose.waitForIdle()
+        waitFor(digits.take(3) + " " + digits.drop(3))
         compose.onNodeWithText("Done").performClick()
         pc.until("the question") { "\"ask\":\"confirm\"" in it }
         pc.api("POST", "/api/app/approval", """{"answer":"yes"}""")
@@ -303,10 +312,218 @@ class AccountUiTest {
         waitFor("bo@example.test")
         compose.onAllNodesWithText("Sign out").onLast().performClick()
         waitFor("Sign out of Burrow?")
+        waitFor("approve it on another device")
         compose.onAllNodesWithText("Sign out").onLast().performClick()
         waitFor("Files go straight from device to device")
         assertTrue(File(app.noBackupFilesDir, "account").list().orEmpty().isEmpty())
         pc.until("the phone gone") { Regex("\"kind\":\"android\"").findAll(it).none() }
+    }
+
+    /** Another phone or a NAS, run by the same code as the app's own account. */
+    private fun other(name: String, kind: String, email: String) = io.github.xattribution.burrow.core.AccountClient(
+        object : io.github.xattribution.burrow.core.AccountStore {
+            override fun read(name: String): ByteArray? = null
+            override fun write(name: String, data: ByteArray?) {}
+        },
+        io.github.xattribution.burrow.core.OkHttpConnect(), world.url, kind, name, "Test", "1.0",
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+    ).also { c ->
+        c.setActive(true)
+        runBlocking { assertTrue(c.finishSignin(world.signIn(c.startSignin(null), email))) }
+    }
+
+    /** With the phone gone nobody can approve: said before signing out, and the way back is the code and a look at the list. */
+    @Test
+    fun leavingANasBehindAndComingBack() {
+        launch()
+        waitFor("Files go straight from device to device")
+        waitFor("Sign in")
+        signIn("dee@example.test")
+        waitFor("No shared folders yet")
+        val nas = other("Shelf", "nas", "dee@example.test")
+        waitFor("Let a new NAS in?")
+        compose.onNodeWithText("It's mine").performClick()
+        waitFor("Type the digits the new NAS shows")
+        compose.waitUntil(20_000) { nas.state.value.digits != null }
+        compose.onNode(hasSetTextAction()).performTextInput(nas.state.value.digits!!)
+        compose.onNodeWithText("Let it in").performClick()
+        waitFor("Approved.")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(20_000) { nas.state.value.confirm }
+        runBlocking { nas.confirmApproval() }
+
+        tab("Settings")
+        waitFor("dee@example.test")
+        until("last manager") { it.lastManager }
+        compose.onAllNodesWithText("Sign out").onLast().performClick()
+        waitFor("a recovery code is the only way back")
+        shots("leaving")
+        compose.onNodeWithText("Make a recovery code").performClick()
+        waitFor("Show a new code")
+        compose.onNodeWithText("Show a new code").performClick()
+        waitFor("I saved it")
+        val code = texts().first { it.startsWith("BR-") }.replace('\n', '-')
+        compose.onNodeWithText("I saved it").performClick()
+        waitFor("Make sure you have it")
+        shots("leaving-with-code")
+        compose.onAllNodesWithText("Sign out").onLast().performClick()
+        waitFor("Files go straight from device to device")
+        waitFor("Sign in")
+
+        signIn("dee@example.test")
+        waitFor("None of your devices can let this phone in")
+        shots("nobody")
+        compose.onNodeWithText("Use my recovery code").performScrollTo().performClick()
+        waitFor("Join code or recovery code")
+        compose.onNode(hasSetTextAction()).performTextInput(code)
+        compose.onNodeWithText("Continue").performClick()
+        waitFor("Is this device still yours?")
+        waitFor("Shelf")
+        shots("check")
+        assertTrue(app.graph.account.membership() == null)
+        compose.onNodeWithText("Remove").performClick()
+        waitFor("Remove Shelf?")
+        compose.onNodeWithText("Cancel").performClick()
+        gone("Remove Shelf?")
+        compose.onNodeWithText("Yes, it's mine").performScrollTo().performClick()
+        // the code was used: a new one is offered right away, and later under Devices
+        waitFor("A new code replaces it")
+        shots("offer")
+        back()
+        gone("A new code replaces it")
+        tab("Devices")
+        waitFor("Make one")
+        shots("replace")
+    }
+
+    /** Lets [b] in from [a], both run by [other]. */
+    private fun letIn(a: AccountClient, b: AccountClient) {
+        compose.waitUntil(20_000) { a.state.value.joins.isNotEmpty() }
+        val id = a.state.value.joins[0].id
+        runBlocking { a.openJoin(id) }
+        compose.waitUntil(20_000) { b.state.value.digits != null }
+        runBlocking { a.approve(id, b.state.value.digits!!) }
+        compose.waitUntil(20_000) { b.state.value.confirm }
+        runBlocking { b.confirmApproval() }
+    }
+
+    /** Removing the code's maker during the look at the list ends the code: said before, and signing out doesn't call it a way back. */
+    @Test
+    fun leavingBeforeTheListWasLookedAt() {
+        val maker = other("Old laptop", "mac", "zed@example.test")
+        compose.waitUntil(20_000) { maker.state.value.online }
+        letIn(maker, other("Shelf", "nas", "zed@example.test"))
+        val code = runBlocking { maker.newRecoveryCode() }
+        launch()
+        waitFor("Files go straight from device to device")
+        waitFor("Sign in")
+        signIn("zed@example.test")
+        until("asking") { it.phase == AccountPhase.APPROVE }
+        runBlocking { app.graph.account.recover(code) }
+        waitFor("Are these devices all still yours?")
+        waitFor("Old laptop")
+        compose.onAllNodesWithText("Remove")[app.graph.account.state.value.devices.filter { !it.isThis }.indexOfFirst { it.kind == "mac" }].performClick()
+        waitFor("Remove Old laptop?")
+        waitFor("Your recovery code stops working too.")
+        shots("check-remove")
+        compose.onAllNodesWithText("Remove").onLast().performClick()
+        waitFor("Is this device still yours?")
+        waitFor("Your recovery code no longer works.")
+        shots("check-no-code")
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        waitFor("no recovery code works any more")
+        waitFor("Sign out anyway")
+        assertTrue(texts().none { "only way back" in it })
+        shots("check-leaving")
+    }
+
+    /** The last other device that could approve leaves unheard: the dialog stays and says what changed. */
+    @Test
+    fun signingOutOnAnOldList() {
+        launch()
+        waitFor("Files go straight from device to device")
+        waitFor("Sign in")
+        signIn("gus@example.test")
+        waitFor("No shared folders yet")
+        val me = app.graph.account
+        val laptop = other("Laptop", "mac", "gus@example.test")
+        letIn(me, laptop)
+        me.closeApproved()
+        letIn(me, other("Shelf", "nas", "gus@example.test"))
+        me.closeApproved()
+        until("three devices") { it.devices.size == 3 }
+        app.failing = { "events" in it }
+        me.setActive(false)
+        until("offline") { !it.online }
+        me.setActive(true)
+        runBlocking { laptop.signOut() }
+        tab("Settings")
+        waitFor("gus@example.test")
+        compose.onAllNodesWithText("Sign out").onLast().performClick()
+        waitFor("approve it on another device")
+        compose.onAllNodesWithText("Sign out").onLast().performClick()
+        waitFor("a recovery code is the only way back")
+        assertEquals(AccountPhase.READY, me.state.value.phase)
+        waitFor("Make a recovery code")
+        compose.onNodeWithText("Sign out anyway").performClick()
+        waitFor("Files go straight from device to device")
+        gone("Sign out of Burrow?")
+    }
+
+    /** An error on the way keeps the digits field: the entry may have arrived, and trying again finds out. */
+    @Test
+    fun approvingThroughAnError() {
+        launch()
+        waitFor("Files go straight from device to device")
+        waitFor("Sign in")
+        signIn("hol@example.test")
+        waitFor("No shared folders yet")
+        val pc = other("New PC", "windows", "hol@example.test")
+        waitFor("Let a new PC in?")
+        compose.onNodeWithText("It's mine").performClick()
+        waitFor("Type the digits the new PC shows")
+        compose.waitUntil(20_000) { pc.state.value.digits != null }
+        val d = pc.state.value.digits!!
+        compose.onNode(hasSetTextAction()).performTextInput(d)
+        var stored = false
+        app.failing = { c -> stored = stored || c == "POST /v1/roster"; stored }
+        compose.onNodeWithText("Let it in").performClick()
+        waitFor("answered with error 502")
+        waitFor("Type the digits the new PC shows")
+        shots("approve-error")
+        app.failing = null
+        compose.onNodeWithText("Let it in").performClick()
+        waitFor("Approved.")
+        waitFor(d.take(3) + " " + d.drop(3))
+        compose.onNodeWithText("Done").performClick()
+    }
+
+    /** An attempt that broke off after the digits sends the person to the other device first. */
+    @Test
+    fun anAttemptThatBrokeOff() {
+        launch()
+        waitFor("Files go straight from device to device")
+        val first = other("Eli's phone", "android", "eli@example.test")
+        compose.waitUntil(20_000) { first.state.value.online }
+        waitFor("Sign in")
+        signIn("eli@example.test")
+        waitFor("Let this phone in from another device")
+        compose.waitUntil(20_000) { first.state.value.joins.isNotEmpty() }
+        runBlocking { first.openJoin(first.state.value.joins[0].id) }
+        until("digits") { it.digits != null }
+        runBlocking { first.deny(first.state.value.joins.firstOrNull()?.id ?: "") }
+        waitFor("This phone wasn't let in")
+        waitFor("If this phone is listed there, remove it.")
+        shots("broke-off")
+        signIn("eli@example.test")
+        waitFor("Let this phone in from another device")
+        // calling it off with the digits up is no different: the other device may have approved them just then
+        compose.waitUntil(20_000) { first.state.value.joins.isNotEmpty() }
+        runBlocking { first.openJoin(first.state.value.joins[0].id) }
+        until("new digits") { it.digits != null }
+        waitFor("Type these digits on your other device")
+        compose.onNodeWithText("Cancel").performScrollTo().performClick()
+        waitFor("If this phone is listed there, remove it.")
     }
 
     @Test

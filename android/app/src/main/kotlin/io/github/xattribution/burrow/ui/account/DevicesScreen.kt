@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -34,7 +36,9 @@ import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.xattribution.burrow.core.AccountDevice
+import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.core.JoinCode
 import io.github.xattribution.burrow.core.PendingJoin
 import io.github.xattribution.burrow.core.Recovery
@@ -146,6 +151,8 @@ fun DevicesScreen(onReview: (PendingJoin) -> Unit, onOpen: (String) -> Unit) {
         }, modifier = Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
                 s.alert?.let { item { Notice(it, error = true) } }
+                // the notice says so by itself when the code stopped working
+                if (s.manager && s.recovery == Recovery.REPLACE) item { Notice("Your recovery code was used, or the device that made it is gone. Make a new one.", action = "Make one") { recovery = true } }
                 s.notice?.let { item { Notice(it, action = "OK") { g.account.dismissNotice() } } }
                 if (!s.online) item { Notice("No connection to Burrow. Devices on this network still work.") }
                 items(s.joins, key = { "j${it.id}" }) { j ->
@@ -178,6 +185,7 @@ fun DevicesScreen(onReview: (PendingJoin) -> Unit, onOpen: (String) -> Unit) {
                             Text(when (s.recovery) {
                                 Recovery.NONE, Recovery.UNSAVED -> "Not saved yet. It gets you back in if you lose every device."
                                 Recovery.SAVED -> "Saved"
+                                Recovery.REPLACE -> "Time for a new one"
                                 Recovery.ELSEWHERE -> "Made on ${s.recoveryBy}"
                             })
                         },
@@ -215,10 +223,11 @@ fun Notice(text: String, error: Boolean = false, action: String? = null, onActio
 }
 
 @Composable
-private fun Sheet(onClose: () -> Unit, secret: Boolean = false, /** Stays up until its own button closes it. */ hold: Boolean = false, content: @Composable () -> Unit) {
+internal fun Sheet(onClose: () -> Unit, secret: Boolean = false, /** Stays up until its own button closes it. */ hold: Boolean = false, content: @Composable () -> Unit) {
     val held by rememberUpdatedState(hold)
     ModalBottomSheet(
         onDismissRequest = { if (!held) onClose() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !(held && it == SheetValue.Hidden) }),
+        dragHandle = { if (hold) Spacer(Modifier.height(32.dp)) else BottomSheetDefaults.DragHandle() },
         // a recovery code stays out of screenshots and the list of recent apps
         properties = ModalBottomSheetProperties(securePolicy = if (secret) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
     ) {
@@ -258,30 +267,90 @@ private fun DeviceSheet(d: AccountDevice, canRemove: Boolean, onOpen: () -> Unit
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp)) }
         }
     }
-    if (removing) AlertDialog(
-        onDismissRequest = { removing = false },
-        title = { Text("Remove ${d.name}?") },
-        text = { Text("It can no longer reach your other devices, and they can't reach it. Its files stay on it. Join codes you handed out stop working.") },
-        confirmButton = {
-            TextButton(onClick = {
-                removing = false
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        g.account.removeDevice(d.id)
-                        onClose()
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        error = friendly(e)
-                    } finally {
-                        busy = false
-                    }
+    if (removing) RemoveDialog(d, { removing = false }) {
+        removing = false
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                g.account.removeDevice(d.id)
+                onClose()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                error = friendly(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoveDialog(d: AccountDevice, onClose: () -> Unit, onRemove: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text("Remove ${d.name}?") },
+    text = { Text("It can no longer reach your other devices, and they can't reach it. Its files stay on it. Join codes you handed out stop working." + if (d.endsCode) " Your recovery code stops working too. Make a new one after this." else "") },
+    confirmButton = { TextButton(onClick = onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+    dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+)
+
+/**
+ * Back in with the recovery code. A removal made after that code can be hidden from
+ * this phone, so only the person can say whether every device on the list is theirs.
+ */
+@Composable
+internal fun CheckDevices(s: AccountState) {
+    val g = LocalContext.current.graph
+    val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf<AccountDevice?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun run(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                error = friendly(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val others = s.devices.filter { !it.isThis }
+    Page(onBack = null) {
+        Heading(if (others.size == 1) "Is this device still yours?" else "Are these devices all still yours?")
+        Quiet("Your recovery code worked. This phone connects to ${if (others.size == 1) "it" else "them"} after you say yes. " + if (others.size == 1) "If you no longer have it or don't recognize it, remove it." else "Remove what you no longer have or don't recognize.")
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                others.forEachIndexed { i, d ->
+                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(deviceIcon(d.kind), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary) },
+                        headlineContent = { Text(d.presence.name.ifBlank { "Name not known" }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = {
+                            val kind = kindName(d.kind).replaceFirstChar(Char::uppercase)
+                            Text(kind + if (d.online) ", on now" else if (d.lastSeen > 0) ", last seen ${formatWhen(d.lastSeen)}" else "")
+                        },
+                        trailingContent = { TextButton(enabled = !busy, onClick = { removing = d }) { Text("Remove", color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error) } },
+                    )
                 }
-            }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
-    )
+            }
+        }
+        if (s.recovery == Recovery.NONE) Quiet("Your recovery code no longer works. You can make a new one after this.")
+        Problem(error ?: s.alert)
+        Button(onClick = { run { g.account.confirmDevices(others.map { it.id }.toSet()) } }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (others.size == 1) "Yes, it's mine" else "Yes, all are mine")
+        }
+        TextButton(onClick = { leaving = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text("Sign out") }
+    }
+    removing?.let { d -> RemoveDialog(d, { removing = null }) { removing = null; run { g.account.removeDevice(d.id) } } }
+    if (leaving) SignOutDialog(s) { leaving = false }
 }
 
 @Composable
@@ -367,7 +436,8 @@ fun RecoverySheet(state: Recovery, onClose: () -> Unit) {
         val c = code
         if (c == null) {
             Quiet("It lets a new device in when you have none of your others. We can't make one for you, so keep it somewhere safe that isn't this phone.")
-            if (state == Recovery.SAVED || state == Recovery.ELSEWHERE) Quiet("A new code replaces the one you have.")
+            if (state == Recovery.REPLACE) Quiet("The one you have was used, or the device that made it is gone. A new code replaces it.")
+            else if (state == Recovery.SAVED || state == Recovery.ELSEWHERE) Quiet("A new code replaces the one you have.")
             Problem(error)
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), onClick = {
                 busy = true
@@ -382,7 +452,7 @@ fun RecoverySheet(state: Recovery, onClose: () -> Unit) {
                         busy = false
                     }
                 }
-            }) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (state == Recovery.SAVED || state == Recovery.ELSEWHERE) "Replace the code" else "Show a new code") }
+            }) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(if (state == Recovery.SAVED || state == Recovery.ELSEWHERE || state == Recovery.REPLACE) "Replace the code" else "Show a new code") }
         } else {
             Quiet("Write it down or save it in a password manager. It isn't shown again.")
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {

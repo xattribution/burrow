@@ -40,9 +40,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.xattribution.burrow.core.Approved
 import io.github.xattribution.burrow.core.PendingJoin
 import io.github.xattribution.burrow.core.WrongDigitsException
 import io.github.xattribution.burrow.core.kindName
+import io.github.xattribution.burrow.core.transient
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.formatWhen
 import io.github.xattribution.burrow.ui.common.friendly
@@ -60,7 +62,6 @@ fun JoinPrompt(j: PendingJoin, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var opened by remember(j.id) { mutableStateOf(false) }
     var busy by remember(j.id) { mutableStateOf(false) }
-    var done by remember(j.id) { mutableStateOf(false) }
     var over by remember(j.id) { mutableStateOf(false) }
     var digits by remember(j.id) { mutableStateOf("") }
     var error by remember(j.id) { mutableStateOf<String?>(null) }
@@ -77,8 +78,11 @@ fun JoinPrompt(j: PendingJoin, onClose: () -> Unit) {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 error = friendly(e)
-                digits = ""
-                if (e !is WrongDigitsException) over = opened // this request can't be used any more
+                when {
+                    transient(e) -> {} // the same digits can be sent again, also when they did arrive
+                    e is WrongDigitsException -> digits = ""
+                    else -> over = opened // this request can't be used any more
+                }
             } finally {
                 busy = false
             }
@@ -90,10 +94,6 @@ fun JoinPrompt(j: PendingJoin, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when {
-                done -> {
-                    Heading("Approved. Now tap Yes on the new device.")
-                    Wide("Done", onClick = onClose)
-                }
                 over -> {
                     Heading("The $kind wasn't let in")
                     Problem(error)
@@ -119,11 +119,22 @@ fun JoinPrompt(j: PendingJoin, onClose: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
                     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                    Button(onClick = { run { g.account.approve(j.id, digits); done = true } }, enabled = digits.length == 6 && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Button(onClick = { run { g.account.approve(j.id, digits); onClose() } }, enabled = digits.length == 6 && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                         if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Let it in")
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * The new device asks whether this one says "Approved" with the digits it shows, so
+ * they stay up until this is closed on purpose.
+ */
+@Composable
+fun ApprovedSheet(a: Approved, onClose: () -> Unit) = Sheet({}, hold = true) {
+    Heading("Approved. Now tap Yes on the new device if it shows the same digits.")
+    Digits(a.digits)
+    Wide("Done", onClick = onClose)
 }

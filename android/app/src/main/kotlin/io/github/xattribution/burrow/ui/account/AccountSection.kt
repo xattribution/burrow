@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -26,6 +27,8 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
+import io.github.xattribution.burrow.core.LastManagerException
+import io.github.xattribution.burrow.core.Recovery
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.formatSize
@@ -42,14 +45,19 @@ fun AccountSection() {
     val s by g.account.state.collectAsState()
     var signing by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
 
     if (s.phase != AccountPhase.READY) {
         if (g.connectUrl.isEmpty() && s.phase == AccountPhase.WELCOME) return
         ListItem(
-            headlineContent = { Text(if (s.phase == AccountPhase.REMOVED) "This phone was taken off the account" else "Burrow account") },
-            supportingContent = { Text("Reach the folders on all your devices, without setting up a server.") },
-            trailingContent = { TextButton(onClick = { signing = true }) { Text(if (s.phase == AccountPhase.APPROVE) "Continue" else "Sign in") } },
+            headlineContent = {
+                Text(when (s.phase) {
+                    AccountPhase.REMOVED -> "This phone was taken off the account"
+                    AccountPhase.CHECK -> "Look at the list of your devices"
+                    else -> "Burrow account"
+                })
+            },
+            supportingContent = { Text(if (s.phase == AccountPhase.CHECK) "This phone connects to them after you say they're all still yours." else "Reach the folders on all your devices, without setting up a server.") },
+            trailingContent = { TextButton(onClick = { signing = true }) { Text(if (s.phase == AccountPhase.APPROVE || s.phase == AccountPhase.CHECK) "Continue" else "Sign in") } },
         )
         HorizontalDivider()
         if (signing) Dialog(onDismissRequest = { signing = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -64,7 +72,7 @@ fun AccountSection() {
                 val lines = planLines(s)
                 if (lines.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { lines.forEach { Text(it) } }
             },
-            trailingContent = { if (busy) CircularProgressIndicator() else TextButton(onClick = { leaving = true }) { Text("Sign out") } },
+            trailingContent = { if (s.busy) CircularProgressIndicator() else TextButton(onClick = { leaving = true }) { Text("Sign out") } },
         )
         if (s.server.startsWith("https://") && s.plan.state.let { it.isNotEmpty() && it != "self_hosted" }) ListItem(
             headlineContent = { Text("Plan and payment") },
@@ -73,32 +81,73 @@ fun AccountSection() {
         )
         HorizontalDivider()
     }
-    if (leaving) AlertDialog(
-        onDismissRequest = { leaving = false },
+    if (leaving) SignOutDialog(s) { leaving = false }
+}
+
+/** Says what signing out means for this account before it happens. */
+@Composable
+fun SignOutDialog(s: AccountState, onClose: () -> Unit) {
+    val g = LocalContext.current.graph
+    var recovery by remember { mutableStateOf(false) }
+    // with nobody left to let this phone in again, the code is the only way back
+    val noCode = s.lastManager && (s.recovery == Recovery.NONE || s.recovery == Recovery.UNSAVED)
+    val needsCode = noCode && s.phase == AccountPhase.READY
+    var busy by remember { mutableStateOf(false) }
+    if (recovery) {
+        RecoverySheet(s.recovery) { recovery = false }
+        return
+    }
+    val leave: @Composable (String) -> Unit = { label ->
+        TextButton(enabled = !busy, onClick = {
+            busy = true
+            // outlives this screen, which goes away halfway through
+            g.scope.launch {
+                try {
+                    // if not, another device went just now, and this dialog says what that means
+                    if (signOut(g, last = s.lastManager)) onClose()
+                } finally {
+                    busy = false
+                }
+            }
+        }) { Text(label, color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error) }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
         title = { Text("Sign out of Burrow?") },
         text = {
             Text(
-                "This phone can no longer reach your devices, and folder syncing with them stops. Nothing is deleted." +
-                    if (s.devices.size == 1) " It is the only device on the account, so without a recovery code you start over next time." else " To come back, sign in and approve it on another device.",
+                "This phone can no longer reach your devices, and folder syncing with them stops. Nothing is deleted. " + when {
+                    needsCode -> "None of your other devices can let a device in, so a recovery code is the only way back. Make one first."
+                    noCode -> "None of your other devices can let a device in, and no recovery code works any more. To be able to come back, first answer the question about your devices, then make a new code."
+                    s.lastManager -> "None of your other devices can let a device in, so your recovery code is the only way back. Make sure you have it."
+                    s.devices.size == 1 -> "It is the only device on the account. The next time you sign in, a new device list starts."
+                    else -> "To come back, sign in and approve it on another device."
+                },
             )
         },
         confirmButton = {
-            TextButton(onClick = {
-                leaving = false
-                busy = true
-                // outlives this screen, which goes away halfway through
-                g.scope.launch { signOut(g) }
-            }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+            if (needsCode) {
+                leave("Sign out anyway")
+                TextButton(enabled = !busy, onClick = { recovery = true }) { Text("Make a recovery code") }
+            } else leave(if (noCode) "Sign out anyway" else "Sign out")
         },
-        dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Cancel") } },
     )
 }
 
-/** Stops what depends on the account, then leaves it. */
-suspend fun signOut(g: AppGraph) {
+/**
+ * Leaves the account, then stops what depended on it. [last]: the person knows no other
+ * device can let one in. False, and still on the account, when that turns out to be so and they don't.
+ */
+suspend fun signOut(g: AppGraph, last: Boolean = false): Boolean {
+    try {
+        g.account.signOut(last)
+    } catch (e: LastManagerException) {
+        return false
+    }
     g.db.pairQueries.all().executeAsList().filter { it.place.startsWith(Place.DEVICE) }.forEach { g.scheduler.cancel(it.id); g.db.pairQueries.remove(it.id) }
     g.scheduler.reschedule()
-    g.account.signOut()
+    return true
 }
 
 private fun planLines(s: AccountState): List<String> {

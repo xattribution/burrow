@@ -3,6 +3,9 @@ package io.github.xattribution.burrow
 import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import io.github.xattribution.burrow.core.ConnectHttp
+import io.github.xattribution.burrow.core.ConnectReply
+import io.github.xattribution.burrow.core.OkHttpConnect
 import io.github.xattribution.burrow.data.KeyWrapper
 
 /** The app under Robolectric: a test WorkManager, and no Android Keystore (Robolectric has none). */
@@ -19,6 +22,18 @@ class TestApp : BurrowApp() {
 
     /** The Connect server a test runs; empty, as in builds that name none, unless it sets one. */
     override fun connectUrl() = connect
+
+    /** Calls to the Connect server matching [failing] ("POST /v1/roster") get this far and are answered with an error. */
+    override fun connectHttp() = object : ConnectHttp {
+        private val real = OkHttpConnect()
+        override suspend fun send(method: String, url: String, headers: Map<String, String>, body: ByteArray?): ConnectReply =
+            real.send(method, url, headers, body).let { r -> if (failing?.invoke("$method /" + url.substringAfter("://").substringAfter('/')) == true) ConnectReply(502, ByteArray(0)) else r }
+
+        override suspend fun lines(url: String, headers: Map<String, String>, quietMs: Long, onOpen: suspend () -> Unit, onLine: suspend (String) -> Unit) =
+            if (failing?.invoke("GET /v1/events") == true) ConnectReply(502, ByteArray(0)) else real.lines(url, headers, quietMs, onOpen, onLine)
+    }
+
+    @Volatile var failing: ((String) -> Boolean)? = null
 
     /** Tests check problem reports themselves (ProblemsTest), not in the background of others. */
     override fun reportProblems(problems: io.github.xattribution.burrow.work.Problems) {}
