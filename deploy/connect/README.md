@@ -35,6 +35,25 @@ cp .env.example .env && chmod 600 .env && mkdir -p secrets
 5. Open your address in a browser. The first visit takes a few seconds while the server gets its certificate.
 6. On each device, set `BURROW_CONNECT_URL` to your address before starting the app or the container.
 
+## On TrueNAS at home
+
+For your own devices, a NAS you already run is enough. For other people, use a rented server: their sign-ins and traffic then don't depend on your home connection, or come through it.
+
+[truenas-app.yaml](truenas-app.yaml) is the whole app. Its comments say what to prepare: build the image in **System → Shell**, make a dataset, change four lines, then **Apps → Discover Apps → ⋮ → Install via YAML**. The server runs as TrueNAS's `apps` account and keeps everything in that dataset, so your snapshots cover it.
+
+TrueNAS uses port 443 for itself, so the app listens on 47833. How people get there from port 443 of your address:
+
+| Your router's port 443 | Do this | Links from other devices |
+|---|---|---|
+| is free | forward it to the NAS, port **47833**. The server gets its own certificate | work |
+| goes to a reverse proxy | use the lines for `BURROW_CONNECT_HTTP_ADDR` in the file, publish 47834, and set the proxy up [as below](#certificates-and-share-links) | don't work |
+| goes to a proxy that can pass TCP on by name | pass this server's name on to port 47833 | work |
+
+If your devices can't open the address while they are at home, your router doesn't lead its own public address back in. Give the name the NAS's local address in your home DNS; this only works if port 443 answers there too, so it is easiest with the proxy.
+
+- **Update:** build the image again with the same command, then **Stop** and **Start** the app.
+- **Back up while it runs:** `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup /data/backup-$(date +%F).db`
+
 ## DNS
 
 | Name | Type | Value |

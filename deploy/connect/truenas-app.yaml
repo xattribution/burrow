@@ -1,0 +1,35 @@
+# The Connect server on TrueNAS, for your own devices. Before installing:
+#   1. In System > Shell, build the image (there is no published one yet; a few minutes):
+#        sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile \
+#          "https://github.com/xattribution/burrow.git#gen/blissful-goldberg-dvtf7x"
+#   2. Make a dataset for it with the Apps preset, so user 568 owns it, and in it the
+#      folders data and secrets. Put your Google client secret into secrets/google, one line.
+#   3. Change the lines marked CHANGE below.
+# Then Apps > Discover Apps > (three dots) > Install via YAML. Name it connect, paste this.
+# README.md next to this file has the DNS records, the Google steps and the router part.
+services:
+  connect:
+    image: burrow-connect:local
+    pull_policy: never                 # it was built here
+    restart: unless-stopped
+    user: "568:568"                    # TrueNAS's "apps" account
+    ports:
+      - "47833:47833"                  # forward port 443 of your router to this one
+    environment:
+      BURROW_CONNECT_URL: https://connect.example.com        # CHANGE. No port, no path
+      BURROW_CONNECT_GOOGLE_CLIENT_ID: "CHANGE-ME"           # CHANGE
+      BURROW_CONNECT_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google
+      # Links of devices away from this NAS, on a second domain with a *. record. Needs port 443 itself:
+      # BURROW_CONNECT_LINKS_DOMAIN: example-links.net
+      # Behind a reverse proxy that already has port 443. Publish 47834 instead of 47833:
+      # BURROW_CONNECT_HTTP_ADDR: ":47834"
+      # BURROW_CONNECT_TRUSTED_PROXIES: 192.168.1.20         # the proxy's address
+    volumes:
+      - /mnt/pool/apps/connect/data:/data                    # CHANGE: accounts, device lists, certificate. No files
+      - /mnt/pool/apps/connect/secrets:/run/secrets:ro       # CHANGE
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    ulimits:
+      nofile: 65536

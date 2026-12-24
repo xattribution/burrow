@@ -132,3 +132,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f deploy/connect/Dockerfile -t burrow-connect .
+      - name: The TrueNAS app starts as it is written
+        run: |
+          docker tag burrow-connect burrow-connect:local
+          sudo install -d -o 568 -g 568 -m 700 /mnt/pool/apps/connect/data /mnt/pool/apps/connect/secrets
+          echo not-a-secret | sudo tee /mnt/pool/apps/connect/secrets/google > /dev/null
+          sudo chown 568:568 /mnt/pool/apps/connect/secrets/google
+          docker compose -f deploy/connect/truenas-app.yaml up -d --wait --wait-timeout 90 || { docker compose -f deploy/connect/truenas-app.yaml logs; exit 1; }
+          docker compose -f deploy/connect/truenas-app.yaml exec -T connect /burrow-connect backup /data/backup.db
+          sudo test -s /mnt/pool/apps/connect/data/backup.db
+          docker compose -f deploy/connect/truenas-app.yaml down
