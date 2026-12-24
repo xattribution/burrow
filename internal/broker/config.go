@@ -46,6 +46,8 @@ type Config struct {
 	Limits  Limits
 	Proxies []netip.Prefix // reverse proxies whose X-Forwarded-For is believed
 
+	Programs string // the folder with the programs for people who send files; "" offers none
+
 	Site   site.Site    // what the pages say; Name, Price, Downloads…
 	Client *http.Client // for calls to the sign-in providers and Stripe
 	Logf   func(string, ...any)

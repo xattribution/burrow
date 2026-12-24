@@ -269,4 +269,19 @@ func ParseCode(s string) (Code, error) {
 	return Code{Secret: b[:SecretLen], Server: server}, nil
 }
 
+// InName is the code in a program's file name, if it has one. The page behind a link
+// names what people download like "Netspline Send BS-…@connect.example.com.exe", and the
+// browser may add " (1)". A port follows a +, because a file name can't have a colon.
+func InName(exe string) (Code, bool) {
+	i := strings.Index(exe, Prefix+"-")
+	if i < 0 {
+		return Code{}, false
+	}
+	n := strings.TrimSuffix(exe[i:], ".exe")
+	n, _, _ = strings.Cut(n, " ")
+	n, _, _ = strings.Cut(n, "(")
+	c, err := ParseCode(strings.ReplaceAll(n, "+", ":"))
+	return c, err == nil
+}
+
 func loopback(h string) bool { return h == "localhost" || h == "127.0.0.1" || h == "::1" }

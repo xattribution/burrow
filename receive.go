@@ -38,7 +38,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"burrow/internal/product"
 	"burrow/internal/receive"
+	"burrow/internal/sendpage"
 )
 
 const receiveSchema = `
@@ -324,6 +326,11 @@ func (a *App) sendRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /send/{handle}/{action}", a.handleSend)
 }
 
+// sendPage is the page behind a code's link.
+func (a *App) sendPage() sendpage.Page {
+	return sendpage.Page{Name: product.Name, Here: true, Dir: env("BURROW_SEND_PROGRAMS", "")}
+}
+
 func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", shareNoStore)
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
@@ -355,7 +362,11 @@ func (a *App) handleSend(w http.ResponseWriter, r *http.Request) {
 	r.Body = rx.body
 	switch action := r.PathValue("action"); action {
 	case "": // the page asks where it can send from: here
-		writeJSON(w, map[string]any{"online": true, "page": ""})
+		out := map[string]any{"online": true, "page": ""}
+		if hmacEqual(r.Header.Get("X-Burrow-Code"), c.PageKey()) { // it has the whole code, so it may know what the program is told
+			out["name"], out["note"], out["left"], out["ends"] = rx.s.Label, rx.s.Note, rx.left(), rx.s.Expires
+		}
+		writeJSON(w, out)
 	case "hello":
 		a.receiveHello(w, r, rx, c)
 	case "x":
@@ -395,10 +406,7 @@ func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c
 	}
 	a.limiter.refund(ipKey)
 	reply, err := a.openSession(receivePrefix+rx.s.ID+" "+ip, rx.u.ID, key, req, func() any {
-		in := receive.Info{Name: rx.s.Label, Note: rx.s.Note, Left: -1, Ends: rx.s.Expires}
-		if rx.max > 0 {
-			in.Left = max(rx.max-rx.used(), 0)
-		}
+		in := receive.Info{Name: rx.s.Label, Note: rx.s.Note, Left: rx.left(), Ends: rx.s.Expires}
 		in.Direct, in.Pins, in.Stun = a.directAddrs(), a.certPins(), a.acct.stunServers()
 		return in
 	})
@@ -486,6 +494,14 @@ func (x *rxLink) used() int64 {
 	var n int64
 	_ = x.a.st.db.QueryRow(`SELECT coalesce(sum(size),0) FROM receive_files WHERE share_id=?`, x.s.ID).Scan(&n)
 	return n
+}
+
+// left is how many bytes the code still takes, -1 for no limit.
+func (x *rxLink) left() int64 {
+	if x.max <= 0 {
+		return -1
+	}
+	return max(x.max-x.used(), 0)
 }
 
 // rxPart is the hidden name of a file that isn't complete yet.

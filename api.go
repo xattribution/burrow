@@ -141,6 +141,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/s/{id}", a.handleShare)
 	mux.HandleFunc("/s/{id}/{action}", a.handleShare)
 	a.sendRoutes(mux)
+	a.sendPage().Routes(mux)
 
 	// MCP
 	mux.HandleFunc("/mcp", a.handleMCP)
@@ -358,7 +359,7 @@ func (a *App) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		baseHeaders(w, r)
 		p := r.URL.Path
-		public := strings.HasPrefix(p, "/s/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
+		public := strings.HasPrefix(p, "/s/") || p == "/send" || strings.HasPrefix(p, "/send/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
 			p == "/api/d" || strings.HasPrefix(p, "/api/d/")
 		if !public && !a.adminAllowed(r) {
 			http.Error(w, "not available from this network", http.StatusForbidden)
@@ -392,6 +393,7 @@ func (a *App) publicRoutes() http.Handler {
 	pub.HandleFunc("/s/{id}", a.handleShare)
 	pub.HandleFunc("/s/{id}/{action}", a.handleShare)
 	a.sendRoutes(pub)
+	a.sendPage().Routes(pub)
 	pub.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
 		if !publicAssets[r.PathValue("file")] {
 			http.NotFound(w, r)

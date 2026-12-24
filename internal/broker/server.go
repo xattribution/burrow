@@ -22,6 +22,7 @@ import (
 
 	"burrow/internal/account"
 	"burrow/internal/broker/site"
+	"burrow/internal/sendpage"
 )
 
 // Server is a running Connect server. Make one with New.
@@ -381,6 +382,7 @@ func (s *Server) routes() http.Handler {
 
 	signed("PUT /v1/receives", listed, s.putReceives)
 	open("GET /send/{handle}", s.sendStatus)
+	sendpage.Page{Name: s.cfg.Site.Name, Dir: s.cfg.Programs}.Routes(mux)
 	mux.HandleFunc("POST /send/{handle}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.sendTo(w, r); err != nil {
 			s.writeErr(w, err)

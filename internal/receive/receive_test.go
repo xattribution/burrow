@@ -51,3 +51,21 @@ func TestCodes(t *testing.T) {
 		t.Error("derivations")
 	}
 }
+
+func TestInName(t *testing.T) {
+	c := Code{Secret: NewSecret(), Server: "https://connect.example.com"}
+	p := Code{Secret: c.Secret, Server: "https://nas.example.com:47824"}
+	for name, want := range map[string]Code{
+		`C:\Users\Bob\Downloads\Netspline Send ` + c.String() + `.exe`:               c,
+		"Netspline Send " + c.String() + " (1).exe":                                  c,
+		"Netspline Send " + c.String() + "(2).exe":                                   c,
+		"Netspline Send " + strings.ReplaceAll(p.String(), ":", "+") + " - Copy.exe": p,
+	} {
+		if got, ok := InName(name); !ok || got.String() != want.String() {
+			t.Errorf("%s: %v %v", name, got, ok)
+		}
+	}
+	if _, ok := InName("/tmp/netspline-send"); ok {
+		t.Error("a code out of nothing")
+	}
+}
