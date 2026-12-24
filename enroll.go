@@ -7,8 +7,6 @@ package main
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -220,40 +218,6 @@ func (c *acct) takeIn(after int, es []account.Entry) error {
 
 // ---- the other end ----
 
-type kemPair struct {
-	dk *mlkem.DecapsulationKey768
-	x  *ecdh.PrivateKey
-}
-
-func newKemPair() (kemPair, error) {
-	dk, err := mlkem.GenerateKey768()
-	if err != nil {
-		return kemPair{}, err
-	}
-	x, err := ecdh.X25519().GenerateKey(rand.Reader)
-	return kemPair{dk, x}, err
-}
-
-func (k kemPair) offer() []byte {
-	return concat(k.dk.EncapsulationKey().Bytes(), k.x.PublicKey().Bytes())
-}
-
-func (k kemPair) finish(ct, sx []byte) ([]byte, error) {
-	s1, err := k.dk.Decapsulate(ct)
-	if err != nil {
-		return nil, errChFrame
-	}
-	pub, err := ecdh.X25519().NewPublicKey(sx)
-	if err != nil {
-		return nil, errChFrame
-	}
-	s2, err := k.x.ECDH(pub)
-	if err != nil {
-		return nil, errChFrame
-	}
-	return append(s1, s2...), nil
-}
-
 type peerInfo struct {
 	Roster struct {
 		Seq  int    `json:"seq"`
@@ -275,7 +239,7 @@ func enrollWith(me *account.Identity, to string, peer account.Public, post func(
 	}
 	var ms [8]byte
 	binary.BigEndian.PutUint64(ms[:], uint64(time.Now().UnixMilli()))
-	body := concat([]byte{chVersion}, mine, theirs, ms[:], account.Random(chNonce), kp.offer())
+	body := concat([]byte{chVersion}, mine, theirs, ms[:], account.Random(chNonce), kp.Offer())
 	req := concat(body, me.SignMsg("enroll", body))
 	code, reply, err := post("/api/d/enroll", req)
 	if err != nil || code != 200 {
@@ -289,7 +253,7 @@ func enrollWith(me *account.Identity, to string, peer account.Public, post func(
 	if !peer.Verify("enrolled", th[:], head[enrollHead:]) {
 		return nil, nil, info, code, errChAuth
 	}
-	ss, err := kp.finish(reply[1+chIDLen+chNonce:1+chIDLen+chNonce+chCT], reply[enrollHead-chX:enrollHead])
+	ss, err := kp.Finish(reply[1+chIDLen+chNonce:1+chIDLen+chNonce+chCT], reply[enrollHead-chX:enrollHead])
 	if err != nil {
 		return nil, nil, info, code, err
 	}

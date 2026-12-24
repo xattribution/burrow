@@ -507,13 +507,11 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if len(req) != 1+chIDLen+chNonce+chEK+chX+chMAC {
+	if len(req) != chHelloLen {
 		httpErr(w, 400, "bad request")
 		return
 	}
 	devID := hex.EncodeToString(req[1 : 1+chIDLen])
-	ek := req[1+chIDLen+chNonce : 1+chIDLen+chNonce+chEK]
-	cx := req[1+chIDLen+chNonce+chEK : len(req)-chMAC]
 	var dk []byte
 	var uid int64
 	var name string
@@ -530,10 +528,27 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.limiter.refund(ipKey)
-	ct, sx, ss, err := kemReply(ek, cx)
+	reply, err := a.openSession(devID, uid, dk, req, func() any {
+		_, _ = a.st.exec(`UPDATE devices SET last_seen=?, last_ip=?, last_via=? WHERE id=?`, now(), a.clientIP(r), a.via(r), devID)
+		return a.serverInfo(u, devID, name, r)
+	})
 	if err != nil {
 		httpErr(w, 400, "bad request")
 		return
+	}
+	chReply(w, reply)
+}
+
+const chHelloLen = 1 + chIDLen + chNonce + chEK + chX + chMAC
+
+// openSession starts a session for whoever sent the hello req, which the caller has
+// checked against dk, and returns the reply with info sealed in it.
+func (a *App) openSession(id string, uid int64, dk, req []byte, info func() any) ([]byte, error) {
+	ek := req[1+chIDLen+chNonce : 1+chIDLen+chNonce+chEK]
+	cx := req[1+chIDLen+chNonce+chEK : len(req)-chMAC]
+	ct, sx, ss, err := kemReply(ek, cx)
+	if err != nil {
+		return nil, err
 	}
 	sid := make([]byte, chIDLen)
 	sNonce := make([]byte, chNonce)
@@ -545,14 +560,14 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	replyHead := concat([]byte{chVersion}, sid, sNonce, ct, sx, e[:])
 	prk, th := chPRK(dk, ss, req, replyHead)
 
-	s := &devSession{deviceID: devID, userID: uid, key: chExpand(prk, "burrow-v1 session"), created: time.Now(), expires: exp, seen: map[uint64]bool{}}
+	s := &devSession{deviceID: id, userID: uid, key: chExpand(prk, "burrow-v1 session"), created: time.Now(), expires: exp, seen: map[uint64]bool{}}
 	a.dev.mu.Lock()
 	a.dev.init()
 	a.dev.sweep()
 	var mine []string
-	for id, x := range a.dev.sessions {
-		if x.deviceID == devID {
-			mine = append(mine, id)
+	for k, x := range a.dev.sessions {
+		if x.deviceID == id {
+			mine = append(mine, k)
 		}
 	}
 	for len(mine) >= devSessionsMax { // drop the oldest
@@ -567,9 +582,8 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	}
 	a.dev.sessions[hex.EncodeToString(sid)] = s
 	a.dev.mu.Unlock()
-	_, _ = a.st.exec(`UPDATE devices SET last_seen=?, last_ip=?, last_via=? WHERE id=?`, now(), a.clientIP(r), a.via(r), devID)
-	payload, _ := json.Marshal(a.serverInfo(u, devID, name, r))
-	chReply(w, concat(replyHead, chSeal(chExpand(prk, "burrow-v1 hello payload"), payload, th)))
+	payload, _ := json.Marshal(info())
+	return concat(replyHead, chSeal(chExpand(prk, "burrow-v1 hello payload"), payload, th)), nil
 }
 
 // via tells the device list whether a device came in at home or from outside.
@@ -625,9 +639,26 @@ type innerReq struct {
 // innerHeaders are the request headers handlers may see; the rest are dropped.
 var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept"}
 
-// handleTunnel decrypts one request from a device, runs it as that device's
-// user, and encrypts the reply.
+// handleTunnel runs one request from a device as that device's user.
 func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
+	var u *User
+	a.tunnel(w, r, func(s *devSession) (int, string) {
+		if !a.deviceExists(s.deviceID) {
+			return 401, "session"
+		}
+		if u = a.activeUser(s.userID); u == nil {
+			return 403, "this account is turned off"
+		}
+		return 0, ""
+	}, func(w http.ResponseWriter, r *http.Request, s *devSession) {
+		a.devMux.ServeHTTP(w, withAuth(r, authInfo{user: u, viaAPI: true, deviceID: s.deviceID}))
+	}, a.stillListed)
+}
+
+// tunnel decrypts one request of a session that admit lets in (it returns the refusal,
+// if any), hands it to serve, and encrypts the reply. still is asked again once the
+// request has arrived, whether the other end may go on.
+func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSession) (int, string), serve func(http.ResponseWriter, *http.Request, *devSession), still func(id string) bool) {
 	br := bufio.NewReaderSize(r.Body, 64<<10)
 	var head [1 + chIDLen + 8]byte
 	if _, err := io.ReadFull(br, head[:]); err != nil || head[0] != chVersion {
@@ -645,13 +676,12 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	a.dev.mu.Unlock()
 	// "session" tells the app to run a new handshake and send the request again
-	if s == nil || !a.deviceExists(s.deviceID) {
+	if s == nil {
 		httpErr(w, 401, "session")
 		return
 	}
-	u := a.activeUser(s.userID)
-	if u == nil {
-		httpErr(w, 403, "this account is turned off")
+	if code, why := admit(s); code != 0 {
+		httpErr(w, code, why)
 		return
 	}
 	msgNo := string(head[1+chIDLen:])
@@ -674,7 +704,7 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !a.stillListed(s.deviceID) { // removed while the request was on its way
+	if !still(s.deviceID) { // removed while the request was on its way
 		httpErr(w, 401, "session")
 		return
 	}
@@ -709,10 +739,9 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	if ih.Length != nil && *ih.Length >= 0 {
 		ir.ContentLength = *ih.Length
 	}
-	ir = withAuth(ir, authInfo{user: u, viaAPI: true, deviceID: s.deviceID})
 	_ = http.NewResponseController(w).EnableFullDuplex()
 	iw := &innerWriter{outer: w, key: chExpand(s.key, "burrow-v1 s2c "+msgNo), aad: head[:], header: http.Header{}}
-	a.devMux.ServeHTTP(iw, ir)
+	serve(iw, ir, s)
 	iw.finish()
 }
 
