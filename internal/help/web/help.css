@@ -36,6 +36,7 @@ html:not(.js) .find { display: none; }
 .find input { width: 100%; height: 44px; padding: 0 40px; border: 1px solid transparent; border-radius: 99px; /* ledger: a pill, as the app's own search */ background: var(--surface); color: inherit; font: 400 16px var(--font); }
 .find input::placeholder { color: var(--ink-2); opacity: 1; }
 .find input::-webkit-search-cancel-button { cursor: pointer; }
+.find input:not(:placeholder-shown) { padding-right: 14px; }
 .find > kbd { position: absolute; right: 12px; top: 10px; pointer-events: none; }
 .find:focus-within > kbd, .find input:not(:placeholder-shown) ~ kbd { display: none; }
 #results { position: absolute; z-index: 6; top: calc(100% + 8px); left: 0; right: 0; max-height: min(560px, calc(100dvh - 120px)); overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: var(--r-section); background: var(--surface); box-shadow: var(--shadow); text-align: left; }

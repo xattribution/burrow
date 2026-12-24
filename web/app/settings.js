@@ -52,7 +52,7 @@ export function settingsScreen(main) {
         row('Name of this device', h('span', { class: 'value' }, here().name, btn('Rename', renameThis, { 'data-k': 'name' }))),
         h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Appearance')), segmented('Appearance', [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']], document.documentElement.dataset.theme || 'system', setTheme)),
         auto !== null && row('Start with the computer', toggle(auto, async v => { try { const x = await post('/api/app/autostart', { on: v }); auto = !!x.on; autoErr = ''; } catch (x) { autoErr = x?.message || 'That couldn\u2019t be changed.'; shown = ''; draw(); } }, { 'aria-label': 'Start with the computer', 'data-k': 'auto' }), { note: autoErr || `This device\u2019s files can only be reached while ${APP} runs` }),
-        row('Help', h('a', { class: 'btn', href: '/help', target: '_blank', rel: 'noopener' }, h('span', {}, 'Open help'), icon('open')), { note: 'Every feature explained, with pictures. Works offline.' }),
+        row('Help', h('a', { class: 'btn', href: '/help', target: '_blank', rel: 'noopener' }, h('span', {}, 'Open help'), icon('open')), { note: 'How things work, with pictures. It needs no internet.' }),
         s.version && row('Version', h('span', { class: 'value num' }, s.version))),
       section('Leave',
         row('Sign out', btn('Sign out', signOut, { 'data-k': 'out' }), { note: 'Takes this device off the account. Its files stay here.' }),

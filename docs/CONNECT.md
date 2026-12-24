@@ -50,6 +50,7 @@ This lives on its own branch. The self-hosted Burrow on `main` keeps working as 
 | App UI | `web/app/` | the consumer UI, served by the node on loopback |
 | Desktop shell | `desktop/` | window, tray, autostart, installers. Runs the node as its own process |
 | Site | `internal/broker/site` | landing, sign-in, link and account pages |
+| Help | `internal/help` | the wiki, at `/help` in all of the above; its README is the guide for writers |
 
 **One protocol.** Devices talk through the phone channel that already exists (`devchan.go`: ML-KEM-768 + X25519, AES-256-GCM, replay protection). An account adds two things: a way to set up its device key from the device list instead of a QR code (`/api/d/enroll`, section 5), and one more address to reach a device at (the relay).
 

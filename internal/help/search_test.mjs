@@ -28,6 +28,7 @@ first('MCP', 'ai-access');
 first('revoke key', 'ai-access');
 first('how do I install it', 'start-computer');
 first('recovery code', 'start-computer#what-the-recovery-code-is-for');
+first('forgot password', 'start-computer#if-you-forgot-your-password');
 first('sign in with google', 'start-computer');
 first('netwrok drive', 'drive');
 first('recvery code', 'start-computer');

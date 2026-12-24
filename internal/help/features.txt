@@ -293,10 +293,10 @@ later:start-android | If you have your recovery code, use that instead. Starting
 later:start-android | It can no longer reach your other devices, and they can't reach it. Its files stay on it. Join codes you handed out stop working.
 later:devices | It can't add or remove devices.
 later:phone-sync | It will no longer reach Burrow, and folder syncing stops. Nothing is deleted. You can pair it again later.
-later:start-android | It's mine
+approve-device#if-the-device-you-already-use-is-a-phone | It's mine
 later:phone-files | Join with this code?
 never: a filled-in value or an everyday word | Later
-later:start-android | Let it in
+approve-device#if-the-device-you-already-use-is-a-phone | Let it in
 later:phone-share | Link ready
 later:phone-pair | Link to my NAS
 later:phone-share | Link works
@@ -375,7 +375,7 @@ later:start-android | Sign in first
 later:start-android | Sign out
 later:start-android | Sign out of …?
 later:start-android | Signed in as …
-later:start-android | Six digits
+approve-device#if-the-device-you-already-use-is-a-phone | Six digits
 later:phone-pair | Start in folder
 later:start-android | Start over
 later:start-android | Start over with this phone?

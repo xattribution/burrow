@@ -255,12 +255,13 @@ async function take(name, cfg, size, tone) {
 // A picture from the phone app's own tests (docs in README.md): the test leaves the screen
 // and a list of what is on it, and the marks are placed on that.
 function phone(name, cfg, tone) {
-  const dir = process.env.HELP_ANDROID || path.join(ROOT, 'android/app/build/help'), at = path.join(dir, cfg.screen);
+  const dir = process.env.HELP_ANDROID || path.join(ROOT, 'android/app/build/outputs/roborazzi/netspline'), at = path.join(dir, cfg.screen);
   const png = fs.readFileSync(at + (tone === 'dark' ? '-dark' : '') + '.png'), s = JSON.parse(fs.readFileSync(at + '.json')), k = s.scale;
   const nodes = s.nodes.map(n => ({ ...n, x: n.x / k, y: n.y / k, w: n.w / k, h: n.h / k }));
-  const find = t => { const [how, v] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]; return nodes.find(n => (how === 'text' ? n.text === v : how === 'desc' ? n.desc === v : how === 'button' ? n.click && (n.text === v || n.desc === v) : die(`${name}: a phone\u2019s target is text=, desc= or button=, not ${t}`))) || die(`${name}: nothing matches ${t}`); };
   const [x, y, w, h] = cfg.area || [0, 0, png.readUInt32BE(16) / k, png.readUInt32BE(20) / k];
-  return { png, cut: [x * k, y * k, w * k, h * k], w, h, marks: place(name, { crop: { x, y, w, h }, keep: nodes.filter(n => (n.text || n.desc) && !n.click), soft: nodes.filter(n => n.click), marks: (cfg.marks || []).map(m => ({ ...find(m.target), r: 12, seen: true, tw: m.label ? m.label.length * 8.2 + (m.n ? 14 : 0) : 0 })) }, cfg.marks || []) };
+  const near = nodes.filter(n => n.w > 0 && n.w * n.h < w * h * .6); // not what fills the whole window
+  const find = t => { const [how, v] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]; return nodes.find(n => (how === 'text' ? n.text === v : how === 'desc' ? n.desc === v : how === 'button' ? n.click && (n.text === v || n.desc === v) : die(`${name}: a phone\u2019s target is text=, desc= or button=, not ${t}`))) || die(`${name}: nothing matches ${t}`); };
+  return { png, cut: [x * k, y * k, w * k, h * k], w, h, marks: place(name, { crop: { x, y, w, h }, keep: near.filter(n => n.text || n.desc || n.click).flatMap(n => (n.lines?.length ? n.lines.map(l => { const [x, y, w, h] = l.map(v => v / k); return { x, y, w, h }; }) : [n])), soft: [], marks: (cfg.marks || []).map(m => ({ ...find(m.target), r: 12, seen: true, tw: m.label ? m.label.length * 8.2 + (m.n ? 14 : 0) : 0 })) }, cfg.marks || []) };
 }
 
 const enc = await browser.newPage();

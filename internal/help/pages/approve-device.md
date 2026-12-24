@@ -37,6 +37,16 @@ You need both devices in front of you: the new one, and one you already use. A c
 
 The new device says **Joining your account** for a moment, then shows the folders of your other devices.
 
+### If the device you already use is a phone
+
+1. Open {app} on the phone. It asks whether to let the new device in. If it's the one in front of you, tap **It's mine**.
+2. Type the six digits that the new device shows.
+3. Tap **Let it in**.
+
+   ![The phone, with a field for the six digits and the button Let it in](approve-phone)
+
+The phone says **Approved** with the digits. Then go on with step 5 above.
+
 > **Only approve a device that is yours and in front of you.** It can open, change and delete files in every shared folder on all your devices, and add or remove devices.
 
 ## If you didn't ask for it

@@ -7,6 +7,8 @@ go run ./internal/help/preview     # http://127.0.0.1:47950/help, reads the page
 go test ./internal/help            # says what is wrong or missing
 ```
 
+The search field and the pages in a real browser: `node internal/help/browser_test.mjs` (Playwright).
+
 | Where | What |
 |---|---|
 | `pages/<name>.md` | a page |
@@ -111,10 +113,10 @@ Look at every picture on the page, wide and narrow, light and dark, before you c
 The Android tests can leave a screen together with a list of what is on it:
 
 ```bash
-cd android && ./gradlew :app:testNetsplineDebugUnitTest --tests '*AccountUiTest*' -Phelp --max-workers=2
+cd android && ./gradlew :app:testNetsplineDebugUnitTest --tests '*AccountUiTest*' -Proborazzi.test.record=true --max-workers=2
 ```
 
-That fills `android/app/build/help`. In the description, `"from": "android"`, `"screen": "account-ask-cover"`, and targets are `text=…`, `desc=…` or `button=…`. `area` crops, as `[x, y, width, height]` in dp.
+That fills `android/app/build/outputs/roborazzi/netspline`. In the description, `"from": "android"`, `"screen": "account-ask-cover"`, and targets are `text=…`, `desc=…` or `button=…`. `area` crops, as `[x, y, width, height]` in dp. It may reach past the screen, which leaves room for marks beside it.
 
 ## What has to be explained
 

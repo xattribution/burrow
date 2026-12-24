@@ -9,6 +9,7 @@ Burrow indexes a NAS for instant search and turns any file or folder into a shar
 > | Understand how it works and what it promises | [`docs/CONNECT.md`](docs/CONNECT.md) |
 > | See who it is for and what is still to decide | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
 > | Run your own Connect server | [`deploy/connect/README.md`](deploy/connect/README.md) |
+> | Help people use it, or write a help page | [`internal/help/README.md`](internal/help/README.md). The pages are at `/help` in every edition |
 > | Try all of it on one computer | [Try Netspline](#try-netspline) |
 
 ## Quick start

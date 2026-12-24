@@ -1,0 +1,9 @@
+{
+  "from": "android",
+  "screen": "account-digits-phone",
+  "area": [-56, 540, 523, 374],
+  "marks": [
+    { "target": "text=Six digits", "n": 2, "side": "left" },
+    { "target": "button=Let it in", "n": 3, "side": "right" }
+  ]
+}

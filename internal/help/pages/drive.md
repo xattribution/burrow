@@ -36,7 +36,7 @@ A file on the drive is the file on its device, not a copy.
 
 - When you save a change, it goes to the device the file is on.
 - **When you delete a file, it's deleted on that device.** It waits in **Recently deleted** there for 30 days.
-- Dragging a file from one device's folder to another's copies it. The first one stays.
+- You can copy a file from one device's folder to another's. To move it, copy it first, and delete the old one when the new one has arrived.
 - The folders of the devices themselves can't be renamed or deleted here. That's done in {app}.
 
 ## When a device is off
@@ -55,7 +55,7 @@ Opening a folder asks its device for the names. Opening a file fetches the parts
 
 ## Limits
 
-- Speed depends on the connection. On the same network a film plays well. Away from home it's as fast as the slower of the two connections.
+- Speed depends on the connection between the two devices. Away from home, the upload speed where the file is usually sets the pace.
 - Windows needs version 1709 of Windows 10 or later, and a disk formatted as NTFS.
 - Linux needs the `fuse3` package.
 - A NAS or a server without a screen has no drive. Its files are on the drive of your computers.

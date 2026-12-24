@@ -2,7 +2,7 @@
 title: Get started on a computer
 about: Install {app}, sign in, choose the folders you want on your other devices, and save the code that gets you back in.
 for: computer
-words: install, setup, set up, first time, new user, download the app, sign in with google, sign in with apple, windows, mac, linux
+words: install, setup, set up, first time, new user, download the app, sign in with google, sign in with apple, forgot password, forgot my password, reset password, lost password, windows, mac, linux
 related: approve-device, share-folder, drive
 ---
 
@@ -37,6 +37,10 @@ If this isn't your first device, step 3 is followed by six digits. [Approve a ne
 ## What the recovery code is for
 
 It's the way back into your account if you lose every device. Nobody else has it, so nobody can send it to you again. It isn't needed to sign in on a normal day.
+
+## If you forgot your password
+
+If you sign in with Google or Apple, {app} has no password of its own. Open their sign-in page and choose what they offer for a forgotten password. Your devices stay on your account meanwhile, and keep working.
 
 ## What happens behind it
 
