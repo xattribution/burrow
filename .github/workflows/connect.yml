@@ -26,7 +26,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
-        run: go test -race -timeout 20m -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another' .
+        run: go test -race -timeout 20m -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired' .
       - name: App
         run: |
           mkdir -p dist/linux
@@ -35,6 +35,30 @@ jobs:
           desktop/package/linux.sh "$VERSION" dist/linux
       - uses: actions/upload-artifact@v4
         with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 14 }
+
+  # Both web UIs in Chromium, against stand-ins for the server.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
+      - run: node web/test/_test.mjs
+      - run: node web/app/test/_test.mjs
+        if: success() || failure()
+
+  # One state folder: a released Burrow, this one as its own Connect server, and back.
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - run: ci/upgrade-test.sh
 
   windows:
     runs-on: windows-latest

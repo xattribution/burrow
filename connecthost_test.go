@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,9 +44,9 @@ type hostEnv struct {
 	t    *testing.T
 	cfg  Config
 	a    *App
-	tr   *http.Transport // to all three names
+	now  atomic.Pointer[http.Transport] // to all three names; a new one at each start
+	tr   http.RoundTripper              // the same for whoever stays through a restart
 	stop func()
-	from sync.Map // name of a client -> the address it seems to come from
 }
 
 func newHostEnv(t *testing.T, folders ...string) *hostEnv {
@@ -53,6 +54,7 @@ func newHostEnv(t *testing.T, folders ...string) *hostEnv {
 	t.Setenv("BURROW_SERVE_CONNECT", netURL)
 	dir := t.TempDir()
 	h := &hostEnv{t: t, cfg: Config{Addr: "home", PublicAddr: "public", StateDir: filepath.Join(dir, "state"), DataDir: filepath.Join(dir, "data"), DropDir: filepath.Join(dir, "drop"), ScanInterval: time.Hour, TrustedProxies: []string{"127.0.0.1"}}}
+	h.tr = roundTrip(func(r *http.Request) (*http.Response, error) { return h.now.Load().RoundTrip(r) })
 	for _, d := range []string{h.cfg.StateDir, h.cfg.DropDir, h.cfg.DataDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -109,13 +111,14 @@ func (h *hostEnv) start() {
 	}
 	home, hs1 := serve(a.routes())
 	public, hs2 := serve(a.host.front(a.publicRoutes()))
-	h.tr = &http.Transport{TLSClientConfig: pinned(a.certPins()), DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+	tr := &http.Transport{TLSClientConfig: pinned(a.certPins()), DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 		to := public
 		if strings.HasPrefix(addr, "home.test:") {
 			to = home
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp", to)
 	}}
+	h.now.Store(tr)
 	var once sync.Once
 	h.stop = func() {
 		once.Do(func() {
@@ -124,7 +127,7 @@ func (h *hostEnv) start() {
 			cancel()
 			hs1.Close()
 			hs2.Close()
-			h.tr.CloseIdleConnections()
+			tr.CloseIdleConnections()
 			st.db.Close()
 		})
 	}
@@ -192,7 +195,6 @@ func (g got) into(t *testing.T, v any) {
 
 func (b *browser) send(method, u string, body any, hdr ...string) got {
 	b.h.t.Helper()
-	b.c.Transport = b.h.tr
 	var rd io.Reader
 	form := false
 	switch v := body.(type) {
@@ -281,14 +283,9 @@ func (h *hostEnv) pc(name string, lan bool) *device {
 	d.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(d.dir, "Docs")}, 200, nil)
 	c := d.n.a.acct
 	c.mu.Lock()
-	c.tr, c.hc.Transport = h.dial(), h.dial()
+	c.tr, c.hc.Transport = h.tr, h.tr
 	c.mu.Unlock()
 	return d
-}
-
-// dial goes to wherever the server is now, which moves when it restarts.
-func (h *hostEnv) dial() http.RoundTripper {
-	return roundTrip(func(r *http.Request) (*http.Response, error) { return h.tr.RoundTrip(r) })
 }
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -1017,18 +1014,18 @@ func TestHostedUserLifecycle(t *testing.T) {
 func TestPersonNotReused(t *testing.T) {
 	h := newHostEnv(t, "Music")
 	h.user("ben", true)
-	h.stop()
-	db := filepath.Join(h.cfg.StateDir, "burrow.db")
-	older, err := os.ReadFile(db)
-	if err != nil {
+	db, older := filepath.Join(h.cfg.StateDir, "burrow.db"), filepath.Join(t.TempDir(), "older.db")
+	if _, err := h.a.st.db.Exec(`VACUUM INTO ?`, older); err != nil {
 		t.Fatal(err)
 	}
-	h.start()
 	anna := h.user("anna", false)
 	a := h.browser("203.0.113.8").login(netURL, "anna")
 	a.addByCode(netURL, h.pc("Anna's PC", false))
 	h.stop()
-	if err := os.WriteFile(db, older, 0o600); err != nil {
+	for _, f := range []string{"-wal", "-shm"} {
+		_ = os.Remove(db + f)
+	}
+	if err := os.Rename(older, db); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(1100 * time.Millisecond) // nobody puts a backup back in the same second
