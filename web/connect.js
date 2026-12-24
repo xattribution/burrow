@@ -1,0 +1,509 @@
+'use strict';
+// The person's other devices, when this server is also their Connect server (hosting() in
+// app.js). Nothing here runs otherwise. web/test/_API.md lists the calls it makes.
+
+const KIND = {
+  windows: ['Windows PC', 'desk'], mac: ['Mac', 'laptop'], linux: ['Linux computer', 'desk'], nas: ['NAS', 'nas'],
+  android: ['Android phone', 'phone'], ios: ['iPhone', 'phone'], web: ['Browser', 'desk'],
+};
+const kindWord = k => (KIND[k] || ['Device'])[0];
+const aKind = k => (/^[aeiou]/i.test(kindWord(k)) ? 'An ' : 'A ') + kindWord(k);
+const kindOf = k => (KIND[k] || ['', 'desk'])[1];
+const count = (n, one) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+
+let C = { state: null, error: '', folders: new Map(), seen: '' };
+const devices = () => C.state?.devices || [];
+const deviceOf = id => devices().find(d => d.id === id);
+const others = () => devices().filter(d => !d.this).sort((a, b) => isOn(b) - isOn(a) || a.name.localeCompare(b.name));
+const withFiles = d => !['android', 'ios', 'web'].includes(d.kind); // phones open files but serve none
+const isOn = d => !!d && (d.this || (d.online && d.link !== 'offline'));
+const nasName = () => devices().find(d => d.this)?.name || 'this NAS';
+const nameOf = id => (id ? deviceOf(id)?.name || 'a removed device' : nasName());
+
+const HOW = {
+  home: ['On your network', 'Files go straight across your own network.'],
+  direct: ['Over the internet', 'Files go straight between the device and this NAS.'],
+  relay: ['Over the internet', 'The device holds a connection to this NAS, and files go through it.'],
+  ready: ['On', 'The connection is made when you open something on it.'],
+};
+function linkText(d) {
+  if (d.this) return 'This server';
+  if (isOn(d)) return (HOW[d.link] || HOW.ready)[0];
+  if (d.online) return 'On, but out of reach';
+  return d.last_seen ? `Off, last seen ${fmtWhen(d.last_seen)}` : 'Off';
+}
+const linkState = d => h('span', { class: 'onoff ' + (isOn(d) ? 'on' : 'off') }, linkText(d));
+
+// ---------- the name, and signing in for a device ----------
+function dressUp() {
+  document.title = appName();
+  document.documentElement.dataset.connect = '';
+  $('link[rel=icon]').href = appIcon();
+}
+
+// nextStep is the page a device's sign-in goes on to. Only the Connect server's own two
+// pages are taken, so a link can't send anyone elsewhere. again=1: another person signs in.
+function nextStep() {
+  const q = new URLSearchParams(location.search), next = q.get('next') || '';
+  if (!/^\/(signin|device)(\?|$)/.test(next)) return null;
+  const [path, query = ''] = next.split(/\?(.*)/s);
+  const parts = query.split('&').filter(Boolean), rest = parts.filter(x => x !== 'again=1');
+  return { url: path + (rest.length ? '?' + rest.join('&') : ''), again: q.get('again') === '1' || rest.length < parts.length };
+}
+// goNext leaves for that page, but not twice in a row: it sends back whoever it doesn't know.
+function goNext(next) {
+  let last = null;
+  try { last = JSON.parse(sessionStorage.getItem('burrow.next')); } catch { /* storage can be off */ }
+  if (last?.url === next.url && Date.now() - last.at < 10000) return false;
+  try { sessionStorage.setItem('burrow.next', JSON.stringify({ url: next.url, at: Date.now() })); } catch { /* the same */ }
+  location.replace(next.url);
+  return true;
+}
+const hostOf = url => { try { return new URL(url).host; } catch { return url; } };
+function signInWhere(next) {
+  return h('p', { class: 'where-to' }, h('b', {}, hostOf(ME.connect.url)), next ? h('span', { class: 'muted' }, 'Sign in to add your device') : null);
+}
+
+// ---------- state, kept current by the event stream ----------
+let stream = null, poll = null, reading = null, readAgain = false;
+async function startConnect() {
+  stopConnect();
+  C = { state: null, error: '', folders: new Map(), seen: '' };
+  await readConnect();
+  const listen = () => {
+    stream = new EventSource('/api/app/events');
+    stream.addEventListener('state', readConnect);
+  };
+  listen();
+  // a stream can end quietly (sleep, a restart), so the state is also read now and then
+  poll = setInterval(() => {
+    if (stream.readyState === EventSource.CLOSED) listen();
+    if (!document.hidden) readConnect();
+  }, 20000);
+}
+function stopConnect() {
+  stream?.close();
+  clearInterval(poll);
+  stream = null;
+}
+function readConnect() {
+  if (reading) { readAgain = true; return reading; }
+  const c = C;
+  reading = (async () => {
+    do {
+      readAgain = false;
+      try { c.state = await api('/api/app/state', { quiet: true }); c.error = ''; } catch (e) { c.error = e.message; }
+    } while (readAgain);
+    reading = null;
+    if (c !== C) return;
+    for (const d of others()) if (withFiles(d) && isOn(d)) readFolders(d);
+    connectChanged();
+  })();
+  return reading;
+}
+async function readFolders(d) {
+  const old = C.folders.get(d.id), c = C;
+  if (old?.busy || (old && old.n === d.folders && !old.error && Date.now() - old.at < 60000)) return;
+  const f = { ...old, busy: true, n: d.folders, at: Date.now() };
+  c.folders.set(d.id, f);
+  try {
+    f.list = (await api(at(d.id, '/api/ls?path='))).entries;
+    f.list.forEach(e => { e.dev = d.id; });
+    f.error = '';
+  } catch (e) { f.error = e.message; }
+  f.busy = false;
+  if (c === C) connectChanged();
+}
+const foldersOf = d => C.folders.get(d.id)?.list || [];
+
+// connectChanged redraws what shows devices, and only when something on it is different.
+function connectChanged() {
+  const seen = JSON.stringify([devices().map(d => [d.id, d.name, isOn(d), d.link, d.folders, isOn(d) || d.last_seen, foldersOf(d).map(e => e.name), C.folders.get(d.id)?.error]), C.state?.joins, C.state?.alerts, C.error]);
+  if (seen === C.seen || !$('#notice')) return;
+  const first = !C.seen, before = C.on;
+  C.seen = seen;
+  C.on = new Map(devices().map(d => [d.id, isOn(d)]));
+  drawNotice();
+  if (first) return; // the page itself is drawn right after
+  dispatchEvent(new Event('connect-state'));
+  const s = getState();
+  const cameOrWent = s.dev && before?.get(s.dev) !== C.on.get(s.dev);
+  if (s.view === 'devices' || (s.view === 'browse' && !s.path && !s.dev) || (cameOrWent && ['browse', 'trash'].includes(s.view))) route(); else loadNav();
+}
+
+function drawNotice() {
+  put($('#notice'), (C.state?.joins || []).map(j => h('div', { class: 'notice', role: 'status' }, icon(kindOf(j.kind)),
+    h('span', {}, h('b', {}, `${aKind(j.kind)} wants to join your account.`), ' ', h('span', { class: 'muted' }, `Asked ${fmtWhen(j.created)}`)),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => reviewJoin(j) }, 'Review'))));
+}
+
+// ---------- side bar, path bar, file panel ----------
+function deviceNav(link, s) {
+  const waiting = (C.state?.joins || []).length;
+  const list = others().filter(withFiles);
+  return [
+    h('h3', {}, 'Devices'),
+    link('All devices', 'devices', { view: 'devices' }, s.view === 'devices', waiting ? h('span', { class: 'count num', title: `${waiting} waiting to join` }, waiting) : null),
+    list.map(d => {
+      const a = link(d.name, kindOf(d.kind), { view: 'browse', dev: d.id }, s.view === 'browse' && s.dev === d.id && !s.path,
+        h('span', { class: 'onoff ' + (isOn(d) ? 'on' : 'off'), title: linkText(d) }, h('span', { class: 'sr' }, isOn(d) ? 'On' : 'Off')));
+      const all = isOn(d) ? foldersOf(d) : [], here = f => s.view === 'browse' && s.dev === d.id && (s.path === f.path || s.path.startsWith(f.path + '/'));
+      // with many devices their folders would push Links and Settings out of sight
+      const open = all.length > 0 && (localGet('fold.' + d.id) || (list.length > 2 && s.dev !== d.id ? 'shut' : 'open')) === 'open';
+      const shown = !open ? [] : all.length > 7 ? all.filter((f, i) => i < 6 || here(f)) : all;
+      const fold = all.length ? h('button', { type: 'button', class: 'iconbtn fold', 'aria-expanded': String(open), 'aria-label': `Folders on ${d.name}`, onclick: () => { localSet('fold.' + d.id, open ? 'shut' : 'open'); loadNav(); } }, icon('chevron')) : null;
+      return h('div', { class: 'lib dev' + (isOn(d) ? '' : ' away') }, h('div', { class: 'devrow' }, a, fold),
+        shown.map(f => link(f.name, 'folder', { view: 'browse', dev: d.id, path: f.path }, here(f))),
+        open && shown.length < all.length ? link(`${all.length - shown.length} more`, 'plus', { view: 'browse', dev: d.id }, false) : null);
+    })];
+}
+function deviceCrumb(s) {
+  const inner = [icon(kindOf(deviceOf(s.dev)?.kind)), nameOf(s.dev)];
+  return s.path ? h('a', { href: browseHref('', s.dev), onclick: e => { e.preventDefault(); nav({ path: '', sel: '' }); } }, inner) : h('b', { 'aria-current': 'page' }, inner);
+}
+const onDevice = dev => [h('dt', {}, 'On'), h('dd', {}, nameOf(dev))];
+
+// Copying between devices (package F in the plan) gets its button here, under a file's own
+// actions, and its folder picker in dialog() below. Dropping a row on another device's
+// folder is refused until then: dragover in app.js.
+const copyControl = () => null;
+
+function deviceAway(s, e) {
+  put($('#sub'), s.view === 'browse' ? crumbBar(s) : [h('b', {}, 'Recently deleted'), trashDevice(s)]);
+  CURRENT = [];
+  const d = deviceOf(s.dev);
+  const off = d && !isOn(d);
+  put($('#content'), h('div', { class: 'empty' },
+    h('b', {}, !d ? 'That device isn’t on your account.' : off ? `${d.name} is ${d.online ? 'out of reach' : 'off'}.` : `Couldn’t open this on ${d.name}.`),
+    off ? [h('p', {}, d.last_seen ? `Last seen ${fmtWhen(d.last_seen)}. ` : '', 'Its files show up here as soon as it’s on.')] : d ? h('p', {}, e.message) : null,
+    h('button', { class: 'btn', type: 'button', onclick: () => (d ? route() : nav({ dev: '', path: '', sel: '' })) }, d ? 'Try again' : 'Show all files')));
+}
+
+// ---------- every device's folders: the first page ----------
+function deviceHead(d, extra) {
+  const name = d.this ? d.name : h('a', { href: browseHref('', d.id), onclick: e => { e.preventDefault(); nav({ view: 'browse', dev: d.id, path: '', q: '', sel: '' }); } }, d.name);
+  return h('h2', { class: 'dev-head', id: 'on-' + (d.this ? '' : d.id) }, icon(kindOf(d.kind)), name, extra || linkState(d));
+}
+async function viewEverything(s, seq) {
+  const own = await api('/api/ls?path=');
+  if (seq !== routeSeq) return;
+  const me = devices().find(d => d.this) || { name: 'NAS', kind: 'nas', this: true };
+  put($('#sub'), crumbBar(s), h('span', { class: 'grow' }), addButton());
+  const there = others().filter(withFiles);
+  CURRENT = [...own.entries, ...there.flatMap(d => (isOn(d) ? foldersOf(d) : []))];
+  const tiles = list => { const t = fileTable(list, { search: false }); t.classList.add('tiles'); return t; };
+  const none = (text, ...more) => h('p', { class: 'dev-none' }, text, ...more);
+  put($('#content'), h('div', { class: 'everything' },
+    h('section', {}, deviceHead(me), own.entries.length ? tiles(own.entries)
+      : none(ME.admin ? 'No libraries are enabled. Pick folders in Settings.' : 'No folders are shared with you yet. Ask an admin for access.')),
+    there.map(d => {
+      const f = C.folders.get(d.id);
+      return h('section', { class: isOn(d) ? '' : 'away' }, deviceHead(d),
+        !isOn(d) ? none('Its folders show up here when it’s on.')
+          : f?.list?.length ? tiles(f.list)
+            : f?.list ? none('No folders are shared on it. Choose them in the app there.')
+              : f?.error ? none(`${d.name} didn’t answer. `, h('a', { href: '#', onclick: e => { e.preventDefault(); readFolders(d); } }, 'Try again')) : none('Reading its folders…'));
+    }),
+    !there.length && C.state ? h('section', {}, h('h2', { class: 'dev-head' }, icon('devices'), 'Your computers and phones'),
+      none('Files on your computers show up here once they’re added.'), h('div', { class: 'row dev-pad' }, addButton('primary'))) : null));
+}
+const addButton = (cls = '') => h('button', { class: 'btn ' + cls, type: 'button', onclick: () => nav({ view: 'devices', tab: 'add', dev: '', sel: '' }) }, icon('plus'), 'Add device');
+
+// ---------- search on the other devices ----------
+// Each device that is on is asked at the same time and drawn when it answers. Results are
+// kept for a minute: choosing a row draws the page again.
+let asking = null;
+function searchDevices(s, seq, terms, own, all) {
+  const nas = [...CURRENT];
+  const key = JSON.stringify([s.q, s.kind, s.sort]);
+  const there = s.within ? [] /* a library of this server */ : others().filter(withFiles);
+  if (asking?.key !== key) { asking?.stop.abort(); asking = { key, stop: new AbortController(), found: new Map() }; }
+  const mine = asking;
+  const boxes = there.map(d => ({ d, el: h('section', {}) }));
+  const jump = h('nav', { class: 'jump', 'aria-label': 'Results on each device' });
+  const total = f => (f.busy ? '…' : f.error ? '–' : f.total.toLocaleString('en-US'));
+  const draw = () => {
+    if (seq !== routeSeq) return;
+    CURRENT = [...nas, ...boxes.flatMap(({ d }) => mine.found.get(d.id)?.list || [])];
+    for (const { d, el } of boxes) {
+      const f = mine.found.get(d.id);
+      put(el, deviceHead(d, f && !f.busy && !f.error ? h('span', { class: 'num muted' }, count(f.total, 'result') + (f.total > f.list.length ? `, first ${f.list.length} shown` : '')) : isOn(d) ? h('span') : null),
+        !f ? h('p', { class: 'dev-none' }, `${d.name} is ${d.online ? 'out of reach' : 'off'}, so it wasn’t searched.`)
+          : f.busy ? h('p', { class: 'dev-none' }, 'Searching…')
+            : f.error ? h('p', { class: 'dev-none err' }, `${d.name} couldn’t be searched: ${f.error}`)
+              : fileTable(f.list, { search: true, terms }) || h('p', { class: 'dev-none' }, 'Nothing matches here.'));
+    }
+    put(jump, [[nasName(), '', all.toLocaleString('en-US')], ...boxes.filter(({ d }) => mine.found.has(d.id)).map(({ d }) => [d.name, d.id, total(mine.found.get(d.id))])]
+      .map(([name, id, n]) => h('button', { type: 'button', class: 'btn', onclick: () => document.getElementById('on-' + id)?.scrollIntoView({ block: 'start' }) }, name, h('span', { class: 'num muted' }, n))));
+  };
+  const me = devices().find(d => d.this) || { name: 'NAS', kind: 'nas', this: true };
+  put($('#content'), h('div', { class: 'everything found' }, there.some(isOn) ? jump : null,
+    h('section', {}, deviceHead(me, h('span')), own || h('p', { class: 'dev-none' }, `Nothing matches “${s.q}”${s.kind || s.within ? ' with these filters' : ''}. Every word has to appear somewhere in the path.`)),
+    boxes.map(b => b.el)));
+  for (const d of there.filter(isOn)) {
+    const old = mine.found.get(d.id);
+    if (old && !old.error && Date.now() - old.at < 60000) continue;
+    const f = { busy: true, at: Date.now() };
+    mine.found.set(d.id, f);
+    api(at(d.id, '/api/search?' + new URLSearchParams({ q: s.q, kind: s.kind, sort: s.sort, limit: 100 })), { signal: mine.stop.signal }).then(r => {
+      r.entries.forEach(e => { e.dev = d.id; });
+      Object.assign(f, { busy: false, list: r.entries, total: r.total });
+    }, e => Object.assign(f, { busy: false, error: e.message })).then(() => mine === asking && f.redraw());
+  }
+  for (const f of mine.found.values()) f.redraw = draw; // an answer draws the newest page, not the one that asked
+  draw();
+}
+
+function trashDevice(s) {
+  const list = others().filter(withFiles);
+  if (!list.length) return null;
+  return h('select', { 'aria-label': 'Device', onchange: e => nav({ dev: e.target.value, tab: '', sel: '' }) },
+    h('option', { value: '' }, nasName()), list.map(d => h('option', { value: d.id, selected: s.dev === d.id }, d.name)));
+}
+
+// ---------- Devices ----------
+async function viewDevices(s, seq) {
+  const st = await settings();
+  if (seq !== routeSeq) return;
+  CURRENT = [];
+  put($('#sub'), h('b', {}, 'Devices'), h('span', { class: 'grow' }), addButton('primary'));
+  const list = [...devices().filter(d => d.this), ...others()];
+  const alert = (C.state?.alerts || []).find(a => a.about === 'list');
+  const line = (text, action, go) => h('p', { class: 'advice' }, h('span', {}, text), h('button', { class: 'btn', type: 'button', onclick: go }, action));
+  const cell = d => {
+    const f = foldersOf(d), pc = !d.this && withFiles(d);
+    if (!pc) return d.this ? count(d.folders, 'folder') : 'Shares no files';
+    if (!isOn(d) || !f.length) return d.folders ? count(d.folders, 'folder') : 'None';
+    return f.slice(0, 3).map((e, i) => [i ? ', ' : '', h('a', { href: browseHref(e.path, d.id), onclick: ev => { ev.preventDefault(); ev.stopPropagation(); nav({ view: 'browse', dev: d.id, path: e.path, sel: '' }); } }, e.name)]).concat(f.length > 3 ? ` and ${f.length - 3} more` : []);
+  };
+  put($('#content'),
+    !C.state ? h('div', { class: 'empty' }, h('b', {}, 'Your devices can’t be shown right now.'), C.error) : null,
+    alert ? h('p', { class: 'advice err' }, alert.text) : null,
+    st.two_factor ? null : line('Anyone with your password could add a device from anywhere. Turn on two-factor sign-in.', 'Set it up', () => toSetting('two-factor')),
+    ME.admin && ME.connect.home === '' ? line('Computers at home don’t know this NAS’s address on your network, so their files take the way through your proxy.', 'Set home address', () => toSetting('home-address')) : null,
+    list.length ? h('table', { class: 'files devs' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', { class: 'hide-s' }, 'Connection'), h('th', { class: 'hide-s' }, 'Folders'))),
+      h('tbody', {}, list.map(d => h('tr', { 'aria-selected': s.dev === d.id ? 'true' : 'false', onclick: ev => { if (!ev.target.closest('a')) nav({ dev: d.id, tab: '' }, true); } },
+        h('td', { class: 'name' }, h('span', {}, icon(kindOf(d.kind)), h('a', { class: 'label', href: '?view=devices&dev=' + encodeURIComponent(d.id), onclick: ev => { ev.preventDefault(); nav({ dev: d.id, tab: '' }, true); } }, d.name)),
+          h('span', { class: 'where' }, d.this ? hostOf(ME.connect.url) : kindWord(d.kind)), h('span', { class: 'where phone-line' }, linkState(d))),
+        h('td', { class: 'hide-s' }, linkState(d)),
+        h('td', { class: 'hide-s muted' }, cell(d)))))) : null,
+    C.state && list.length < 2 ? h('div', { class: 'empty' }, h('b', {}, 'Only this NAS so far.'), h('p', {}, 'Add a computer to open its files here, and the NAS’s files on it.')) : null);
+}
+// toSetting opens Settings at one section.
+function toSetting(id) {
+  nav({ view: 'settings', dev: '', tab: '', sel: '' });
+  const until = Date.now() + 4000;
+  const look = () => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block: 'start' }); else if (Date.now() < until) setTimeout(look, 60); };
+  look();
+}
+
+let devPanel = null; // { key, el }: what the panel shows, so that events don't wipe it
+function openDevicePanel(s) {
+  const d = deviceOf(s.dev), key = s.tab === 'add' ? 'add' : JSON.stringify([d, foldersOf(d || {}).map(e => e.name)]);
+  if (devPanel?.key === key && devPanel.el.isConnected) return;
+  // someone typing a new name keeps the panel they are typing in
+  if (devPanel?.id === s.dev && s.tab !== 'add' && devPanel.el.isConnected && devPanel.el.contains(document.activeElement) && document.activeElement.matches('input')) return;
+  const el = s.tab === 'add' ? addDevice() : d ? devicePanel(d) : h('p', { class: 'muted' }, 'It’s not on your account any more.');
+  devPanel = { key, el, id: s.dev };
+  panelShell(s.tab === 'add' ? 'Add a device' : d ? d.name : 'Device not found', el);
+}
+function devicePanel(d) {
+  const err = h('p', { class: 'err', role: 'alert' });
+  const files = withFiles(d) && !d.this, list = isOn(d) ? foldersOf(d) : [];
+  return h('div', { class: 'dstack' },
+    h('dl', { class: 'facts' },
+      h('dt', {}, 'Kind'), h('dd', {}, kindWord(d.kind)),
+      d.this ? [h('dt', {}, 'Address'), h('dd', {}, hostOf(ME.connect.url))]
+        : [h('dt', {}, 'Connection'), h('dd', {}, h('span', { class: 'withinfo' }, linkState(d), isOn(d) ? info((HOW[d.link] || HOW.ready)[1]) : null))],
+      withFiles(d) && !list.length ? [h('dt', {}, 'Folders'), h('dd', {}, d.folders ? String(d.folders) : 'None')] : null,
+      d.this ? null : [h('dt', {}, 'Can add devices'), h('dd', {}, d.manager ? 'Yes' : 'No')]),
+    files ? [
+      list.length ? h('div', { class: 'devfolders' }, list.map(e => h('a', { href: browseHref(e.path, d.id), onclick: ev => { ev.preventDefault(); nav({ view: 'browse', dev: d.id, path: e.path, sel: '' }); } }, icon('folder', 'k-folder'), e.name))) : null,
+      isOn(d) ? h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => nav({ view: 'trash', dev: d.id, tab: '' }) }, icon('trash'), 'Recently deleted')) : null] : null,
+    d.this ? (ME.admin ? renameNAS(d) : null)
+      : h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
+        const b = ev.currentTarget;
+        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Remove ${d.name}`; return; }
+        b.disabled = true;
+        try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await readConnect(); nav({ dev: '' }, true); } catch (x) { err.textContent = x.message; b.disabled = false; }
+      } }, 'Remove device'), info('It’s signed out and can’t open your files any more, and you can’t open its files here. Nothing on it is deleted, including what it copied.')),
+    err);
+}
+function renameNAS(d) {
+  const err = h('span', { class: 'err' }), saved = h('span', { class: 'saved' });
+  const f = h('form', { class: 'dstack' },
+    h('label', { class: 'field' }, h('span', {}, 'Name', info('What people see on their computers and phones, on every account.')), h('input', { name: 'name', value: d.name, required: true, maxlength: 60, autocomplete: 'off' })),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Rename'), saved, err));
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    err.textContent = '';
+    try { await api('/api/app/device', { method: 'PATCH', body: { name: f.elements.name.value.trim() } }); saved.textContent = 'Saved'; document.activeElement?.blur(); await readConnect(); } catch (x) { err.textContent = x.message; }
+  });
+  return f;
+}
+
+// ---------- the password again ----------
+// Letting a device in outlives this browser's session, so the server asks for the password
+// when the session is more than a few minutes old. needPassword shows the field and tells
+// whether e was that; the caller sends again with the value of field().
+function passwordAgain() {
+  const input = h('input', { type: 'password', name: 'again', autocomplete: 'current-password' });
+  const el = h('label', { class: 'field', hidden: true }, h('span', {}, `Password for ${ME.user}`, info('Asked because you signed in a while ago. Adding a device lasts longer than this sign-in.')), input);
+  return {
+    el,
+    value: () => (el.hidden || !input.value ? {} : { password: input.value }),
+    asked: e => {
+      if (e.code !== 'password') return false;
+      const first = el.hidden;
+      el.hidden = false; input.required = true; input.value = ''; input.focus();
+      return first;
+    },
+  };
+}
+
+// ---------- adding a device ----------
+const PLATFORMS = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']];
+function addDevice() {
+  const known = new Set(devices().map(d => d.id));
+  const el = h('div', { class: 'dstack add' });
+  const got = p => (ME.connect.downloads || []).find(d => d.platform === p && d.url && /^https:\/\//.test(d.url));
+  const apps = h('div', { class: 'apps' }, PLATFORMS.map(([p, name]) => {
+    const d = got(p);
+    return d ? h('a', { class: 'btn', href: d.url, rel: 'noopener' }, icon(kindOf(p)), h('span', {}, name, h('span', { class: 'muted num' }, [d.version, d.size].filter(Boolean).join(', '))), icon('download'))
+      : h('span', { class: 'btn', 'aria-disabled': 'true' }, icon(kindOf(p)), h('span', {}, name, h('span', { class: 'muted' }, 'Not available yet')));
+  }));
+  const way = h('div', {});
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'How to add it' });
+  const show = v => {
+    put(seg, [['signin', 'Sign in on it'], ['code', 'Use a code']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': k === v ? 'true' : 'false', onclick: () => show(k) }, l)));
+    put(way, v === 'signin' ? bySignIn() : byCode());
+  };
+  show('signin');
+  put(el, h('h3', {}, `1. Get ${appName()} on it`), apps, h('h3', {}, '2. Add it to your account'), seg, way);
+  const onState = () => {
+    if (!el.isConnected) { removeEventListener('connect-state', onState); return; }
+    const n = devices().find(d => !known.has(d.id));
+    if (!n) return;
+    removeEventListener('connect-state', onState);
+    put(el, h('p', { role: 'status' }, h('b', {}, `${n.name} was added.`)),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => (withFiles(n) ? nav({ view: 'browse', dev: n.id, path: '', tab: '', sel: '' }) : nav({ dev: n.id, tab: '' })) }, withFiles(n) ? 'Show its files' : 'Show device'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { put(el); devPanel = null; openDevicePanel(getState()); } }, 'Add another')));
+  };
+  addEventListener('connect-state', onState);
+  return el;
+}
+function bySignIn() {
+  const host = hostOf(ME.connect.url);
+  return h('div', { class: 'dstack' },
+    h('dl', { class: 'facts big' },
+      h('dt', {}, 'Choose'), h('dd', {}, h('b', {}, 'Use my own server')),
+      h('dt', {}, 'Address'), h('dd', {}, h('b', { class: 'mono' }, host), ' ', h('button', { class: 'btn', type: 'button', onclick: e => copy(host, e.currentTarget) }, 'Copy')),
+      h('dt', {}, 'Username'), h('dd', {}, h('b', {}, ME.user))),
+    h('p', { class: 'muted' }, 'When it asks to join, this page shows it at the top.'));
+}
+function byCode() {
+  const box = h('div', { class: 'dstack' }), err = h('p', { class: 'err', role: 'alert' }), pw = passwordAgain();
+  const f = h('form', { class: 'dstack' }, pw.el, err,
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Show code'), info('A code adds one device without signing in on it. Whoever has it gets into your account, so show it to nobody. It works once, for an hour.')));
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const b = f.querySelector('button[type=submit]');
+    err.textContent = ''; b.disabled = true;
+    try { shown(await api('/api/app/invites', { method: 'POST', body: { hours: 1, ...pw.value() } })); } catch (x) { if (!pw.asked(x)) err.textContent = x.message; }
+    b.disabled = false;
+  });
+  const shown = v => put(box,
+    h('div', { class: 'qr' }, h('img', { src: v.qr, alt: 'QR code that adds a device' })),
+    h('p', {}, `Scan it with the phone, or paste the code into ${appName()} on a computer.`),
+    h('div', { class: 'secret' }, v.code),
+    h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: e => copy(v.code, e.currentTarget) }, 'Copy code'), h('span', { class: 'muted num' }, `Works once, until ${new Date(v.expires * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`)));
+  put(box, f);
+  return box;
+}
+
+// dialog is for a step that has to be finished or refused. body(close) returns its contents.
+function dialog(title, body, onclose) {
+  const back = document.activeElement;
+  const d = h('dialog', { class: 'dlg', 'aria-label': title });
+  const close = () => d.close();
+  d.append(h('div', { class: 'panel-head' }, h('h2', {}, title), h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Close', onclick: close }, icon('x'))), h('div', { class: 'panel-body' }, body(close)));
+  d.addEventListener('close', () => { d.remove(); onclose?.(); if (back?.isConnected) back.focus({ preventScroll: true }); });
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+// reviewJoin: the person types the digits the new device shows. Opening it is what makes
+// them appear there.
+function reviewJoin(j) {
+  if ($('dialog[open]')) return;
+  let approved = false;
+  const err = h('p', { class: 'err', role: 'alert' }), pw = passwordAgain();
+  const digits = h('input', { name: 'digits', class: 'digits', inputmode: 'numeric', autocomplete: 'off', maxlength: 7, placeholder: '000000', disabled: true, 'aria-label': 'The six digits on the new device' });
+  const yes = h('button', { class: 'btn primary', type: 'submit', disabled: true }, 'Approve');
+  digits.addEventListener('input', () => { digits.value = digits.value.replace(/\D/g, '').slice(0, 6); yes.disabled = digits.value.length !== 6; });
+  let watch;
+  const d = dialog(`${aKind(j.kind)} wants to join`, close => {
+    const f = h('form', { class: 'dstack' },
+      h('p', {}, h('b', {}, 'Go on only if it’s yours and in front of you.'), ' It will be able to open, change and delete your files.'),
+      h('label', { class: 'field' }, h('span', {}, 'Six digits on the new device'), digits), pw.el, err,
+      h('dl', { class: 'facts' }, h('dt', {}, 'Asked'), h('dd', {}, fmtWhen(j.created)), j.ip ? [h('dt', {}, 'From'), h('dd', { class: 'mono' }, j.ip)] : null),
+      h('div', { class: 'row' }, yes, h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+        try { await api('/api/app/joins/' + encodeURIComponent(j.id), { method: 'DELETE' }); close(); readConnect(); } catch (x) { err.textContent = x.message; }
+      } }, 'Don’t allow')));
+    f.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      err.textContent = ''; yes.disabled = true;
+      try {
+        await api(`/api/app/joins/${encodeURIComponent(j.id)}/approve`, { method: 'POST', body: { code: digits.value, ...pw.value() } });
+        approved = true;
+        // This stays until it is closed: the new device asks whether it was said here, with
+        // these digits, and that question is what stops a false device list.
+        const done = h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Done');
+        put(f.parentNode, h('p', { role: 'status' }, h('b', {}, 'Approved.')), h('div', { class: 'digits out' }, digits.value),
+          h('p', {}, 'Tap Yes on the new device if it shows the same digits. If it shows others, tap No there.'), h('div', { class: 'row' }, done));
+        done.focus();
+        readConnect();
+      } catch (x) {
+        yes.disabled = false;
+        if (pw.asked(x)) return;
+        err.textContent = x.message;
+        if (x.code !== 'password') { digits.select(); digits.focus(); }
+      }
+    });
+    return f;
+  }, () => removeEventListener('connect-state', watch));
+  api(`/api/app/joins/${encodeURIComponent(j.id)}/open`, { method: 'POST', body: {} }).then(() => { digits.disabled = false; digits.focus(); }, x => { err.textContent = x.message; });
+  watch = () => { if (!approved && C.state && !(C.state.joins || []).some(x => x.id === j.id)) d.close(); };
+  addEventListener('connect-state', watch);
+}
+
+// ---------- settings and tokens ----------
+function connectSection(c) {
+  return [h('h2', {}, 'Connect ', info('This Burrow also signs in your computers and phones. The address comes from BURROW_SERVE_CONNECT in the container’s settings.')),
+    h('dl', { class: 'facts' }, h('dt', {}, 'Address'), h('dd', { class: 'mono' }, c.url || 'Not set')),
+    c.error ? h('p', { class: 'err', role: 'alert' }, h('b', {}, 'Connect didn’t start. '), c.error)
+      : h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => nav({ view: 'devices', dev: '', tab: '' }) }, icon('devices'), 'Show devices'))];
+}
+const deviceScopes = sc => Object.entries(sc.devices || {}).map(([id, list]) => `${list.join(', ')} on ${nameOf(id)}`).join(' · ') || null;
+
+// devicePicks chooses folders on other devices for a token. What was chosen before stays
+// chosen while its device is off, and a device that left the account drops out.
+function devicePicks(chosen) {
+  const rows = others().filter(withFiles).map(d => {
+    const box = h('div', { class: 'checks' }), had = chosen[d.id] || [];
+    const draw = names => put(box, [...new Set([...had, ...names])].map(n => h('label', {}, h('input', { type: 'checkbox', name: 'far', value: n, checked: had.includes(n), 'data-dev': d.id }), n)),
+      isOn(d) ? null : h('p', { class: 'muted' }, `${d.name} is off. Its folders can be picked when it’s on.`));
+    draw(isOn(d) ? foldersOf(d).map(e => e.name) : []);
+    return h('div', { class: 'far' }, h('b', {}, d.name), box);
+  });
+  const el = h('div', { class: 'field' }, h('span', {}, 'Folders on other devices', info('Read only, whatever the tools above allow. This NAS asks the device, so the device has to be on.')),
+    rows.length ? rows : h('p', { class: 'muted' }, 'No other device shares files.'));
+  const read = () => {
+    const out = {};
+    for (const c of el.querySelectorAll('input[name=far]:checked')) (out[c.dataset.dev] ||= []).push(c.value);
+    return out;
+  };
+  return { el, read };
+}
