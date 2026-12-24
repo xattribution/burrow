@@ -316,7 +316,7 @@ func serveTLSOnly(srv *http.Server, ln net.Listener, cfg *tls.Config) error {
 	tl := newTLSListener(ln, cfg)
 	plain := &http.Server{Handler: http.HandlerFunc(plainHandler), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: quietLog}
 	go func() { _ = plain.Serve(chanListener{parent: tl, ch: tl.plainCh}) }()
-	srv.TLSConfig = cfg
+	srv.TLSConfig = cfg.Clone() // Serve changes it, and both ports get the same one
 	return srv.Serve(chanListener{parent: tl, ch: tl.tlsCh})
 }
 
