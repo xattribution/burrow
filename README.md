@@ -312,6 +312,56 @@ Good to know:
 - **Going back to an older version** works. It ignores the line. Computers and phones that were on your account then show up as paired phones; remove the ones you don't want there.
 - Whoever runs the NAS can reach the folders its users share from their computers. [docs/CONNECT.md](docs/CONNECT.md#8-a-burrow-that-is-its-own-server) says how this differs from a server run by someone else.
 
+## Connecting Claude, ChatGPT and coding agents
+
+A Burrow that is its own Netspline server (the section above) has two addresses for AIs. You sign in to each with your Burrow username, so there is no token to copy:
+
+| Address | What the AI can do there |
+|---|---|
+| `https://netspline.example.com/mcp` | **Files:** look at the folders you choose, and share or change files if you allow it |
+| `https://netspline.example.com/share/mcp` | **Share:** hand files to your other AIs or, with a link and a secret, to anyone. It can't see your files. A share lasts 24 hours at most, and only you can extend it |
+
+**Turn them on.** Both are off at first. Settings has no page for this yet, so for now an admin signs in at `https://netspline.example.com`, opens the browser's console there (F12) and runs:
+
+```js
+await (await fetch('/api/ai/settings', { method: 'PATCH', headers: { 'X-Burrow': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ files_on: true, share_on: true }) })).json()
+```
+
+If it answers that it needs your password, sign out, sign in and run it again.
+
+**Claude** (web, desktop and phone)
+
+1. On claude.ai, open **Customize → Connectors** and add a custom connector. In a team, an owner adds it in the organization's settings.
+2. Enter one of the two addresses, then choose **Connect**.
+3. Sign in to Netspline, check that the page says **claude.ai** asks, and choose **Connect**. For Files, choose the folders first.
+
+So that Claude can send and get larger files by itself, add `netspline.example.com` to the allowed websites under **Settings → Capabilities**. It counts for new chats.
+
+**ChatGPT** (web)
+
+1. Turn on **Developer mode** in the settings, under **Apps → Advanced settings**. In a workspace, an admin has to allow it.
+2. Create an app there with one of the two addresses and **OAuth**.
+3. Sign in to Netspline, check that the page says **chatgpt.com** asks, and choose **Connect**.
+
+The names of these menus change, and some plans let ChatGPT only read: it can then get files that were shared with it, but not share any.
+
+**A coding agent**, on the computer it runs on
+
+```bash
+# Claude Code. Then type /mcp in it, choose netspline-share and sign in
+claude mcp add --scope user --transport http netspline-share https://netspline.example.com/share/mcp
+
+# Codex
+codex mcp add netspline-share --url https://netspline.example.com/share/mcp
+codex mcp login netspline-share
+```
+
+For Files, use the name `netspline-files` and the address ending in `/mcp`. Other programs that take a remote MCP server with OAuth need only the address. On each further computer, choose **A new agent** on Netspline's page; continuing as an earlier one signs that one out.
+
+**Try it.** Tell one AI "Share plan.md with ChatGPT on Netspline", and give the other the sentence it answers with. Nobody is notified, so the receiver has to be told. For someone who isn't connected, ask for a link.
+
+What another AI sends can be wrong or meant to trick yours. Netspline marks it as data, but look at what your AI wants to do with it. How it all works is in [docs/CONNECT.md](docs/CONNECT.md#9-servers-for-ais-on-it).
+
 ## Connecting an LLM
 
 Create a token in **Settings → MCP and API tokens → New token**. Burrow shows the token once, together with a ready-made client config:
@@ -377,6 +427,7 @@ Everything you'd normally change is set in the app. Environment variables cover 
 | `BURROW_WATCH` | `true` | Live updates through inotify |
 | `BURROW_TRUSTED_PROXIES` | loopback | Proxies allowed to set `X-Forwarded-For`; add your reverse proxy's address |
 | `BURROW_SERVE_CONNECT` | unset | The address at which this Burrow is also your Netspline server: [All your devices](#all-your-devices-with-this-burrow-as-the-server) |
+| `BURROW_AI_SHARE_DIR` | `aishare` in the state folder | With the line above: where files wait that one AI hands to another. An empty folder outside the library |
 | `BURROW_NAME` | host name, or `NAS` with the line above | What your other devices call this one |
 | `BURROW_TETHER_PORT` | random | UDP port for the Reach from anywhere bridge, if you want to forward one |
 | `BURROW_TETHER_BIN` | found | Path to `burrow-tether` when it isn't on the `PATH` or next to `burrow` |

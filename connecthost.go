@@ -124,10 +124,11 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	if err := a.startSigninWith(); err != nil {
 		log.Printf("connect: sign-in with Google and Apple is off: %v", err)
 	}
-	h.dropOrphans()
-	h.ensureAll(ctx)
 	lctx, cancel := context.WithCancel(ctx)
 	h.stopLoop = cancel
+	a.ai = startAI(lctx, a, srvURL)
+	h.dropOrphans()
+	h.ensureAll(ctx)
 	go h.loop(lctx)
 	return h, nil
 }
@@ -162,6 +163,7 @@ func (h *hosting) stop() {
 	h.mu.Unlock()
 	h.stopLoop()
 	<-h.looped
+	h.a.ai.stop()
 	for _, c := range h.a.hosted.all() {
 		c.retire()
 	}
@@ -349,6 +351,7 @@ func (h *hosting) off(u *User, deleted bool) {
 		c.retire()
 	}
 	h.a.dropDeviceSessions("", u.ID)
+	h.a.ai.off(u.ID, deleted)
 	h.srv.Suspend(personID(u))
 	if deleted {
 		h.forget(personID(u))
@@ -415,8 +418,8 @@ func (h *hosting) ensureAll(ctx context.Context) {
 	}
 }
 
-func (a *App) ids(q string) (out []int64) {
-	rows, err := a.st.db.Query(q)
+func (a *App) ids(q string, args ...any) (out []int64) {
+	rows, err := a.st.db.Query(q, args...)
 	if err != nil {
 		return nil
 	}
@@ -659,6 +662,9 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 		case p == "/account":
 			http.Redirect(w, r, "/?view=settings", http.StatusSeeOther)
 			return
+		case h.a.ai.serves(r):
+			h.a.ai.ServeHTTP(w, r)
+			return
 		case p == "/mcp":
 			if !h.a.publicMCP.Load() && !h.a.publicUI.Load() {
 				http.NotFound(w, r)
@@ -724,6 +730,9 @@ func (a *App) connectState(u *User) map[string]any {
 		if u.pwHash == "" {
 			out["no_password"] = true // the page leaves out the fields for it
 		}
+		if a.ai != nil {
+			out["ai"] = a.ai.state(u)
+		}
 	}
 	if admin {
 		if out["home"] = a.st.get("lan_url"); out["home"] == "" {
@@ -741,6 +750,7 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	}
 	a.signinRoutes(m)
 	m.HandleFunc("POST /api/app/confirm", a.requireSession(a.apiConfirm))
+	a.aiRoutes(m)
 	on := func(pattern string, f func(*appServer, http.ResponseWriter, *http.Request)) {
 		m.HandleFunc(pattern, a.requireSession(func(w http.ResponseWriter, r *http.Request) {
 			c := a.acctOf(userOf(r).ID)
