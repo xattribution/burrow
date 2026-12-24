@@ -692,6 +692,9 @@ func (s *Server) providerIDs() []string {
 	for _, p := range s.cfg.Providers {
 		ids = append(ids, p.ID)
 	}
+	if s.cfg.People != nil && s.cfg.Ways != nil {
+		ids = append(ids, s.cfg.Ways()...)
+	}
 	if s.cfg.Passwords || s.cfg.People != nil {
 		ids = append(ids, byPassword)
 	}
