@@ -50,6 +50,7 @@ const ICONS = {
   laptop: 'M5 5h14v11H5zM2 19h20',
   devices: 'M18 8V5H3v10h9M7 19h5M15 11h6v9h-6z',
   key: 'M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 13l9-9M16 8l3 3',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
 };
 function icon(name, cls = '') {
@@ -76,7 +77,8 @@ async function api(path, opts = {}) {
   const r = await fetch(path, o);
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
-  if (r.status === 401 && !opts.quiet) { boot(); throw new Error('Signed out'); }
+  // with guess the request carries a password, and a 401 can also mean that one was wrong
+  if (r.status === 401 && !opts.quiet && !(opts.guess && data?.error !== 'sign in required')) { boot(); throw new Error('Signed out'); }
   if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
   if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code });
   return data;
@@ -256,8 +258,9 @@ function shell() {
   app.replaceChildren(
     h('div', { class: 'shell' },
       h('aside', { class: 'side' },
-        h('div', { class: 'brand' }, h('img', { src: appIcon(), alt: '' }), h('span', {}, appName())),
+        hosting() ? null : h('div', { class: 'brand' }, h('img', { src: appIcon(), alt: '' }), h('span', {}, appName())),
         h('nav', { class: 'nav', id: 'nav', 'aria-label': 'Sections' }),
+        hosting() ? h('div', { class: 'nav more-menu', id: 'more-menu', hidden: true }) : null,
         h('div', { class: 'side-foot', id: 'foot' })),
       h('section', { class: 'main' },
         h('div', { class: 'bar' },
@@ -282,20 +285,24 @@ async function loadNav() {
     h('a', { href: '?' + new URLSearchParams(Object.entries(patch).filter(([, v]) => v)).toString(), 'aria-current': current ? 'page' : null,
       onclick: e => { e.preventDefault(); nav({ q: '', sel: '', share: '', tab: '', kind: '', sort: '', within: '', path: '', add: '', user: '', dev: '', ...patch }); } }, icon(ic), h('span', {}, label), extra);
   const inLib = s.view === 'browse' && !s.dev;
+  // on a phone the ones that don't fit are behind More (connect.js)
+  const rest = [link('Recently deleted', 'trash', { view: 'trash' }, s.view === 'trash')];
+  const later = [link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
+    link('Overview', 'chart', { view: 'overview' }, s.view === 'overview'),
+    ME.admin ? link('Users', 'user', { view: 'users' }, s.view === 'users') : null,
+    link('Settings', 'gear', { view: 'settings' }, s.view === 'settings')];
   navEl.replaceChildren(...[
     h('h3', {}, 'Library'),
     link(hosting() ? 'All files' : 'All libraries', 'folder', { view: 'browse', path: '' }, inLib && !s.path),
     LIBS.map(l => h('div', { class: 'lib' }, link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))))),
     favs.length ? h('h3', { class: 'lib' }, 'Favorites') : null,
     favs.map(f => h('div', { class: 'lib' }, link(f.name, f.dir ? 'folder' : f.kind || 'file', f.dir ? { view: 'browse', path: f.path } : { view: 'browse', path: parentOf(f.path), sel: f.path }, inLib && s.path === f.path))),
-    link('Recently deleted', 'trash', { view: 'trash' }, s.view === 'trash'),
+    rest,
     hosting() ? deviceNav(link, s) : null,
     h('h3', {}, 'Sharing'),
     link('Links', 'link', { view: 'shares' }, s.view === 'shares'),
-    link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
-    link('Overview', 'chart', { view: 'overview' }, s.view === 'overview'),
-    ME.admin ? link('Users', 'user', { view: 'users' }, s.view === 'users') : null,
-    link('Settings', 'gear', { view: 'settings' }, s.view === 'settings')].flat(Infinity).filter(Boolean));
+    later,
+    hosting() ? moreNav([...rest, ...later]) : null].flat(Infinity).filter(Boolean));
   if (focused) [...navEl.querySelectorAll('a, button')].find(a => name(a) === focused)?.focus({ preventScroll: true });
 }
 
@@ -464,7 +471,7 @@ addEventListener('keydown', e => {
   if (typing) return;
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); moveSel(1); }
   if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); moveSel(-1); }
-  if (e.key === 'Enter' && !(hosting() && document.activeElement?.closest('a, button'))) { e.preventDefault(); openSel(); }
+  if (e.key === 'Enter' && !document.activeElement?.closest('a, button, summary')) { e.preventDefault(); openSel(); }
   if (e.key === 'Backspace' && getState().view === 'browse' && getState().path) { e.preventDefault(); nav({ path: parentOf(getState().path), sel: '' }); }
   else if (e.key === 'Backspace' && getState().view === 'browse' && getState().dev) { e.preventDefault(); nav({ dev: '', sel: '' }); }
 });
@@ -1202,7 +1209,7 @@ async function viewSettings(s, seq) {
     f.addEventListener('submit', e => e.preventDefault());
     if (save) f.addEventListener('submit', async e => {
       e.preventDefault(); err.textContent = ''; saved.textContent = '';
-      try { await save(f); SETTINGS = null; saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
+      try { const note = await save(f); SETTINGS = null; saved.textContent = typeof note === 'string' ? note : 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
     });
     return [h('h2', { id: title.startsWith('Home address') ? 'home-address' : null }, title, help ? [' ', info(help)] : null), f];
   };
@@ -1249,7 +1256,7 @@ async function viewSettings(s, seq) {
       h('div', { class: 'grid2' },
         h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
         h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true }))),
-      async f => { await api('/api/password', { quiet: hosting(), method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); }),
+      async f => { const r = await api('/api/password', { guess: true, method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); return r.note; }),
     twoFactorSection(st),
     section('Appearance', null, h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
     h('h2', {}, 'Account'),
@@ -1269,7 +1276,7 @@ function twoFactorSection(st) {
       err, h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'submit' }, 'Turn off two-factor sign-in')));
     f.addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('/api/2fa/disable', { method: 'POST', body: { password: f.pw.value, code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
+      try { await api('/api/2fa/disable', { guess: true, method: 'POST', body: { password: f.pw.value, code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
     });
     box.append(f);
   } else {
@@ -1286,7 +1293,7 @@ function twoFactorSection(st) {
       f.addEventListener('submit', async e => {
         e.preventDefault();
         try {
-          const r = await api('/api/2fa/enable', { method: 'POST', body: { code: f.code.value, password: f.pw.value } });
+          const r = await api('/api/2fa/enable', { guess: true, method: 'POST', body: { code: f.code.value, password: f.pw.value } });
           const txt = r.recovery_codes.join('\n');
           box.replaceChildren(
             h('p', {}, h('b', {}, 'Two-factor sign-in is on. Save these recovery codes now. Each works once if you lose your phone, and they won’t be shown again.')),

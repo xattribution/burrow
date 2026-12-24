@@ -60,7 +60,7 @@ for (const scene of ['off', 'on']) for (const [name, url, shows] of VIEWS) {
     await p.getByText(shows).first().waitFor();
     assert.equal(await p.getByText('Couldn’t load this view.').count(), 0);
     assert.equal(await p.title(), scene === 'on' ? 'Netspline' : 'Burrow');
-    assert.equal(await p.locator('.brand span').innerText(), scene === 'on' ? 'Netspline' : 'Burrow');
+    assert.deepEqual(await p.locator('.brand span').allInnerTexts(), scene === 'on' ? [] : ['Burrow'], 'the name in the corner');
     if (scene === 'off') assert.deepEqual(w.log.filter(l => /\/api\/(app|peer)\//.test(l)), [], 'a Burrow without the line is never asked about devices');
   });
 }
@@ -115,6 +115,33 @@ for (const scene of ['off', 'on']) {
     await until(() => f.locator('[name=code]').evaluate(e => e.required), 'the code is asked for');
     await f.locator('[name=code]').fill('123456'); await btn('Sign in').click();
     await p.locator('.shell').waitFor();
+  });
+  await test(`${scene}: a wrong password in Settings is said there`, { scene, url: '/?view=settings' }, async ({ p, w, btn }) => {
+    const f = p.locator('form', { has: p.locator('[name=cur]') });
+    await f.locator('[name=cur]').fill('nope'); await f.locator('[name=nw]').fill('another long one'); await f.getByRole('button', { name: 'Save' }).click();
+    await f.getByText('current password is wrong').waitFor();
+    assert.equal(await f.locator('[name=nw]').inputValue(), 'another long one');
+    w.signed = false; // and a session that ended still leads to the form
+    await f.getByRole('button', { name: 'Save' }).click(); await btn('Sign in').waitFor();
+    assert.ok(!await p.locator('[name=code]').isVisible(), 'no code is asked for before the password');
+  });
+  await test(`${scene}: Enter on a button presses it`, { scene, url: '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt') }, async ({ p, btn }) => {
+    await btn('Favorite').focus(); await p.keyboard.press('Enter');
+    await btn('Remove favorite').or(p.locator('[aria-pressed=true]')).first().waitFor();
+    assert.equal(p.context().pages().length, 1);
+    assert.match(p.url(), /path=DOCUMENTS&sel=/);
+  });
+  for (const scheme of ['light', 'dark']) await test(`${scene}: help in Settings stays on a phone’s screen, ${scheme}`, { scene, scheme, size: [412, 900], url: '/?view=settings' }, async ({ p }) => {
+    await p.getByText('New token').first().waitFor();
+    const n = await p.locator('.page .info').count();
+    assert.ok(n > 5);
+    for (let i = 0; i < n; i++) {
+      const b = p.locator('.page .info').nth(i);
+      if (!await b.isVisible()) continue;
+      await b.scrollIntoViewIfNeeded(); await b.hover();
+      const r = await b.locator('.tip').boundingBox();
+      assert.ok(r.x >= 0 && r.x + r.width <= 412, `${await b.locator('.tip').textContent()}: ${r.x} to ${r.x + r.width}`);
+    }
   });
   await test(`${scene}: first setup`, { scene, before: w => { w.setup = w.signed = false; } }, async ({ p, w, btn }) => {
     await p.getByText(scene === 'on' ? 'Set up Netspline' : 'Set up Burrow').waitFor();
@@ -463,6 +490,30 @@ await test('next: signed in already goes on at once, but not in circles', { scen
   await go('/?next=' + enc('/device')); await p.locator('.shell').waitFor();
 });
 await test('off: next means nothing', { url: '/?next=' + enc('/signin?device=abc') }, async ({ p }) => { await p.locator('.shell').waitFor(); assert.match(p.url(), /next=/); });
+
+// ---------- the bar on a phone ----------
+for (const [who, admin] of [['an admin', true], ['a user', false]]) await test(`phone bar: everything fits, for ${who}`, { scene: 'on', size: [412, 900], url: '/', before: w => { asks(w); asks(w, { id: 'j2' }); w.admin = admin; } }, async ({ p, go, btn, row }) => {
+  const bar = p.locator('#nav > :visible');
+  await p.locator('.count').waitFor();
+  const names = async () => (await bar.allInnerTexts()).map(x => x.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(await names(), ['All files', 'Devices 2', 'Links', 'More']);
+  const inside = async l => { for (const e of await l.all()) { const r = await e.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= 412 && r.height >= 44, JSON.stringify(r)); } };
+  await inside(bar);
+  assert.ok(await p.evaluate(() => { const s = document.querySelector('.side'); return s.scrollWidth <= s.clientWidth; }));
+  await btn('More').click();
+  const menu = p.locator('#more-menu a');
+  assert.deepEqual(await menu.allInnerTexts(), ['Recently deleted', 'Activity', 'Overview', ...(admin ? ['Users'] : []), 'Settings']);
+  await inside(menu);
+  await p.keyboard.press('Escape');
+  assert.equal(await menu.count(), 0);
+  await btn('More').click(); await menu.getByText('Overview').click();
+  await p.getByText('Size by library').waitFor();
+  assert.equal(await menu.count(), 0);
+  assert.ok(await p.locator('.more[data-current]').isVisible(), 'More stands for the page that is open');
+  await p.locator('.more').click(); await p.locator('#content').click({ position: { x: 5, y: 300 } });
+  assert.equal(await menu.count(), 0);
+  await p.locator('#nav a:visible', { hasText: 'Devices' }).click(); await p.locator('.devs').waitFor();
+});
 
 // ---------- tokens ----------
 await test('tokens: folders on other devices, kept while one is off', { scene: 'on', url: '/?view=settings', before: w => { w.tokens[0].scope.devices = { den: ['Videos'], pc: ['Documents/Invoices'] }; } }, async ({ p, w, btn }) => {

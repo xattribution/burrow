@@ -157,7 +157,7 @@ function deviceNav(link, s) {
   const list = others().filter(withFiles);
   return [
     h('h3', {}, 'Devices'),
-    link('All devices', 'devices', { view: 'devices' }, s.view === 'devices', waiting ? h('span', { class: 'count num', title: `${waiting} waiting to join` }, waiting) : null),
+    link([h('span', { class: 'hide-s' }, 'All devices'), h('span', { class: 'mobile-only' }, 'Devices')], 'devices', { view: 'devices' }, s.view === 'devices', waiting ? h('span', { class: 'count num', title: `${waiting} waiting to join` }, waiting) : null),
     list.map(d => {
       const a = link(d.name, kindOf(d.kind), { view: 'browse', dev: d.id }, s.view === 'browse' && s.dev === d.id && !s.path,
         h('span', { class: 'onoff ' + (isOn(d) ? 'on' : 'off'), title: linkText(d) }, h('span', { class: 'sr' }, isOn(d) ? 'On' : 'Off')));
@@ -171,6 +171,29 @@ function deviceNav(link, s) {
         open && shown.length < all.length ? link(`${all.length - shown.length} more`, 'plus', { view: 'browse', dev: d.id }, false) : null);
     })];
 }
+// moreNav is the button for a phone, where the bar holds All files, Devices, Links and this.
+// Its menu lies outside the bar, which is drawn again whenever something changes.
+function moreNav(links) {
+  const list = links.filter(Boolean), menu = $('#more-menu'), on = list.find(a => a.getAttribute('aria-current'));
+  for (const a of list) a.classList.add('hide-s');
+  const fill = () => put(menu, list.map(a => { const c = a.cloneNode(true); c.classList.remove('hide-s'); c.addEventListener('click', e => { e.preventDefault(); show(false); a.click(); }); return c; }));
+  const show = open => { if (open) fill(); else put(menu); menu.hidden = !open; b.setAttribute('aria-expanded', String(open)); };
+  const b = h('button', { type: 'button', class: 'more mobile-only', 'aria-expanded': String(!menu.hidden), 'aria-controls': 'more-menu', 'aria-label': on ? `More, now ${on.textContent}` : 'More', 'data-current': on ? '' : null,
+    onclick: () => show(menu.hidden) }, icon('more'), 'More');
+  if (!menu.hidden) fill();
+  return b;
+}
+const closeMore = back => {
+  const menu = $('#more-menu');
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  put(menu);
+  $('.more')?.setAttribute('aria-expanded', 'false');
+  if (back) $('.more')?.focus();
+};
+addEventListener('click', e => { if (!e.target.closest('.more, .more-menu')) closeMore(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('#more-menu')?.hidden === false) { e.stopImmediatePropagation(); closeMore(true); } }, true);
+
 function deviceCrumb(s) {
   const inner = [icon(kindOf(deviceOf(s.dev)?.kind)), h('span', { class: 'crumb-dev', title: nameOf(s.dev) }, nameOf(s.dev))];
   return s.path ? h('a', { href: browseHref('', s.dev), onclick: e => { e.preventDefault(); nav({ path: '', sel: '' }); } }, inner) : h('b', { 'aria-current': 'page' }, inner);

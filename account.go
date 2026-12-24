@@ -1320,7 +1320,7 @@ func (c *acct) askApproval(ctx context.Context, f *signinFlow) bool {
 		}
 		var cur joinReq
 		if err := c.callOn(ctx, f.srv, f.me, "GET", "/v1/joins/"+j.ID, nil, &cur); err != nil {
-			if !isStatus(err, 404) && !isStatus(err, 403) {
+			if !isStatus(err, 404) && !isStatus(err, 403) && !isCode(err, "unknown_device") { // the last: signed out over there
 				continue
 			}
 			if seen == nil { // nobody opened it in time; asking again gives nothing away

@@ -143,6 +143,8 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 .tray li .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tray progress { grid-column: 1 / -1; inline-size: 100%; block-size: 6px; accent-color: var(--accent); }
 
+[hidden] { display: none !important; } /* .field and .checks set a display of their own */
+
 /* sign-in and setup */
 .gate { min-block-size: 100vh; display: grid; place-items: center; padding: 24px 16px; }
 .gate form { inline-size: min(440px, 100%); display: grid; gap: 12px; }
@@ -168,6 +170,10 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
   .files.browse th.r, .files.browse td.r { display: none; }
   .grid2 { grid-template-columns: 1fr; }
   .panel { inline-size: 100vw; }
+  /* help opens under its heading, within the page, instead of running off its right edge */
+  .page .info { position: static; }
+  .page :is(h2, .field > span) { position: relative; }
+  .page .tip { inset-inline: 0 auto; max-inline-size: min(34ch, 100%); }
 }
 
 /* With hosting on this is Netspline: the app's own colors (web/app/tokens.css), here and in
@@ -187,7 +193,6 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 
 [data-connect] .files tr[aria-selected="true"] .onoff::before { border-color: currentColor; }
 [data-connect] .files tr[aria-selected="true"] .onoff.on::before { background: currentColor; }
-[data-connect] [hidden] { display: none !important; } /* .field and .checks set a display of their own */
 [data-connect] .err:empty { display: none; }
 [data-connect] .gate .btn { justify-content: center; }
 [data-connect] .gate .tip { max-inline-size: 24ch; }
@@ -196,6 +201,7 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 .onoff { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 400; color: var(--ink-2); white-space: nowrap; }
 .onoff::before { content: ""; inline-size: 9px; block-size: 9px; border-radius: 50%; border: 2px solid var(--ink-2); flex: none; } /* ledger: filled = on, ring = off; reads without color */
 .onoff.on::before { background: var(--ok); border-color: var(--ok); }
+.more-menu { display: none; }
 .nav .count { background: var(--accent); color: var(--on-accent); font-weight: 700; min-inline-size: 22px; text-align: center; border-radius: 11px; padding: 1px 6px; }
 .nav a[aria-current="page"] .count { background: var(--on-accent); color: var(--accent); }
 :root[data-connect] .nav { grid-template-columns: minmax(0, 1fr); }
@@ -276,10 +282,15 @@ dl.facts.big { font-size: 15px; gap: 10px 14px; align-items: center; }
 .digits.out { padding: 10px 0; background: var(--surface); }
 @media (max-width: 760px) {
   .side .count { margin-inline-start: 4px; }
-  /* help opens under its heading, within the page, instead of running off its right edge */
-  [data-connect] .page .info { position: static; }
-  [data-connect] .page :is(h2, .field > span) { position: relative; }
-  [data-connect] .page .tip { inset-inline: 0 auto; max-inline-size: min(34ch, 100%); }
+  /* All files, Devices, Links and More, side by side with nothing cut off */
+  [data-connect] .side { position: relative; overflow: visible; }
+  [data-connect] .side .nav:not(.more-menu) { flex: 1; gap: 2px; }
+  [data-connect] .side .nav:not(.more-menu) > * { flex: 1 1 auto; justify-content: center; min-block-size: 44px; padding-inline: 6px; gap: 6px; }
+  [data-connect] .side .nav a.hide-s { display: none; }
+  .nav .more { align-items: center; gap: 6px; border: 0; border-radius: var(--r); background: none; color: var(--ink); cursor: pointer; }
+  .nav .more[data-current], .nav .more[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .side .more-menu { position: absolute; inset: 100% 4px auto auto; z-index: 25; display: grid; min-inline-size: 220px; padding: 6px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: 0 8px 24px oklch(0 0 0 / .25); }
+  .more-menu a { min-block-size: 44px; padding-inline: 12px; }
   .files.tiles tbody { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
   .files.tiles td.name { block-size: auto; }
   .devs .phone-line { display: block; }
