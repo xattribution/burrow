@@ -55,8 +55,12 @@ class AccountUiTest {
     companion object {
         lateinit var world: ConnectWorld
 
+        /**
+         * Each test gets its own server: together they sign in more often than one address
+         * may. The app reads the address before @Before runs, so the next one is up early.
+         */
         @BeforeClass @JvmStatic
-        fun up() {
+        fun next() {
             world = ConnectWorld()
             TestApp.connect = world.url
         }
@@ -82,6 +86,8 @@ class AccountUiTest {
     fun close() {
         app.failing = null
         scenario?.close()
+        world.close()
+        next()
     }
 
     private fun shot(name: String) {

@@ -112,6 +112,7 @@ android {
             // tether/build.sh puts a host build of the tethersys library here
             it.systemProperty("jna.library.path", rootProject.projectDir.resolve("tether/build/host").absolutePath)
             it.maxHeapSize = "3g"
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL // CI's log says what was on the screen
             // Robolectric reaches into JDK internals on newer JDKs
             it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED", "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.nio=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED")
         }
