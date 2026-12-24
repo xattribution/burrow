@@ -2,7 +2,7 @@
 title: Share a folder with your devices
 about: Choose which folders on this computer your other devices can open. You can stop at any time, and no file is moved.
 for: computer
-words: add folder, stop sharing, unshare, choose folders, remove a folder, make files available, sync a folder, which folders
+words: add folder, stop sharing, unshare, choose folders, remove a folder, make files available, sync a folder, which folders, external drive, share usb drive, add another folder, remove folder from list
 related: drive, make-link, start-computer
 ---
 

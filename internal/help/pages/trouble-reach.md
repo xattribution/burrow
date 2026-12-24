@@ -2,7 +2,7 @@
 title: A device can't be reached
 about: What to check when a device is offline, out of reach, or slow, and what each message means.
 for: computer, android
-words: offline, not connected, sleeping, wake, slow transfer, relay slow, firewall, timeout, connection lost, device not found, network problem, vpn
+words: offline, not connected, sleeping, wake, slow transfer, relay slow, firewall, timeout, connection lost, device not found, network problem, vpn, doesn't show up, not showing up, laptop missing, computer not showing, can't find my computer, computer asleep, wake on lan, can't connect, server down, too slow, blocked at work, antivirus, can't open files, app won't start, app won't open, app crashes, says offline
 related: devices, trouble-signin, plan, add-nas
 ---
 

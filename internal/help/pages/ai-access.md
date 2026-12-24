@@ -2,7 +2,7 @@
 title: Let an AI read your files
 about: Make a key that lets one AI app search and read the folders you pick, on any of your devices. You can end it whenever you want.
 for: computer
-words: claude, chatgpt, mcp, mcp server, api key, access token, connect an ai, assistant, revoke a key, ai permissions, model context protocol
+words: claude, chatgpt, mcp, mcp server, api key, access token, connect an ai, assistant, revoke a key, ai permissions, model context protocol, claude desktop, cursor, copilot, gemini, turn off ai access, key stopped working
 related: share-folder, drive
 ---
 
@@ -15,7 +15,7 @@ related: share-folder, drive
 
 3. Say which AI it's for. The name is only for you, so you know later which key is which.
 4. Pick the folders it may read, on this computer and on your other devices. It sees nothing else.
-5. Leave **Change files** and **Make links** off unless you need them, choose when the **Key ends after**, then choose **Make key**.
+5. Leave **Change files** and **Make links** off unless you need them, choose when the **Key ends after**, 30 days if you change nothing, then choose **Make key**.
 
    ![Making a key: a name for it, the folders it may read on each device, and the button Make key](ai-make)
 
@@ -28,7 +28,7 @@ MCP is the common way for AI apps to use other programs. An app that runs on the
 
 ## See what it did, or stop it
 
-Choose a key under **AI access** to see its folders and everything it did, with the time and the file. **Turn off** ends it at once, and {app} tells you that the key **is off**. It can't be turned on again, so make a new one if you need it later.
+Choose a key under **AI access** to see its folders and everything it did, with the time and the file. Choose **Turn off**, and **Turn off** again when it asks. That ends it at once, and {app} tells you that the key **is off**. It can't be turned on again, so make a new one if you need it later.
 
 ![One key, with the folders it can read, its activity and the button Turn off](ai-off)
 

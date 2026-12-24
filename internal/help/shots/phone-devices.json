@@ -2,10 +2,16 @@
   "from": "android",
   "screen": "account-devices-cover",
   "area": [
-    0,
+    -100,
     140,
-    412,
+    612,
     350
   ],
-  "marks": []
+  "marks": [
+    {
+      "target": "button=Add a device",
+      "label": "Add",
+      "side": "left"
+    }
+  ]
 }

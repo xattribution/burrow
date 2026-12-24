@@ -2,7 +2,7 @@
 title: Signing in and adding devices
 about: What to do when signing in fails, a device isn't let in, or a code is refused. With every message.
 for: computer, android
-words: can't sign in, login failed, sign in error, code refused, not approved, clock wrong, device list, session expired, browser doesn't open, google sign in problem
+words: can't sign in, login failed, sign in error, code refused, not approved, clock wrong, device list, session expired, browser doesn't open, google sign in problem, wrong account, can't sign in with google
 related: approve-device, join-code, recovery-code, trouble-server
 ---
 

@@ -2,7 +2,7 @@
 title: See who opened a link, change it or turn it off
 about: Every link you made is under Links, on all your devices. See visits and downloads, change the end or the password, stop it, or start it again.
 for: computer
-words: link statistics, link views, revoke link, stop sharing, extend link, renew link, link expired, change password, who downloaded, ip address, log, visits
+words: link statistics, link views, revoke link, extend link, renew link, link expired, change password, who downloaded, ip address, log, visits, remove password from link, see who downloaded, turn off a link, who downloaded my file, how many people opened my link, who opened my link
 related: make-link, open-link, trouble-links
 ---
 

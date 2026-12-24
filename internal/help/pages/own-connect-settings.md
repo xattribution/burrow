@@ -2,7 +2,7 @@
 title: Every setting of the Connect server
 about: The environment variables of your own Connect server, what each one does, and what happens if you leave it out.
 for: connect
-words: environment variables, env file, configuration, config, stripe, relay limit, iroh relays, certificate, tls, port, health check, backup command
+words: environment variables, env file, configuration, config, stripe, relay limit, iroh relays, certificate, tls, port, health check, backup command, cloudflare tunnel
 related: own-connect, trouble-server
 ---
 

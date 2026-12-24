@@ -107,6 +107,8 @@ A target is a [Playwright selector](https://playwright.dev/docs/other-locators):
 
 The script looks for the nearest free place: not on words or pictures, not on anything that is marked, and with a clear way for the arrow. If there is none, it says so. Then give it more room with `pad`, or another `side`. Three marks are plenty for one picture.
 
+The marks are placed on the light picture and count for the dark one too. If the two differ, the script says so. In a small window of the phone app (a dialog, not a sheet) the test can't tell where things are, so leave those without marks.
+
 Look at every picture on the page, wide and narrow, light and dark, before you commit it.
 
 ## Pictures from the phone app

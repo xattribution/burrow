@@ -177,8 +177,8 @@ function look({ marks, crop, pad }) {
   const seen = (el, r) => {
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (r.width < 1 || r.height < 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
-    const at = document.elementFromPoint(x, y);
-    return !!at && (el.contains(at) || at.contains(el));
+    const at = [x, r.left + 2, r.right - 2].map(v => document.elementFromPoint(v, y)); // small buttons reach further than one sees, over the words around them
+    return at.some(e => e && (el.contains(e) || e.contains(el)));
   };
   const keep = [], soft = [];
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -325,7 +325,7 @@ async function take(name, cfg, size, tone) {
 // and a list of what is on it, and the marks are placed on that.
 function phone(name, cfg, tone) {
   const dir = process.env.HELP_ANDROID || path.join(ROOT, 'android/app/build/outputs/roborazzi/netspline'), at = path.join(dir, cfg.screen);
-  const png = fs.readFileSync(at + (tone === 'dark' ? '-dark' : '') + '.png'), s = JSON.parse(fs.readFileSync(at + '.json')), k = s.scale;
+  const png = fs.readFileSync(at + (tone === 'dark' ? '-dark' : '') + '.png'), s = JSON.parse(fs.readFileSync(at + (tone === 'dark' ? '-dark' : '') + '.json')), k = s.scale;
   const nodes = s.nodes.map(n => ({ ...n, x: n.x / k, y: n.y / k, w: n.w / k, h: n.h / k }));
   const [x, y, w, h] = cfg.area || [0, 0, png.readUInt32BE(16) / k, png.readUInt32BE(20) / k];
   const near = nodes.filter(n => n.w > 0 && n.w * n.h < w * h * .6); // not what fills the whole window
@@ -353,6 +353,7 @@ for (const name of todo) {
       for (const tone of ['light', 'dark']) {
         if (CHECK && tone === 'dark') continue;
         const v = cfg.from === 'android' ? phone(name, c, tone) : await take(name, c, size, tone);
+        if (out[size] && v.marks.some((m, i) => ['x', 'y', 'w', 'h'].some(k => Math.abs(m.ring[k] - out[size].marks[i].ring[k]) > 2))) die(`${name} (${size}): things are in other places in dark than in light, so the marks would point at the wrong ones`);
         out[size] ||= { w: Math.round(v.w), h: Math.round(v.h), marks: v.marks };
         if (!CHECK) files.push([`${name}-${size}-${tone}.webp`, await webp(v)]);
       }

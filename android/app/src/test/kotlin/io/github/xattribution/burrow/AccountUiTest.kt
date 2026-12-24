@@ -93,7 +93,7 @@ class AccountUiTest {
     private fun shot(name: String) {
         compose.waitForIdle()
         captureScreenRoboImage("$SHOTS/account-$name.png")
-        if (!name.endsWith("-dark")) compose.places("$SHOTS/account-$name.json")
+        compose.places("$SHOTS/account-$name.json")
     }
 
     /** The same screen at the sizes and in the colors people have. */
@@ -228,6 +228,8 @@ class AccountUiTest {
         wiki("file")
 
         // a link served by the PC, made and listed on the phone
+        pc.linksAt("https://quiet-otter-41.links.example")
+        attic.linksAt("https://calm-heron-12.links.example")
         press("Share link")
         waitFor("Create link")
         wiki("new-link")

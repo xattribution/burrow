@@ -2,7 +2,7 @@
 title: Links
 about: When a link doesn't open for the other person, or can't be made. Check these in order.
 for: computer, android
-words: link not working, link won't open, qr code doesn't work, page not found, recipient can't open, link offline, certificate error
+words: link not working, link won't open, qr code doesn't work, page not found, recipient can't open, link offline, certificate error, link doesn't open, link doesn't work, link expired
 related: make-link, manage-links, open-link, trouble-reach
 ---
 

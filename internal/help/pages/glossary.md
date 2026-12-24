@@ -2,7 +2,7 @@
 title: Words we use
 about: What the words in the app and on these pages mean.
 for: computer, android, connect, server
-words: glossary, dictionary, terms, definitions, meaning, what is, jargon, vocabulary
+words: glossary, dictionary, terms, definitions, meaning, what is, jargon, vocabulary, what is a nas, what is docker, what is mcp, what is a relay, what does relay mean
 related: how-it-works, app-map
 ---
 

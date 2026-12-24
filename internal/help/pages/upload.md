@@ -2,7 +2,7 @@
 title: Upload files
 about: Put files from this computer into a folder on any of your devices, by choosing them or dropping them in.
 for: computer
-words: send files, copy files to nas, drag and drop, add files, transfer, move to another device, resume upload, pause upload, upload folder
+words: send files, copy files to nas, drag and drop, add files, transfer, move to another device, resume upload, pause upload, upload folder, copy file to another computer, send large file, big file, transfer files
 related: open-files, change-files, drive, phone-share
 ---
 

@@ -2,7 +2,7 @@
 title: Open, look at and download files
 about: Find your way through the folders of your devices, look at pictures, films and documents right in the app, and save copies.
 for: computer
-words: browse, view photos, preview, play video, play music, pdf, download folder, zip, save file, slideshow, grid, thumbnails, sort, details
+words: browse, view photos, preview, play video, play music, pdf, download folder, zip, save file, slideshow, grid, thumbnails, sort, details, recent files, sort by date, heic, album, gallery, read pdf, open pdf, view pdf, where did my downloaded file go, downloaded file
 related: search, upload, change-files, drive
 ---
 

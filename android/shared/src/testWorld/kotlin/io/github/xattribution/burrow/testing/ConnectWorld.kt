@@ -138,6 +138,11 @@ class ConnectWorld : AutoCloseable {
             proc?.waitFor(10, TimeUnit.SECONDS)
         }
 
+        /** Links made here from now on have this address, as if the server had a domain for them. */
+        fun linksAt(url: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:" + File(state, "burrow.db").absolutePath + "?busy_timeout=5000").use { db ->
+            db.createStatement().use { it.executeUpdate("INSERT OR REPLACE INTO settings(k,v) VALUES('public_url','$url')") }
+        }
+
         fun api(method: String, path: String, body: String? = null, want: Int = 200): String {
             val rb = body?.toRequestBody("application/json".toMediaType()) ?: if (method == "GET" || method == "DELETE") null else "".toRequestBody()
             return http.newCall(Request.Builder().url(base + path).header("X-Burrow", "1").method(method, rb).build()).execute().use {

@@ -2,7 +2,7 @@
 title: Add a device with a QR code or join code
 about: Bring in another computer or phone with one code. It works once, for an hour, and needs no six digits.
 for: computer, android
-words: add phone, add computer, pair, qr code for a device, invite a device, BJ code, connect another device, second computer, join link
+words: add phone, add computer, pair, qr code for a device, invite a device, BJ code, connect another device, second computer, join link, connect two computers, connect two pcs
 related: approve-device, add-nas, remove-device
 ---
 

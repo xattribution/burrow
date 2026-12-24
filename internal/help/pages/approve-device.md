@@ -2,7 +2,7 @@
 title: Approve a new device
 about: Let another computer or phone into your account by typing six digits. Without that, signing in isn't enough.
 for: computer, android
-words: add a device, new phone, new computer, second device, six digits, verification code, confirm, pair, waiting for your other device, let in
+words: add a device, new phone, new computer, second device, six digits, verification code, confirm, pair, waiting for your other device, let in, switch to new phone, move to new computer, replace computer, new laptop
 related: start-computer, share-folder
 ---
 
@@ -70,10 +70,10 @@ They also protect you from the server. Both devices work out the digits by thems
 | What you see | What to do |
 |---|---|
 | Those digits don't match the ones on the new device | Type them again, as the new device shows them now |
-| Those digits don't match either, so the request was turned down; start again on the new device | Choose **Try again** on the new device and type the new digits |
+| Those digits don't match either, so the request was turned down; start again on the new device | Sign in on the new device again and type the new digits. After three wrong tries the old ones are no use |
 | The new device didn't answer; check that {app} is open there | Open {app} on the new device and keep it on the screen, then choose **Review** again |
 | That request is gone; start again on the new device | It took too long. Sign in on the new device again |
-| **This device wasn't added** | The new device says why under it. Choose **Try again** there |
+| **This device wasn't added** | The new device says why under it. If it says so, first look at **Devices** on your other device and remove this one if it's listed there. Then choose **Try again** on the new one, or sign in again if there's no such button |
 | **That device stopped asking** | Somebody canceled on the new device, or its ten minutes were over. Sign in on it again |
 | **None of your devices can approve this one** | Only devices such as a NAS are left. Choose **Use recovery code** |
 | The new device shows other digits than the approving one | Choose **No**. Then try again. If it happens twice, don't go on: something between your devices isn't right |

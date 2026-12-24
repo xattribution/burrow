@@ -2,7 +2,7 @@
 title: Files on the phone
 about: Open, change and copy files on your computers and NAS from your phone, next to the phone's own files.
 for: android
-words: file manager, copy to phone, download to phone, favorites, star, smb, sd card, usb drive, split screen, foldable, tablet, move files, open with
+words: file manager, copy to phone, download to phone, favorites, star, smb, sd card, usb drive, split screen, foldable, tablet, move files, open with, usb stick
 related: phone-share, phone-sync, phone-settings, search
 ---
 

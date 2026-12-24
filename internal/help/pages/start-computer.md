@@ -2,11 +2,18 @@
 title: Get started on a computer
 about: Install {app}, sign in, choose the folders you want on your other devices, and save the code that gets you back in.
 for: computer
-words: install, setup, set up, first time, new user, download the app, sign in with google, sign in with apple, forgot password, forgot my password, reset password, lost password, windows, mac, linux
+words: install, system requirements, which windows version, windows 7, setup, set up, first time, new user, download the app, sign in with google, sign in with apple, forgot password, forgot my password, reset password, lost password, windows, mac, linux, installation, macbook, sign up, create account, register, windows protected your pc, smartscreen, unknown developer, unidentified developer
 related: approve-device, share-folder, drive
 ---
 
 It takes about five minutes. Your files stay where they are, and nothing is shared until you choose it.
+
+## What you need
+
+- **Windows** 10 or later
+- **Mac**: macOS 12 or later
+- **Linux**: Debian, Ubuntu or another system that installs `.deb` packages. It says so if a part is missing
+- A Google or Apple account. If someone runs a server for you, also [its address](own-connect#tell-your-devices-about-it)
 
 ## Set it up
 
@@ -20,11 +27,11 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 
    ![The page in the browser that names the device and the account before you agree](first-browser)
 
-4. Under **Choose folders for your other devices**, choose **Add** next to each folder you want to open on your other devices.
+4. Under **Choose folders for your other devices**, choose **Add** next to each folder you want to open on your other devices. For one that isn't suggested, choose **Choose a folder**.
 
    ![The step where you choose folders, with suggestions such as Pictures and Downloads](first-folders)
 
-5. Choose **Continue**. If you want to do this another time, choose **Not now**.
+5. Choose **Continue**. It's there once you've added a folder. Until then the button is **Not now**: you can add folders later, under **Settings**.
 
 6. Add your phone or another computer with **Show QR code**, or choose **Later**. [Approving a new device](approve-device) explains what happens then.
 
@@ -58,7 +65,7 @@ If you sign in with Google or Apple, {app} has no password of its own. Open thei
 
 | What you see | What to do |
 |---|---|
-| Windows or macOS warns about the app | {app} isn't signed by a known publisher yet. Only go on if you downloaded it from the website you trust |
+| Windows or macOS warns about the app | It doesn't know the publisher of this copy. Only go on if you downloaded it from the website of the server you use |
 | **Signing in didn't work** | Choose the button again. If the browser didn't open, choose **Open the page again** |
 | This sign-in has expired. Start again from the app. | The page was open for too long. Go back to {app}, choose **Cancel**, and sign in again |
 | Can't reach {connect}; check the internet connection | Check that this computer is online. A firewall has to allow HTTPS, port 443 |

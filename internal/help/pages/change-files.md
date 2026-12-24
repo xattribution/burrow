@@ -2,7 +2,7 @@
 title: Rename, move and delete
 about: Change files and folders on any of your devices, one or many at a time, and undo it.
 for: computer
-words: new folder, create folder, rename file, move file, delete file, select all, multiple files, undo, organize, cut and paste
+words: new folder, create folder, rename file, move file, delete file, select all, multiple files, undo, organize, cut and paste, make a folder
 related: recently-deleted, open-files, upload
 ---
 

@@ -2,7 +2,7 @@
 // put whole phrases in a page's "words". A match by one of these counts a little less.
 nas server synology truenas qnap storage
 link url address
-picture photo image
+picture photo image pic fotos
 computer pc laptop desktop
 phone android mobile cellphone
 delete remove erase trash

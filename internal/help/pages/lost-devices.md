@@ -2,7 +2,7 @@
 title: When you've lost a device, or all of them
 about: What to do about one lost or stolen device, how to get back in with your recovery code, and what's left without it.
 for: computer, android
-words: stolen, lost phone, lost laptop, broken computer, locked out, start over, new computer, can't approve, no other device, reset account
+words: stolen, lost phone, lost laptop, broken computer, locked out, start over, new computer, can't approve, no other device, reset account, lost everything
 related: recovery-code, remove-device, sign-out
 ---
 

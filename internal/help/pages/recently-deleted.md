@@ -2,7 +2,7 @@
 title: Get a deleted file back
 about: Deleted files wait 30 days on the device they were on. Put them back where they were, or delete them for good.
 for: computer, android
-words: undelete, trash, recycle bin, restore a file, recover, deleted by mistake, undo delete, bin, empty trash, old version
+words: undelete, trash, recycle bin, restore a file, recover, deleted by mistake, undo delete, bin, empty trash, old version, version history, previous version, accidentally deleted, by accident, get back a file
 related: change-files, drive, drive-changes
 ---
 

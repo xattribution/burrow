@@ -2,7 +2,7 @@
 title: Make a link with a QR code
 about: Give anyone a file or a folder. They open it in a browser, without an account and without the app.
 for: computer
-words: share link, qr code, send a file, share with someone, public link, password on a link, expiry date, download limit, guest, stop sharing a link, share with friends
+words: share link, qr code, send a file, share with someone, public link, password on a link, expiry date, download limit, guest, stop sharing a link, share with friends, stop someone from downloading, share a movie, share a video, send by mail, whatsapp
 related: share-folder, approve-device
 ---
 

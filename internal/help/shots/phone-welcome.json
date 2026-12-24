@@ -3,9 +3,9 @@
   "screen": "account-welcome-cover",
   "area": [
     -56,
-    130,
+    500,
     524,
-    830
+    460
   ],
   "marks": [
     {

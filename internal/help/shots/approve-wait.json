@@ -1,7 +1,36 @@
 {
   "scene": "approve",
-  "world": { "approve": { "code": "", "opened": false } },
-  "crop": ".gate-in", "pad": [24, 64, 24, 64],
-  "do": [{ "wait": "text=\"Waiting for your other device\"" }],
-  "narrow": { "pad": [24, 8, 24, 8] }
+  "world": {
+    "approve": {
+      "code": "",
+      "opened": false
+    }
+  },
+  "crop": ".gate-in",
+  "pad": [
+    24,
+    64,
+    24,
+    64
+  ],
+  "do": [
+    {
+      "wait": "text=\"Waiting for your other device\""
+    }
+  ],
+  "narrow": {
+    "pad": [
+      24,
+      8,
+      24,
+      8
+    ],
+    "marks": []
+  },
+  "marks": [
+    {
+      "target": "text=\"Use a recovery code\"",
+      "label": "If you have no other device"
+    }
+  ]
 }

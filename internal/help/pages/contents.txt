@@ -5,6 +5,7 @@
 start-computer
 start-android
 app-map
+questions
 
 # Your devices
 approve-device

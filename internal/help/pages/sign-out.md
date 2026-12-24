@@ -2,7 +2,7 @@
 title: Sign out on a device
 about: Take the device in front of you off your account. Its files stay where they are.
 for: computer, android
-words: log out, logout, sign off, leave account, switch account, change account, uninstall, sell computer
+words: log out, logout, sign off, leave account, switch account, change account, uninstall, sell computer, sign out everywhere, uninstall app, remove the app, log off
 related: remove-device, recovery-code, account-page
 ---
 
@@ -30,7 +30,7 @@ You can sign out without a connection. The device then keeps trying in the backg
 ## Before you sell or give away a computer
 
 1. Sign out, or remove it from another device.
-2. Uninstall {app}.
+2. Uninstall {app}: on Windows under Settings, Apps; on a Mac move it to the Trash; on Linux with your package manager. Do this after step 1. Uninstalling alone leaves the computer on your account and its key on the disk.
 3. Erase the computer the way its maker describes. Signing out doesn't delete your files.
 
 ## If something goes wrong

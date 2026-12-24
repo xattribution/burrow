@@ -83,7 +83,7 @@ export function serve(w, port = 0) {
     shell: !!w.shell, saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders }) => ({ id, name: me ? w.name : name, kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
     folders: Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
-  const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: `https://quiet-otter-41.links.example/s/${s.id}` });
+  const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: `https://connect.example/l#quiet-otter-41.links.example/${s.id}` });
   const TOOLS = [['search_files', 'read'], ['list_directory', 'read'], ['file_info', 'read'], ['read_text_file', 'read'], ['recent_changes', 'read'], ['list_share_links', 'read'], ['index_status', 'read'], ['create_share_link', 'share'], ['revoke_share_link', 'share'], ['create_folder', 'edit'], ['write_text_file', 'edit'], ['move_item', 'edit'], ['delete_item', 'edit'], ['create_file_drop', 'admin']].map(([name, group]) => ({ name, group, description: '' }));
 
   const srv = http.createServer(async (q, r) => {

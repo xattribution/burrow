@@ -48,6 +48,6 @@ The link itself can't change anything on your device. As with any download, only
 | **This link reached its download limit** | Ask the sender for a new link |
 | **This link doesn't exist** | It was typed wrong, or the file is gone |
 | **This link is no longer available** | The sender may not share these files any more |
-| **Too many wrong passwords**, or **Too many tries** | Wait 15 minutes, then try again |
+| **Too many wrong passwords**, or **Too many tries** | Wait 15 minutes, then try again. If many people guessed at this link, it can take an hour |
 | That password is wrong. | Check capital letters. |
 | This page needs JavaScript. | Turn it on for this page, or use another browser |

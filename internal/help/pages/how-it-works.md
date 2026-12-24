@@ -2,7 +2,7 @@
 title: How it works
 about: Where your files are, how your devices find and trust each other, and what the server in the middle can and can't see. In plain words.
 for: computer, android, connect
-words: privacy, is it safe, who can see my files, encryption, cloud, where are my files stored, explain, peer to peer, server access, architecture
+words: privacy, is it safe, who can see my files, encryption, cloud, where are my files stored, explain, peer to peer, server access, architecture, see my files, read my files, hackers, hacked, data leak
 related: security, devices, approve-device, glossary
 ---
 

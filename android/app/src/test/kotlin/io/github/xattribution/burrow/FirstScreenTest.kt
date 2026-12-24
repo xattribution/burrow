@@ -72,11 +72,12 @@ class FirstScreenTest {
     }
 
     private fun shots(name: String) {
-        for ((size, q) in listOf("phone" to AccountUiTest.PHONE, "cover" to AccountUiTest.COVER, "open" to AccountUiTest.OPEN)) for (dark in listOf(false, true)) {
-            RuntimeEnvironment.setQualifiers(if (dark) q.replace("-x", "-night-x") else q)
+        for ((size, q) in listOf("phone" to AccountUiTest.PHONE, "cover" to AccountUiTest.COVER, "open" to AccountUiTest.OPEN)) for (dark in listOf(null, true, false)) {
+            RuntimeEnvironment.setQualifiers(if (dark == true) q.replace("-x", "-night-x") else q)
             compose.waitForIdle()
+            if (dark == null) continue // the first layout after another size still has some of its measures
             captureScreenRoboImage("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.png")
-            if (!dark) compose.places("$SHOTS/account-$name-$size.json")
+            compose.places("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.json")
         }
         RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
     }

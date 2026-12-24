@@ -78,6 +78,7 @@ class UiTest {
         RuntimeEnvironment.setQualifiers("+night")
         compose.waitForIdle()
         shot("$name-dark")
+        compose.places("$SHOTS/$name-dark.json")
         RuntimeEnvironment.setQualifiers("+notnight")
         compose.waitForIdle()
     }

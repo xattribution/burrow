@@ -2,7 +2,7 @@
 title: Add a NAS or server
 about: Put the folders of a NAS or a Linux server on all your devices. {app} makes a setup file for Docker, and you start it there.
 for: computer
-words: nas, synology, truenas, qnap, unraid, docker, docker compose, container, home server, linux server, raspberry pi, compose.yaml, headless
+words: nas, synology, truenas, qnap, unraid, docker, docker compose, container, home server, linux server, raspberry pi, compose.yaml, headless, truenas scale
 related: join-code, devices, trouble-reach
 ---
 

@@ -2,7 +2,7 @@
 title: The {app} drive
 about: See the folders of all your devices in Explorer, Finder or your file manager, and open and save files as usual.
 for: computer
-words: network drive, mapped drive, explorer, finder, file manager, mount, virtual drive, open in word, save to another computer, drive letter, fuse
+words: network drive, mapped drive, explorer, finder, file manager, mount, virtual drive, open in word, save to another computer, drive letter, fuse, open excel, edit a document, where is the drive, onedrive
 related: share-folder, approve-device
 ---
 

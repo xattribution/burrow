@@ -9,6 +9,10 @@
   ],
   "marks": [
     {
+      "target": "text=Photos and videos",
+      "n": 2
+    },
+    {
       "target": "text=A folder",
       "label": "Or a folder"
     }

@@ -25,7 +25,13 @@
     24,
     40
   ],
-  "marks": [],
+  "marks": [
+    {
+      "target": "role=switch[name=\"Start with the computer\"]",
+      "label": "Open by itself",
+      "side": "left"
+    }
+  ],
   "narrow": {
     "size": [
       372,

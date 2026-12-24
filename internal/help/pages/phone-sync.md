@@ -2,7 +2,7 @@
 title: Back up and sync folders
 about: Copy new photos to a computer or NAS by themselves, or keep a folder on the phone and one on another device the same.
 for: android
-words: photo backup, camera upload, automatic upload, sync folder, two way sync, offline folder, google photos alternative, backup phone, wifi only
+words: photo backup, camera upload, automatic upload, sync folder, two way sync, offline folder, google photos alternative, backup phone, wifi only, photos off my phone, transfer photos, mobile data, cellular data
 related: phone-files, phone-settings, add-nas
 ---
 
@@ -57,6 +57,7 @@ The phone remembers what both sides looked like the last time they agreed. So it
 
 ## Limits
 
+- To make room on the phone, first check that a photo has arrived on the other device. Then you can delete it on the phone: with a backup it stays on the other device.
 - Android decides when apps may work in the background. If it saves battery hard, syncing can be late. Allow {app} to run in the background in Android's settings.
 - **Photos and videos** is always a backup, never both ways.
 - Files whose names Android can't use, and very big folders with more than 300,000 files, are left out or refused, and {app} says so.

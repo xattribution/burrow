@@ -1,7 +1,7 @@
 // The search: words, beginnings of words, other words for the same thing, and small
 // typing mistakes. It knows nothing about the page, so the tests run it by itself.
 
-const COMMON = new Set('a an and are as at be but by can cant do does doesnt dont for from get has have how i if in into is isnt it its me my not of on or so that the then there this to was we what when where which who why will with you your'.split(' '));
+const COMMON = new Set('a an and are as at be but by can cant do does doesnt dont for from get has have how i if in into is isnt it its me my not of on or so that the then there this to use was we what when where which who why will with you your'.split(' '));
 
 // "Can\u2019t", "can't" and "cant" are one word; so are "cafe" and "caf\u00e9".
 const RE = /[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu;
@@ -41,10 +41,10 @@ export function prepare(data) {
   const vocab = new Map(); // word to its stem
   const read = s => { const ws = words(s); for (const x of ws) vocab.set(x.w, x.s); return { raw: ' ' + ws.map(x => x.w).join(' ') + ' ', set: count(ws) }; };
   const count = ws => { const m = new Map(); for (const x of ws) m.set(x.w, (m.get(x.w) || 0) + 1); return m; };
-  const pages = data.pages.map(p => ({ ...p, title: read(p.t), words: read(p.w), parts: p.p.map(([id, head, text]) => ({ id, name: head, src: text, head: read(head), text: read(text) })) }));
+  const pages = data.pages.map(p => ({ ...p, title: read(p.t), words: read(p.w), phrases: p.w.split('\n').map(x => words(x).map(y => y.w)).filter(x => x.length > 1).map(x => ' ' + x.join(' ') + ' '), parts: p.p.map(([id, head, text]) => ({ id, name: head, src: text, head: read(head), text: read(text) })) }));
   const same = new Map();
   for (const g of data.same) for (const a of g) for (const b of g) if (a !== b) same.set(stem(a), [...(same.get(stem(a)) || []), stem(b)]);
-  return { pages, vocab, same };
+  return { pages, vocab, same, app: new Set(words(data.app || '').map(x => x.w)) };
 }
 
 // hits says which of the wiki's words answer one word of the question, and how well.
@@ -68,7 +68,7 @@ function hits(ix, q, last) {
 export function search(ix, query, limit = 10) {
   let qs = words(query);
   if (!qs.length) return [];
-  const told = qs.filter(x => !COMMON.has(x.w));
+  const told = qs.filter(x => !COMMON.has(x.w) && !ix.app.has(x.w));
   if (told.length) qs = told;
   const found = qs.map((q, i) => hits(ix, q, i === qs.length - 1));
   const all = words(query).map(x => x.w), phrase = ' ' + all.join(' ');
@@ -79,7 +79,7 @@ export function search(ix, query, limit = 10) {
   const out = [];
   for (const p of ix.pages) {
     const onPage = found.map(h => FIELDS.title * best(h, p.title) + FIELDS.words * best(h, p.words));
-    const exact = (p.title.raw.includes(phrase) ? 12 : 0) + (p.words.raw.includes(phrase) ? 10 : 0);
+    const exact = (p.title.raw.includes(phrase) ? 12 : 0) + (p.words.raw.includes(phrase) ? 10 : p.phrases.reduce((v, x) => ((phrase + ' ').includes(x) ? Math.max(v, 4 + 2 * Math.min(4, x.split(' ').length - 2)) : v), 0)); // the longer, the surer
     for (const [i, x] of p.parts.entries()) {
       let score = 0, have = 0, here = 0;
       found.forEach((h, k) => {

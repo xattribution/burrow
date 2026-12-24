@@ -2,7 +2,7 @@
 title: Settings on the phone
 about: Your account, connections, files that wait, transfers, and the app itself.
 for: android
-words: phone preferences, sign out on phone, rename phone, update app, transfers, pending uploads, app version, permissions
+words: phone preferences, sign out on phone, rename phone, update app, transfers, pending uploads, app version, permissions, notifications, turn off notifications, battery, dark mode on the phone
 related: phone-files, phone-sync, plan, sign-out
 ---
 
@@ -40,6 +40,8 @@ The phone's name is under **Devices**: tap the phone, then **Rename**. The windo
 **Uploads and downloads** has the last 20 transfers. **Clear finished** tidies it up.
 
 ## The app
+
+Light or dark follows Android's own setting.
 
 - **Help** opens these pages. The row says: Every feature, with pictures. Opens in the browser, from the server you use. Without a server it isn't there.
 - The last row shows the version. If you installed a copy that updates itself, **Check for updates** is next to it. When there's one, **Update Burrow** says "Version 2.1 is ready. This phone has 2.0."

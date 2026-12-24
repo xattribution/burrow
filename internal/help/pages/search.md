@@ -2,7 +2,7 @@
 title: Search all your devices
 about: Find a file or folder by a part of its name, on every device that's on, at once.
 for: computer, android
-words: find file, find photo, look for, filter, where is my file, ext, type, advanced search, exclude
+words: find file, find photo, look for, filter, where is my file, ext, type, advanced search, exclude, search inside files, search by date
 related: open-files, trouble-reach
 ---
 

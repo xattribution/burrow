@@ -2,7 +2,7 @@
 title: Files, folders and uploads
 about: Every message about opening, changing, copying and uploading files, with what it means and what to do.
 for: computer, android, server
-words: file error, permission denied, can't open file, disk full, no space, already exists, upload failed, can't delete, can't move, read only, damaged file
+words: file error, permission denied, can't open file, disk full, no space, already exists, upload failed, can't delete, can't move, read only, damaged file, file won't open, can't open, free up space
 related: open-files, change-files, upload, recently-deleted, trouble-reach
 ---
 

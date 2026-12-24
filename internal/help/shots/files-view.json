@@ -11,11 +11,28 @@
   ],
   "crop": "dialog.viewer",
   "pad": 0,
-  "marks": [],
+  "marks": [
+    {
+      "target": "dialog.viewer >> role=button[name=\"Share\"]",
+      "label": "Make a link",
+      "side": "bottom"
+    },
+    {
+      "target": "dialog.viewer >> role=button[name=\"Close\"]",
+      "label": "Back to the folder",
+      "side": "bottom"
+    }
+  ],
   "narrow": {
     "size": [
       372,
       680
+    ],
+    "marks": [
+      {
+        "target": "dialog.viewer >> role=button[name=\"Share\"]",
+        "label": "Make a link"
+      }
     ]
   }
 }

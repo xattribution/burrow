@@ -126,7 +126,7 @@ func build(files fs.FS, app string) (*wiki, error) {
 			w.pages[l] = p
 		}
 	}
-	return w, w.finish(files)
+	return w, w.finish(files, app)
 }
 
 func readPage(slug, src string, shots map[string]*shot) (*page, error) {
@@ -186,7 +186,7 @@ func readPage(slug, src string, shots map[string]*shot) (*page, error) {
 }
 
 // finish checks what only the whole wiki can tell, and makes the search's index.
-func (w *wiki) finish(files fs.FS) error {
+func (w *wiki) finish(files fs.FS, app string) error {
 	for _, p := range w.pages {
 		for _, l := range append(p.links, p.Related...) {
 			slug, id, _ := strings.Cut(l, "#")
@@ -207,6 +207,7 @@ func (w *wiki) finish(files fs.FS) error {
 		P [][3]string `json:"p"`
 	}
 	var ix struct {
+		App   string     `json:"app"` // says nothing in a question here
 		Pages []entry    `json:"pages"`
 		Same  [][]string `json:"same"`
 	}
@@ -222,6 +223,7 @@ func (w *wiki) finish(files fs.FS) error {
 			ix.Pages = append(ix.Pages, e)
 		}
 	}
+	ix.App = app
 	b, err := fs.ReadFile(files, "pages/words.txt")
 	if err != nil {
 		return err

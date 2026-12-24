@@ -43,6 +43,14 @@ for (const [q, want] of Object.entries({
   'find file': 'search', 'preview': 'open-files', 'play video': 'open-files', 'who downloaded': 'manage-links', hotkeys: 'shortcuts', 'read_text_file': 'ai-tools', 'llms.txt': 'ai-agents', glossary: 'glossary', 'rest api': 'api',
   'pending changes': 'drive-changes', 'join code': 'join-code', 'remove device': 'remove-device', 'received a link': 'open-link', 'same network': 'devices', 'cancel subscription': 'plan',
 })) first(q, want);
+// questions the way people ask them, typing mistakes included
+for (const [q, want] of Object.entries({
+  'is there an iphone app': 'questions', ios: 'questions', 'what is netspline': 'questions#what-is-netspline', 'is it free': 'questions', '2fa': 'questions', 'dropbox alternative': 'questions', 'can i use it without internet': 'questions', 'share with family': 'questions', 'add my wife': 'questions',
+  'receive files from someone': 'questions', 'file request': 'questions', 'port forwarding': 'questions', tailscale: 'questions', chromecast: 'questions', 'login with username and password': 'questions', 'change my email': 'questions', 'contact support': 'questions', 'what happens if you go out of business': 'questions', 'remote desktop': 'questions', 'which ports to open': 'questions',
+  'my laptop doesnt show up': 'trouble-reach', 'computer asleep cant open files': 'trouble-reach', 'app wont start': 'trouble-reach', 'can netspline see my files': 'how-it-works', hackers: 'how-it-works', 'smartscreen': 'start-computer', 'which windows version': 'start-computer', 'sign up': 'start-computer',
+  'version history': 'recently-deleted', 'i deleted a file by accident': 'recently-deleted', 'remove password from link': 'manage-links', 'see who downloaded my file': 'manage-links', 'how many people opened my link': 'manage-links', 'share a movie with my brother': 'make-link', 'open excel file': 'drive', 'file wont open': 'trouble-files',
+  'start automaticaly': 'settings', 'quit app': 'app-map', 'move to new computer': 'approve-device', 'wrong account': 'trouble-signin', 'connect cursor': 'ai-access', 'read pdf': 'open-files', 'where did my downloaded file go': 'open-files', 'what is a nas': 'glossary', 'lost evrything': 'lost-devices', 'cancle subscription': 'plan', 'delete my acount': 'account-page',
+})) first(q, want);
 // a message, as it is on the screen
 for (const [q, want] of Object.entries({
   'The connection to Attic NAS was lost.': 'upload', 'the drive needs a disk formatted as NTFS': 'trouble-drive', 'that code isn\u2019t complete or has a typo': 'join-code', 'This isn\u2019t the kind of device that was approved': 'trouble-signin',

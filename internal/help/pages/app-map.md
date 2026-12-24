@@ -2,7 +2,7 @@
 title: A map of the app
 about: What the five screens of {app} are for, where the things you look for are, and which page explains each.
 for: computer, android
-words: overview, menu, navigation, where is, find a setting, screens, home screen, interface, tour, sidebar
+words: overview, menu, navigation, where is, find a setting, screens, home screen, interface, tour, sidebar, quit app, close app, tray, taskbar, run in background
 related: start-computer, settings, shortcuts
 ---
 

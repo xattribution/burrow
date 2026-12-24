@@ -2,7 +2,7 @@
 title: Settings on a computer
 about: Every entry under Settings, from top to bottom, and the page that explains it.
 for: computer
-words: preferences, options, dark mode, light mode, theme, appearance, autostart, start with windows, login item, version, configure
+words: preferences, options, dark mode, light mode, theme, appearance, autostart, start with windows, login item, version, configure, start automatically, run at startup, launch at login, run in background
 related: drive, share-folder, recovery-code, phone-settings
 ---
 
