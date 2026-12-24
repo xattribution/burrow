@@ -1,0 +1,95 @@
+package broker
+
+import (
+	"net/http"
+	"net/netip"
+	"testing"
+	"time"
+)
+
+func TestRemoteIP(t *testing.T) {
+	s := &Server{cfg: Config{Proxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}}
+	for _, c := range []struct{ from, xff, want string }{
+		{"203.0.113.9:1", "1.1.1.1", "203.0.113.9"}, // not a proxy we know
+		{"10.0.0.2:1", "1.1.1.1", "1.1.1.1"},
+		{"10.0.0.2:1", "6.6.6.6, 1.1.1.1", "1.1.1.1"}, // the visitor wrote the first one
+		{"10.0.0.2:1", "6.6.6.6, 1.1.1.1, 10.0.0.3", "1.1.1.1"},
+		{"10.0.0.2:1", "nonsense", "10.0.0.2"},
+		{"10.0.0.2:1", "", "10.0.0.2"},
+		{"[::ffff:10.0.0.2]:1", "2001:db8::1", "2001:db8::1"},
+	} {
+		r, _ := http.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.from
+		if c.xff != "" {
+			r.Header.Set("X-Forwarded-For", c.xff)
+		}
+		if got := s.remoteIP(r); got != c.want {
+			t.Errorf("%s via %q: %s, want %s", c.from, c.xff, got, c.want)
+		}
+	}
+	if ipBucket("2001:db8:1:2:3::1") != ipBucket("2001:db8:1:2:ffff::9") || ipBucket("2001:db8:1:2::1") == ipBucket("2001:db8:1:3::1") {
+		t.Error("IPv6 networks aren't grouped by /64")
+	}
+}
+
+func TestBuckets(t *testing.T) {
+	now := time.Now()
+	b := newBuckets(1, 3)
+	b.now = func() time.Time { return now }
+	for i := range 3 {
+		if !b.allow("a") {
+			t.Fatal(i)
+		}
+	}
+	if b.allow("a") || !b.allow("b") {
+		t.Fatal("limits aren't per key")
+	}
+	now = now.Add(2 * time.Second)
+	if !b.allow("a") || !b.allow("a") || b.allow("a") {
+		t.Fatal("doesn't refill at its rate")
+	}
+	now = now.Add(time.Hour)
+	b.allow("c")
+	if len(b.m) != 1 {
+		t.Fatal("idle keys are never forgotten", len(b.m))
+	}
+}
+
+func TestNonces(t *testing.T) {
+	var n nonces
+	t0 := time.Now()
+	const keep = 4 * time.Minute
+	for i := range 40 { // seen at any moment, refused for at least keep
+		at := t0.Add(time.Duration(i) * 30 * time.Second)
+		key := at.String()
+		if !n.fresh(key, at, keep) {
+			t.Fatal("a new one was refused")
+		}
+		for back := 0; back < 8 && i-back >= 0; back++ {
+			if n.fresh(t0.Add(time.Duration(i-back)*30*time.Second).String(), at, keep) {
+				t.Fatalf("forgotten after %v", time.Duration(back)*30*time.Second)
+			}
+		}
+	}
+	if len(n.cur)+len(n.old) > 20 {
+		t.Fatal("never forgets", len(n.cur)+len(n.old))
+	}
+}
+
+func TestMeterMonth(t *testing.T) {
+	now := time.Date(2027, 1, 31, 23, 59, 0, 0, time.UTC)
+	m := &meter{month: month(now), saved: 90, limit: 100, rate: 10, now: func() time.Time { return now }}
+	if m.add(10) != 0 || m.slowed() {
+		t.Fatal("slowed within the limit")
+	}
+	if d := m.add(20); d != 2*time.Second {
+		t.Fatal(d)
+	}
+	if d := m.add(10); d != 3*time.Second { // streams share the rate
+		t.Fatal(d)
+	}
+	now = now.Add(2 * time.Minute)
+	if m.used() != 0 || m.add(50) != 0 || m.used() != 50 {
+		t.Fatal("a new month doesn't start at zero")
+	}
+}
