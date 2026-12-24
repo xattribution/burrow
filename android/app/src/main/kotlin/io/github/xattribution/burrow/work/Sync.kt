@@ -24,6 +24,7 @@ import io.github.xattribution.burrow.core.db.BurrowDb
 import io.github.xattribution.burrow.data.MediaTree
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.localTreeFor
+import io.github.xattribution.burrow.data.sameBurrow
 import io.github.xattribution.burrow.graph
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
@@ -124,6 +125,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             for (p in pairs) {
                 // a scheduled run keeps to the pair's conditions even if the system starts it early
                 if (!now && p.wifi_only != 0L && !g.places.network.unmetered()) continue
+                if (p.place == Place.HOME) {
+                    // a folder set up with one Burrow, a photo backup say, never goes to another
+                    val here = g.device.current?.mark ?: continue
+                    if (p.burrow.isNotEmpty() && !sameBurrow(p.burrow, here)) {
+                        q.finished(p.last_sync, OTHER, p.id)
+                        continue
+                    }
+                    if (p.burrow != here) q.setBurrow(here, p.id) // certificates change now and then
+                }
                 val conn = g.places.conn(p.place)
                 if (conn == null) {
                     q.finished(p.last_sync, GONE, p.id)
@@ -174,6 +184,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     companion object {
         const val PAIR = "pair"
         const val GONE = "That device isn't sharing with this phone any more."
+        const val OTHER = "This folder was set up with another Burrow. To keep it on this one, remove it here and add it again."
         const val NOW = "now"
         const val PHOTOS_ONLY = "photos"
     }

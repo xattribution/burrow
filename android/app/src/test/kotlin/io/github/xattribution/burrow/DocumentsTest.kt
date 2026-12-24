@@ -464,6 +464,45 @@ class DocumentsTest {
     }
 
     @Test
+    fun aBackupStaysWithItsBurrow() {
+        val g = app.graph
+        val db = g.db.pairQueries
+        fun pair(s: TestServer) = runBlocking { g.connection.pair(io.github.xattribution.burrow.core.PairingLink.parse(s.pairingLink()), "Phone"); g.connection.use { it.ls("") } }
+        fun sync() = runBlocking { TestListenableWorkerBuilder<SyncWorker>(app).build().doWork() }
+        try {
+            TestServer().use { a ->
+                TestServer().use { b ->
+                    val local = File(app.filesDir, "Camera").apply { mkdirs() }
+                    File(local, "one.txt").writeText("private")
+                    app.allFiles = true
+                    pair(a)
+                    // one that already synced, and one from an app that didn't note the Burrow yet
+                    for (n in listOf("New", "Old")) db.insert("Camera", android.net.Uri.fromFile(local).toString(), "Camera", "DOCS/$n", SyncMode.BACKUP.id, 0, 0, 1)
+                    val old = db.all().executeAsList().last()
+                    db.update(old.name, old.mode, 0, 0, 0, old.id)
+                    sync()
+                    assertEquals("private", File(a.lib, "DOCS/New/one.txt").readText())
+                    db.update(old.name, old.mode, 0, 0, 1, old.id)
+                    runBlocking { g.connection.unpair() }
+                    pair(b)
+                    sync()
+                    assertEquals(listOf(SyncWorker.OTHER, SyncWorker.OTHER), db.all().executeAsList().map { it.last_error })
+                    assertFalse(File(b.lib, "DOCS/New").exists() || File(b.lib, "DOCS/Old").exists())
+                    // paired with the first one again, they go on
+                    File(local, "two.txt").writeText("later")
+                    runBlocking { g.connection.unpair() }
+                    pair(a)
+                    sync()
+                    assertEquals(listOf("", ""), db.all().executeAsList().map { it.last_error })
+                    for (n in listOf("New", "Old")) assertEquals("later", File(a.lib, "DOCS/$n/two.txt").readText())
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
     fun whatWaitsForOneBurrowIsNeverSentToAnother() {
         val docs = provider()
         val g = app.graph

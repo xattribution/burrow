@@ -46,6 +46,9 @@ class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val pho
     val notifications = Notifications(app)
     val scheduler = SyncScheduler(app) { db }
     private val mark = { device.current?.mark.orEmpty() }
+    init {
+        connection.leaving = { mark().let { if (it.isNotEmpty()) db.pairQueries.claim(it) } }
+    }
     val transfers = Transfers(app, mark) { db }
     val outbox: Outbox = Outbox(app, { db }, mark) { transfers.kick() }
     val documents = Documents.of(this)
