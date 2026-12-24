@@ -23,7 +23,7 @@ import (
 
 const (
 	streamsMin = 8
-	streamsMax = 32
+	streamsMax = 48
 	packFiles  = 1000
 	openFiles  = 64              // large files opened with one request
 	aim        = 8 * time.Second // how long one request should take
@@ -546,7 +546,7 @@ func (s *Sender) last() {
 func (s *Sender) tune(ctx context.Context) {
 	const every = 4 * time.Second
 	var best float64
-	link, last, rest, grew := s.c.cur.Load(), s.sent.Load(), 0, false
+	link, last, rest, grew := s.c.cur.Load(), s.sent.Load(), 0, int64(0)
 	for {
 		select {
 		case <-time.After(every):
@@ -560,7 +560,7 @@ func (s *Sender) tune(ctx context.Context) {
 		quiet := s.stuck > 0 || s.here || s.there
 		s.mu.Unlock()
 		if w := s.c.cur.Load(); w != link || quiet {
-			link, best, rest, grew = w, 0, 0, false
+			link, best, rest, grew = w, 0, 0, 0
 			if !quiet {
 				s.limit.Store(streamsMin)
 			}
@@ -571,13 +571,11 @@ func (s *Sender) tune(ctx context.Context) {
 			rest--
 		case best == 0, r > best*1.08:
 			best = max(r, 1)
-			if grew = l < streamsMax; grew {
-				s.limit.Store(min(l+6, streamsMax))
-			}
-		case grew: // that was no use
-			s.limit.Store(max(l-6, streamsMin))
-			grew, rest = false, 10
-			best = 0
+			grew = min(l*2, streamsMax) - l
+			s.limit.Store(l + grew)
+		case grew > 0: // that was no use
+			s.limit.Store(l - grew)
+			grew, best, rest = 0, 0, 10
 		default:
 			rest, best = 10, 0
 		}

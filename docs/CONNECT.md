@@ -247,7 +247,7 @@ For a person without an account who has a lot to send. The owner of a device mak
 
 When a shortcut breaks, the next request goes through the server again, and the program looks anew.
 
-**Going on.** Files wait in the folder under a hidden name. The device writes down which 2 MB pieces are on its disk, so a sender that lost the connection, slept or started over asks and goes on, for a week. Each piece has its SHA-256 besides the channel's own check. A file that changes while it is being sent never arrives as a mix: the program notices, and sends the new version. Small files go many to a request. The program begins with 8 streams and adds more, up to 32, while that makes it faster.
+**Going on.** Files wait in the folder under a hidden name. The device writes down which 2 MB pieces are on its disk, so a sender that lost the connection, slept or started over asks and goes on, for a week. Each piece has its SHA-256 besides the channel's own check. A file that changes while it is being sent never arrives as a mix: the program notices, and sends the new version. Small files go many to a request. The program begins with 8 streams and adds more, up to 48, while that makes it faster.
 
 **For the screens.** On any device through `/api/peer/{device}/…`, on a self-hosted server under `/api/…`:
 
@@ -271,4 +271,4 @@ A transfer: `{id, who, state, files, bytes, files_done, bytes_done, failed, spee
 
 **For the page behind the link** (`/send`, on the Connect server and on the device). It takes the code from the `#`, works out the handle, the first 16 bytes in hex of SHA-256(`burrow-v1 receive handle` + the 14 bytes), and asks `GET /send/{handle}`. `page` is where it can go on in the browser, `""` on the device itself means here. There it calls `/send/{handle}/check`, `/open`, `/put`, `/pack` and `/beat` as in `internal/receive`, without the channel but with `X-Burrow-Code`: base64url of SHA-256(`burrow-v1 receive page` + the 14 bytes). TLS ends on the device; section 1, item 8 applies.
 
-**The program from a terminal:** `netspline-send [--as "Name"] CODE PATH…`. Exit code 0: all sent and checked; 2: all but the files it lists; 1: stopped, start it again with the same files. Without arguments it asks, and offers to go on with what wasn't finished. Build it with `-tags nethttpomithttp2 -ldflags "-s -w -X main.version=… -X main.connectURL=…"`.
+**The program from a terminal:** `netspline-send [--as "Name"] CODE PATH…`. Exit code 0: all sent and checked; 2: all but the files it lists; 1: stopped, start it again with the same files. Without arguments it asks, and offers to go on with what wasn't finished. `desktop/package/send.sh` builds it for all systems.
