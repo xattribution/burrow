@@ -475,6 +475,7 @@ trouble-signin | Signing in was canceled.
 trouble-signin | Signing in was canceled. You can close this page.
 trouble-signin | Something went wrong on the server. Try again in a minute.
 trouble-server | Stripe needs a key, a webhook secret and a monthly price
+burrow-web | That copy isn't there any more.
 trouble-signin | That device hasn't signed in to this account.
 trouble-reach | That device is busy. Try again in a moment.
 trouble-reach | That device is offline.
@@ -549,6 +550,7 @@ trouble-drive | Windows didn't take the drive: …
 account-page | You don't have a … account yet. Install the app and sign in there first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
 burrow-nas | a connection can't be renamed; remove it and add it again
+burrow-web | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
 burrow-nas | a folder on this NAS already has that name
 never: only a broken or foreign program gets to see it | a placeholder without an identity
@@ -578,6 +580,7 @@ share-folder | can't share …: …
 trouble-server | cancel signing in first, then change the server
 trouble-signin | check the devices on your account first
 share-folder | choose a folder
+burrow-web | choose a folder to copy into
 share-folder | choose a folder, not the whole disk
 ai-tools | choose at least one folder
 ai-tools | choose the folders on each device
@@ -609,6 +612,7 @@ recently-deleted | could not restore it
 trouble-files | could not save the device
 trouble-signin | could not save this device's key: …
 trouble-files | could not save …
+burrow-links | could not start the upload
 trouble-files | could not start the upload here
 trouble-files | could not store it
 trouble-files | could not write
@@ -646,6 +650,7 @@ trouble-server | http:// only works for a server on this computer. Use https:// 
 trouble-files | image too large
 burrow-connect | it needs the public port, which BURROW_PUBLIC_ADDR turns off
 trouble-files | it was changed in the meantime
+burrow-web | it was changed while it was being copied
 burrow-users | keep at least one active admin
 never: only a broken or foreign program gets to see it | kind must be smb or burrow
 trouble-files | library folders can't be moved or deleted from here
@@ -655,6 +660,7 @@ never: only a broken or foreign program gets to see it | malformed message
 never: only a broken or foreign program gets to see it | message already received
 never: only a broken or foreign program gets to see it | message ended early
 never: only a broken or foreign program gets to see it | message failed authentication
+never: only a broken or foreign program gets to see it | method not allowed
 never: only a broken or foreign program gets to see it | missing UI
 never: only a broken or foreign program gets to see it | missing X-Burrow header
 never: only a broken or foreign program gets to see it | mode must be link, drop or collection
@@ -688,6 +694,7 @@ never: only a broken or foreign program gets to see it | not the device we're lo
 never: only a broken or foreign program gets to see it | not this device's name
 never: said between two parts of the program | nothing to do
 ai-tools | on other devices this key can only search, list and read
+burrow-web | one file after another couldn't be copied: …
 ai-tools | one of those devices isn't on the account any more
 burrow-settings | only admins can do that
 burrow-links | only admins can let recipients upload
@@ -749,7 +756,9 @@ trouble-reach | that device is asleep, off or not connected
 trouble-reach | that device isn't on this account
 trouble-files | that file can't be opened
 trouble-files | that file can't be opened any more
+burrow-links | that file is over the … limit
 trouble-server | that file isn't a backup of this server, or it is damaged. Nothing was changed
+burrow-web | that file or folder isn't there any more, or you can't open it
 share-folder | that folder holds the {app} drive, so it can't be shared; choose a folder inside it, such as Documents
 share-folder | that folder holds {app}'s own keys, so it can't be shared; choose a folder inside it, such as Documents
 share-folder | that folder is already shared as part of …
@@ -782,6 +791,7 @@ burrow-nas | the connected NAS isn't answering
 burrow-nas | the connected NAS it was on is gone
 open-files | the connection broke off before the whole file arrived
 burrow-connect | the connection can't be upgraded
+burrow-web | the connection to … keeps breaking off
 trouble-server | the developer sign-in has no password, so it only runs with a public address on 127.0.0.1
 trouble-server | the developer sign-in has no password, so the server must listen on 127.0.0.1
 trouble-reach | the device answered with error …
@@ -820,6 +830,7 @@ burrow-devices | the name comes from BURROW_NAME in the container's settings; ch
 approve-device | the new device didn't answer; check that {app} is open there
 trouble-signin | the new device's answer doesn't match its request, so it wasn't approved
 burrow-nas | the other Burrow didn't answer a range request
+burrow-web | the other device no longer has the part that was sent
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
 trouble-server | the server answered …
@@ -838,6 +849,7 @@ never: programs tell each other this, people see something else | the token is s
 never: programs tell each other this, people see something else | the token is unreadable
 never: programs tell each other this, people see something else | the token's signature is wrong
 trouble-signin | the two devices' clocks are more than five minutes apart; set the time on both
+burrow-links | the unfinished file is gone; start again
 trouble-files | the upload's partial file is gone; start again
 trouble-reach | the {app} window didn't answer
 drive | there are already files in …. Move or rename that folder, then turn the drive on again
@@ -891,9 +903,11 @@ trouble-files | too many at once (1000 at most)
 burrow-users | too many attempts; wait 15 minutes
 burrow-users | too many attempts; wait a few minutes
 burrow-users | too many codes tried; wait 15 minutes
+burrow-web | too many copies are under way; let some finish first
 trouble-files | too many files with that name
 burrow-users | too many folder grants (200 max)
 phone-pair | too many pairing codes open; close one or wait ten minutes
+burrow-links | too many unfinished uploads on this link; try again later
 trouble-files | too many unfinished uploads; finish or cancel some first
 burrow-users | two-factor sign-in is already on
 trouble-server | type only the server's name, like connect.example.com
@@ -923,7 +937,9 @@ trouble-server | … already exists
 trouble-server | … also needs …
 trouble-server | … answered … … to the code
 ai-tools | … isn't a folder you can see
+burrow-web | … isn't on your account any more
 never: only the program itself can cause it | … isn't the server in this process
+burrow-web | … was away for too long
 trouble-signin | …: this device's clock is off
 trouble-drive | …: … … still in …
 

@@ -2,7 +2,7 @@
 title: Your files in the browser
 about: The web UI of your own server. Folders of the NAS and of every device side by side, one search over all of them, and what each part of the page is for.
 for: server
-words: web ui, web interface, file manager, browser, all files, all devices, search nas, upload in browser, move files, drag and drop, download zip, favorites, star, activity, overview, storage chart, recently deleted, trash, theme, dark mode, sign out, version, device is off
+words: copy between devices, copy to pc, copy to nas, web ui, web interface, file manager, browser, all files, all devices, search nas, upload in browser, move files, drag and drop, download zip, favorites, star, activity, overview, storage chart, recently deleted, trash, theme, dark mode, sign out, version, device is off
 related: burrow-devices, burrow-links, burrow-users, burrow-settings
 ---
 
@@ -42,7 +42,21 @@ They work the same way as those on the NAS. Choose a folder under the computer's
 ![A file on Studio PC, with the path at the top and Download at the side](web-file)
 
 - The computer has to be on. If not, the page says so and opens the folder by itself once it's back.
-- You can't make links or favorites for them, and you can't drag a file from one device to another. Download it and upload it on the other one, or use [the drive](drive) for that.
+- You can't make links or favorites for them.
+
+## Copy from one device to another
+
+This works between the NAS and a computer, and between two computers.
+
+1. Choose the file or folder, then **Copy to…** at the side.
+2. Open the folder it should go into, on any device. **New folder** makes one.
+3. Choose **Copy here**.
+
+Or drag the row onto a folder of the other device, also in the side bar. Between two devices that always copies, and the original stays.
+
+**Transfers** shows how far it is. You can close the page: the NAS does the copying. If a device goes off or to sleep meanwhile, the copy waits up to a day and goes on where it stopped. **Cancel** ends it, and files that are already there stay.
+
+Nothing is ever replaced. If the name is taken, you choose another. A file that can't be copied is left out and named, and the rest goes on.
 
 ## Search
 
@@ -76,6 +90,7 @@ The numbers at the bottom left say how many files there are and when they were l
 - Not every kind of file has a preview. HEIC and RAW pictures and Office files have to be downloaded.
 - Search looks at names, not into files.
 - Phones open files and share none, so their folders aren't here.
+- A restart of the NAS ends the copies under way. Finished files stay. Start the copy again into another folder or under another name.
 
 ## If something goes wrong
 
@@ -89,3 +104,14 @@ The numbers at the bottom left say how many files there are and when they were l
 | No folders are shared with you yet. | Ask an admin for [access](burrow-users#folder-access) |
 | The page is empty after an update | Reload it with `Ctrl+Shift+R` |
 | sign in required | You were signed out. Sign in again |
+| choose a folder to copy into | Open a folder first. A whole device can't be the target |
+| a folder can't be copied into itself | Choose a folder outside of it |
+| that file or folder isn't there any more, or you can't open it | Reload the folder. Someone moved or deleted it, or your access changed |
+| too many copies are under way; let some finish first | Wait for one of them, or **Cancel** it |
+| it was changed while it was being copied | Someone keeps writing to that file. Close it there, then copy it again |
+| one file after another couldn't be copied: … | The reason follows. Often the disk is full or the folder is read-only |
+| the connection to … keeps breaking off | Check that device's network, then start again |
+| … was away for too long | The device was off for more than a day. Turn it on and start again |
+| … isn't on your account any more | It was removed. [Add it again](burrow-devices) |
+| the other device no longer has the part that was sent | Start the copy again |
+| That copy isn't there any more. | It ended, or the NAS was restarted. Look in the target folder |

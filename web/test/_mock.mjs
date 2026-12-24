@@ -67,7 +67,7 @@ export function world(scene = 'off') {
     devices: !on ? [] : [dev('nas', 'NAS', 'nas', { this: true, manager: true, link: 'this', folders: 7 })].concat(scene === 'alone' ? [] : [
       dev('pc', 'Office PC', 'windows', { link: 'home', folders: 4 }), dev('mac', 'MacBook Air', 'mac', { link: 'relay', folders: 3 }),
       dev('den', 'Den PC', 'windows', { online: false, link: 'offline', last_seen: T - 86400 * 3, folders: 2 }), dev('px', 'Pixel 9', 'android')]),
-    joins: [], stale: false, streams: new Set(), log: [], opened: [], slow: {},
+    joins: [], copies: [], copyStep: 0.34, stale: false, streams: new Set(), log: [], opened: [], slow: {},
     shares: [share('k3Jx9QpLm2', { path: 'PHOTOS/2026 Norway', label: 'Norway photos', dir: true }), share('taxes-2025', { path: 'DOCUMENTS/Taxes/2025 return.pdf', label: 'Tax return for Dana', has_password: true, max_downloads: 5, downloads: 1, expires: T + 7200 }),
       share('c8Wq1', { mode: 'collection', label: 'Trip box', path: 'Trip box', dir: true, items: 1, allow_upload: true, expires: 0, downloads: 0 }), share('d0Pz7', { mode: 'drop', label: 'Photos from Mom', path: 'Photos from Mom', dir: true, expires: 0, downloads: 0 }), share('old44', { path: 'DOCUMENTS/Notes.txt', label: 'Notes', state: 'revoked', revoked: true })],
     users: [{ id: 1, username: 'jared', admin: true, disabled: false, created: T - 86400 * 400, two_factor: true, grants: [] }, { id: 2, username: 'anna', admin: false, disabled: false, created: T - 86400 * 90, two_factor: false, grants: [{ path: 'PHOTOS', read: true, write: false, share: true }] }],
@@ -140,6 +140,29 @@ export function serve(w, port = 0) {
       if (is('POST', /^\/api\/app\/invites$/)) { if (again()) return; return send(200, { code: 'BJ-7KQ4-M2XW-9TRC-HV5P-3NDE@a81f20c4#netspline.example.com', expires: now() + 3600 * (body.hours || 1), qr: QR }); }
       if ((x = is('DELETE', /^\/api\/app\/devices\/([^/]+)$/))) { if (x[1] === 'nas') return no(403, 'This NAS runs the account, so it stays on it.'); w.devices = w.devices.filter(d => d.id !== x[1]); ok(); poke(); return; }
       if (is('PATCH', /^\/api\/app\/device$/)) { if (!w.admin) return no(403, 'admins only'); w.devices[0].name = body.name; ok(); poke(); return; }
+      if (p === '/api/app/copy' && m === 'POST') {
+        const side = o => ({ d: w.devices.find(y => y.id === (o.device || 'nas')), t: w.trees[o.device], path: o.path }), a = side(body.from), b = side(body.to);
+        if (!a.d || !b.d) return no(404, 'That device isn’t on this account.');
+        if (!a.d.online || !b.d.online) return no(503, 'That device is asleep, off or not connected.');
+        if (!a.t.files.has(a.path)) return no(404, 'That file or folder isn’t there any more, or you can’t open it.');
+        if (b.t.files.has(b.path)) return no(409, 'Something with that name is already there.');
+        const all = [...a.t.files].filter(([k]) => k === a.path || k.startsWith(a.path + '/')), files = all.filter(([, v]) => !v.dir);
+        w.copies.push({ id: 'c' + (w.copies.length + 1), from: a.path, to: b.path, move: false, state: 'copying', total: files.reduce((n, [, v]) => n + v.size, 0), done: 0, files: files.length, files_done: 0, started: now(), ...(body.from.device && { from_device: body.from.device }), ...(body.to.device && { to_device: body.to.device }),
+          put: () => { for (const [k, v] of all) b.t.files.set(b.path + k.slice(a.path.length), { ...v, shared: 0, fav: false }); } });
+        send(200, { id: w.copies.at(-1).id }); poke(); return;
+      }
+      if (p === '/api/app/copy') {
+        for (const j of w.copies) {
+          if (j.ended) continue;
+          const gone = [j.from_device, j.to_device].find(id => id && !w.devices.find(d => d.id === id).online);
+          j.state = gone ? 'waiting' : 'copying'; j.away = gone;
+          if (gone) continue;
+          j.done = Math.min(j.total, j.done + Math.round(j.total * w.copyStep)); j.files_done = Math.floor(j.files * j.done / j.total);
+          if (j.done === j.total) { j.state = 'done'; j.ended = now(); if (w.leftOut) Object.assign(j, { problems: w.leftOut, skipped: w.leftOut.length, files_done: j.files - w.leftOut.length }); j.put(); }
+        }
+        return send(200, [...w.copies].reverse());
+      }
+      if ((x = is('DELETE', /^\/api\/app\/copy\/([^/]+)$/))) { const j = w.copies.find(y => y.id === x[1]); if (!j) return no(404, 'That copy isn’t there any more.'); if (j.ended) w.copies = w.copies.filter(y => y !== j); else { j.state = 'canceled'; j.ended = now(); } return ok(); }
       if ((x = p.match(/^\/api\/peer\/([^/]+)(\/api\/.*)$/))) {
         const d = w.devices.find(y => y.id === x[1]);
         if (!d || d.this) return no(404, 'That device isn’t on your account any more');

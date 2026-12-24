@@ -108,7 +108,28 @@ With hosting off or not started they are sent back as they were, if the token ha
 `/assets/netspline.svg` is `web/app/icon.svg`; a test checks they are the same. It is served by
 `handleAsset` like the rest, and isn't in `publicAssets`.
 
-## Later: POST /api/app/copy (package F)
+## Copying between devices
 
-Not called yet. The place for its button is `copyControl()` in `connect.js`, its picker opens in
-`dialog()`, and dropping on another device's folder is decided in `dragover` and `drop` in `app.js`.
+```
+POST   /api/app/copy        {"from": {"device": "", "path": "PHOTOS/2026 Norway"}, "to": {"device": "<id>", "path": "Pictures/2026 Norway"}}
+                            200 {"id": "…"}
+GET    /api/app/copy        [job], newest first: the person's own, until an hour after they ended
+DELETE /api/app/copy/{id}   cancels it, or takes one that has ended off the list
+```
+
+`device` is empty for this server. `to.path` is the new file or folder itself. Checked at once: 403 may
+not write there, 404 isn't there or can't be opened, 409 the name is taken, 503 the device is off.
+Then it runs on the server, page or no page:
+
+```
+{"id", "from", "to", "from_device"?, "to_device"?, "started", "ended"?,
+ "state": "queued" | "counting" | "copying" | "waiting" | "done" | "failed" | "canceled",
+ "away"?: "<id>"            with waiting: the device that is away. It goes on by itself
+ "total", "done"            bytes
+ "files", "files_done", "skipped"?,
+ "problems"?: [{"path", "error"}]   what was left out, the first 20; path is below the copied folder
+ "error"?}                  with failed
+```
+
+These aren't in `/api/jobs`, which API tokens and paired phones can read. A `state` event is sent when a
+copy starts and ends; in between the page asks. The list is empty after a restart of the server.

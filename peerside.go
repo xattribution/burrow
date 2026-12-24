@@ -1,0 +1,905 @@
+package main
+
+// Copying between this NAS and a person's other devices, or between two of those, for the
+// web UI. It runs here, as a job of that person's account, so nobody else sees it and it
+// ends with the account. On this NAS the person's folder access counts, read again while
+// it runs; another device decides for itself what this one may do there.
+//
+// A device that goes away is waited for. Reading goes on at the byte where it stopped, and
+// what was sent waits on the other device as an unfinished upload. Nothing is replaced, and
+// a file that can't be copied is named and left out without stopping the others.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	copiesAtOnce = 3 // per account, not counting those that wait for a device
+	copiesOpen   = 50
+	copyPiece    = 4 << 20 // what a cut connection costs at most
+	copyRowMax   = 50      // failures in a row that end a copy: something is wrong with more than one file
+	copyProblems = 20      // how many are kept to be shown
+)
+
+var (
+	copyStall    = time.Minute // a device that went to sleep in the middle doesn't say so
+	copyPatience = 24 * time.Hour
+
+	errCopyChanged = errors.New("it was changed while it was being copied")
+	errUploadGone  = errors.New("the other device no longer has the part that was sent")
+	errCopyPlace   = errors.New("choose a folder to copy into")
+	errCopyInside  = errors.New("a folder can't be copied into itself")
+)
+
+// stopCopy is an error that ends the whole copy, not just one file.
+type stopCopy struct{ error }
+
+func (s stopCopy) Unwrap() error { return s.error }
+
+func endsCopy(err error) bool {
+	var st stopCopy
+	var es *errStatus
+	return errors.As(err, &st) || errors.Is(err, errNoSpace) || errors.As(err, &es) && es.Status == http.StatusInsufficientStorage
+}
+
+type copyPlace struct{ Device, Path string } // Device is "" for this NAS
+
+// copySide is one end of a copy. Each call checks for itself that it's allowed.
+type copySide interface {
+	stat(ctx context.Context, rel string) (fs.FileInfo, error)
+	list(ctx context.Context, rel string) ([]fs.FileInfo, error)
+	// open reads the version fi describes, or fails.
+	open(ctx context.Context, rel string, fi fs.FileInfo) (io.ReadCloser, error)
+	// room: may something called name be made in dir, and is the name free?
+	room(ctx context.Context, dir, name string) error
+	mkdir(ctx context.Context, rel string) error
+	put(ctx context.Context, rel string, r io.Reader, fi fs.FileInfo) error
+}
+
+func sameVersion(a, b fs.FileInfo) bool {
+	return a.Size() == b.Size() && a.ModTime().Unix() == b.ModTime().Unix()
+}
+
+// ---------- this NAS ----------
+
+type nasSide struct {
+	a   *App
+	uid int64
+	mu  sync.Mutex
+	u   *User
+	at  time.Time
+}
+
+// can asks the person's access as it is now: a copy can run for hours.
+func (s *nasSide) can(ask func(*User) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if time.Since(s.at) > time.Second {
+		s.u, s.at = s.a.activeUser(s.uid), time.Now()
+	}
+	return s.u != nil && ask(s.u)
+}
+
+func (s *nasSide) sees(rel string, dir bool) bool {
+	return s.can(func(u *User) bool { return u.can(rel, permRead) || dir && u.canReach(rel, permRead) })
+}
+
+func (s *nasSide) stat(_ context.Context, rel string) (fs.FileInfo, error) {
+	fi, err := s.a.sideOf(rel).stat(rel)
+	if err != nil {
+		return nil, err
+	}
+	if !s.sees(rel, fi.IsDir()) || !fi.IsDir() && !fi.Mode().IsRegular() {
+		return nil, errNotAllowed
+	}
+	return fi, nil
+}
+
+func (s *nasSide) list(_ context.Context, rel string) ([]fs.FileInfo, error) {
+	if !s.sees(rel, true) {
+		return nil, errNotAllowed
+	}
+	all, err := s.a.sideOf(rel).list(rel)
+	out := all[:0]
+	for _, fi := range all {
+		if s.a.validName(fi.Name()) == nil && s.sees(rel+"/"+fi.Name(), fi.IsDir()) {
+			out = append(out, fi)
+		}
+	}
+	return out, err
+}
+
+func (s *nasSide) open(ctx context.Context, rel string, fi fs.FileInfo) (io.ReadCloser, error) {
+	if !s.sees(rel, false) {
+		return nil, errNotAllowed
+	}
+	rc, err := s.a.sideOf(rel).open(rel)
+	if err != nil {
+		return nil, err
+	}
+	return &steady{rc, ctx, func() error {
+		if is, err := s.stat(ctx, rel); err != nil || !sameVersion(is, fi) {
+			return errCopyChanged
+		}
+		return nil
+	}}, nil
+}
+
+// steady doesn't let a file end well that is another one by then.
+type steady struct {
+	io.ReadCloser
+	ctx  context.Context
+	same func() error
+}
+
+func (r *steady) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.ReadCloser.Read(b)
+	if err == io.EOF {
+		if e := r.same(); e != nil {
+			err = e
+		}
+	}
+	return n, err
+}
+
+func (s *nasSide) mayMake(rel string) error {
+	if err := s.a.validName(path.Base(rel)); err != nil {
+		return err
+	}
+	if !s.can(func(u *User) bool { return u.can(rel, permWrite) }) {
+		return errNoWrite
+	}
+	return nil
+}
+
+func (s *nasSide) room(_ context.Context, dir, name string) error {
+	if dir == "" {
+		return errCopyPlace
+	}
+	to := dir + "/" + name
+	if !s.sees(dir, true) {
+		return errNotAllowed
+	}
+	if err := s.mayMake(to); err != nil {
+		return err
+	}
+	d := s.a.sideOf(dir)
+	if _, local := d.(localSide); local {
+		var err error
+		s.can(func(u *User) bool { _, _, err = s.a.writableDir(u, dir); return err == nil })
+		if err != nil {
+			return err
+		}
+	} else if fi, err := d.stat(dir); err != nil || !fi.IsDir() {
+		return errNotAllowed
+	}
+	if _, err := d.stat(to); err == nil {
+		return errExists
+	}
+	return nil
+}
+
+func (s *nasSide) mkdir(_ context.Context, rel string) error {
+	if err := s.mayMake(rel); err != nil {
+		return err
+	}
+	return taken(s.a.sideOf(rel).mkdir(rel))
+}
+
+func (s *nasSide) put(_ context.Context, rel string, r io.Reader, fi fs.FileInfo) error {
+	if err := s.mayMake(rel); err != nil {
+		return err
+	}
+	return taken(s.a.sideOf(rel).put(rel, r, fi.Size(), fi.ModTime()))
+}
+
+func taken(err error) error {
+	if errors.Is(err, fs.ErrExist) {
+		return errExists
+	}
+	return err
+}
+
+// ---------- another device ----------
+
+type peerSide struct {
+	c    *acct
+	id   string
+	name string
+	kind string
+	once bool         // don't wait: someone is waiting for the answer
+	away func(string) // told while the device is waited for, and with "" when it's back
+}
+
+func (c *acct) peerSide(id string) (*peerSide, error) {
+	r, _, ok := c.ready()
+	if !ok || !r.Has(id) {
+		return nil, errPeerGone
+	}
+	s := &peerSide{c: c, id: id, kind: r.Devices[id].Kind, once: true}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if d := c.devices[id]; d != nil {
+		s.name = d.P.Name
+	}
+	if s.name == "" {
+		s.name = "the other device"
+	}
+	return s, nil
+}
+
+// lost: the device wasn't reached or stopped answering, which says nothing about the file.
+func lost(ctx context.Context, err error) bool {
+	var es *errStatus
+	var st stopCopy
+	return err != nil && ctx.Err() == nil && !errors.As(err, &es) && !errors.As(err, &st) && !errors.Is(err, errCopyChanged) && !errors.Is(err, errFork)
+}
+
+// await returns when the device answers again. tries counts how often in a row that
+// didn't help.
+func (s *peerSide) await(ctx context.Context, err error, tries int) error {
+	if s.once {
+		return err
+	}
+	if tries >= 8 {
+		return stopCopy{fmt.Errorf("the connection to %s keeps breaking off", s.name)}
+	}
+	defer s.away("")
+	start := time.Now()
+	for wait := 500 * time.Millisecond; ; wait = min(2*wait, 5*time.Second) {
+		if !sleep(ctx, wait) {
+			return ctx.Err()
+		}
+		if r, _, ok := s.c.ready(); ok && !r.Has(s.id) {
+			return stopCopy{fmt.Errorf("%s isn't on your account any more", s.name)}
+		}
+		pe, err := s.c.peer(s.id)
+		if err == nil {
+			pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			err = pe.json(pctx, "GET", "/api/jobs", nil, nil)
+			cancel()
+		}
+		var es *errStatus
+		switch {
+		case err == nil || errors.As(err, &es):
+			return nil
+		case errors.Is(err, errFork):
+			return stopCopy{err}
+		case time.Since(start) > copyPatience:
+			return stopCopy{fmt.Errorf("%s was away for too long", s.name)}
+		}
+		s.away(s.id)
+	}
+}
+
+// ask sends one request, again if need be. again says it was sent more than once, so the
+// device may have done it before.
+func (s *peerSide) ask(ctx context.Context, method, uri string, in, out any) (again bool, err error) {
+	for try := 0; ; try++ {
+		pe, err := s.c.peer(s.id)
+		if err == nil {
+			// putting a file in place can take a while, on a NAS that is connected there
+			actx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			err = pe.json(actx, method, uri, in, out)
+			cancel()
+		}
+		if !lost(ctx, err) {
+			return try > 0, err
+		}
+		if err = s.await(ctx, err, try); err != nil {
+			return try > 0, err
+		}
+	}
+}
+
+func answered(err error, code int) bool {
+	var es *errStatus
+	return errors.As(err, &es) && es.Status == code
+}
+
+type peerFile struct{ remoteInfo }
+
+func (f peerFile) ModTime() time.Time { return time.UnixMilli(infoOf(f.e).Mtime) }
+
+func (s *peerSide) stat(ctx context.Context, rel string) (fs.FileInfo, error) {
+	var in struct{ Entry Entry }
+	if _, err := s.ask(ctx, "GET", "/api/info?path="+url.QueryEscape(rel), nil, &in); err != nil {
+		return nil, err
+	}
+	in.Entry.Size = max(in.Entry.Size, 0)
+	return peerFile{remoteInfo{in.Entry}}, nil
+}
+
+func (s *peerSide) ls(ctx context.Context, rel string) (es []Entry, canWrite bool, err error) {
+	var ls struct {
+		Entries  []Entry
+		CanWrite bool `json:"can_write"`
+	}
+	_, err = s.ask(ctx, "GET", "/api/ls?path="+url.QueryEscape(rel), nil, &ls)
+	return ls.Entries, ls.CanWrite, err
+}
+
+func (s *peerSide) list(ctx context.Context, rel string) ([]fs.FileInfo, error) {
+	if len(rel) > 8000 { // no real folder is this deep
+		return nil, errBadName
+	}
+	es, _, err := s.ls(ctx, rel)
+	out := make([]fs.FileInfo, 0, len(es))
+	for _, e := range es {
+		if e.Name != "" && e.Name != "." && e.Name != ".." && !strings.ContainsAny(e.Name, "/\x00") && e.Size >= 0 {
+			out = append(out, peerFile{remoteInfo{e}})
+		}
+	}
+	return out, err
+}
+
+func (s *peerSide) room(ctx context.Context, dir, name string) error {
+	if dir == "" {
+		return errCopyPlace
+	}
+	es, canWrite, err := s.ls(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if !canWrite {
+		return errNoWrite
+	}
+	for _, e := range es {
+		// there "Photos" and "photos" are one folder, and a large file would hear of it last
+		if e.Name == name || (s.kind == "windows" || s.kind == "mac") && strings.EqualFold(e.Name, name) {
+			return errExists
+		}
+	}
+	return nil
+}
+
+func (s *peerSide) mkdir(ctx context.Context, rel string) error {
+	again, err := s.ask(ctx, "POST", "/api/fs/mkdir", map[string]any{"path": rel}, nil)
+	if again && answered(err, http.StatusConflict) { // made the first time, and only the answer was lost
+		if fi, serr := s.stat(ctx, rel); serr == nil && fi.IsDir() {
+			return nil
+		}
+	}
+	return err
+}
+
+func (s *peerSide) open(ctx context.Context, rel string, fi fs.FileInfo) (io.ReadCloser, error) {
+	return &peerReader{ctx: ctx, s: s, rel: rel, fi: fi}, nil
+}
+
+// peerReader reads a file on another device and connects again whenever it has to.
+type peerReader struct {
+	ctx   context.Context
+	s     *peerSide
+	rel   string
+	fi    fs.FileInfo
+	off   int64
+	tries int
+
+	body   io.ReadCloser
+	cancel context.CancelFunc
+	watch  *time.Timer
+}
+
+func (r *peerReader) Read(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
+	for {
+		left := r.fi.Size() - r.off
+		if left <= 0 {
+			return 0, io.EOF
+		}
+		var err error
+		if r.body == nil {
+			err = r.connect()
+		} else {
+			var n int
+			n, err = r.body.Read(b[:min(int64(len(b)), left)])
+			r.watch.Reset(copyStall)
+			if n > 0 {
+				r.off += int64(n)
+				r.tries = 0
+				return n, nil
+			}
+		}
+		if err == nil {
+			continue
+		}
+		_ = r.Close()
+		if r.ctx.Err() != nil {
+			return 0, r.ctx.Err()
+		}
+		if !lost(r.ctx, err) {
+			return 0, err
+		}
+		if err = r.s.await(r.ctx, err, r.tries); err != nil {
+			return 0, err
+		}
+		r.tries++
+	}
+}
+
+func (r *peerReader) connect() error {
+	pe, err := r.s.c.peer(r.s.id)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(r.ctx)
+	r.cancel, r.watch = cancel, time.AfterFunc(copyStall, cancel)
+	resp, err := pe.do(ctx, "GET", "/api/raw?path="+url.QueryEscape(r.rel), map[string]string{"Range": fmt.Sprintf("bytes=%d-", r.off)}, nil, 0)
+	if err != nil {
+		return err
+	}
+	r.body = resp.Body
+	switch resp.Status {
+	case http.StatusPartialContent:
+	case http.StatusRequestedRangeNotSatisfiable:
+		return errCopyChanged
+	default:
+		return replyErr(resp)
+	}
+	_, total, _ := strings.Cut(resp.Header["Content-Range"], "/")
+	size, err := strconv.ParseInt(total, 10, 64)
+	t, terr := http.ParseTime(resp.Header["Last-Modified"])
+	if err != nil || size != r.fi.Size() || terr != nil || t.Unix() != r.fi.ModTime().Unix() {
+		return errCopyChanged
+	}
+	return nil
+}
+
+func (r *peerReader) Close() error {
+	if r.cancel != nil {
+		r.watch.Stop()
+		r.cancel()
+	}
+	if r.body != nil {
+		_ = r.body.Close()
+	}
+	r.body, r.cancel = nil, nil
+	return nil
+}
+
+func replyErr(resp *peerResp) error {
+	b, _ := readAllLimited(resp.Body, 4096)
+	var e struct{ Error string }
+	_ = json.Unmarshal(b, &e)
+	if e.Error == "" {
+		e.Error = fmt.Sprintf("the device answered with error %d", resp.Status)
+	}
+	return &errStatus{resp.Status, e.Error}
+}
+
+func (s *peerSide) put(ctx context.Context, rel string, r io.Reader, fi fs.FileInfo) (err error) {
+	size := fi.Size()
+	var up struct{ ID string }
+	if _, err := s.ask(ctx, "POST", "/api/uploads", map[string]any{"dir": path.Dir(rel), "name": path.Base(rel), "size": size, "mtime": fi.ModTime().UnixMilli(), "conflict": "fail"}, &up); err != nil {
+		return err
+	}
+	at := "/api/uploads/" + url.PathEscape(up.ID)
+	defer func() {
+		if err != nil { // if it can't be told now, the device clears it away after a week
+			go func() {
+				dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+				defer cancel()
+				if pe, err := s.c.peer(s.id); err == nil {
+					_ = pe.json(dctx, "DELETE", at, nil, nil)
+				}
+			}()
+		}
+	}()
+	buf := make([]byte, min(size, copyPiece))
+	for off := int64(0); off < size; {
+		b := buf[:min(size-off, copyPiece)]
+		if _, err := io.ReadFull(r, b); err == io.EOF || err == io.ErrUnexpectedEOF {
+			return errCopyChanged
+		} else if err != nil {
+			return err
+		}
+		if err := s.send(ctx, at, off, b); err != nil {
+			return err
+		}
+		off += int64(len(b))
+	}
+	if n, err := io.ReadFull(r, make([]byte, 1)); n > 0 {
+		return errCopyChanged // longer than it was
+	} else if err != io.EOF {
+		return err
+	}
+	_, err = s.ask(ctx, "POST", at+"/finish", map[string]any{}, nil)
+	if answered(err, http.StatusNotFound) || answered(err, http.StatusGone) { // in place already, and only the answer was lost?
+		if is, serr := s.stat(ctx, rel); serr == nil && !is.IsDir() && sameVersion(is, fi) {
+			return nil
+		}
+		return errUploadGone
+	}
+	return err
+}
+
+// send brings one piece over. When the answer is lost, the device is asked how far it got:
+// it has the whole piece or nothing of it.
+func (s *peerSide) send(ctx context.Context, at string, off int64, b []byte) error {
+	for try := 0; ; try++ {
+		err := s.sendOnce(ctx, fmt.Sprintf("%s?offset=%d", at, off), b)
+		switch {
+		case err == nil:
+			return nil
+		case answered(err, http.StatusNotFound), answered(err, http.StatusGone):
+			return errUploadGone
+		case answered(err, http.StatusConflict) && try < 8:
+		case !lost(ctx, err):
+			return err
+		default:
+			if err := s.await(ctx, err, try); err != nil {
+				return err
+			}
+		}
+		var has struct{ Offset int64 }
+		if _, err := s.ask(ctx, "GET", at, nil, &has); answered(err, http.StatusNotFound) {
+			return errUploadGone
+		} else if err != nil {
+			return err
+		}
+		switch has.Offset {
+		case off + int64(len(b)):
+			return nil
+		case off:
+		default:
+			return errUploadGone
+		}
+	}
+}
+
+func (s *peerSide) sendOnce(ctx context.Context, uri string, b []byte) error {
+	pe, err := s.c.peer(s.id)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch := time.AfterFunc(copyStall, cancel)
+	defer watch.Stop()
+	body := &progressReader{r: bytes.NewReader(b), add: func(int) { watch.Reset(copyStall) }}
+	resp, err := pe.do(ctx, "PUT", uri, nil, body, int64(len(b)))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.Status != http.StatusOK {
+		return replyErr(resp)
+	}
+	return nil
+}
+
+// ---------- the copy ----------
+
+type copyRun struct {
+	c        *acct
+	j        *job
+	ctx      context.Context
+	src, dst copySide
+	row      int // failures since the last file that arrived
+}
+
+func (c *acct) copySide(p copyPlace, away func(string)) (copySide, error) {
+	if p.Device == "" {
+		return &nasSide{a: c.a, uid: c.uid}, nil
+	}
+	s, err := c.peerSide(p.Device)
+	if err != nil {
+		return nil, err
+	}
+	s.away = away
+	return s, nil
+}
+
+// startCopy checks what can be checked at once and leaves the rest to a job. to is the new
+// file or folder itself.
+func (c *acct) startCopy(ctx context.Context, from, to copyPlace) (string, error) {
+	for _, p := range []*copyPlace{&from, &to} {
+		if p.Path = cleanRel(p.Path); p.Device == "this" || p.Device == c.myID() {
+			p.Device = ""
+		}
+	}
+	if from.Path == "" {
+		return "", errNotAllowed
+	}
+	if from.Device == to.Device && strings.HasPrefix(to.Path+"/", from.Path+"/") {
+		if to.Path == from.Path {
+			return "", errExists
+		}
+		return "", errCopyInside
+	}
+	run, stop := context.WithCancel(c.life)
+	j := &job{ID: randSlug(12), From: from.Path, FromDevice: from.Device, To: to.Path, ToDevice: to.Device, State: "queued", Started: now(), userID: c.uid, cancel: stop}
+	r := &copyRun{c: c, j: j, ctx: run}
+	fi, err := func() (fi fs.FileInfo, err error) {
+		if r.src, err = c.copySide(from, r.away); err != nil {
+			return
+		}
+		if r.dst, err = c.copySide(to, r.away); err != nil {
+			return
+		}
+		if fi, err = r.src.stat(ctx, from.Path); err != nil {
+			return
+		}
+		dir, name := path.Split(to.Path)
+		return fi, r.dst.room(ctx, strings.TrimSuffix(dir, "/"), name)
+	}()
+	if err == nil && !c.copies.addUpTo(j, copiesOpen) {
+		err = errors.New("too many copies are under way; let some finish first")
+	}
+	if err != nil {
+		stop()
+		return "", err
+	}
+	for _, s := range []copySide{r.src, r.dst} {
+		if p, ok := s.(*peerSide); ok {
+			p.once = false
+		}
+	}
+	c.changed() // the other pages this person has open ask for the list then
+	go r.run(fi)
+	return j.ID, nil
+}
+
+func (r *copyRun) set(fn func(*job)) { r.c.copies.update(r.j, fn) }
+
+func (r *copyRun) away(id string) {
+	r.set(func(j *job) {
+		if j.Away = id; id != "" {
+			j.State = "waiting"
+		} else if j.State == "waiting" {
+			j.State = "copying"
+			if j.Files == 0 {
+				j.State = "counting"
+			}
+		}
+	})
+}
+
+func (r *copyRun) run(top fs.FileInfo) {
+	defer r.c.changed()
+	defer r.j.cancel()
+	for !r.c.copies.begin(r.j, copiesAtOnce) {
+		if !sleep(r.ctx, 300*time.Millisecond) {
+			break
+		}
+	}
+	files, total, err := r.count(r.j.From, top)
+	if err == nil {
+		r.set(func(j *job) { j.State, j.Files, j.Total = "copying", files, total })
+		err = r.tree(r.j.From, r.j.To, top)
+	}
+	if r.j.ToDevice == "" {
+		r.c.a.refreshAfterCopy(r.j.To)
+	}
+	r.set(func(j *job) {
+		j.State, j.Away, j.Ended = "done", "", now()
+		j.Skipped = max(j.Files-j.FilesDone, len(j.Problems))
+		switch {
+		case r.ctx.Err() != nil:
+			j.State = "canceled"
+		case err != nil:
+			j.State, j.Error = "failed", sentence(err)+"."
+		case len(j.Problems) > 0 && j.FilesDone == 0:
+			j.State, j.Error = "failed", j.Problems[0].Error
+		}
+	})
+}
+
+// count walks the source first, so that progress means something. A folder that can't be
+// read is reported when its turn comes.
+func (r *copyRun) count(rel string, fi fs.FileInfo) (files int, total int64, err error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, 0, err
+	}
+	if !fi.IsDir() {
+		return 1, fi.Size(), nil
+	}
+	kids, err := r.src.list(r.ctx, rel)
+	if err != nil {
+		if endsCopy(err) {
+			return 0, 0, err
+		}
+		return 0, 0, nil
+	}
+	for _, k := range kids {
+		n, size, err := r.count(rel+"/"+k.Name(), k)
+		if err != nil {
+			return 0, 0, err
+		}
+		files, total = files+n, total+size
+	}
+	return files, total, nil
+}
+
+// tree copies one file or folder. Only what ends the whole copy is returned.
+func (r *copyRun) tree(from, to string, fi fs.FileInfo) error {
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		if err := r.file(from, to, fi); err != nil {
+			r.set(func(j *job) { j.Total -= fi.Size() })
+			return r.problem(from, err)
+		}
+		r.row = 0
+		r.set(func(j *job) { j.FilesDone++ })
+		return nil
+	}
+	if err := r.dst.mkdir(r.ctx, to); err != nil {
+		return r.problem(from, err)
+	}
+	kids, err := r.src.list(r.ctx, from)
+	if err != nil {
+		return r.problem(from, err)
+	}
+	for _, k := range kids {
+		if err := r.tree(from+"/"+k.Name(), to+"/"+k.Name(), k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *copyRun) problem(rel string, err error) error {
+	if r.ctx.Err() != nil || endsCopy(err) {
+		return err
+	}
+	r.set(func(j *job) {
+		if len(j.Problems) < copyProblems {
+			j.Problems = append(j.Problems, copyProblem{strings.TrimPrefix(strings.TrimPrefix(rel, j.From), "/"), sentence(err) + "."})
+		}
+	})
+	if r.row++; r.row >= copyRowMax {
+		return fmt.Errorf("one file after another couldn't be copied: %w", err)
+	}
+	return nil
+}
+
+// file copies one file. One that changed since it was listed is copied as it is now, and
+// one whose upload is gone is sent again.
+func (r *copyRun) file(from, to string, fi fs.FileInfo) error {
+	size := fi.Size() // as counted
+	for try := 0; ; try++ {
+		var n int64
+		err := r.fileOnce(from, to, fi, func(m int) {
+			n += int64(m)
+			r.set(func(j *job) { j.Done += int64(m) })
+		})
+		if err == nil {
+			r.set(func(j *job) { j.Total += fi.Size() - size })
+			return nil
+		}
+		r.set(func(j *job) { j.Done -= n })
+		if try == 2 || !errors.Is(err, errCopyChanged) && !errors.Is(err, errUploadGone) {
+			return err
+		}
+		is, serr := r.src.stat(r.ctx, from)
+		if serr != nil {
+			return serr
+		}
+		if is.IsDir() {
+			return errCopyChanged
+		}
+		fi = is
+	}
+}
+
+func (r *copyRun) fileOnce(from, to string, fi fs.FileInfo, add func(int)) error {
+	ctx, cancel := context.WithCancel(r.ctx)
+	rc, err := r.src.open(ctx, from, fi)
+	if err != nil {
+		cancel()
+		return err
+	}
+	var rd io.Reader = rc
+	wait := func() {}
+	if _, far := r.dst.(*peerSide); far && fi.Size() > copyPiece {
+		rd, wait = readAhead(ctx, rc) // the next piece is read while one is sent
+	}
+	defer func() { cancel(); wait(); _ = rc.Close() }()
+	return r.dst.put(ctx, to, &progressReader{r: rd, add: add}, fi)
+}
+
+type ahead struct {
+	ch  chan []byte
+	b   []byte
+	err error // set before ch is closed
+}
+
+func readAhead(ctx context.Context, r io.Reader) (io.Reader, func()) {
+	a := &ahead{ch: make(chan []byte, 7)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer close(a.ch)
+		for a.err == nil {
+			b, n := make([]byte, copyPiece/4), 0
+			for n < len(b) && a.err == nil {
+				var m int
+				m, a.err = r.Read(b[n:])
+				n += m
+			}
+			select {
+			case a.ch <- b[:n]:
+			case <-ctx.Done():
+				a.err = ctx.Err()
+			}
+		}
+	}()
+	return a, func() { <-done }
+}
+
+func (a *ahead) Read(b []byte) (int, error) {
+	for len(a.b) == 0 {
+		next, ok := <-a.ch
+		if !ok {
+			return 0, a.err
+		}
+		a.b = next
+	}
+	n := copy(b, a.b)
+	a.b = a.b[n:]
+	return n, nil
+}
+
+// ---------- its calls ----------
+
+func (s *appServer) copy(w http.ResponseWriter, r *http.Request) {
+	var in struct{ From, To copyPlace }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	id, err := s.c.startCopy(r.Context(), in.From, in.To)
+	if err == nil {
+		writeJSON(w, map[string]string{"id": id})
+		return
+	}
+	var es *errStatus
+	code := errCode(err)
+	switch {
+	case errors.As(err, &es):
+		if code = es.Status; code == http.StatusUnauthorized { // the page takes that as signed out here
+			code = http.StatusForbidden
+		}
+	case errors.Is(err, errNotAllowed), errors.Is(err, fs.ErrNotExist):
+		code, err = http.StatusNotFound, errors.New("that file or folder isn't there any more, or you can't open it")
+	case errors.Is(err, errNoWrite), errors.Is(err, errReadOnly):
+		code = http.StatusForbidden
+	case errors.Is(err, errExists):
+		code = http.StatusConflict
+	}
+	httpErr(w, code, sentence(err)+".")
+}
+
+func (s *appServer) copies(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.c.copies.snapshot(userOf(r), ""))
+}
+
+// endCopy cancels a copy, or takes one that has ended off the list.
+func (s *appServer) endCopy(w http.ResponseWriter, r *http.Request) {
+	if !s.c.copies.end(r.PathValue("id")) {
+		httpErr(w, 404, "That copy isn't there any more.")
+		return
+	}
+	ok(w)
+}

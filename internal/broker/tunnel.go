@@ -358,7 +358,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 	if err := s.identify(c, h, true); err != nil {
 		return err
 	}
-	if !s.relayLimit.allow(c.id) {
+	if !s.relayLimit.allow(c.id) && !s.isHost(c.dev) {
 		return errSlow
 	}
 	if err := c.require(listed); err != nil {

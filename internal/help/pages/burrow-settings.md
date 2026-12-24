@@ -35,7 +35,7 @@ Paired phones then reach the NAS from outside without an open port on your route
 
 ## Links
 
-**Link defaults** has the **Default expiry (hours)** for new links and the **File drop size limit (MB per file)**.
+**Link defaults** has the **Default expiry (hours)** for new links and the **File drop size limit (MB per file)**. 0 means no limit.
 
 ## Who may open the web UI
 

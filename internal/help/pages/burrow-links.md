@@ -66,7 +66,7 @@ New links are built from the **Public address** in Settings. Without one they ha
 
 - Links to files on a [connected NAS](burrow-nas) or on one of your computers aren't possible here.
 - **Download limit** counts each browser once per file.
-- One file sent to a drop can have 20 GB at most, unless an admin changes [the limit](burrow-settings#links).
+- A file sent to a drop can have any size, unless an admin sets [a limit](burrow-settings#links). An upload that breaks off goes on where it stopped, for up to a week.
 
 ## If something goes wrong
 
@@ -87,3 +87,7 @@ New links are built from the **Public address** in Settings. Without one they ha
 | could not pick a drop folder name | The same |
 | could not pick an upload folder name | The same |
 | could not delete the uploaded files | They may belong to another user. Delete them on the NAS |
+| that file is over the … limit | An admin can raise [the limit](burrow-settings#links) |
+| too many unfinished uploads on this link; try again later | 200 at once is the most. They go away a week after they stopped |
+| could not start the upload | The disk is full, or {server} may not write to the drop folder |
+| the unfinished file is gone; start again | Choose the file again |
