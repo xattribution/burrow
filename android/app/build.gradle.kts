@@ -140,8 +140,22 @@ kotlin {
 // both editions' tests build and run the same Go programs, and need a lot of memory: one after the other
 tasks.matching { it.name == "testNetsplineDebugUnitTest" }.configureEach { mustRunAfter("testBurrowDebugUnitTest") }
 
+// The Android system the UI tests run on. Robolectric would download it by itself, without
+// Gradle's cache and without trying again when Maven Central says "too many requests".
+val androidForTests = configurations.create("androidForTests") { isTransitive = false }
+val androidJars = tasks.register<Sync>("androidForTests") {
+    from(androidForTests)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(androidJars)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.absolutePath)
+}
+
 dependencies {
     implementation(project(":shared"))
+    androidForTests("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7") // for targetSdk 36; goes with the robolectric version
     implementation(libs.sqldelight.android)
     implementation(libs.coroutines.android)
     implementation(libs.core.ktx)
