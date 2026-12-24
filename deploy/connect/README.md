@@ -96,6 +96,20 @@ location / {
 }
 ```
 
+**With Nginx Proxy Manager**, add a proxy host for the server's name: scheme `http`, port 47834, **Websockets Support** on (the tunnel needs it), a certificate on the SSL tab, and this on the Advanced tab:
+
+```nginx
+proxy_buffering off;
+proxy_request_buffering off;
+client_max_body_size 0;
+proxy_read_timeout 600s;
+proxy_send_timeout 600s;
+```
+
+The proxy can be a small rented server that reaches your home through a VPN such as Tailscale. Then nothing at home is open to the internet.
+
+**One name for this server and a self-hosted Burrow.** The two never use the same paths, so one name can serve both. On the same proxy host, add three custom locations, `/s/`, `/api/d` and `/assets/`, that go to Burrow's public port (`https`, 47824). Share links, upload links and paired phones then work under this name as well as under Burrow's own, whose proxy host stays as it is. New links keep the address set in Burrow's settings. Leave Burrow's web UI off on its public port: this server's pages take its place under the shared name.
+
 **Before opening share links to many people**, know Let's Encrypt's limit: 50 new certificates per registered domain a week, so 50 new devices a week. Ask them for a higher limit early. Also ask for a private entry for your links domain in the [Public Suffix List](https://publicsuffix.org/submit/), so browsers keep different people's links apart.
 
 ## Google
