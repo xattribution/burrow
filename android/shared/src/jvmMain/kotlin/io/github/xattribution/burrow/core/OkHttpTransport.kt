@@ -29,15 +29,15 @@ import kotlin.coroutines.resumeWithException
 
 private val octets = "application/octet-stream".toMediaType()
 
-/** Posts channel messages with OkHttp. Bodies stream both ways. */
-class OkHttpTransport(private val client: OkHttpClient) : Transport {
+/** Posts channel messages with OkHttp. Bodies stream both ways. [headers] adds what an address needs. */
+class OkHttpTransport(private val client: OkHttpClient, private val headers: (String) -> Map<String, String> = { emptyMap() }) : Transport {
     override suspend fun post(url: String, body: OutgoingBody): IncomingResponse {
         val rb = object : okhttp3.RequestBody() {
             override fun contentType() = octets
             override fun contentLength() = body.length
             override fun writeTo(sink: BufferedSink) = body.write(sink)
         }
-        val call = client.newCall(Request.Builder().url(url).post(rb).header("Cache-Control", "no-store").build())
+        val call = client.newCall(Request.Builder().url(url).post(rb).header("Cache-Control", "no-store").apply { headers(url).forEach { (k, v) -> header(k, v) } }.build())
         val resp = suspendCancellableCoroutine<okhttp3.Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

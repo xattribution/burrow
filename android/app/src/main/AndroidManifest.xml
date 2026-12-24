@@ -43,6 +43,7 @@
             android:name=".ui.MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
             android:exported="true"
+            android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -54,6 +55,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="burrow" android:host="pair" />
+                <data android:scheme="burrow" android:host="join" />
+                <!-- where the browser comes back to after signing in. Any page can open this,
+                     so it counts only while a sign-in is under way, with the state made for it -->
+                <data android:scheme="burrow" android:host="signin" />
             </intent-filter>
         </activity>
 
@@ -93,6 +98,18 @@
             android:authorities="${applicationId}.remote"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- Burrow in Android's own Files app and in every app's "open file" picker -->
+        <provider
+            android:name=".data.BurrowDocuments"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
 
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

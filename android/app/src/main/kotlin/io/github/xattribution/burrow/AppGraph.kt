@@ -8,8 +8,12 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import io.github.xattribution.burrow.core.db.BurrowDb
+import io.github.xattribution.burrow.core.AccountClient
+import io.github.xattribution.burrow.core.OkHttpConnect
+import io.github.xattribution.burrow.data.AccountFiles
 import io.github.xattribution.burrow.data.Connection
 import io.github.xattribution.burrow.data.DeviceStore
+import io.github.xattribution.burrow.data.Documents
 import io.github.xattribution.burrow.data.KeyWrapper
 import io.github.xattribution.burrow.data.Places
 import io.github.xattribution.burrow.data.Tether
@@ -18,19 +22,28 @@ import io.github.xattribution.burrow.media.ThumbFetcher
 import io.github.xattribution.burrow.work.Notifications
 import io.github.xattribution.burrow.work.SyncScheduler
 import io.github.xattribution.burrow.work.Transfers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okio.Path.Companion.toOkioPath
 
 /** The app's long-lived pieces, made once per process. */
-class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val phoneAccess: () -> Boolean, safeStart: Boolean = false) {
+class AppGraph(val app: Application, keyWrapper: (String) -> KeyWrapper, val phoneAccess: () -> Boolean, safeStart: Boolean = false, val connectUrl: String = "") {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db: BurrowDb by lazy { BurrowDb(AndroidSqliteDriver(BurrowDb.Schema, app, "burrow.db")) }
     val device = DeviceStore(app, keyWrapper("burrow-device-key"))
     val tether = Tether(app.filesDir.resolve("tether"), { device.current?.info?.deviceName?.ifBlank { null } ?: Build.MODEL })
         .also { if (safeStart) it.disable() }
     val connection = Connection(app, device, tether)
-    val places = Places(app, connection, tether, keyWrapper, phoneAccess)
+    val account = AccountClient(
+        AccountFiles(app, keyWrapper("burrow-account")), OkHttpConnect(), connectUrl, kind = "android",
+        defaultName = Build.MODEL, model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(), version = BuildConfig.VERSION_NAME, scope = scope,
+    )
+    val places = Places(app, connection, tether, keyWrapper, phoneAccess, device, account, scope)
     val notifications = Notifications(app)
     val scheduler = SyncScheduler(app) { db }
     val transfers = Transfers(app) { db }
+    val documents = Documents.of(this)
 
     fun imageLoader(): ImageLoader = ImageLoader.Builder(app)
         .components {

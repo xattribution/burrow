@@ -18,7 +18,9 @@ import android.webkit.MimeTypeMap
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.graph
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.FileNotFoundException
+import java.util.concurrent.TimeUnit
 
 /**
  * NAS files as content:// addresses, so a file dragged out of Burrow lands in
@@ -62,7 +64,7 @@ class RemoteFileProvider : ContentProvider() {
      * Reads ahead on one open stream while the other app reads in order, and
      * reopens at the new offset when it jumps.
      */
-    internal class Reader(private val fs: PlaceFs, private val f: Remote) : ProxyFileDescriptorCallback() {
+    internal class Reader(private val fs: PlaceFs, private val f: Remote, private val onDone: () -> Unit = {}) : ProxyFileDescriptorCallback() {
         private var open: Opened? = null
         private var pos = -1L
 
@@ -73,7 +75,8 @@ class RemoteFileProvider : ContentProvider() {
             try {
                 if (open == null || offset != pos) {
                     open?.close()
-                    open = runBlocking { fs.open(f.path, from = offset) }
+                    // a device that stops answering fails the read instead of freezing the other app
+                    open = runBlocking { withTimeout(WAIT) { fs.open(f.path, from = offset) } }.also { it.source.timeout().timeout(WAIT, TimeUnit.MILLISECONDS) }
                     pos = offset
                 }
                 val src = open!!.source
@@ -95,10 +98,13 @@ class RemoteFileProvider : ContentProvider() {
         override fun onRelease() {
             open?.close()
             open = null
+            onDone()
         }
     }
 
     companion object {
+        private const val WAIT = 30_000L
+
         fun authority(ctx: Context) = ctx.packageName + ".remote"
 
         /** The address another app reads [e] at. */

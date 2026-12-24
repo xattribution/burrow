@@ -65,12 +65,25 @@ interface PlaceFs {
     fun close() {}
 }
 
+/** A device that is no longer on the account: nothing else may answer in its place. */
+class GoneFs(override val id: String) : PlaceFs {
+    override val isBurrow = true
+    private fun gone(): Nothing = throw IOException("That device isn't on your account any more.")
+    override suspend fun ls(path: String) = gone()
+    override suspend fun stat(path: String) = gone()
+    override suspend fun open(path: String, from: Long) = gone()
+    override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit) = gone()
+    override suspend fun mkdir(path: String) = gone()
+    override suspend fun move(from: String, to: String) = gone()
+    override suspend fun delete(path: String) = gone()
+}
+
 class Opened(val size: Long, val source: BufferedSource, private val release: () -> Unit) : AutoCloseable {
     override fun close() = release()
 }
 
 /** A Burrow, through its encrypted channel. */
-class BurrowFs(override val id: String, val conn: Connection) : PlaceFs {
+class BurrowFs(override val id: String, val conn: BurrowConn) : PlaceFs {
     override val isBurrow = true
 
     override suspend fun ls(path: String) = conn.use { it.ls(path) }

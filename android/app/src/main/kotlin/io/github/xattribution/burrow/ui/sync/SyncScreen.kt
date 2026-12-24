@@ -80,6 +80,7 @@ import io.github.xattribution.burrow.core.SyncMode
 import io.github.xattribution.burrow.core.db.Pair as PairRow
 import io.github.xattribution.burrow.data.MediaTree
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.BurrowFolderPicker
 import io.github.xattribution.burrow.ui.common.EmptyState
@@ -88,17 +89,21 @@ import io.github.xattribution.burrow.ui.common.formatWhen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-fun SyncMode.title() = when (this) {
-    SyncMode.BACKUP -> "Back up to Burrow"
+/** [where]: the device the folder is on, or "Burrow" for the one this phone is paired with. */
+fun SyncMode.title(where: String = "Burrow") = when (this) {
+    SyncMode.BACKUP -> "Back up to $where"
     SyncMode.TWO_WAY -> "Keep in sync both ways"
     SyncMode.DOWNLOAD -> "Keep a copy on this phone"
 }
 
-fun SyncMode.explain() = when (this) {
-    SyncMode.BACKUP -> "New and changed files go to Burrow. Deleting on the phone deletes nothing on Burrow."
-    SyncMode.TWO_WAY -> "Additions, changes and deletes go both ways. Deleted files wait in Burrow's trash for 30 days."
-    SyncMode.DOWNLOAD -> "The Burrow folder is copied to the phone and kept up to date. Edits on the phone are kept as copies."
+fun SyncMode.explain(where: String = "Burrow") = when (this) {
+    SyncMode.BACKUP -> "New and changed files go to $where. Deleting on the phone deletes nothing there."
+    SyncMode.TWO_WAY -> "Additions, changes and deletes go both ways. Deleted files wait in the trash on $where for 30 days."
+    SyncMode.DOWNLOAD -> "The folder on $where is copied to the phone and kept up to date. Edits on the phone are kept as copies."
 }
+
+/** What to call the place a pair's folder is in. */
+private fun AppGraph.placeName(place: String): String = if (place == Place.HOME) "Burrow" else places.get(place)?.name ?: "a device that is gone"
 
 private fun SyncMode.icon() = when (this) {
     SyncMode.BACKUP -> Icons.Outlined.Backup
@@ -133,7 +138,8 @@ fun SyncScreen() {
                         if (pairs.isEmpty()) {
                             EmptyState(
                                 Icons.Outlined.Backup, "Nothing syncs yet",
-                                "Back up your photos, keep a folder in sync with Burrow both ways, or keep a copy of a Burrow folder on this phone.",
+                                if (g.device.current != null) "Back up your photos, keep a folder in sync with Burrow both ways, or keep a copy of a Burrow folder on this phone."
+                                else "Copy your photos to one of your devices as you take them, or keep a folder the same on both.",
                                 action = "Add a folder",
                             ) { adding = true }
                         } else LazyColumn(Modifier.fillMaxSize()) {
@@ -146,7 +152,7 @@ fun SyncScreen() {
                                     headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = {
                                         Column {
-                                            Text("${p.local_label} → ${p.remote}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${p.local_label} → " + (if (p.place == Place.HOME) "" else g.placeName(p.place) + "/") + p.remote, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 when {
                                                     running != null -> running.phase + if (running.total > 0) " ${running.done + 1} of ${running.total}" else ""
@@ -203,13 +209,14 @@ private fun PairDetail(p: PairRow, showBack: Boolean, onBack: () -> Unit, onChan
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val mode = SyncMode.of(p.mode)
+                    val where = g.placeName(p.place)
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(mode.title(), style = MaterialTheme.typography.titleMedium)
-                            Text(mode.explain(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(mode.title(where), style = MaterialTheme.typography.titleMedium)
+                            Text(mode.explain(where), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                             Text("On the phone: ${p.local_label}", style = MaterialTheme.typography.bodyMedium)
-                            Text("On Burrow: ${p.remote}", style = MaterialTheme.typography.bodyMedium)
+                            Text("On $where: ${p.remote}", style = MaterialTheme.typography.bodyMedium)
                             Text("$tracked files in sync", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -247,7 +254,7 @@ private fun PairDetail(p: PairRow, showBack: Boolean, onBack: () -> Unit, onChan
         AlertDialog(
             onDismissRequest = { removing = false },
             title = { Text("Stop syncing ${p.name}?") },
-            text = { Text("Nothing is deleted on the phone or on Burrow; the two just stop being kept in step.") },
+            text = { Text("Nothing is deleted on the phone or on ${g.placeName(p.place)}; the two just stop being kept in step.") },
             confirmButton = {
                 TextButton(onClick = {
                     removing = false
@@ -283,6 +290,9 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
     var localLabel by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(SyncMode.BACKUP) }
     var remote by rememberSaveable { mutableStateOf<String?>(null) }
+    var place by rememberSaveable { mutableStateOf(Place.HOME) }
+    // before a device is chosen it has no name yet
+    val general = if (g.device.current != null) "Burrow" else "a device"
     var wifi by rememberSaveable { mutableStateOf(true) }
     var charging by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -341,9 +351,9 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
     if (step == 2) {
         Dialog(onDismissRequest = { step = if (photos) 0 else 1 }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             BurrowFolderPicker(
-                title = if (mode == SyncMode.DOWNLOAD) "Which Burrow folder?" else "Where on Burrow?",
+                title = if (g.device.current != null) (if (mode == SyncMode.DOWNLOAD) "Which Burrow folder?" else "Where on Burrow?") else if (mode == SyncMode.DOWNLOAD) "Which folder?" else "Where to?",
                 needWrite = mode != SyncMode.DOWNLOAD, confirm = "Use this folder",
-                onPick = { remote = it; step = 3 }, onCancel = { step = if (photos) 0 else 1 },
+                onPick = { p, dir -> place = p; remote = dir; step = 3 }, onCancel = { step = if (photos) 0 else 1 },
             )
         }
         return
@@ -361,7 +371,7 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
                         0 -> {
                             Text("What on this phone?", style = MaterialTheme.typography.titleLarge)
                             Choice(Icons.Outlined.PhotoLibrary, "Photos and videos", "Every photo and video on the phone, backed up as they're taken. Locations in photos are kept.") { askMedia.launch(mediaPerms) }
-                            Choice(Icons.Outlined.Folder, "A folder", "Any folder on the phone, its memory card or a USB drive: back it up, sync it both ways, or fill it from Burrow.") {
+                            Choice(Icons.Outlined.Folder, "A folder", "Any folder on the phone, its memory card or a USB drive: back it up, sync it both ways, or fill it from $general.") {
                                 if (g.phoneAccess()) pickingPhone = true else askFiles()
                             }
                             permError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -375,8 +385,8 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
                                 ) {
                                     RadioButton(selected = mode == m, onClick = { mode = m })
                                     Column(Modifier.padding(start = 8.dp)) {
-                                        Text(m.title(), style = MaterialTheme.typography.titleMedium)
-                                        Text(m.explain(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(m.title(general), style = MaterialTheme.typography.titleMedium)
+                                        Text(m.explain(general.replace("a device", "the device")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -384,13 +394,13 @@ private fun AddPairDialog(onDone: (Long?) -> Unit) {
                         }
                         else -> {
                             Text("Almost done", style = MaterialTheme.typography.titleLarge)
-                            Text("${mode.title()}: $localLabel ↔ $remote", style = MaterialTheme.typography.bodyMedium)
+                            Text("${mode.title(g.placeName(place))}: $localLabel ↔ $remote", style = MaterialTheme.typography.bodyMedium)
                             OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Toggle("Only on Wi-Fi", "Waits for a network that isn't metered.", wifi) { wifi = it }
                             Toggle("Only while charging", null, charging) { charging = it }
                             Button(modifier = Modifier.fillMaxWidth(), onClick = {
                                 val q = g.db.pairQueries
-                                q.insert(name.ifBlank { localLabel }, localUri!!, localLabel, remote!!, mode.id, if (wifi) 1 else 0, if (charging) 1 else 0, System.currentTimeMillis() / 1000)
+                                q.insertAt(name.ifBlank { localLabel }, localUri!!, localLabel, remote!!, mode.id, if (wifi) 1 else 0, if (charging) 1 else 0, System.currentTimeMillis() / 1000, place)
                                 val id = q.lastId().executeAsOne()
                                 g.scheduler.reschedule()
                                 g.scheduler.syncNow(id)

@@ -98,10 +98,11 @@ class NetworkRoutes(
     }
 }
 
-class Connection(context: Context, private val device: DeviceStore, private val tether: Tether? = null) {
+/** The Burrow this phone is paired with by a QR code, or another one paired the same way. */
+class Connection(context: Context, private val device: DeviceStore, private val tether: Tether? = null) : BurrowConn {
     private val transport = OkHttpTransport(BurrowTls.client({ device.current?.info?.pins?.toSet().orEmpty() }))
     private val _status = MutableStateFlow<Link>(Link.Unknown)
-    val status: StateFlow<Link> = _status
+    override val status: StateFlow<Link> = _status
     private var cached: Pair<DeviceKeys, BurrowApi>? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val enrolling = AtomicBoolean(false)
@@ -125,7 +126,7 @@ class Connection(context: Context, private val device: DeviceStore, private val 
     }
 
     /** Runs [block] against Burrow, keeping [status] current. */
-    suspend fun <T> use(block: suspend (BurrowApi) -> T): T {
+    override suspend fun <T> use(block: suspend (BurrowApi) -> T): T {
         val api = api() ?: throw NotPairedException("This phone isn't paired with Burrow.")
         try {
             val r = block(api)

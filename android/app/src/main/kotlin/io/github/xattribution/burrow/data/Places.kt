@@ -6,7 +6,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import android.util.Base64
+import io.github.xattribution.burrow.core.AccountClient
+import io.github.xattribution.burrow.core.AccountDevice
+import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.PairingLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -39,8 +46,21 @@ sealed interface Place {
     /** A folder another app shares through the system's document picker (a cloud drive app, say). */
     data class Folder(override val id: String, override val name: String, val tree: android.net.Uri) : Place
 
+    /** One of the account's devices. It is here while the device list says so. */
+    data class Device(val device: AccountDevice, val conn: DeviceConnection) : Place {
+        override val id get() = DEVICE + device.id
+        override val name get() = device.name
+    }
+
+    /** The account's devices side by side, each a folder. */
+    data object All : Place {
+        override val id = "all"
+        override val name = "All devices"
+    }
+
     companion object {
         const val HOME = "home"
+        const val DEVICE = "dev-"
         const val PHONE = "phone"
     }
 }
@@ -60,6 +80,9 @@ class Places(
     private val tether: Tether?,
     private val wrapper: (String) -> KeyWrapper,
     private val phoneAccess: () -> Boolean = { PhoneAccess.granted(app) },
+    private val device: DeviceStore,
+    private val account: AccountClient,
+    private val scope: CoroutineScope,
 ) {
     private val prefs = app.getSharedPreferences("places", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -67,6 +90,9 @@ class Places(
     // one Connection per paired Burrow for the life of the app, kept across reloads
     private val peers = mutableMapOf<String, Place.Peer>()
     private var volumes = phoneVolumes(app)
+    val network = DeviceConnection.Network(app)
+    // one per device of the account, kept while it is on the list
+    private val reached = mutableMapOf<String, DeviceConnection>()
     private val _list = MutableStateFlow(load())
     val list: StateFlow<List<Place>> = _list
     private val fs = mutableMapOf<String, PlaceFs>()
@@ -76,7 +102,7 @@ class Places(
 
     private fun saveRecords(rs: List<PlaceRecord>) {
         prefs.edit().putString("list", json.encodeToString(ListSerializer(PlaceRecord.serializer()), rs)).commit()
-        _list.value = load()
+        reload()
     }
 
     init {
@@ -90,6 +116,27 @@ class Places(
                 override fun onReceive(c: Context, i: Intent) = refreshVolumes()
             }, f, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
+        // devices come and go with the account's list, and this phone's own Burrow with its pairing
+        scope.launch { account.state.map { it.phase to it.devices }.distinctUntilChanged().collect { reload() } }
+        scope.launch { device.state.map { it == null }.distinctUntilChanged().collect { reload() } }
+        network.onChange {
+            synchronized(this) { reached.values.toList() }.forEach { it.networkChanged() }
+            account.nudge()
+        }
+    }
+
+    /** Reads the saved account before looking for one of its devices; needed where no screen has waited for it. */
+    suspend fun ready() {
+        account.loaded()
+        val s = account.state.value
+        val want = if (s.phase == AccountPhase.READY) s.devices.filter { it.hasFiles } else emptyList()
+        if (want != _list.value.filterIsInstance<Place.Device>().map { it.device }) reload()
+    }
+
+    private fun reload() {
+        val now = synchronized(this) { load().also { _list.value = it } }
+        val ids = now.map { it.id }.toSet()
+        synchronized(fs) { fs.keys.filter { it.startsWith(Place.DEVICE) && it !in ids }.forEach { fs.remove(it)?.close() } }
     }
 
     /** Reads the mounted volumes again. */
@@ -98,10 +145,31 @@ class Places(
         if (now == volumes) return
         volumes = now
         synchronized(fs) { fs.keys.filter { it == Place.PHONE || it.startsWith("vol-") }.forEach { fs.remove(it) } }
-        _list.value = load()
+        reload()
     }
 
-    private fun load(): List<Place> = listOf<Place>(Place.Home("Burrow")) + volumes.map { Place.Phone(it.id, it.name, it.root, it.removable) } + records().mapNotNull { r ->
+    private fun devices(): List<Place> {
+        val s = account.state.value
+        if (s.phase != AccountPhase.READY) {
+            reached.clear()
+            return emptyList()
+        }
+        reached.keys.retainAll(s.devices.map { it.id }.toSet())
+        return listOf(Place.All) + s.devices.filter { it.hasFiles }.map { d -> Place.Device(d, reached.getOrPut(d.id) { DeviceConnection(account, d.id, scope, network) }.also { it.heard(d.asleep) }) }
+    }
+
+    /** The Burrows that can hold links, folder syncs and files sent to them: this phone's own and the account's devices. */
+    val burrows: List<Place> get() = _list.value.filter { it is Place.Home || it is Place.Device }
+
+    /** How to talk to one of [burrows], or another paired one. */
+    fun conn(id: String): BurrowConn? = when (val p = get(id)) {
+        is Place.Home -> home
+        is Place.Peer -> p.conn
+        is Place.Device -> p.conn
+        else -> null
+    }
+
+    private fun load(): List<Place> = devices().let { ds -> (if (ds.isEmpty() || device.current != null) listOf<Place>(Place.Home("Burrow")) else emptyList()) + ds } + volumes.map { Place.Phone(it.id, it.name, it.root, it.removable) } + records().mapNotNull { r ->
         when (r.kind) {
             "burrow" -> peers[r.id]?.copy(name = r.name) ?: run {
                 val store = DeviceStore(app, wrapper("burrow-peer-${r.id}"), "peer-${r.id}")
@@ -126,7 +194,9 @@ class Places(
                 is Place.Smb -> SmbFs(p.id, p.settings)
                 is Place.Phone -> PhoneFs(p.id, p.root, phoneAccess)
                 is Place.Folder -> DocFs(p.id, app, p.tree)
-                else -> BurrowFs(Place.HOME, home)
+                is Place.Device -> BurrowFs(p.id, p.conn)
+                is Place.All -> GoneFs(p.id)
+                else -> if (id.startsWith(Place.DEVICE)) return GoneFs(id) else BurrowFs(Place.HOME, home)
             }
         }
     }
@@ -206,6 +276,7 @@ class Places(
                     }
                 }
             }
+            is Place.Device -> throw IllegalStateException("${p.name} is already one of your devices.")
             is Place.Phone, is Place.Folder -> throw IllegalStateException("Only another Burrow or an SMB share can be linked to your NAS.")
             else -> throw IllegalStateException("That's already your Burrow.")
         }
@@ -225,6 +296,7 @@ class Places(
     /** Forgets a connection; another Burrow is told to remove this phone. */
     suspend fun remove(id: String) {
         val p = get(id) ?: return
+        if (p is Place.Device || p is Place.All) return // the account decides about those
         synchronized(fs) { fs.remove(id)?.close() }
         if (p is Place.Phone) return
         if (p is Place.Peer) {

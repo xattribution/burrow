@@ -1,0 +1,224 @@
+package io.github.xattribution.burrow.testing
+
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.net.ServerSocket
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+
+/**
+ * A real Connect server with the developer sign-in and real `burrow app` nodes, built
+ * from the Go code in the repo and run as processes, for the shared and the app tests.
+ */
+class ConnectWorld : AutoCloseable {
+    private val dir: File = Files.createTempDirectory("burrow-connect-test").toFile()
+    private val port = freePort()
+    val url = "http://127.0.0.1:$port"
+    private val procs = mutableListOf<Process>()
+    private val log = File(dir, "connect.log")
+
+    private var server: Process? = null
+
+    init {
+        startServer()
+    }
+
+    fun startServer() {
+        val pb = ProcessBuilder(connect.absolutePath)
+        pb.environment().apply {
+            keys.removeIf { it.startsWith("BURROW_") }
+            put("BURROW_CONNECT_DEV", "1")
+            put("BURROW_CONNECT_HTTP_ADDR", "127.0.0.1:$port")
+            put("BURROW_CONNECT_HEALTH_ADDR", "127.0.0.1:${freePort()}") // others may run one on this machine
+            put("BURROW_CONNECT_DATA", File(dir, "connect").apply { mkdirs() }.absolutePath)
+        }
+        server = pb.redirectErrorStream(true).redirectOutput(log).start().also { procs += it }
+        waitFor("the Connect server", log) { get("$url/healthz").first == 200 }
+    }
+
+    fun stopServer() {
+        server?.destroy()
+        server?.waitFor(10, TimeUnit.SECONDS)
+    }
+
+    /** Runs SQL on the stopped server's database: as if days had passed. */
+    fun serverDb(sql: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:" + File(dir, "connect/connect.db").absolutePath).use { db -> db.createStatement().use { it.executeUpdate(sql) } }
+
+    override fun close() {
+        procs.forEach { it.destroy() }
+        procs.forEach { it.waitFor(10, TimeUnit.SECONDS) }
+        dir.deleteRecursively()
+    }
+
+    /** Plays the browser: signs in as [email], agrees, and returns where it is sent back to. */
+    fun signIn(signinUrl: String, email: String): String {
+        val b = browser()
+        val u = signinUrl.toHttpUrl().newBuilder().encodedPath("/signin/dev").setQueryParameter("as", email).build()
+        val consent = b.newCall(Request.Builder().url(u).build()).execute().use { check(it.code == 303) { "sign-in: ${it.code} ${it.body.string()}" }; url + it.header("Location") }
+        val page = b.newCall(Request.Builder().url(consent).build()).execute().use { it.body.string() }
+        val csrf = Regex("name=\"csrf\" value=\"([^\"]+)\"").find(page)!!.groupValues[1]
+        val action = Regex("<form method=\"post\" action=\"([^\"]+)\"").find(page)!!.groupValues[1].replace("&amp;", "&")
+        return b.newCall(Request.Builder().url(url + action).post(FormBody.Builder().add("csrf", csrf).build()).build()).execute().use {
+            check(it.code == 303) { "consent: ${it.code} ${it.body.string()}" }
+            it.header("Location")!!
+        }
+    }
+
+    /** A computer running Burrow. [lan] false: its home address answers nobody, like being away. */
+    fun node(name: String, lan: Boolean = true) = Node(name, lan)
+
+    inner class Node internal constructor(val name: String, private val lan: Boolean) {
+        val home = File(dir, "node-${name.filter(Char::isLetterOrDigit)}").apply { mkdirs() }
+        private val state = File(home, "state").apply { mkdirs() }
+        val files = File(home, "files").apply { mkdirs() }
+        val lanPort = freePort()
+        private val nodeLog = File(home, "node.log")
+        private var proc: Process? = null
+        private var base = ""
+        private var http = browser()
+
+        init {
+            start()
+            // the address other devices are told; loopback stands in for the home network
+            stop()
+            java.sql.DriverManager.getConnection("jdbc:sqlite:" + File(state, "burrow.db").absolutePath).use { db ->
+                db.createStatement().use { it.executeUpdate("INSERT OR REPLACE INTO settings(k,v) VALUES('lan_url','https://127.0.0.1:${if (lan) lanPort else 1}')") }
+            }
+            start()
+            api("PATCH", "/api/app/device", """{"name":"$name"}""")
+        }
+
+        fun start() {
+            File(state, "app.json").delete()
+            val pb = ProcessBuilder(burrow.absolutePath, "app")
+            pb.environment().apply {
+                keys.removeIf { it.startsWith("BURROW_") }
+                put("BURROW_STATE", state.absolutePath)
+                put("BURROW_CONNECT_URL", url)
+                put("BURROW_ADDR", "127.0.0.1:$lanPort")
+                put("HOME", home.absolutePath)
+                put("PATH", "/nonexistent") // no system browser to open
+            }
+            proc = pb.redirectErrorStream(true).redirectOutput(nodeLog).start().also { procs += it }
+            waitFor(name, nodeLog) { File(state, "app.json").exists() }
+            val run = File(state, "app.json").readText()
+            base = "http://" + Regex("\"addr\":\"([^\"]+)\"").find(run)!!.groupValues[1]
+            http = browser()
+            val secret = Regex("\"secret\":\"([^\"]+)\"").find(run)!!.groupValues[1]
+            // the way a second start asks the running one for an address that opens it once
+            waitFor(name, nodeLog) {
+                runCatching {
+                    val n = "interop-test-" + System.nanoTime()
+                    val ask = Request.Builder().url("$base/ticket").header("X-Burrow-Nonce", n).header("X-Burrow-Proof", hmac(secret, "burrow app ticket $n")).post("{}".toRequestBody()).build()
+                    val ticket = http.newCall(ask).execute().use { r -> r.body.string().also { check(r.code == 200) { "${r.code} $it" } } }
+                    val u = Regex("\"url\":\"([^\"]+)\"").find(ticket)!!.groupValues[1].replace("\\u0026", "&")
+                    http.newCall(Request.Builder().url(u).build()).execute().use { check(it.code == 303) { "open: ${it.code}" } }
+                }.onFailure { problem = it }.isSuccess
+            }
+        }
+
+        fun stop() {
+            proc?.destroy()
+            proc?.waitFor(10, TimeUnit.SECONDS)
+        }
+
+        fun api(method: String, path: String, body: String? = null, want: Int = 200): String {
+            val rb = body?.toRequestBody("application/json".toMediaType()) ?: if (method == "GET" || method == "DELETE") null else "".toRequestBody()
+            return http.newCall(Request.Builder().url(base + path).header("X-Burrow", "1").method(method, rb).build()).execute().use {
+                val t = it.body.string()
+                check(it.code == want) { "$name: $method $path: ${it.code} $t" }
+                t
+            }
+        }
+
+        val stateJson: String get() = api("GET", "/api/app/state")
+        val log: String get() = nodeLog.readText()
+
+        fun signIn(email: String) {
+            val u = Regex("\"url\":\"([^\"]+)\"").find(api("POST", "/api/app/signin"))!!.groupValues[1].replace("\\u0026", "&")
+            get(this@ConnectWorld.signIn(u, email))
+        }
+
+        fun until(what: String, ok: (String) -> Boolean): String {
+            waitFor("$name: $what", nodeLog) { ok(stateJson) }
+            return stateJson
+        }
+
+        /** Signs in as the account's first device and shares its files folder's [folders]. */
+        fun first(email: String, vararg folders: String) {
+            signIn(email)
+            until("ready") { "\"phase\":\"ready\"" in it && "\"online\":true" in it }
+            folders.forEach(::share)
+        }
+
+        fun share(folder: String) {
+            api("POST", "/api/app/folders", """{"path":"${File(files, folder).apply { mkdirs() }.absolutePath}"}""")
+        }
+
+        fun file(path: String, text: String) = File(files, path).apply { parentFile!!.mkdirs(); writeText(text) }
+
+        fun invite(): String = Regex("\"code\":\"([^\"]+)\"").find(api("POST", "/api/app/invites", """{"hours":1}"""))!!.groupValues[1]
+
+        fun joins(): List<String> = Regex("\"joins\":\\[(.*?)]").find(stateJson)?.groupValues?.get(1).orEmpty().let { j -> Regex("\"id\":\"([^\"]+)\"").findAll(j).map { it.groupValues[1] }.toList() }
+    }
+
+    companion object {
+        private val repo = File(System.getProperty("burrow.repo") ?: "../..")
+
+        private fun build(name: String, pkg: String): File {
+            val out = File(repo, "android/build/$name")
+            out.parentFile.mkdirs()
+            val p = ProcessBuilder("go", "build", "-o", out.absolutePath, pkg).directory(repo).redirectErrorStream(true).start()
+            val log = p.inputStream.bufferedReader().readText()
+            check(p.waitFor() == 0) { "go build $pkg failed: $log" }
+            return out
+        }
+
+        /** Built once per test run. */
+        val connect: File by lazy { build("burrow-connect-test", "./cmd/burrow-connect") }
+        val burrow: File by lazy { build("burrow-test-server", ".") }
+        val interop: File by lazy { build("burrow-interop-test", "./android/shared/src/jvmTest/interop") }
+
+        private fun hmac(key: String, text: String): String = javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(key.toByteArray(), "HmacSHA256"))
+            doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+
+        fun freePort() = ServerSocket(0).use { it.localPort }
+
+        fun browser(): OkHttpClient {
+            val jar = mutableListOf<Cookie>()
+            return OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).followRedirects(false).cookieJar(object : CookieJar {
+                override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                    jar.removeAll { c -> cookies.any { it.name == c.name } }
+                    jar += cookies
+                }
+
+                override fun loadForRequest(url: HttpUrl) = jar.toList()
+            }).build()
+        }
+
+        private val plain = browser()
+
+        /** Why the last try to connect didn't work, for the message when waiting runs out. */
+        private var problem: Throwable? = null
+
+        fun get(url: String): Pair<Int, String> = runCatching { plain.newCall(Request.Builder().url(url).build()).execute().use { it.code to it.body.string() } }.getOrDefault(0 to "")
+
+        fun waitFor(what: String, log: File, ms: Long = 30_000, ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + ms
+            while (!ok()) {
+                check(System.currentTimeMillis() < end) { "still waiting for $what ($problem)\n" + log.takeIf { it.exists() }?.readLines()?.takeLast(20)?.joinToString("\n") }
+                Thread.sleep(100)
+            }
+        }
+    }
+}

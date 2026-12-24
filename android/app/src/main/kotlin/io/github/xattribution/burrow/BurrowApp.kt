@@ -1,7 +1,9 @@
 package io.github.xattribution.burrow
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -10,6 +12,7 @@ import io.github.xattribution.burrow.data.KeystoreWrapper
 import io.github.xattribution.burrow.data.PhoneAccess
 import io.github.xattribution.burrow.work.Problems
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -19,10 +22,15 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
     lateinit var graph: AppGraph
         private set
 
+    /** Null while the app is still starting: a content provider can be asked before that is done. */
+    val graphOrNull: AppGraph? get() = if (::graph.isInitialized) graph else null
+
     override fun onCreate() {
         super.onCreate()
         val problems = Problems(this).also { it.catchCrashes() }
-        graph = AppGraph(this, ::keyWrapper, ::phoneAccess, safeStart = problems.safeStart)
+        graph = AppGraph(this, ::keyWrapper, ::phoneAccess, safeStart = problems.safeStart, connectUrl = connectUrl())
+        graph.documents.watch()
+        followUse()
         graph.notifications.createChannels()
         graph.scheduler.reschedule()
         Thread {
@@ -48,6 +56,36 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
         cacheDir.resolve("open").listFiles()?.filter { now - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
         cacheDir.resolve("outbox").listFiles()?.filter { now - it.lastModified() > 7 * 86_400_000L }?.forEach { it.deleteRecursively() }
     }
+
+    /** Keeps the connection for account changes while the app is on screen, and for a minute after. */
+    private fun followUse() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var showing = 0
+            private var later: Job? = null
+            override fun onActivityStarted(activity: Activity) {
+                showing++
+                later?.cancel()
+                graph.account.setActive(true)
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                if (--showing > 0) return
+                later = graph.scope.launch {
+                    delay(60_000)
+                    graph.account.setActive(false)
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+
+    /** The Connect server to sign in to; empty when this build has none (tests swap it out). */
+    open fun connectUrl(): String = BuildConfig.CONNECT_URL
 
     /** Whether Burrow may read all of the phone's storage (tests swap it out). */
     open fun phoneAccess(): Boolean = PhoneAccess.granted(this)

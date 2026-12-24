@@ -17,6 +17,7 @@ import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
 import okio.buffer
+import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -39,7 +40,7 @@ class IncomingResponse(val code: Int, val body: BufferedSource, private val rele
 }
 
 /** The connection couldn't be made at all, so the request never left; another address may work. */
-class UnreachableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class UnreachableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Which base addresses to try, best first, and what happened when they were tried. */
 interface Routes {
@@ -95,12 +96,14 @@ class BurrowChannel(
     private val keys: DeviceKeys,
     private val now: () -> Long = ::nowSeconds,
     private val onServerInfo: (ServerInfo) -> Unit = {},
+    /** Runs on every new session before it is used; throwing keeps it from being used. */
+    private val check: suspend (ServerInfo) -> Unit = {},
 ) {
     private class Live(val session: Session, val counter: AtomicLong = AtomicLong(0))
 
     private val lock = Mutex()
     private var live: Live? = null
-    private var base: String? = null
+    @Volatile private var base: String? = null
 
     /** The address the last request went to. */
     val activeBase: String? get() = base
@@ -124,6 +127,7 @@ class BurrowChannel(
             }
         }
         val s = Hello.finish(keys, hs, reply)
+        check(s.server)
         onServerInfo(s.server)
         Live(s).also { live = it }
     }
@@ -134,6 +138,11 @@ class BurrowChannel(
     /** Forgets which address worked (the phone changed networks); the next request tries them in order. */
     fun forgetRoute() {
         base = null
+    }
+
+    /** Sends what comes next to [b]. The session goes on: it doesn't depend on the path. */
+    fun useRoute(b: String) {
+        base = b
     }
 
     /**

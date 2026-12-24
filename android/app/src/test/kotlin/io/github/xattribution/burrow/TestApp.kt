@@ -17,8 +17,15 @@ class TestApp : BurrowApp() {
 
     override fun phoneAccess() = allFiles
 
+    /** The Connect server a test runs; empty, as in builds that name none, unless it sets one. */
+    override fun connectUrl() = connect
+
     /** Tests check problem reports themselves (ProblemsTest), not in the background of others. */
     override fun reportProblems(problems: io.github.xattribution.burrow.work.Problems) {}
+
+    companion object {
+        @Volatile var connect = ""
+    }
 
     override fun keyWrapper(alias: String) = object : KeyWrapper {
         override fun wrap(plain: ByteArray) = plain.reversedArray()

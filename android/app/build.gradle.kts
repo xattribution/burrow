@@ -10,6 +10,11 @@ plugins {
 val versionTag = System.getenv("BURROW_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.1.0-dev"
 val versionParts = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(versionTag)?.destructured?.toList()?.map { it.toInt() } ?: listOf(0, 1, 0)
 
+// The Burrow Connect server this build signs in to, like https://connect.example.com.
+// Empty: no sign-in is offered, only pairing with one's own Burrow.
+val connectUrl = providers.environmentVariable("BURROW_CONNECT_URL").getOrElse("").trim().trimEnd('/')
+require(connectUrl.isEmpty() || Regex("https?://[A-Za-z0-9.:-]+").matches(connectUrl)) { "BURROW_CONNECT_URL must look like https://connect.example.com" }
+
 android {
     namespace = "io.github.xattribution.burrow"
     compileSdk {
@@ -22,6 +27,7 @@ android {
         targetSdk = 36
         versionName = versionTag
         versionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
+        buildConfigField("String", "CONNECT_URL", "\"$connectUrl\"")
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -47,6 +53,9 @@ android {
             signingConfig = if (System.getenv("ANDROID_KEYSTORE_FILE") != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
+
+    // a real Connect server and real devices, shared with :shared's tests
+    sourceSets.getByName("test").kotlin.srcDir("../shared/src/testWorld/kotlin")
 
     buildFeatures {
         compose = true
@@ -125,6 +134,7 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.coil.compose)
     implementation(libs.documentfile)
+    implementation(libs.browser)
     implementation(libs.smbj)
     // tethersys (Reach from anywhere): the generated bindings call the Rust library through JNA
     implementation(libs.jna) { artifact { type = "aar" } }

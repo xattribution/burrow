@@ -22,6 +22,7 @@ import io.github.xattribution.burrow.core.NotPairedException
 import io.github.xattribution.burrow.core.Uploader
 import io.github.xattribution.burrow.core.db.BurrowDb
 import io.github.xattribution.burrow.core.Entry
+import io.github.xattribution.burrow.data.BurrowFs
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.PlaceFs
 import io.github.xattribution.burrow.graph
@@ -70,6 +71,13 @@ class Transfers(private val context: Context, private val db: () -> BurrowDb) {
         }.getOrNull() ?: System.currentTimeMillis()
         val now = System.currentTimeMillis() / 1000
         db().transferQueries.queue("up", uri.toString(), remoteDir, display ?: uri.lastPathSegment ?: "file", size, mtime, now, now)
+        kick()
+    }
+
+    /** Sends [file] over [name] in [dir], once another app has finished writing it; the old version goes to the trash. */
+    fun replace(file: File, dir: String, name: String, place: String) {
+        val now = System.currentTimeMillis() / 1000
+        db().transferQueries.queue("put", Uri.fromFile(file).toString(), placed(place, dir), name, file.length(), file.lastModified(), now, now)
         kick()
     }
 
@@ -135,7 +143,8 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         ForegroundInfo(Notifications.ID_TRANSFER, g.notifications.progress(Notifications.TRANSFERS, title, text, done, total), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
     override suspend fun doWork(): Result {
-        val api = g.connection.api() ?: return Result.success()
+        g.places.ready()
+        if (g.connection.api() == null && g.places.burrows.none { it is Place.Device }) return Result.success()
         val q = g.db.transferQueries
         while (true) {
             val t = q.next().executeAsOneOrNull() ?: break
@@ -144,7 +153,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // marks it failed, tells the person now, and lets the queue go on to the next one
             val fail = { why: String ->
                 q.finish("failed", why, t.done_bytes, now(), t.id)
-                val verb = when (t.direction) { "copy" -> "copy"; "move" -> "move"; "up" -> "send"; else -> "save" }
+                val verb = when (t.direction) { "copy" -> "copy"; "move" -> "move"; "up", "put" -> "send"; else -> "save" }
                 val text = "Couldn't $verb ${t.name}: ${why.trimEnd('.')}"
                 // on screen it's said there; with the app put away, a notification says it
                 if (g.transfers.failed.subscriptionCount.value > 0) g.transfers.failed.tryEmit(text)
@@ -155,7 +164,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     copyAcross(t.id, t.name, t.local_uri, t.remote_dir, t.direction == "move")
                     q.finish("done", "${g.places.get(place)?.name ?: "Burrow"}/" + listOf(dir, t.name).filter { it.isNotEmpty() }.joinToString("/"), t.done_bytes, now(), t.id)
                     if (t.direction == "move") unplace(t.local_uri).let { (sp, spath) -> g.transfers.landed.tryEmit(sp to spath.substringBeforeLast('/', "")) }
-                } else if (t.direction == "up" && place != Place.HOME) {
+                } else if (t.direction == "up" && g.places.fs(place) !is BurrowFs) {
                     val uri = Uri.parse(t.local_uri)
                     var size = t.size
                     if (size < 0) size = applicationContext.contentResolver.openInputStream(uri)?.use { it.skip(Long.MAX_VALUE) } ?: throw FileNotFoundException(t.name)
@@ -167,22 +176,22 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     }
                     q.finish("done", path, size, now(), t.id)
                     if (uri.scheme == "file" && uri.path?.startsWith(applicationContext.cacheDir.path) == true) File(uri.path!!).parentFile?.deleteRecursively()
-                } else if (t.direction == "up") {
+                } else if (t.direction == "up" || t.direction == "put") {
                     val uri = Uri.parse(t.local_uri)
                     var size = t.size
                     if (size < 0) size = applicationContext.contentResolver.openInputStream(uri)?.use { it.skip(Long.MAX_VALUE) } ?: throw FileNotFoundException(t.name)
-                    runCatching { setForeground(info("Sending ${t.name}", shownDir(t.remote_dir), 0, size)) }
+                    runCatching { setForeground(info("Sending ${t.name}", shownDir(dir), 0, size)) }
                     var uploadId = t.upload_id
-                    val done = g.connection.use {
+                    val done = (g.places.fs(place) as BurrowFs).conn.use { api ->
                         Uploader(api).upload(
-                            dir = t.remote_dir, name = t.name, size = size, mtime = t.mtime,
+                            dir = dir, name = t.name, size = size, mtime = t.mtime,
                             open = { if (uri.scheme == "file") File(uri.path!!).source() else (applicationContext.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(t.name)).source() },
-                            conflict = "rename", resumeId = t.upload_id.ifEmpty { null },
+                            conflict = if (t.direction == "put") "overwrite" else "rename", resumeId = t.upload_id.ifEmpty { null },
                             saveId = { id -> uploadId = id.orEmpty(); q.progress(t.done_bytes, uploadId, now(), t.id) },
                             progress = { sent ->
                                 q.progress(sent, uploadId, now(), t.id)
                                 g.transfers.changed.value++
-                                setForegroundAsync(info("Sending ${t.name}", shownDir(t.remote_dir), sent, size))
+                                setForegroundAsync(info("Sending ${t.name}", shownDir(dir), sent, size))
                             },
                         )
                     }
@@ -202,7 +211,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 fail("This phone was removed from Burrow.")
                 return Result.failure()
             } catch (e: ApiException) {
-                fail(if (e.status == 403 && e.message.orEmpty().contains("read-only")) "that folder on the NAS is read-only" else e.message.orEmpty())
+                fail(if (e.status == 403 && e.message.orEmpty().contains("read-only")) (if (place.startsWith(Place.DEVICE)) "that folder is read-only" else "that folder on the NAS is read-only") else e.message.orEmpty())
             } catch (e: FileNotFoundException) {
                 fail("The file on the phone is gone.")
             } catch (e: SecurityException) {

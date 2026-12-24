@@ -161,6 +161,9 @@ data class TetherInvite(val id: String = "", val invite: String = "")
 @Serializable
 data class RemoteView(val id: Long = 0, val name: String = "", val error: String = "")
 
+@Serializable
+private class DeviceList(val after: Int = 0, val entries: List<RosterEntry> = emptyList())
+
 /** Typed access to Burrow's API, through the encrypted channel. */
 class BurrowApi(val channel: BurrowChannel) {
     private suspend fun <T> get(path: String, ser: KSerializer<T>): T = withContext(ioDispatcher) { decode(channel.call("GET", path), ser) }
@@ -198,6 +201,14 @@ class BurrowApi(val channel: BurrowChannel) {
 
     /** An invite to Burrow's tethersys bridge for this phone ("Reach from anywhere" must be on). */
     suspend fun tetherInvite(): TetherInvite = send("POST", "/api/device/tether", buildJsonObject { }, TetherInvite.serializer())
+
+    /** The account's device list as this device has it, from entry [after] + 1 on. */
+    suspend fun deviceList(after: Int): List<RosterEntry> = get("/api/device/roster?after=$after", DeviceList.serializer()).entries
+
+    /** Gives this device the entries after the first [after] that it doesn't have yet. */
+    suspend fun sendDeviceList(after: Int, entries: List<RosterEntry>) {
+        decode(channel.call("POST", "/api/device/roster", body = RequestBody.json(json.encodeToString(DeviceList.serializer(), DeviceList(after, entries)))), ErrorBody.serializer())
+    }
 
     /** Adds a connected NAS to this Burrow (admins); [config] is what Settings, Connected NAS takes. */
     suspend fun addRemote(config: JsonObject): RemoteView = send("POST", "/api/remotes", config, RemoteView.serializer())

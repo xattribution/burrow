@@ -51,6 +51,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,9 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import io.github.xattribution.burrow.core.Share
 import io.github.xattribution.burrow.core.ShareInput
+import io.github.xattribution.burrow.AppGraph
+import io.github.xattribution.burrow.core.BurrowApi
+import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.Busy
 import io.github.xattribution.burrow.ui.common.EmptyState
@@ -78,22 +82,38 @@ import io.github.xattribution.burrow.ui.common.Load
 import io.github.xattribution.burrow.ui.common.formatDate
 import io.github.xattribution.burrow.ui.common.formatWhen
 import io.github.xattribution.burrow.ui.common.friendly
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** The links you made: copy, share, show as a QR code, turn off or delete. */
+/** Links of one Burrow or device, or why they couldn't be read. */
+private class Source(val place: Place, val links: List<Share>, val problem: String?)
+
+/** The links you made: copy, share, show as a QR code, turn off or delete. A link lives on the device that has the file. */
 @Composable
 fun LinksScreen() {
-    val conn = LocalContext.current.graph.connection
-    var state by remember { mutableStateOf<Load<List<Share>>>(Load.Loading) }
+    val g = LocalContext.current.graph
+    val places by g.places.list.collectAsState()
+    val from = places.filter { it is Place.Home || it is Place.Device }
+    var state by remember { mutableStateOf<Load<List<Source>>>(Load.Loading) }
     var refreshing by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
-    LaunchedEffect(reload) {
-        state = try {
-            Load.Ready(conn.use { it.shares() }.filter { it.mode == "link" || it.mode == "collection" })
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            Load.Failed(friendly(e))
+    LaunchedEffect(reload, from.map { it.id }) {
+        val got = coroutineScope {
+            from.map { p ->
+                async {
+                    try {
+                        if ((p as? Place.Device)?.device?.asleep == true) throw IllegalStateException("${p.name} is asleep or off.")
+                        Source(p, g.places.conn(p.id)!!.use { it.shares() }.filter { it.mode == "link" || it.mode == "collection" }, null)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Source(p, emptyList(), friendly(e))
+                    }
+                }
+            }.awaitAll()
         }
+        state = if (got.isNotEmpty() && got.all { it.problem != null }) Load.Failed(got.map { it.problem!! }.distinct().joinToString("\n")) else Load.Ready(got)
         refreshing = false
     }
     Scaffold(topBar = { TopAppBar(title = { Text("Links") }) }) { pad ->
@@ -101,15 +121,17 @@ fun LinksScreen() {
             when (val s = state) {
                 is Load.Loading -> Busy()
                 is Load.Failed -> EmptyState(Icons.Outlined.WifiOff, s.message, action = "Try again") { reload++ }
-                is Load.Ready -> if (s.value.isEmpty()) {
-                    EmptyState(Icons.Outlined.Link, "No links yet", "Open any file or folder in Files and choose Share link.")
-                } else {
-                    val active = s.value.filter { it.state == "active" }
-                    val other = s.value.filter { it.state != "active" }
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(active, key = { it.id }) { LinkRow(it, onChanged = { reload++ }, showPath = true) }
+                is Load.Ready -> {
+                    val away = s.value.filter { it.problem != null }
+                    val all = s.value.flatMap { src -> src.links.map { src.place to it } }.sortedByDescending { it.second.created }
+                    if (all.isEmpty() && away.isEmpty()) EmptyState(Icons.Outlined.Link, "No links yet", "Open any file or folder in Files and choose Share link.")
+                    else LazyColumn(Modifier.fillMaxSize()) {
+                        items(away, key = { "a${it.place.id}" }) { Text("${it.problem!!.trimEnd('.')}, so its links aren't listed.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                        val (active, other) = all.partition { it.second.state == "active" }
+                        val row: @Composable (Pair<Place, Share>) -> Unit = { (p, l) -> LinkRow(l, p.id, onChanged = { reload++ }, showPath = true, on = p.name.takeIf { from.size > 1 }) }
+                        items(active, key = { it.first.id + it.second.id }) { row(it) }
                         if (other.isNotEmpty()) item { Text("Not working", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp)) }
-                        items(other, key = { it.id }) { LinkRow(it, onChanged = { reload++ }, showPath = true) }
+                        items(other, key = { it.first.id + it.second.id }) { row(it) }
                     }
                 }
             }
@@ -117,16 +139,25 @@ fun LinksScreen() {
     }
 }
 
+/** The Burrow or device a link lives on; one that has left the account answers nothing. */
+private suspend fun <T> AppGraph.on(place: String, block: suspend (BurrowApi) -> T): T =
+    (places.conn(place) ?: throw IllegalStateException("That device isn't on your account any more.")).use(block)
+
 private val stateText = mapOf("active" to "Active", "expired" to "Expired", "revoked" to "Turned off", "used-up" to "Download limit reached", "missing" to "File is gone", "unavailable" to "You lost access")
 
 @Composable
-fun LinkRow(s: Share, onChanged: () -> Unit, showPath: Boolean = false) {
+fun LinkRow(
+    s: Share, place: String, onChanged: () -> Unit, showPath: Boolean = false,
+    /** Names the device the link is on, where links of several are listed. */
+    on: String? = null,
+) {
     val ctx = LocalContext.current
-    val conn = ctx.graph.connection
+    val g = ctx.graph
     val scope = rememberCoroutineScope()
     var qr by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val bits = buildList {
+        if (on != null) add(on)
         add(stateText[s.state] ?: s.state)
         if (s.expires > 0 && s.state == "active") add("expires ${formatWhen(s.expires)}")
         if (s.hasPassword) add("password")
@@ -158,11 +189,11 @@ fun LinkRow(s: Share, onChanged: () -> Unit, showPath: Boolean = false) {
                     val bmp = remember(s.url) { qrBitmap(s.url, 640) }
                     Box(Modifier.background(Color.White).padding(12.dp)) { Image(bmp.asImageBitmap(), "QR code for the link", Modifier.size(240.dp)) }
                     Text(s.url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    if (s.expires > 0) ExtendLink(s, onExtended = { onChanged() })
+                    if (s.expires > 0) ExtendLink(s, place, onExtended = { onChanged() })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Link works", Modifier.weight(1f))
                         Switch(checked = !s.revoked, onCheckedChange = { on ->
-                            scope.launch { runCatching { conn.use { it.setShareActive(s.id, on) } }; qr = false; onChanged() }
+                            scope.launch { runCatching { g.on(place) { it.setShareActive(s.id, on) } }; qr = false; onChanged() }
                         })
                     }
                 }
@@ -176,7 +207,7 @@ fun LinkRow(s: Share, onChanged: () -> Unit, showPath: Boolean = false) {
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this link?") },
             text = { Text(if (s.quick) "People who have it can't open it any more, and the files sent for it are deleted." else "People who have it can't open it any more. The file itself isn't touched.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { runCatching { conn.use { it.deleteShare(s.id) } }; onChanged() } }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { runCatching { g.on(place) { it.deleteShare(s.id) } }; onChanged() } }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
@@ -184,9 +215,9 @@ fun LinkRow(s: Share, onChanged: () -> Unit, showPath: Boolean = false) {
 
 /** Make a link for a file or folder: how long it works, a password, a download limit. */
 @Composable
-fun NewLinkSheet(path: String, onDismiss: () -> Unit, onCreated: () -> Unit) {
+fun NewLinkSheet(path: String, place: String, onDismiss: () -> Unit, onCreated: () -> Unit) {
     val ctx = LocalContext.current
-    val conn = ctx.graph.connection
+    val g = ctx.graph
     val scope = rememberCoroutineScope()
     var hours by remember { mutableStateOf(168.0) }
     var password by remember { mutableStateOf("") }
@@ -212,7 +243,7 @@ fun NewLinkSheet(path: String, onDismiss: () -> Unit, onCreated: () -> Unit) {
                     busy = true
                     scope.launch {
                         try {
-                            made = conn.use { it.createShare(ShareInput(path = path, expiresHours = hours, password = password, maxDownloads = limit.toLongOrNull() ?: 0)) }
+                            made = g.on(place) { it.createShare(ShareInput(path = path, expiresHours = hours, password = password, maxDownloads = limit.toLongOrNull() ?: 0)) }
                             onCreated()
                         } catch (e: Exception) {
                             err = friendly(e)
@@ -239,7 +270,7 @@ fun NewLinkSheet(path: String, onDismiss: () -> Unit, onCreated: () -> Unit) {
 
 /** When a link stops working, and buttons to give it more time from then (or from now, once it has ended). */
 @Composable
-fun ExtendLink(s: Share, onExtended: (Share) -> Unit) {
+fun ExtendLink(s: Share, place: String, onExtended: (Share) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -253,7 +284,7 @@ fun ExtendLink(s: Share, onExtended: (Share) -> Unit) {
                     scope.launch {
                         try {
                             val from = maxOf(s.expires, System.currentTimeMillis() / 1000)
-                            onExtended(ctx.graph.connection.use { it.extendShare(s.id, from + secs) })
+                            onExtended(ctx.graph.on(place) { it.extendShare(s.id, from + secs) })
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             Toast.makeText(ctx, friendly(e), Toast.LENGTH_SHORT).show()
@@ -267,8 +298,11 @@ fun ExtendLink(s: Share, onExtended: (Share) -> Unit) {
     }
 }
 
-fun copy(ctx: Context, text: String) {
-    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Burrow link", text))
+fun copy(ctx: Context, text: String, secret: Boolean = false) {
+    val clip = ClipData.newPlainText(if (secret) "Burrow" else "Burrow link", text)
+    // the system then doesn't show it in the copy preview
+    if (secret) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
 fun shareText(ctx: Context, text: String) {

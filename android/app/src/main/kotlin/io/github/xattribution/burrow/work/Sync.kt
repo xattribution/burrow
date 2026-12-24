@@ -14,6 +14,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.github.xattribution.burrow.core.AccountException
 import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.ChannelException
 import io.github.xattribution.burrow.core.NotPairedException
@@ -21,6 +22,7 @@ import io.github.xattribution.burrow.core.SyncEngine
 import io.github.xattribution.burrow.core.UnreachableException
 import io.github.xattribution.burrow.core.db.BurrowDb
 import io.github.xattribution.burrow.data.MediaTree
+import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.localTreeFor
 import io.github.xattribution.burrow.graph
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,26 +107,33 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         ForegroundInfo(Notifications.ID_SYNC, g.notifications.progress(Notifications.SYNC, title, text, done, total), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
     override suspend fun doWork(): Result {
-        val api = g.connection.api() ?: return Result.success() // not paired: nothing to do
+        g.places.ready()
         val photosOnly = inputData.getBoolean(PHOTOS_ONLY, false)
         val now = inputData.getBoolean(NOW, false)
         val one = inputData.getLong(PAIR, -1)
         val q = g.db.pairQueries
-        val pairs = q.all().executeAsList().filter { p ->
+        val all = q.all().executeAsList().filter { p ->
             p.enabled != 0L && (one < 0 || p.id == one) && (!photosOnly || p.local_uri.startsWith(MediaTree.PREFIX))
         }
         val fmt = SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US)
-        val device = g.device.current?.info?.deviceName?.ifBlank { null } ?: android.os.Build.MODEL
-        val engine = SyncEngine(api, g.db, conflictTag = { "conflict $device ${fmt.format(Date())}" })
+        // a pair with this phone's own Burrow waits while the phone isn't paired
+        val pairs = all.filter { it.place != Place.HOME || g.device.current != null }
+        if (pairs.isEmpty()) return Result.success()
         var retry = false
         try {
             for (p in pairs) {
                 // a scheduled run keeps to the pair's conditions even if the system starts it early
-                if (!now && p.wifi_only != 0L && !g.connection.routes.unmetered()) continue
+                if (!now && p.wifi_only != 0L && !g.places.network.unmetered()) continue
+                val conn = g.places.conn(p.place)
+                if (conn == null) {
+                    q.finished(p.last_sync, GONE, p.id)
+                    continue
+                }
+                val device = (if (p.place == Place.HOME) g.device.current?.info?.deviceName else g.account.state.value.name)?.ifBlank { null } ?: android.os.Build.MODEL
                 runCatching { setForeground(foreground("Syncing ${p.name}", "Checking", 0, 0)) }
                 val tree = localTreeFor(applicationContext, p.local_uri)
                 try {
-                    val rep = g.connection.use { engine.sync(p, tree) { pr ->
+                    val rep = conn.use { api -> SyncEngine(api, g.db, conflictTag = { "conflict $device ${fmt.format(Date())}" }).sync(p, tree) { pr ->
                         g.scheduler.live.value = LiveSync(p.id, pr.phase, pr.done, pr.total, pr.bytes, pr.totalBytes, pr.current)
                         val text = if (pr.total > 0) "${pr.phase} ${pr.done + 1} of ${pr.total}: ${pr.current.substringAfterLast('/')}" else pr.phase
                         runCatching { setForegroundAsync(foreground("Syncing ${p.name}", text, pr.bytes, pr.totalBytes)) }
@@ -135,6 +144,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 } catch (e: SecurityException) {
                     // the folder permission was taken back (or the photo permission): the pair can't run
                     q.finished(p.last_sync, "Burrow lost access to this folder on the phone. Pick it again.", p.id)
+                } catch (e: UnreachableException) {
+                    if (p.place == Place.HOME) throw e
+                    // one device that is asleep doesn't hold up folders on the others
+                    q.finished(p.last_sync, e.message.orEmpty(), p.id)
+                    retry = true
+                } catch (e: AccountException) {
+                    q.finished(p.last_sync, e.message.orEmpty(), p.id)
                 } catch (e: ApiException) {
                     // Burrow refused this pair (its folder is gone, say): the engine noted why on the pair; go on with the others
                 }
@@ -157,6 +173,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     companion object {
         const val PAIR = "pair"
+        const val GONE = "That device isn't sharing with this phone any more."
         const val NOW = "now"
         const val PHOTOS_ONLY = "photos"
     }

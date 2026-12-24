@@ -56,7 +56,13 @@ data class ServerInfo(
     val ttl: Int = 3600,
     /** The tethersys id of Burrow's bridge while "Reach from anywhere" is on, else empty. */
     val tether: String = "",
+    /** The account's device list as that device has it, when it is on an account. */
+    val roster: RosterHead? = null,
 )
+
+/** How long a device list is and the hash of its last entry; equal for devices that were shown the same list. */
+@Serializable
+data class RosterHead(val seq: Int = 0, val head: String = "")
 
 @Serializable
 data class DeviceInfo(

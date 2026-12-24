@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -32,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,7 +64,7 @@ import kotlinx.coroutines.launch
 
 /** First run: pair this phone with Burrow by scanning the code from the web UI. */
 @Composable
-fun PairScreen(initialLink: String?, onLinkUsed: () -> Unit) {
+fun PairScreen(initialLink: String?, onLinkUsed: () -> Unit, onBack: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var link by rememberSaveable { mutableStateOf<String?>(null) }
@@ -165,6 +167,7 @@ fun PairScreen(initialLink: String?, onLinkUsed: () -> Unit) {
                 if (parsed?.isFailure == true) Text(parsed.exceptionOrNull()?.message ?: "That isn't a Burrow pairing code.", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
             }
+            if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         }
     }
 }

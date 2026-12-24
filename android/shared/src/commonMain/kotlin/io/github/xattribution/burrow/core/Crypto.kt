@@ -14,6 +14,24 @@ internal expect object Crypto {
 
     /** AES-256-GCM with a 16-byte tag. */
     fun aesGcm(key: ByteArray): Aead
+
+    // ---- long-lived identities (an account's devices, join codes and recovery codes) ----
+
+    /** The Ed25519 public key of a 32-byte seed. */
+    fun ed25519Public(seed: ByteArray): ByteArray
+    fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray
+    fun ed25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean
+
+    /** The ML-KEM-768 encapsulation key of a 64-byte seed (d then z, FIPS 203). */
+    fun mlkemPublic(seed: ByteArray): ByteArray
+
+    /** A fresh shared secret for [publicKey] and the ciphertext that carries it. Throws [ChannelException] for a bad key. */
+    fun mlkemEncapsulate(publicKey: ByteArray): Pair<ByteArray, ByteArray>
+    fun mlkemDecapsulate(seed: ByteArray, ciphertext: ByteArray): ByteArray
+    fun x25519Public(secret: ByteArray): ByteArray
+
+    /** Throws [ChannelException] for a point that would give an all-zero secret. */
+    fun x25519(secret: ByteArray, publicKey: ByteArray): ByteArray
 }
 
 internal interface KemOffer {
@@ -43,6 +61,19 @@ internal fun hkdfExpand(prk: ByteArray, info: ByteArray): ByteArray =
     Crypto.hmacSha256(prk, info, byteArrayOf(1))
 
 internal fun hkdfExpand(prk: ByteArray, label: String): ByteArray = hkdfExpand(prk, label.encodeToByteArray())
+
+/** HKDF with a salt and any output length, as Go's hkdf.Key(sha256.New, secret, salt, info, n). */
+internal fun hkdf(secret: ByteArray, salt: ByteArray?, info: ByteArray, n: Int): ByteArray {
+    val prk = hkdfExtract(salt, secret)
+    var block = ByteArray(0)
+    var out = ByteArray(0)
+    var i = 1
+    while (out.size < n) {
+        block = Crypto.hmacSha256(prk, block, info, byteArrayOf(i++.toByte()))
+        out += block
+    }
+    return out.copyOf(n)
+}
 
 /** HKDF with no salt, as Go's hkdf.Key(sha256.New, secret, nil, label, 32). */
 internal fun hkdfKey(secret: ByteArray, label: String): ByteArray = hkdfExpand(hkdfExtract(null, secret), label)

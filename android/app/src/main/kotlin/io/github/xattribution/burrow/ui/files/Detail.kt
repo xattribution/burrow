@@ -135,7 +135,7 @@ fun DetailPane(
     val ctx = LocalContext.current
     val fs = remember(place) { ctx.graph.places.fs(place) }
     val burrow = fs as? BurrowFs
-    val home = place == Place.HOME
+    val home = place == Place.HOME || place.startsWith(Place.DEVICE)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var copying by remember { mutableStateOf<Boolean?>(null) } // true: move, false: copy
@@ -223,7 +223,7 @@ fun DetailPane(
                     if (d.shares.isNotEmpty() && home) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         Text("Links", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
-                        d.shares.forEach { s -> LinkRow(s, onChanged = { reload++ }) }
+                        d.shares.forEach { s -> LinkRow(s, place, onChanged = { reload++ }) }
                     }
                 }
                 if (tabletop) {
@@ -263,7 +263,7 @@ fun DetailPane(
             },
         )
     }
-    if (sharing && i != null) NewLinkSheet(path = path, onDismiss = { sharing = false }, onCreated = { reload++; onChanged() })
+    if (sharing && i != null) NewLinkSheet(path = path, place = place, onDismiss = { sharing = false }, onCreated = { reload++; onChanged() })
     if (renaming && i != null) {
         var n by remember { mutableStateOf(name) }
         var err by remember { mutableStateOf<String?>(null) }
