@@ -3,6 +3,7 @@
 # <name>-tether). The name comes from ../main.go. Signs with MAC_IDENTITY ("Developer
 # ID Application: …") and notarizes with MAC_NOTARY_PROFILE when they are set. Without
 # them the app is only signed for this Mac, and others will refuse to open it.
+# MAC_KEYCHAIN names the keychain that holds the notary profile, if not the usual one.
 #   desktop/package/mac.sh 1.0.0 dist/mac
 set -eu
 V=$1
@@ -56,6 +57,7 @@ hdiutil create -quiet -volname $APP_NAME -srcfolder "$D/dmg" -format UDZO "$D/$A
 rm -rf "$D/dmg"
 if [ -n "${MAC_NOTARY_PROFILE:-}" ]; then
   codesign --force --timestamp --sign "$ID" "$D/$APP_NAME.dmg"
-  xcrun notarytool submit "$D/$APP_NAME.dmg" --keychain-profile "$MAC_NOTARY_PROFILE" --wait
+  xcrun notarytool submit "$D/$APP_NAME.dmg" --keychain-profile "$MAC_NOTARY_PROFILE" ${MAC_KEYCHAIN:+--keychain "$MAC_KEYCHAIN"} --wait
   xcrun stapler staple "$D/$APP_NAME.dmg"
+  spctl --assess --type open --context context:primary-signature -v "$D/$APP_NAME.dmg" # what another Mac will say
 fi
