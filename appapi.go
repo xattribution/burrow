@@ -594,6 +594,13 @@ func (a *App) shareFolder(p, name string) (string, error) {
 	if state, err := filepath.EvalSymlinks(a.cfg.StateDir); err == nil && (inside(state, real) || inside(real, state)) {
 		return "", errors.New("that folder holds Burrow's own keys, so it can't be shared; choose a folder inside it, such as Documents")
 	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if d := filepath.Join(home, "Burrow"); inside(real, d) || inside(d, real) { // the drive: it would share everyone's files back to them
+			if _, err := os.Stat(d); err == nil {
+				return "", errors.New("that folder holds the Burrow drive, so it can't be shared; choose a folder inside it, such as Documents")
+			}
+		}
+	}
 	if runtime.GOOS != "windows" && filepath.Dir(real) == real {
 		return "", errors.New("choose a folder, not the whole disk")
 	}
