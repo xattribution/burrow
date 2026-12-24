@@ -282,6 +282,7 @@ private fun Start(
                 )
                 Quiet(
                     when {
+                        s.phase == AccountPhase.REMOVED && s.onNas -> "It was removed under Devices, or your password was reset. Files saved on this phone are still here. To come back, sign in again."
                         s.phase == AccountPhase.REMOVED -> "Another of your devices removed it. Files saved on this phone are still here."
                         recovering -> "Your recovery code is used right after that."
                         s.brokeOff -> "Before you try again, look at Devices on your other device. If this phone is listed there, remove it."
@@ -437,7 +438,7 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
     if (s.confirm) {
         Page(onBack = null) {
             Spacer(Modifier.size(24.dp))
-            Heading("Does your other device say “Approved” with these same digits?")
+            Heading("Does ${if (s.approveAt.isEmpty()) "your other device" else "the device or browser you used"} say “Approved” with these same digits?")
             Digits(s.digits.orEmpty())
             Quiet("If it shows other digits, says anything else, or shows nothing, tap No.")
             Problem(error)
@@ -453,7 +454,7 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
         val problem = error ?: s.error
         when {
             d != null -> {
-                Heading("Type these digits on your other device")
+                Heading(if (s.approveAt.isEmpty()) "Type these digits on your other device" else "Type these digits where you approve this phone")
                 Digits(d)
                 Problem(problem)
             }
@@ -469,8 +470,13 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
                 Problem(problem)
             }
             else -> {
-                Heading("Let this phone in from another device")
-                Quiet("Open ${BuildConfig.APP_NAME} on a computer or phone that is already signed in. It asks about this phone.")
+                if (s.approveAt.isEmpty()) {
+                    Heading("Let this phone in from another device")
+                    Quiet("Open ${BuildConfig.APP_NAME} on a computer or phone that is already signed in. It asks about this phone.")
+                } else {
+                    Heading("Approve this phone")
+                    Quiet("Open ${serverName(s.server)} in a browser on another device, or ${BuildConfig.APP_NAME} where you're already signed in. It asks about this phone.")
+                }
                 if (s.email.isNotEmpty()) Text(s.email, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 if (problem == null || working) CircularProgressIndicator(Modifier.padding(vertical = 24.dp))
                 Problem(problem)
@@ -485,7 +491,8 @@ private fun Approve(s: AccountState, error: String?, working: Boolean, onCode: (
             } else {
                 OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Scan a code instead") }
                 OutlinedButton(onClick = onCode, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Use a join code or recovery code") }
-                TextButton(onClick = { lost = true }) { Text("I don't have any of my devices") }
+                // the NAS is always there to ask, and refuses starting over
+                if (s.approveAt.isEmpty()) TextButton(onClick = { lost = true }) { Text("I don't have any of my devices") }
             }
         }
         TextButton(onClick = { run { g.account.cancelSignin() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text("Cancel") }

@@ -68,7 +68,11 @@ internal suspend fun askServer(http: ConnectHttp, server: String): List<String> 
 }
 
 @Serializable
-data class SignedIn(val account: String, val email: String = "", val provider: String = "", val devices: Int = 0)
+data class SignedIn(
+    val account: String, val email: String = "", val provider: String = "", val devices: Int = 0,
+    /** A page of a server that is a NAS itself, where the person can let this device in. */
+    @SerialName("approve_at") val approveAt: String = "",
+)
 
 @Serializable
 data class Plan(val state: String = "", val until: Long = 0)
@@ -140,7 +144,15 @@ class ConnectApi(val server: String, private val http: ConnectHttp) {
 
     private fun errorOf(r: ConnectReply): ConnectException {
         val e = runCatching { json.decodeFromString(ConnectError.serializer(), r.body.decodeToString()) }.getOrDefault(ConnectError())
-        return ConnectException(r.status, e.code, e.error.ifBlank { "The Connect server answered with error ${r.status}." + if (r.status >= 500) " Try again in a moment." else "" })
+        return ConnectException(r.status, e.code, plain(e.code) ?: e.error.ifBlank { "The Connect server answered with error ${r.status}." + if (r.status >= 500) " Try again in a moment." else "" })
+    }
+
+    /** What a server that is a NAS refuses, with what to do about it. */
+    private fun plain(code: String): String? = when (code) {
+        "turned_off" -> "Your username is turned off on the NAS. An admin can turn it on again there."
+        "signed_out" -> "Your password was reset, so this phone is being signed out. Sign in again with the new password."
+        "own_device" -> "Your account runs on this NAS, so it can't be removed."
+        else -> null
     }
 
     private fun <T> read(b: ByteArray, s: KSerializer<T>): T = try {

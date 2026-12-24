@@ -23,7 +23,9 @@ import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.core.OkHttpConnect
 import io.github.xattribution.burrow.testing.ConnectWorld
+import io.github.xattribution.burrow.testing.NasWorld
 import io.github.xattribution.burrow.ui.MainActivity
 
 import kotlinx.coroutines.runBlocking
@@ -169,6 +171,54 @@ class AccountUiTest {
     private fun open(link: String) = scenario!!.onActivity { a ->
         val i = Intent(Intent.ACTION_VIEW, Uri.parse(link))
         ReflectionHelpers.callInstanceMethod<Unit>(a, "onNewIntent", ReflectionHelpers.ClassParameter.from(Intent::class.java, i))
+    }
+
+    /** On a NAS that runs the account: approved in a browser there, and the NAS can't be taken off. */
+    @Test
+    fun aNasThatRunsTheAccount() = NasWorld().use { nas ->
+        app.real = OkHttpConnect(NasWorld.trusting())
+        launch()
+        waitFor("Files go straight from device to device")
+        compose.onNodeWithText("Use my own server").performScrollTo().performClick()
+        waitFor("Server address")
+        compose.onNode(hasSetTextAction()).performTextInput(nas.url)
+        compose.onNodeWithText("Use this server").performClick()
+        waitFor("Sign in with a password")
+        compose.onNodeWithText("Sign in with a password").performScrollTo().performClick()
+        var page: Intent? = null
+        compose.waitUntil(20_000) { shadowOf(app).nextStartedActivity?.also { page = it } != null }
+        open(nas.signIn(page!!.dataString!!, "ann"))
+
+        waitFor("Approve this phone")
+        waitFor("Open ${nas.url.substringAfter("://")} in a browser on another device")
+        assertTrue(texts().none { "any of my devices" in it }) // starting over is refused there
+        shots("nas-waiting")
+        compose.waitUntil(20_000) { nas.joins().isNotEmpty() }
+        val id = nas.joins()[0]
+        nas.web("POST", "/api/app/joins/$id/open")
+        val d = until("digits") { it.digits != null }.digits!!
+        waitFor("Type these digits where you approve this phone")
+        shots("nas-digits")
+        nas.web("POST", "/api/app/joins/$id/approve", """{"code":"$d"}""")
+        waitFor("Does the device or browser you used say “Approved” with these same digits?")
+        shots("nas-confirm")
+        compose.onNodeWithText("Yes, the same digits").performClick()
+
+        until("ready") { it.phase == AccountPhase.READY && it.devices.size == 2 }
+        tab("Devices")
+        waitFor("1 folder")
+        press("1 folder")
+        waitFor("Your account runs on it.")
+        waitFor("Open its folders")
+        assertTrue(texts().none { "Remove" in it })
+        shots("nas-device")
+        back()
+        gone("Your account runs on it.")
+        tab("Settings")
+        waitFor("ann")
+        compose.onAllNodesWithText("Sign out").onLast().performClick()
+        waitFor("approve it on another device, or at ${nas.url.substringAfter("://")} in a browser")
+        shots("nas-leaving")
     }
 
     /** Taps [button], plays the browser it opens and comes back the way the browser does. */
