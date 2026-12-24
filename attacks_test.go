@@ -490,7 +490,10 @@ func TestSavedNamesKeepTheirEnding(t *testing.T) {
 func TestWholeDriveOpens(t *testing.T) {
 	srv := brokertest.NewTest(t)
 	a := newDevice(t, srv, "A", "linux", true)
-	p := a.write("x.txt", "on the drive")
+	p, err := filepath.EvalSymlinks(a.write("x.txt", "on the drive")) // a Mac's temp folder is behind a link, which is refused
+	if err != nil {
+		t.Fatal(err)
+	}
 	a.n.a.st.setJSON("folders", map[string]string{"Drive D": filepath.VolumeName(p) + string(filepath.Separator)})
 	a.n.a.st.setJSON("roots", []string{"Drive D"})
 	a.n.a.idx.reloadSettings()
