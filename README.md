@@ -2,6 +2,15 @@
 
 Burrow indexes a NAS for instant search and turns any file or folder into a share link. Links can have an expiry, a password, a download limit and a QR code. It also keeps a log of every file change and every link visit. One Go binary, one SQLite file, an MCP endpoint for LLM clients, and an Android app that browses, shares, backs up and syncs, at home and away, end-to-end encrypted.
 
+> **On this branch: Burrow Connect**, the consumer edition. Install an app, sign in, choose folders, and every device's folders show up as one drive on the others. Files go from device to device and are never stored on a server. The self-hosted Burrow below works as before and needs none of it.
+>
+> | To | Read |
+> |---|---|
+> | Understand how it works and what it promises | [`docs/CONNECT.md`](docs/CONNECT.md) |
+> | See who it is for and what is still to decide | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
+> | Run your own Connect server | [`deploy/connect/README.md`](deploy/connect/README.md) |
+> | Try all of it on one computer | [Try Burrow Connect](#try-burrow-connect) |
+
 ## Quick start
 
 **TrueNAS:** Apps → Discover Apps → ⋮ → **Install via YAML**, paste [`deploy/truenas-app.yaml`](deploy/truenas-app.yaml), set `user:` to the output of `id <username>` and the host paths to your own, and install. The app name must be lowercase. Then open `https://<truenas-ip>:47823`. The template puts the drop folder inside the library so uploads are searchable, which also means anyone with access to its parent folder can see them. Give those users **No access** on the drop folder if that's not what you want.
@@ -364,3 +373,30 @@ ANDROID_NDK_HOME=/path/to/ndk android/tether/build.sh                           
 ```
 
 Pushing a `v*` tag builds the release APK, signed with the key stored in the repository's `release` environment, and attaches it to a GitHub release. CI runs on self-hosted runners for pushes and tags; [docs/CI.md](docs/CI.md) explains the setup.
+
+## Try Burrow Connect
+
+This runs a Connect server that anyone on this computer can sign in to without a password, for trying things out only.
+
+1. Start the server:
+   ```bash
+   BURROW_CONNECT_DEV=1 BURROW_CONNECT_DATA=./connect-data go run ./cmd/burrow-connect
+   ```
+2. Start the app in another terminal. It opens in your browser:
+   ```bash
+   BURROW_CONNECT_URL=http://127.0.0.1:47834 go run . app --open
+   ```
+3. Add a second "device" on the same computer, with its own folder for keys:
+   ```bash
+   BURROW_CONNECT_URL=http://127.0.0.1:47834 BURROW_STATE=/tmp/burrow-two BURROW_ADDR=:47923 go run . app --open
+   ```
+
+**A NAS or server** joins with a code from **Devices > Add device** in the app, no browser needed. Every folder mounted under `/data` is shared with your other devices:
+
+```bash
+docker run -d --name burrow --restart unless-stopped --network host --user "$(id -u):$(id -g)" -e BURROW_JOIN='BJ-...' -e BURROW_NAME='Attic NAS' -v burrow-state:/state -v /path/to/Photos:/data/Photos ghcr.io/xattribution/burrow:latest
+```
+
+`BURROW_LAN_URL=https://192.168.1.20:47823` tells other devices the address at home when the container doesn't use the host's network. Until this branch is released, build the image yourself with `docker build -t burrow .`.
+
+The desktop app and its installers are in [`desktop/`](desktop); the `connect` workflow builds them for Windows, macOS and Linux on every pull request. They aren't signed yet, so Windows and macOS warn before opening them.
