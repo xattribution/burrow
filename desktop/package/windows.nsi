@@ -1,5 +1,4 @@
-; The Windows installer. For one person, without administrator rights:
-;   makensis -DVERSION=1.0.0 -DDIST=..\..\dist\windows windows.nsi
+; The Windows installer, for one person, without administrator rights. windows.sh makes it.
 ; DIST holds <Name>.exe (the window) and <name>-node.exe (the program itself). The name
 ; comes from ../main.go.
 Unicode true
@@ -19,6 +18,9 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 SetCompressor /SOLID lzma
 BrandingText " "
+!ifdef SIGNER
+  !uninstfinalize '"${SIGNER}" "%1"' = 0
+!endif
 !define MUI_ICON "..\build\app.ico"
 !define MUI_UNICON "..\build\app.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP}.exe"

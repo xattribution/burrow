@@ -57,11 +57,15 @@ jobs:
       - name: App
         if: success() || failure()
         run: |
-          mkdir -p dist/windows
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/windows/$APP_SLUG-node.exe" .
-          (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o "../dist/windows/$APP_NAME.exe" .)
+          (cd desktop && go vet .)
           choco install nsis -y --no-progress > /dev/null
-          cd desktop/package && MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/NSIS/makensis.exe" "-DVERSION=$VERSION" '-DDIST=..\..\dist\windows' windows.nsi
+          sh desktop/package/windows.sh "$VERSION"
+          # the signing steps, with a stand-in for the real thing: every program gets there
+          printf '#!/bin/sh\nset -e\nbasename "$1" >> "%s/signed.txt"\n' "$PWD" > sign-check.sh && chmod +x sign-check.sh
+          cp "dist/windows/$APP_NAME-Setup.exe" plain.exe
+          SIGN="$PWD/sign-check.sh" sh desktop/package/windows.sh "$VERSION"
+          cat signed.txt; [ "$(wc -l < signed.txt)" -ge 4 ]
+          mv plain.exe "dist/windows/$APP_NAME-Setup.exe"
       - name: Install, start, uninstall
         shell: pwsh
         run: |
