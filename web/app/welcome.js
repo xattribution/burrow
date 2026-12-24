@@ -46,22 +46,55 @@ function screen(name, title, ...kids) {
 async function signIn(b, provider, err) {
   await busy(b, async () => { try { await post('/api/app/signin', { provider }); await refresh(); } catch (x) { fail(err, x); } });
 }
-function providers(err) {
-  const g = h('button', { type: 'button', class: 'brand google', onclick: () => signIn(g, 'google', err) }, googleMark(), h('span', {}, 'Continue with Google'));
-  const a = h('button', { type: 'button', class: 'brand apple', onclick: () => signIn(a, 'apple', err) }, appleMark(), h('span', {}, 'Continue with Apple'));
-  return h('div', { class: 'brands' }, g, a);
+// ways is what signs in on the server that is on: its own buttons, and when it isn't the
+// one this app comes with, its name. The app's own server isn't asked first.
+const LABEL = { google: 'Continue with Google', apple: 'Continue with Apple', dev: 'Continue without a password' };
+function ways(s, err) {
+  const v = s.server || {};
+  if (!v.address) return [h('div', { class: 'brands' }, btn('Use my own server', ownServer, { cls: 'primary big' })), err];
+  const one = (id, text) => { const b = h('button', { type: 'button', class: 'brand ' + (LABEL[id] && id !== 'dev' ? id : 'neutral'), onclick: () => signIn(b, id, err) }, id === 'google' ? googleMark() : id === 'apple' && appleMark(), h('span', {}, text)); return b; };
+  const list = v.own ? v.providers : ['google', 'apple'];
+  const back = btn(`Use ${APP}`, () => busy(back, async () => { try { await api('/api/app/server', { method: 'DELETE' }); await refresh(); } catch (x) { fail(err, x); } }), { cls: 'plain' });
+  return [
+    v.own && h('p', { class: 'server' }, h('span', {}, 'Signing in to ', h('b', {}, v.address)), v.default && back),
+    !list ? [v.error && h('p', { class: 'err', role: 'alert' }, icon('warn'), h('span', {}, v.error.replace(/[.]?$/, '.'))), loading(v.error ? 'Trying again' : 'Asking the server')]
+      : h('div', { class: 'brands' }, list.length ? list.map(id => one(id, LABEL[id])) : one('', 'Continue in the browser')),
+    err];
+}
+const waysKey = s => JSON.stringify(s.server || {});
+const serverBtn = s => s.server?.address && btn(s.server.own ? 'Change server' : 'Use my own server', ownServer, { cls: 'plain' });
+
+function ownServer() {
+  const stop = new AbortController(), v = S.state.server || {};
+  return dialog('Use my own server', close => {
+    const err = errorLine();
+    const f = h('input', { type: 'text', inputmode: 'url', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', value: v.own ? v.address : '', placeholder: 'connect.example.com', required: true, autofocus: true });
+    const b = h('button', { class: 'btn primary', type: 'submit' }, h('span', {}, 'Use this server'));
+    return h('form', { onsubmit: e => {
+      e.preventDefault();
+      busy(b, async () => {
+        put(err);
+        try {
+          await api('/api/app/server', { method: 'PUT', body: { address: f.value.trim() }, signal: stop.signal });
+          close(); await refresh();
+          say(`Signing in to ${S.state.server?.address || APP}`);
+        } catch (x) { if (x.name !== 'AbortError') { fail(err, x); f.focus(); } }
+      });
+    } },
+    h('label', { class: 'field' }, h('span', {}, 'Server address'), f), err, h('div', { class: 'actions' }, btn('Cancel', () => close()), b));
+  }, { cls: 'narrow', onclose: () => stop.abort() });
 }
 function start(s) {
   const err = errorLine();
-  screen('start:' + !!s.leaving, 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, `${CONNECT} hasn\u2019t heard yet that this device left your account. Keep ${APP} open here until it\u2019s online again. Then you can sign in on any device.`), providers(err), err,
-    h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' })),
+  screen('start:' + !!s.leaving + waysKey(s), 'Your devices\u2019 files, on all your devices', s.leaving && h('p', { role: 'status' }, `${CONNECT} hasn\u2019t heard yet that this device left your account. Keep ${APP} open here until it\u2019s online again. Then you can sign in on any device.`), ways(s, err),
+    h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), s.server?.address && btn('Use a recovery code', () => codeForm('recover'), { cls: 'plain' }), serverBtn(s)),
     h('p', { class: 'fine' }, `Files stay on your devices. ${APP} doesn\u2019t store them, and it isn\u2019t a backup.`));
 }
-function removed() {
+function removed(s) {
   const err = errorLine();
-  screen('removed', 'This device was removed from your account',
+  screen('removed' + waysKey(s), 'This device was removed from your account',
     h('p', {}, 'It can\u2019t open your other devices, and they can\u2019t open it. Nothing on this device was deleted. If you didn\u2019t do this, check the devices on your account.'),
-    providers(err), err, h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' })));
+    ways(s, err), h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), serverBtn(s)));
 }
 export function codeForm(kind, code = '') {
   const join = kind === 'join';
@@ -85,11 +118,11 @@ function waiting(s) {
   const v = s.signin || {};
   const err = errorLine();
   if (v.error && v.declined) { // signing in again gives this device a new key: the old one may have been listed and removed
-    screen('declined:' + v.error, 'This device wasn\u2019t added', h('p', { role: 'alert' }, v.error), providers(err), err,
+    screen('declined:' + v.error + waysKey(s), 'This device wasn\u2019t added', h('p', { role: 'alert' }, v.error), ways(s, err),
       h('div', { class: 'other' }, btn('Use a join code', () => codeForm('join'), { cls: 'plain' }), btn('Back', cancel, { cls: 'plain' })));
     return;
   }
-  if (v.error) { screen('failed:' + v.error, 'Signing in didn\u2019t work', h('p', {}, v.error), providers(err), err, h('div', { class: 'other' }, btn('Back', cancel, { cls: 'plain' }))); return; }
+  if (v.error) { screen('failed:' + v.error + waysKey(s), 'Signing in didn\u2019t work', h('p', {}, v.error), ways(s, err), h('div', { class: 'other' }, btn('Back', cancel, { cls: 'plain' }))); return; }
   if (v.user_code) {
     const c = btn('Copy code', () => copy(v.user_code, c), { ic: 'copy' });
     screen('code:' + v.user_code, 'Sign in on another screen', h('p', {}, 'On a phone or computer, open ', h('a', { href: v.url, target: '_blank', rel: 'noopener' }, v.url.replace(/^https:\/\//, '')), ' and type this code.'),

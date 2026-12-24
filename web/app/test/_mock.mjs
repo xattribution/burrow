@@ -60,6 +60,7 @@ export function world(scene = 'ready') {
   share(desk, 'oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
   const w = { scene, ds, t, joins: [], tokens: [], drive: { available: true, on: true, path: 'B:\\', error: '', pending: 0, failed: 0 }, online: true, phase: 'ready', recovery: false, email: 'mara.lindqvist@example.com', signin: {}, approve: {}, plan: { state: 'trial', until: t + 21 * DAY }, relay: { used: 38.4 * 2 ** 30, limit: 100 * 2 ** 30 }, name: 'Studio PC', subs: new Set(), log: [], failPut: 0, folderPaths: { Photos: 'D:\\Photos', Documents: 'C:\\Users\\Mara\\Documents', Projects: 'C:\\Users\\Mara\\Projects' }, manager: true };
   w.tokens.push({ id: 1, name: 'Claude on Studio PC', created: t - 6 * DAY, last_used: t - 5400, last_ip: '127.0.0.1', expires: t + 24 * DAY, scope: { tools: { search_files: 'on', read_text_file: 'on', list_directory: 'on' }, folders: ['Documents', 'Projects'], devices: { 'd-nas': ['Films', 'Music'], 'd-lap': ['Recipes'] }, api: false }, act: [{ ts: t - 5200, tool: 'list_directory', device: 'Attic NAS', path: 'Films', ok: true }, { ts: t - 5300, tool: 'search_files', device: 'all', path: 'budget', ok: true }, { ts: t - 5350, tool: 'list_devices', path: '', ok: true }, { ts: t - 5400, tool: 'read_text_file', path: 'Projects/Lamp/README.md', ok: true }, { ts: t - 5460, tool: 'search_files', path: '', ok: true }, { ts: t - 9000, tool: 'read_text_file', path: 'Photos/Cover.jpg', ok: false }] });
+  w.server = { address: 'connect.example', own: false, default: true, providers: null, error: '' };
   if (scene === 'welcome' || scene === 'approve' || scene === 'removed') { w.phase = scene; w.ds = [desk]; desk.tree = new Map(); desk.shares = []; desk.folders = 0; w.folderPaths = {}; w.tokens = []; }
   if (scene === 'approve') w.approve = { code: '482913', opened: true, error: '' };
   if (scene === 'check') { w.phase = scene; w.newCode = 'used'; w.folderPaths = {}; desk.tree = new Map(); desk.shares = []; w.ds = [desk, nas, lap]; }
@@ -78,7 +79,7 @@ export function serve(w, port = 0) {
   const inside = (p, dir) => p.startsWith(dir + '/');
   const kids = (d, dir) => [...d.tree.keys()].filter(p => (dir ? inside(p, dir) && !p.slice(dir.length + 1).includes('/') : !p.includes('/'))).map(p => entry(d, p)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
   const state = () => ({ version: '2.0.0', platform: 'windows', online: w.online, phase: w.phase, leaving: !!w.leaving, alerts: [w.alert && { about: w.about || (/recovery code/i.test(w.alert) ? 'recovery' : 'list'), text: w.alert }, w.links && { about: 'links', text: w.links }].filter(Boolean), device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
-    account: { email: w.email, provider: 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: 'https://connect.example/account' },
+    account: { email: w.email, provider: 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: w.server.address ? `https://${w.server.address}/account` : '' }, server: w.server,
     shell: !!w.shell, saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders }) => ({ id, name: me ? w.name : name, kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
     folders: Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
@@ -104,6 +105,14 @@ export function serve(w, port = 0) {
     const app = p.startsWith('/api/app/') ? p.slice(9) : '';
     if (app === 'signin' && m === 'POST') { w.phase = 'signin'; w.signin = { url: 'https://connect.example/signin?device=x', user_code: '', error: '' }; send(200, { url: w.signin.url }); return poke(); }
     if (app === 'signin') { w.phase = 'welcome'; w.signin = {}; send(200, { ok: true }); return poke(); }
+    if (app === 'server') {
+      if (m === 'DELETE') { w.server = { address: 'connect.example', own: false, default: true, providers: null, error: '' }; send(200, { ok: true }); return poke(); }
+      if (w.askDelay) await new Promise(ok => setTimeout(ok, w.askDelay));
+      if (r.destroyed || q.socket.destroyed) { w.gaveUp = true; return; }
+      if (!/^[a-z0-9.-]+(:\d+)?$/.test(body.address)) return err(400, 'Type only the server\u2019s name, like connect.example.com');
+      if (/off/.test(body.address)) return err(400, `Can\u2019t reach ${body.address}. Check the address, and that the server is running`);
+      w.server = { ...w.server, address: body.address, own: true, providers: w.offers || ['google'], error: '' }; send(200, { ok: true }); return poke();
+    }
     if (app === 'join' || app === 'recover') { if (!/^B[JR]-[A-Z0-9-]{8,}/.test(body.code)) return err(400, 'That code isn\u2019t right. Check it and try again.'); w.phase = app === 'recover' ? 'check' : 'ready'; send(200, { ok: true }); return poke(); }
     if (app === 'check') { const o = w.ds.filter(d => !d.this).map(d => d.id); if (`${[...body.devices].sort()}` !== `${o.sort()}`) return err(409, 'The list of devices just changed. Look at it again.'); w.phase = 'ready'; send(200, { ok: true }); return poke(); }
     if (app === 'startover') { w.phase = 'ready'; send(200, { ok: true }); return poke(); }
