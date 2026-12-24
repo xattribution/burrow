@@ -136,7 +136,8 @@ export class Send {
     this.state = 'idle'; // idle | listing | sending | paused | done | failed
     this.id = '';
     this.trouble = null; // { text, auth } while waiting for something
-    this.retries = 0; this.waited = 0; this.problem = '';
+    this.retries = 0; this.waited = 0; this.fails = 0; // in a row, of requests that bring files
+    this.problem = '';
     this.most = 100 * MB; // smaller once something on the way refuses a request
     this.piece = 4 * MB;
     this.live = new Set();
@@ -218,7 +219,11 @@ export class Send {
       const { status, d } = await this.request(method, action, q, body, moved);
       if (!this.running) throw new Paused();
       if ((status === 200 && d) || (d && (status === 409 || status === 422 || status === 400 || status === 403))) {
-        if (status !== 400 || d.error !== 'upload interrupted') { this.trouble = null; return { status, d }; }
+        if (status !== 400 || d.error !== 'upload interrupted') {
+          if (resync) this.fails = 0;
+          if (!this.fails) this.trouble = null;
+          return { status, d };
+        }
       }
       if (action === 'list' && (status === 501 || (status === 404 && this.headers['X-Burrow']))) throw new Old(); // knows only single uploads
       if (status === 404 && d && action === 'list') return { status, d };
@@ -227,13 +232,15 @@ export class Send {
       const [text, ms] = status === 507 ? ['The receiver\u2019s disk is full. Sending goes on when there is room.', 20000]
         : status === 401 ? [this.headers['X-Burrow'] ? 'You were signed out. Sign in again, and sending goes on.' : 'The password is needed again.', this.headers['X-Burrow'] ? 10000 : 60000]
           : status === 404 || status === 410 ? ['This link was turned off or has ended. Sending goes on when it works again.', 60000]
-            : ['The connection was lost. Trying again.', Math.min(500 * 2 ** tries, 15000)];
+            : ['The connection was lost. Trying again.', Math.min(500 * 2 ** (resync ? this.fails / LANES | 0 : tries), 15000)];
       tries++; this.retries++;
+      if (resync) this.fails++;
       this.problem = status === 507 ? 'the receiver\u2019s disk is full' : status === 401 ? 'signing in was needed again' : status === 404 || status === 410 ? 'the link was turned off' : status ? `the server answered with error ${status}` : 'the connection was lost';
       this.trouble = { text, auth: status === 401 };
       if (!status || status >= 500) this.piece = Math.max(MB / 4, this.piece / 2);
       this.changed();
-      if (tries > 1 || !resync || ms > 15000) await this.wait(ms);
+      // a break is tried again at once, on each line; what only answers where things stand is let be
+      if (!resync || this.fails > LANES || ms > 15000) await this.wait(ms);
       if (resync) return { status: 0 };
     }
   }

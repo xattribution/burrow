@@ -98,11 +98,12 @@ const M = 1 << 20;
 async function between(b, { max = 0, buffer = false, rate = 0 } = {}) {
   const key = path.join(tmp, 'key.pem'), cert = path.join(tmp, 'cert.pem');
   if (!fs.existsSync(key)) execSync(`openssl req -x509 -newkey rsa:2048 -nodes -keyout ${key} -out ${cert} -days 2 -subj /CN=x 2>/dev/null`);
-  const x = { cut: false, n: 0, biggest: 0, socks: new Set(), log: [] };
+  const x = { cut: false, broken: false, n: 0, biggest: 0, socks: new Set(), log: [] };
   const srv = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, async (q, r) => {
     x.n++; x.log.push(q.method + ' ' + q.url);
     const len = Number(q.headers['content-length'] || 0);
     x.biggest = Math.max(x.biggest, len);
+    if (x.broken && q.method === 'PUT') { q.resume(); r.writeHead(500, { 'Content-Type': 'text/html' }); r.end('<h1>Error</h1>'); return; }
     if (max && len > max) { q.resume(); r.writeHead(413, { 'Content-Type': 'text/html' }); r.end('<h1>Too large</h1>'); return; }
     const out = https.request(b.url + q.url, { method: q.method, headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); });
     out.on('error', () => { if (!r.headersSent) r.writeHead(502, { 'Content-Type': 'text/html' }); r.end(); });
@@ -212,6 +213,22 @@ await test('something between that refuses large requests, and something that bu
   const x = await between(b, { max: M, buffer: true });
   await p.goto(`${x.url}/s/${s.id}`);
   await drop(p, '.zone', [src + '/F']); await btn('Send').click(); await sentAll(p);
+  assert.deepEqual(tree(t.in), tree(src));
+  x.close();
+});
+await test('a proxy that fails is asked again, but not hammered', {}, async ({ p, put, src, btn, s, b, ...t }) => {
+  put('F/one.bin', rnd(60 * M));
+  const x = await between(b);
+  await p.goto(`${x.url}/s/${s.id}`);
+  x.broken = true;
+  await drop(p, '.zone', [src + '/F']); await btn('Send').click();
+  await p.locator('#up-line', { hasText: 'The connection was lost' }).waitFor();
+  await p.waitForTimeout(8000);
+  assert.match(await p.locator('#up-line').innerText(), /The connection was lost/);
+  const n = x.log.filter(l => l.startsWith('PUT')).length;
+  assert.ok(n < 40, `${n} requests in 8 seconds`);
+  x.broken = false;
+  await sentAll(p);
   assert.deepEqual(tree(t.in), tree(src));
   x.close();
 });
