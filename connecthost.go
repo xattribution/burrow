@@ -791,6 +791,9 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 		_ = readJSON(r, &in)
 		s.reply(w, a.host.rename(in.Name))
 	})
+	on("POST /api/app/copy", (*appServer).copy)
+	on("GET /api/app/copy", (*appServer).copies)
+	on("DELETE /api/app/copy/{id}", (*appServer).endCopy)
 	on("/api/peer/{device}/api/{rest...}", func(s *appServer, w http.ResponseWriter, r *http.Request) {
 		if dev := r.PathValue("device"); dev == "this" || dev == s.c.myID() || !peerFileCall(r.PathValue("rest")) {
 			httpErr(w, 404, "There is nothing here.")

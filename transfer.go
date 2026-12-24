@@ -36,6 +36,19 @@ type job struct {
 	Started   int64  `json:"started"`
 	Ended     int64  `json:"ended,omitempty"`
 	userID    int64
+
+	// only on copies between devices (peerside.go), which have a list of their own
+	FromDevice string        `json:"from_device,omitempty"` // empty: this NAS
+	ToDevice   string        `json:"to_device,omitempty"`
+	Away       string        `json:"away,omitempty"` // the device it waits for
+	Problems   []copyProblem `json:"problems,omitempty"`
+	cancel     func()
+}
+
+// copyProblem is a file or folder that was left out. Path starts below the copied folder.
+type copyProblem struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
 }
 
 type jobSet struct {
@@ -58,6 +71,56 @@ func (js *jobSet) add(j *job) {
 		}
 	}
 	js.m[j.ID] = j
+}
+
+// addUpTo is add, unless limit jobs are under way.
+func (js *jobSet) addUpTo(j *job, limit int) bool {
+	js.mu.Lock()
+	n := 0
+	for _, o := range js.m {
+		if o.Ended == 0 {
+			n++
+		}
+	}
+	js.mu.Unlock()
+	if n >= limit {
+		return false
+	}
+	js.add(j)
+	return true
+}
+
+// begin lets j start when fewer than most others are at work.
+func (js *jobSet) begin(j *job, most int) bool {
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	n := 0
+	for _, o := range js.m {
+		if o.State == "counting" || o.State == "copying" {
+			n++
+		}
+	}
+	if n >= most {
+		return false
+	}
+	j.State = "counting"
+	return true
+}
+
+// end cancels a job under way, or forgets one that has ended.
+func (js *jobSet) end(id string) bool {
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	j := js.m[id]
+	if j == nil {
+		return false
+	}
+	if j.Ended > 0 {
+		delete(js.m, id)
+	} else {
+		j.cancel()
+	}
+	return true
 }
 
 func (js *jobSet) update(j *job, fn func(*job)) {
