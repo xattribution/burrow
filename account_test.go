@@ -9,9 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -21,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -63,13 +62,12 @@ func newDevice(t *testing.T, srv *brokertest.Server, name, kind string, lan bool
 	}
 	d := &device{t: t, n: n, dir: filepath.Join(dir, "files")}
 	cert := func() *tls.Config {
-		h := n.a.acct.shareHost()
-		if h == "" {
-			h = "none.invalid"
-		}
-		crt, pool := brokertest.Cert(t, h)
-		d.roots = pool
-		return &tls.Config{Certificates: []tls.Certificate{crt}, NextProtos: []string{"http/1.1"}}
+		var once sync.Once
+		var crt tls.Certificate
+		return &tls.Config{NextProtos: []string{"http/1.1"}, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			once.Do(func() { crt, d.roots = brokertest.Cert(t, n.a.acct.shareHost()) })
+			return &crt, nil
+		}}
 	}
 	n.a.acct.shareTLSOverride = cert
 	n.a.acct.s.Name = name
@@ -253,7 +251,7 @@ func TestAccountEndToEnd(t *testing.T) {
 	}
 	nas.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(nas.dir, "Media")}, 200, nil)
 	thief := newDevice(t, srv, "Thief", "linux", true)
-	thief.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 400, nil)
+	thief.do("POST", "/api/app/join", map[string]string{"code": inv.Code}, 404, nil)
 
 	all := func(s appState) bool {
 		n := 0
@@ -345,6 +343,12 @@ func TestAccountEndToEnd(t *testing.T) {
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", srv.TLSAddr)
 		}}}
+	if conn, err := tls.Dial("tcp", srv.TLSAddr, &tls.Config{ServerName: host, InsecureSkipVerify: true}); err != nil { // makes the device's certificate
+		t.Fatal(err)
+	} else {
+		conn.Close()
+	}
+	visitor.Transport.(*http.Transport).TLSClientConfig.RootCAs = pc.roots
 	code, b := publicGet(t, visitor, "https://"+host+"/s/"+sh.ID+"/raw")
 	if code != 200 || string(b) != "sand and sea" {
 		t.Fatalf("visitor got %d %s", code, b)
@@ -610,6 +614,4 @@ func TestVisitorAddresses(t *testing.T) {
 	if visitorAddr("api", "203.0.113.9") != tetherPeerIP {
 		t.Error("a device's id isn't an address")
 	}
-	_ = hex.EncodeToString
-	_ = fmt.Sprint
 }

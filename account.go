@@ -412,7 +412,7 @@ func (c *acct) refreshLocked(ctx context.Context) error {
 		if isCode(err, "unknown_device") || isStatus(err, 401) {
 			// The server doesn't know this device. Only a signed entry can remove it, so
 			// say so and keep working at home.
-			c.setAlert("Burrow Connect no longer recognizes this device. If the account was started over on another device, sign out here and sign in again.")
+			c.setAlert("Burrow Connect no longer recognizes this device. If you deleted the account or started it over, sign out here and sign in again.")
 		}
 		return err
 	}
@@ -427,6 +427,28 @@ func (c *acct) refreshLocked(ctx context.Context) error {
 	}
 	c.adopt(n)
 	return nil
+}
+
+const alertStartedOver = "This account was started over on another device, so this device no longer belongs to it. Sign out here, then sign in again."
+
+// whyRefused finds out why the server turned this device away: it was removed (a
+// signed entry says so), or the account has a new list that this one isn't on. The
+// server's word alone removes nothing; the device keeps its keys and says what it saw.
+func (c *acct) whyRefused(ctx context.Context) {
+	if c.refresh(ctx) != nil {
+		return
+	}
+	r, me, ok := c.ready()
+	if !ok {
+		return
+	}
+	var rep rosterReply
+	if c.call(ctx, me, "GET", "/v1/roster?after=0", nil, &rep) != nil {
+		return
+	}
+	if _, err := r.Update(rep.Entries); errors.Is(err, account.ErrRollback) {
+		c.setAlert(alertStartedOver)
+	}
 }
 
 func (c *acct) setAlert(s string) {
@@ -1293,8 +1315,8 @@ func (c *acct) listen(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		if resp.StatusCode == 401 {
-			_ = c.refresh(ctx) // sets the alert when the server really doesn't know this device
+		if resp.StatusCode == 401 || resp.StatusCode == 403 {
+			c.whyRefused(ctx)
 		}
 		return fmt.Errorf("events: status %d", resp.StatusCode)
 	}
