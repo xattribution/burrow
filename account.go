@@ -1663,7 +1663,7 @@ func (c *acct) lanAddrs() []string {
 	if v := c.a.st.get("lan_url"); v != "" {
 		return []string{v}
 	}
-	if c.port == "" || inContainer() {
+	if c.port == "" || ownNetwork() {
 		return nil // a container's own address means nothing outside it; set BURROW_LAN_URL
 	}
 	var out []string
@@ -1688,9 +1688,19 @@ func (c *acct) lanAddrs() []string {
 
 var _, cgnat, _ = net.ParseCIDR("100.64.0.0/10") // VPNs such as Tailscale
 
-func inContainer() bool {
-	_, err := os.Stat("/.dockerenv")
-	return err == nil
+// ownNetwork: this is a container with a network of its own, which has nothing but
+// eth0 and the like. With --network host it sees the machine's real interfaces.
+func ownNetwork() bool {
+	if _, err := os.Stat("/.dockerenv"); err != nil {
+		return false
+	}
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagLoopback == 0 && !strings.HasPrefix(i.Name, "eth") {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- links on this device's share hostname ----
