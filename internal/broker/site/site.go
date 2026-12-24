@@ -150,14 +150,23 @@ type Account struct {
 // Default is the hosted service's proposed setup. See README.md for what is decided.
 func Default() Site {
 	return Site{
-		Name:  product.Name,
-		Image: "ghcr.io/xattribution/burrow:latest",
-		Price: Price{Monthly: "$4.99", Yearly: "$39", TrialDays: 30},
-		Downloads: []Download{
-			{Platform: "windows"}, {Platform: "mac"}, {Platform: "linux"},
-			{Platform: "android"}, {Platform: "nas"}, {Platform: "iphone"},
-		},
+		Name:      product.Name,
+		Image:     "ghcr.io/xattribution/burrow:latest",
+		Price:     Price{Monthly: "$4.99", Yearly: "$39", TrialDays: 30},
+		Downloads: downloads(),
 	}
+}
+
+func downloads() []Download {
+	var d []Download
+	for _, a := range product.Apps {
+		x := Download{Platform: a.Platform, URL: a.URL, Size: a.Size, SHA256: a.SHA256}
+		if a.URL != "" {
+			x.Version = product.Version
+		}
+		d = append(d, x)
+	}
+	return append(d, Download{Platform: "nas"}, Download{Platform: "iphone"})
 }
 
 // Missing lists what the hosted service must have before it opens to the public.

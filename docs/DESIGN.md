@@ -88,7 +88,7 @@ Environment variables cover plumbing only. Everything a user changes lives in th
 | `BURROW_WATCH` | `true` | inotify live updates |
 | `BURROW_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | peers allowed to set X-Forwarded-For; the reverse proxy's address must be added |
 
-Settings keys: `public_url` (must be https), `lan_url` (the home address phones are given; must be https), `public_ui` and `public_mcp` (add the web UI or MCP to the public port), `roots` (JSON list of enabled top-level folders), `excludes` (newline globs), `default_expiry_hours` (default 168), `max_upload_mb` (default 20480), `admin_cidrs`, `secret` (HMAC key, generated), `setup_done`, `initial_scan_done`. Versions before multi-user kept the one admin account in `admin_user`, `admin_hash` and the `totp_*` keys. The upgrade moves that account into the `users` table as user 1 and deletes those keys.
+Settings keys: `public_url` (must be https), `lan_url` (the home address phones are given; must be https), `public_ui` and `public_mcp` (add the web UI or MCP to the public port), `roots` (JSON list of enabled top-level folders), `excludes` (newline globs), `default_expiry_hours` (default 168), `max_upload_mb` (0 or unset: no limit), `admin_cidrs`, `secret` (HMAC key, generated), `setup_done`, `initial_scan_done`. Versions before multi-user kept the one admin account in `admin_user`, `admin_hash` and the `totp_*` keys. The upgrade moves that account into the `users` table as user 1 and deletes those keys.
 
 ---
 
@@ -229,15 +229,17 @@ Every file access goes through `resolve`. Share access additionally checks that 
 - **QR code** as PNG: public at `/s/<id>/qr.png`, and from the admin side at `/api/shares/<id>/qr.png`, which can be downloaded at 1024 px.
 - **Zip** downloads are streamed with no compression (`zip.Store`), so they run at disk speed, use no memory, and skip hidden names and symlinks.
 - **Events** are logged with IP and user agent: view, download, zip, upload, password-fail.
-- **Public pages** are server-rendered (`web/share.html`). They work without JavaScript; `share.js` only adds drag-and-drop and per-file upload progress. It sends one request per file, so one failed file doesn't fail the rest. Pages send `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a CSP with `script-src 'self'` and `form-action 'self'`.
+- **Public pages** are server-rendered (`web/share.html`). They work without JavaScript; `share.js` adds drag-and-drop, progress, pause, and uploads that resume (below). Pages send `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a CSP with `script-src 'self'` and `form-action 'self'`.
 - **Opening files** goes through `openNoFollow`: `openat2` with `RESOLVE_NO_SYMLINKS | RESOLVE_BENEATH` relative to the library (or drop) folder, so a symlink swapped in after `resolve` checked the path isn't followed. Where the kernel or seccomp lacks openat2, it falls back to `O_NOFOLLOW`.
 - **Serving files** uses `http.ServeContent` on the open file, so Range requests work and whole files go out through `sendfile` (no copy through Go's memory).
 
 ### Uploads (drops, shared folders)
-- The multipart body is streamed (`MultipartReader`), never buffered. Each request is capped at `max_upload_mb` + 1 MB.
+- **Resumable (`dropup.go`):** the page sends each file in chunks of 32 MB: `POST /s/<id>/upload-start` (name, size) returns an upload id, `PUT upload-part?u=&offset=` appends, `GET upload-state?u=` says how far it got. Bytes that arrive before a connection breaks are kept. A new request for an upload ends a hanging older one, and a sender silent for 60 seconds is cut off. The last byte puts the file in place, and the row in `drop_uploads` stays a week so a page that missed the answer doesn't send the file twice. The id is random, works only through its own link, and sits behind the same password, expiry and "takes files" checks as the page. The page remembers ids in `localStorage` by file name, size and date, so choosing the same file again after a reload resumes it. At most 200 unfinished uploads per link.
+- **No size limit** by default. What protects the disk is the free-space reserve (1% of the volume, 1 to 50 GB): a file that can't fit is refused at the start, and every chunk checks again.
+- **Without JavaScript** the form posts multipart, streamed (`MultipartReader`) and never buffered, with the free space checked every 256 MB. That way can't resume.
 - Names go through `safeFileName`: directories stripped, control and Windows-reserved characters replaced, leading dots removed, 200 characters max.
 - Each file is written once, straight into its final folder, under a hidden `.burrow-part-*` name. It is flushed to disk (`fsync`), a free name is claimed with `O_EXCL` (`photo.jpg`, then `photo (2).jpg` and so on), and the finished file is renamed over that placeholder. A half-sent file is never visible, and nothing is ever overwritten.
-- `.burrow-part-*` names are always hidden (the indexer's `excluded()` hard-codes the prefix), so they never show up in listings, zips, search or the change log. A daily job deletes leftovers older than a day.
+- `.burrow-part-*` names are always hidden (the indexer's `excluded()` hard-codes the prefix), so they never show up in listings, zips, search or the change log. A daily job deletes leftovers older than a day, or a week for resumable uploads.
 
 ### Lightweight by design
 - A link or shared folder is only a database row (plus `share_items` rows) pointing at library paths. Nothing is copied, ever.
