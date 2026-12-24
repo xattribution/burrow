@@ -60,6 +60,17 @@ jobs:
         with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
       - run: ci/upgrade-test.sh
 
+  # The image from the TrueNAS settings, behind a TLS proxy as the README sets one up:
+  # a node signs in and reads a file each way.
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - run: ci/container-test.sh
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -174,7 +185,7 @@ jobs:
 
   # An image to try the Connect server with before any release. It never touches :latest.
   preview:
-    needs: server
+    needs: [server, container]
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60

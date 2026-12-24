@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '../..');
 const args = process.argv.slice(2), ALL = args.includes('--all'), CHECK = args.includes('--check'), PICK = args.filter(a => !a.startsWith('--'));
+process.setMaxListeners(40); // each program started here is ended on exit
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'help-'));
 const die = m => { throw new Error(m); };
 
