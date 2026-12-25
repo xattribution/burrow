@@ -1,12 +1,13 @@
 #!/bin/sh
 # Runs the root package's tests in parallel shards: each test starts its own server
-# and folders, so they don't depend on each other. Extra arguments go to every shard.
+# and folders, so they don't depend on each other. RUN picks some by name. Extra arguments
+# go to every shard.
 set -e
 N=${SHARDS:-4}
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
 go test -c ${RACE:+-race} -o "$D/t" .
-"$D/t" -test.list '.*' | grep '^Test' | grep -v "${SKIP:-^$}" > "$D/all"
+"$D/t" -test.list "${RUN:-.*}" | grep '^Test' | grep -v "${SKIP:-^$}" > "$D/all"
 pids=
 i=0
 while [ $i -lt "$N" ]; do
