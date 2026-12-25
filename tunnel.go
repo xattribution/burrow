@@ -44,6 +44,10 @@ func (c *acct) tunnelLoop(ctx context.Context) {
 	wait := time.Second
 	for ctx.Err() == nil {
 		began := time.Now()
+		select { // said before this try
+		case <-c.retunnel:
+		default:
+		}
 		err := c.tunnel(ctx)
 		if ctx.Err() != nil {
 			return
@@ -56,7 +60,7 @@ func (c *acct) tunnelLoop(ctx context.Context) {
 		if isStatus(err, 402) || isCode(err, "plan_ended") {
 			wait = 10 * time.Minute // still reachable at home; look again now and then
 		}
-		if !sleep(ctx, jitter(wait)) {
+		if !sleepOr(ctx, jitter(wait), c.retunnel) {
 			return
 		}
 	}
@@ -244,6 +248,7 @@ func (c *acct) tunnel(ctx context.Context) error {
 	}
 	log.Print("account: reachable from outside through " + product.Connect)
 	c.setTunneled(true)
+	c.hurry()
 	defer c.setTunneled(false)
 	go c.announce()
 	for {

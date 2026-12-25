@@ -208,6 +208,7 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 		return nil, errPeerOffline
 	}
 	if !serverUp {
+		c.hurry()
 		return nil, errPeerOffline
 	}
 	srv := c.serverFor(nil)

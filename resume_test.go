@@ -824,3 +824,24 @@ func TestSmallFilesThroughABusyServer(t *testing.T) {
 		t.Fatal("the session was thrown away")
 	}
 }
+
+// The server was away for long, so the next look would be in a minute or more. Who needs
+// it cuts that short, but not again and again.
+func TestHurry(t *testing.T) {
+	c := &acct{relisten: make(chan struct{}, 1), devices: map[string]*acctDevice{}, peers: map[string]*peer{}}
+	began := time.Now()
+	go func() { time.Sleep(50 * time.Millisecond); driveFS{c}.Online("Laptop/Docs/a.txt") }()
+	if !sleepOr(t.Context(), time.Minute, c.relisten) || time.Since(began) > 10*time.Second {
+		t.Fatal("it slept on")
+	}
+	c.hurry()
+	c.mu.Lock()
+	c.online, c.hurried = true, time.Time{}
+	c.mu.Unlock()
+	c.hurry()
+	select {
+	case <-c.relisten:
+		t.Fatal("too soon, or it is there")
+	default:
+	}
+}
