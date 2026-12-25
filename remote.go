@@ -143,6 +143,7 @@ type remoteLib struct {
 	mu      sync.Mutex
 	conn    remoteFS
 	lastErr string
+	closed  bool // changed or removed: whoever still holds it mustn't connect again
 }
 
 // do runs fn against the connection, dialing first if needed. A failure that
@@ -151,6 +152,10 @@ func (l *remoteLib) do(fn func(remoteFS) error) error {
 	for try := 0; ; try++ {
 		l.mu.Lock()
 		c := l.conn
+		if c == nil && l.closed {
+			l.mu.Unlock()
+			return fmt.Errorf("can't reach %s: %w", l.Name, errRemoteDown)
+		}
 		if c == nil {
 			var err error
 			if c, err = l.cfg.dial(); err != nil {
@@ -210,6 +215,7 @@ func (l *remoteLib) forget(src *upSource) {
 func (l *remoteLib) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.closed = true
 	if l.conn != nil {
 		_ = l.conn.Close()
 		l.conn = nil
@@ -670,11 +676,16 @@ type burrowFS struct {
 	oldUp  atomic.Bool // see upWire.old
 }
 
+// remoteDialWait: others who want the same NAS wait while one connects.
+var remoteDialWait = 30 * time.Second
+
 func dialBurrow(c remoteConfig) (remoteFS, error) {
 	b := &burrowFS{base: c.URL, token: c.Token, folder: c.Folder, hc: pinnedClient(c.Pin)}
-	resp, err := b.call("GET", "/api/ls?path="+urlQ(b.folder), nil, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), remoteDialWait)
+	defer cancel()
+	resp, err := b.do(ctx, "GET", "/api/ls?path="+urlQ(b.folder), nil, -1, nil)
 	if err != nil {
-		return nil, err
+		return nil, burrowErr(err)
 	}
 	resp.Body.Close()
 	return b, nil
@@ -1050,6 +1061,7 @@ func (b *burrowFS) Close() error {
 // publicly trusted.
 func pinnedClient(pin string) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = askLimit("/finish") // the longest anything over there takes to answer
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if pin != "" {
 		tr.TLSClientConfig.InsecureSkipVerify = true // replaced by the fingerprint check below
