@@ -222,3 +222,15 @@ func TestLastProofStays(t *testing.T) {
 	e.twoFactor(ben)
 	b.want(200, "POST", netURL+"/api/2fa/disable", map[string]string{"code": "aaaaabbbbb"})
 }
+
+// A slip in the address stays in the field to be corrected, as text and nothing else.
+func TestMistypedAddressStays(t *testing.T) {
+	e, ben := newPeopleEnv(t)
+	s := newMailServer(t, "tls", "PLAIN")
+	ben.want(200, "PUT", netURL+"/api/mail", s.conf())
+	l := ben.share(map[string]any{"path": "Music/Wedding", "people": []string{"ann@example.test"}})
+	g := e.browser("203.0.113.30").want(400, "POST", shareURL+"/s/"+l.ID+"/code", url.Values{"email": {`ann@@example.test"><b>`}})
+	if !strings.Contains(g.body, `value="ann@@example.test&#34;&gt;&lt;b&gt;"`) {
+		t.Fatal(g.body)
+	}
+}

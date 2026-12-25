@@ -58,7 +58,7 @@ If your password is off, the link signs you in once, so that you can add another
 
 Admins see this part under **Signing in**.
 
-- **Authenticator app:** **Optional** or **Required**. If it's required, whoever has none sees **Set up an authenticator app** at their next sign-in, and nothing else opens before that. People who are signed in have to sign in again. Nobody can turn it off. **Use another username** leaves that page. Turn on your own first.
+- **Authenticator app:** **Optional** or **Required**. If it's required, whoever has none sees **Set up an authenticator app** at their next sign-in, and nothing else opens before that. People who are signed in have to sign in again. Nobody can turn it off. Whoever comes by Google or Apple may have to type their password there too. **Use another username** leaves that page. Turn on your own first.
 - **Google and Apple sign-ins count:** with it on, someone who comes in with Google or Apple needs no authenticator app. A person who uses one is still asked for the code, unless they chose otherwise.
 - **Everyone signs in with:** **Only Google and Apple** deletes every password. It's possible once everyone who has a password has also linked an account. New people then get an invitation. If someone lost their account, open them under **People** and choose **New invitation** beside **Lost their account**. It asks **New invitation for …?** first, because it ends their sessions and takes their devices off.
 - **Google sign-in** and **Apple sign-in** hold [the keys from Google and Apple](burrow-connect#google-and-apple-for-usernames).

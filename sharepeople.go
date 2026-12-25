@@ -264,6 +264,7 @@ type doorPage struct {
 	Elsewhere string // where the link opens, when it isn't here
 	Note      string
 	Email     string // a code may be on its way there
+	Typed     string // with EmailErr
 	EmailErr  string
 	CodeErr   string
 }
@@ -484,7 +485,7 @@ func (a *App) linkCode(w http.ResponseWriter, r *http.Request, s Share) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	email, err := cleanEmail(r.FormValue("email"))
 	if err != nil {
-		a.showDoor(w, r, s, http.StatusBadRequest, doorPage{EmailErr: "That isn't an email address."})
+		a.showDoor(w, r, s, http.StatusBadRequest, doorPage{Typed: trunc(r.FormValue("email"), 254), EmailErr: "That isn't an email address."})
 		return
 	}
 	email = strings.ToLower(email)

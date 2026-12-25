@@ -197,6 +197,7 @@ main { --in: 24px; min-height: calc(100dvh - 68px - var(--gap)); padding: 22px v
 .row .note.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note.bad { color: var(--bad); display: flex; gap: 6px; align-items: center; }
 .row-label { overflow-wrap: break-word; }
+.address .row-label { overflow-wrap: anywhere; }
 .value { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--ink-2); text-align: right; min-width: 0; }
 .row.danger { color: var(--bad); } .row.danger .lead { color: inherit; }
 .row.quiet .row-label { color: var(--ink-2); }

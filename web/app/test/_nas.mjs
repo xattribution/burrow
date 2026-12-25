@@ -115,7 +115,7 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/tether') return send(200, { available: true, running: true, online: true, devices: 1, id: 'x' });
   if (app === 'stun') { w.settings.stun_ok = true; return send(200, { stun_ok: true, stun_note: '' }); }
   if (p === '/api/2fa/start') return send(200, { secret: 'JBSWY3DPEHPK3PXP', qr: 'data:image/png;base64,iVBORw0KGgo=' });
-  if (p === '/api/2fa/enable') { if (body.code !== '123456') return err(401, 'that code is wrong'); w.settings.two_factor = true; if (w.halted?.setup_for) { w.out = false; w.halted = null; } return send(200, { recovery_codes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }); }
+  if (p === '/api/2fa/enable') { if (w.halted?.setup_password && body.password !== 'correct horse') return err(401, 'password is wrong'); if (body.code !== '123456') return err(401, 'that code is wrong'); w.settings.two_factor = true; if (w.halted?.setup_for) { w.out = false; w.halted = null; } return send(200, { recovery_codes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }); }
   if (p === '/api/2fa/disable') { w.settings.two_factor = false; return send(200, { ok: true }); }
   if (p === '/api/login') { if (body.user !== 'mara' || body.password !== 'correct horse') return err(403, 'That username and password don\u2019t match.'); w.out = false; return send(200, { ok: true }); }
   if (p === '/api/logout') { w.out = true; return send(200, { ok: true }); }

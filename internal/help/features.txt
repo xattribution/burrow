@@ -885,9 +885,11 @@ server-signin | Type the address mails come from, such as nas@example.com.
 server-signin | Type the mail server's name and its port, such as smtp.example.com and 465.
 server-signin | Type the password for the mail server.
 trouble-drive | Windows didn't take the drive: …
+server-signin | With another team ID … couldn't sign in any more. Set a password for them first.
 account-page | You don't have a … account yet. Install the app and sign in there first.
 ai-share | You have … agents, which is the limit. Remove one first.
 ai-share | You have … connections, which is the limit. Remove one first.
+server-signin | You need the code to confirm changes here. …
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
 never: only an AI gets to see it, with what to do next | `at` is missing. The server has … bytes of this file
 never: only a broken or foreign program gets to see it | a code for receiving files is its own password
@@ -1266,6 +1268,7 @@ never: only an AI gets to see it, with what to do next | the owner allows sharin
 never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that
 never: only an AI gets to see it, with what to do next | the owner turned this agent off
 never: only an AI gets to see it, with what to do next | the owner was asked already and hasn't answered yet. Until they do, the share ends at …
+never: programs tell each other this, people see something else | the provider doesn't know this client or its secret
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
 trouble-server | the server answered …
@@ -1420,6 +1423,7 @@ ai-share | … asked to be answered at an address that isn't its own, so this wa
 burrow-connect | … can sign in already. If they lost their way in, set a new password.
 transfers | … can't be opened
 never: only an AI gets to see it, with what to do next | … couldn't be copied, so nothing was shared: …
+burrow-connect | … doesn't accept that client ID with that secret.
 never: only an AI gets to see it, with what to do next | … has no input called …
 burrow-connect | … has no other way to sign in than …. Set a password for them first.
 never: only an AI gets to see it, with what to do next | … has nobody in it but you

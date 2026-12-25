@@ -378,7 +378,7 @@ await test('files: new folder, rename, move, and a name that is taken', { hash: 
   await act('parts.js', 'Move');
   await p.locator('.pick-list').getByText('Receipts').click();
   await btn('Move here').click();
-  await p.getByText('Moved parts.js to Receipts').waitFor();
+  await p.getByText('Moved parts.js to Receipts', { exact: true }).waitFor();
   assert.ok(w.ds[0].tree.has('Documents/Receipts/parts.js'));
 });
 await test('upload: progress, a dropped connection, and carrying on', { hash: '#/files/d-desk/Projects/Lamp' }, async ({ p, w, btn }) => {
@@ -980,6 +980,15 @@ await test('server: signing in is linked, the second step set up, and Google\u20
 await test('server: two Google accounts, only one of them enough without the code', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.linked.push({ ...w.linked[0], key: 'g2', email: 'mara@work.example', used: 1 }); } }, async ({ p, w, btn }) => {
   await p.getByLabel('mara@work.example is enough without the code').check(); await p.locator('.panel').getByLabel('Code from your authenticator app').fill('123456'); await btn('Allow').click(); await until(() => w.linked[1].trusted && !w.linked[0].trusted, 'the one that was meant');
   await btn('Remove mara@work.example').click(); await btn('Remove mara@work.example').waitFor({ state: 'detached' }); assert.deepEqual(w.linked.map(l => l.key), ['g1']);
+});
+await test('server: a long address stays clear of its button on a phone', { scene: 'nas', size: [412, 900], hash: '#/settings/sign-in', before: w => { w.linked[0].email = 'mara.with.quite.a.long.address@privaterelay.appleid.example'; } }, async ({ p, btn }) => {
+  const b = await btn('Remove mara.with.quite.a.long.address@privaterelay.appleid.example').boundingBox();
+  for (const t of await p.locator('.address .row-label').all()) { const right = await t.evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); assert.ok(right <= b.x + b.width - 60 && right <= 412, `it ends at ${right}`); }
+  const name = await p.locator('.account .row-label').evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); assert.ok(name <= b.x, `${name} under ${b.x}`);
+});
+await test('server: who came by Google types the password before an authenticator app counts', { scene: 'nas', before: w => { w.out = true; w.settings.two_factor = false; w.halted = { setup_for: 'mara', setup_password: true }; } }, async ({ p, w, btn }) => {
+  await p.getByLabel('Code from the app').fill('123456'); await p.getByLabel('Password').fill('a guess'); await btn('Turn on').click(); await p.getByText('Password is wrong.').waitFor(); assert.ok(!w.settings.two_factor);
+  await p.getByLabel('Password').fill('correct horse'); await btn('Turn on').click(); await p.getByText('aaaaa-bbbbb').waitFor();
 });
 await test('server: the password is turned off by way of Google, and set again', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn }) => {
   await p.getByRole('radiogroup', { name: 'Sign in with', exact: true }).getByLabel('Only Google').check({ force: true }); await until(() => w.started?.for === 'no-password' && w.started.provider === 'google', 'Google is asked'); await p.waitForURL(/#\/files/);

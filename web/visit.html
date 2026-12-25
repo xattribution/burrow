@@ -30,7 +30,7 @@
 {{if .Mail}}{{if .Ways}}<div class="or">or</div>{{end}}
 <form method="post" action="/s/{{.ID}}/code" class="stack">
 <div class="field"><label class="name" for="email">Email</label>
-<input id="email" name="email" type="email" autocomplete="email" required{{if .EmailErr}} aria-invalid="true" aria-describedby="email-err" autofocus{{end}}>
+<input id="email" name="email" type="email" autocomplete="email" value="{{.Typed}}" required{{if .EmailErr}} aria-invalid="true" aria-describedby="email-err" autofocus{{end}}>
 {{if .EmailErr}}<p class="err" id="email-err" role="alert">{{.EmailErr}}</p>{{end}}</div>
 <button class="btn big" type="submit">Email me a code</button>
 </form>{{end}}
