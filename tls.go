@@ -226,7 +226,13 @@ func (a *App) moreLines(cfg *tls.Config) *tls.Config {
 // splitLines is called for a request that sends files: if it came over HTTP/2, that
 // connection ends with the answer, and the next one gets HTTP/1.1.
 func (a *App) splitLines(w http.ResponseWriter, r *http.Request) {
-	if _, on := a.lines.Load(""); !on || r.ProtoMajor != 2 || r.TLS == nil {
+	if _, on := a.lines.Load(""); !on || r.TLS == nil {
+		return
+	}
+	if r.ProtoMajor != 2 {
+		if _, ok := a.lines.Load(connIP(r.RemoteAddr)); ok { // still sending: its next connections too
+			a.lines.Store(connIP(r.RemoteAddr), time.Now())
+		}
 		return
 	}
 	a.lines.Range(func(k, t any) bool {

@@ -202,7 +202,7 @@ export function serve(w, port = 0) {
       if (a === 'forget') w.sends = w.sends.filter(y => y !== x);
       if (a === 'pause' || a === 'resume') x.paused = a === 'pause' ? 'here' : '';
       if (a === 'stop') Object.assign(x, { phase: 'stopped', ended: now(), speed: 0 });
-      if (a === 'retry') Object.assign(x, { phase: 'sending', ended: 0, error: '', speed: 20e6, tick: 0 });
+      if (a === 'retry') Object.assign(x, { retried: true, phase: 'sending', ended: 0, error: '', speed: 20e6, tick: 0 });
       return send(200, x);
     }
     if (app === 'search') {

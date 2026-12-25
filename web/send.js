@@ -614,6 +614,9 @@ export class Send {
 
   // How fast is the line? Sends a few seconds of noise that the receiver throws away.
   async measure(ms = 3000) {
+    // One alone first: the server may end the connection after it, to spread the others over
+    // several, and Chrome forgets a request it was just about to put on one that ends.
+    await this.request('POST', 'probe', {}, new Blob(['x']));
     const t0 = performance.now(), end = t0 + ms, noise = new Uint8Array(4 * MB), done = [];
     for (let o = 0; o < noise.length; o += 65536) crypto.getRandomValues(noise.subarray(o, o + 65536));
     await Promise.all([0, 1, 2, 3].map(async () => {

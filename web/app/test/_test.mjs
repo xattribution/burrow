@@ -769,7 +769,7 @@ await test('what a transfer couldn\u2019t bring is listed, and it can be tried a
   const o = p.locator('.over', { hasText: 'Contracts.zip' });
   await o.getByText('except 1 file').waitFor(); await o.getByRole('button', { name: /^Contracts.zip/ }).click();
   await p.locator('.panel').getByText('Plans/~lock.dwg').waitFor();
-  await p.locator('.panel').getByRole('button', { name: 'Try again' }).click(); await until(() => w.sends[0].phase === 'sending', 'it goes on');
+  await p.locator('.panel').getByRole('button', { name: 'Try again' }).click(); await until(() => w.sends[0].retried, 'it goes on'); // it may be done again by now
 });
 
 // ---- the page behind the link, and the window ----
