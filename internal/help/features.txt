@@ -292,9 +292,11 @@ join-code | A join code starts with BJ-. Copy all of it, including the part afte
 change-files | A name can't contain / or \.
 approve-device | A new … wants to join.
 recovery-code | A recovery code starts with BR-.
+link-people | Add an email address first.
 server-signin | Add your Google or Apple account first.
 ai-share | Address copied
 ai-share | Allowed
+link-people | Check the email address.
 trouble-links | Check your links.
 recovery-code | Check your recovery code.
 server-app | Choose the folder first.
@@ -305,6 +307,7 @@ server-signin | Email is on
 share-folder | Folder added
 change-files | It couldn't be moved.
 manage-links | Link turned off
+link-people | Links on that device can't be for certain people. Choose Anyone with the link, or another device.
 recovery-code | Make a new recovery code.
 change-files | Moved back
 change-files | Moved … to …
@@ -378,6 +381,7 @@ ai-access | … is off
 server-app | … is on
 server-app | … is paired
 ai-share | … is removed
+link-people | … isn't an email address.
 open-files | … isn't in this folder any more
 join-code | … was added
 remove-device | … was removed
@@ -887,11 +891,13 @@ ai-share | You have … connections, which is the limit. Remove one first.
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
 never: only an AI gets to see it, with what to do next | `at` is missing. The server has … bytes of this file
 never: only a broken or foreign program gets to see it | a code for receiving files is its own password
+link-people | a code for receiving files works for whoever has it; make an upload link for certain people instead
 burrow-nas | a connection can't be renamed; remove it and add it again
 never: only an AI gets to see it, with what to do next | a file sent inside calls has … at most. Share it again with its size in `bytes` and upload it with the command
 server-app | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
 burrow-nas | a folder on this NAS already has that name
+link-people | a link can be for … people at most
 server-app | a link with a password doesn't ask who is sending; sort by day instead
 never: programs tell each other this, people see something else | a piece arrived damaged
 never: only a broken or foreign program gets to see it | a placeholder without an identity
@@ -904,6 +910,7 @@ never: only an AI gets to see it, with what to do next | a share goes to … age
 never: only an AI gets to see it, with what to do next | a share has … files at most
 ai-share | a share is extended by … at most, as often as you like
 trouble-signin | account.json is damaged: …
+link-people | add the email address of someone who may open it
 burrow-users | admins only
 burrow | already set up
 trouble-server | another burrow-connect seems to be running: …
@@ -932,6 +939,7 @@ share-folder | choose a folder
 server-app | choose a folder to copy into
 share-folder | choose a folder, not the whole disk
 ai-tools | choose at least one folder
+link-people | choose either anyone or a list of people
 server-app | choose own, helper or off
 ai-tools | choose the folders on each device
 ai-tools | choose the folders on each device, 100 at most
@@ -1022,6 +1030,7 @@ transfers | its name is too long
 burrow-users | keep at least one active admin
 never: only a broken or foreign program gets to see it | kind must be smb or burrow
 trouble-files | library folders can't be moved or deleted from here
+link-people | links for certain people need sign-in with Google or Apple on this server
 burrow-links | links to a connected NAS aren't available yet; move or copy the files here first
 trouble-drive | macOS didn't mount the drive: …
 never: only a broken or foreign program gets to see it | method not allowed
@@ -1095,6 +1104,7 @@ never: programs tell each other this, people see something else | requests from 
 never: programs tell each other this, people see something else | say first who is sending
 never: only an AI gets to see it, with what to do next | say which `file` by its number
 never: only an AI gets to see it, with what to do next | say who it is for: agent IDs in `to`, or link: true for an AI that isn't connected here or for a person
+link-people | say whom to email the link
 never: only an AI gets to see it, with what to do next | say why in one sentence. The owner reads it
 never: only a broken or foreign program gets to see it | sealed config is too short
 trouble-files | search has too many words (12 at most)
@@ -1112,6 +1122,7 @@ trouble-server | share links need this server's own TLS port: set BURROW_CONNECT
 burrow-links | share not found
 burrow-links | shared folder not found
 never: only an AI gets to see it, with what to do next | sharing doesn't work right now: the server has no place for the files. The owner sees why in {app}
+link-people | sign in again
 burrow-devices | sign in again to do this
 trouble-signin | sign in first
 recovery-code | sign in first, then use the recovery code
@@ -1328,6 +1339,7 @@ trouble-drive | this is a file, not a folder
 trouble-drive | this is a folder, not a file
 ai-tools | this key can't read a device called …; list_devices shows the ones it can
 burrow-links | this link has expired or was turned off
+link-people | this link is for certain people
 server-app | this link takes … in all, and that would make it …
 burrow-links | this link's owner is no longer active
 trouble-drive | this name can't be used
@@ -1358,6 +1370,7 @@ burrow-users | too many attempts; wait 15 minutes
 burrow-users | too many attempts; wait a few minutes
 burrow-users | too many codes tried; wait 15 minutes
 server-app | too many copies are under way; let some finish first
+link-people | too many emails wait to be sent
 trouble-files | too many files with that name
 burrow-users | too many folder grants (200 max)
 phone-pair | too many pairing codes open; close one or wait ten minutes
@@ -1387,6 +1400,7 @@ transfers | wrong code
 burrow-users | wrong username or password
 trouble-files | you can't change this folder
 burrow-users | you can't delete yourself
+link-people | you emailed too many links today; make it without emailing it
 never: only an AI gets to see it, with what to do next | you have … shares that haven't ended yet, which is the limit. End some with end_share
 plan | your plan has ended: devices still reach each other on the same network
 never: only an AI gets to see it, with what to do next | {app} Share is turned off
@@ -1413,6 +1427,7 @@ never: only an AI gets to see it, with what to do next | … has to be a whole n
 never: only an AI gets to see it, with what to do next | … has to be a whole number, 0 or more
 never: only an AI gets to see it, with what to do next | … isn't a file. Folders can't be shared this way
 ai-tools | … isn't a folder you can see
+link-people | … isn't an email address
 server-app | … isn't on your account any more
 never: only the program itself can cause it | … isn't the server in this process
 burrow-connect | … only works at …. Open that address first.
@@ -1557,6 +1572,7 @@ api | GET /api/search
 api | GET /api/send/{action}
 burrow-settings | GET /api/settings
 api | GET /api/shares
+api | GET /api/shares/people
 api | GET /api/shares/{id}/events
 api | GET /api/shares/{id}/items
 api | GET /api/shares/{id}/qr.png

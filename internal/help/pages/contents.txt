@@ -32,6 +32,7 @@ drive-changes
 
 # Links for other people
 make-link
+link-people
 manage-links
 open-link
 transfers
