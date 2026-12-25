@@ -16,6 +16,11 @@ func openBeneath(base, rel, _ string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
+	if fi, err := root.Lstat(rel); err != nil {
+		return nil, err
+	} else if !fi.Mode().IsRegular() { // opening a pipe would wait for a writer
+		return nil, errNotAllowed
+	}
 	f, err := root.Open(rel)
 	if err != nil {
 		return nil, err
