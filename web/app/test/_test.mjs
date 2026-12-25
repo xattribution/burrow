@@ -1177,6 +1177,17 @@ for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, fal
     assert.deepEqual([...new Set(bad)], []);
   });
 }
+for (const size of [[1400, 900], [412, 850]]) await test(`Escape in a form keeps what was typed, ${size[0]}`, { hash: '#/files/d-desk/Documents', size }, async ({ p, act }) => {
+  await act('Budget.xlsx', 'Share link');
+  const form = p.locator('.share'), pw = p.getByLabel('Password for this link');
+  await form.getByRole('checkbox', { name: 'Password', exact: true }).or(form.getByRole('switch', { name: 'Password', exact: true })).first().click();
+  await pw.fill('fjord 7');
+  await p.keyboard.press('Escape');
+  assert.equal(await pw.inputValue(), 'fjord 7');
+  await p.keyboard.press('Escape');
+  await form.waitFor({ state: 'detached' });
+});
+
 await browser.close();
 console.log(failed ? `${failed} of ${ran} failed` : `all ${ran} passed`);
 process.exit(failed ? 1 : 0);

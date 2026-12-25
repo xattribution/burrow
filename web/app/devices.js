@@ -16,7 +16,7 @@ export function devicesScreen(main) {
   const readPhones = () => S.state.host && api('/api/devices').then(v => { phones = v; draw(); }, () => {});
   addEventListener('phones-changed', readPhones);
   readPhones();
-  const unpair = async d => { if (!await confirm({ title: `Remove ${d.name}?`, text: 'It has to be paired again to open files here.', action: 'Remove' })) return; try { await api('/api/devices/' + d.id, { method: 'DELETE' }); toast(`${d.name} was removed`); readPhones(); } catch (x) { toast(x.message); } };
+  const unpair = async d => { if (!await confirm({ title: `Remove ${d.name}?`, text: ['It has to be paired again to open files here.', 'A NAS that was linked with it loses its connection to this one too.'], action: 'Remove' })) return; try { await api('/api/devices/' + d.id, { method: 'DELETE' }); toast(`${d.name} was removed`); readPhones(); } catch (x) { toast(x.message); } };
   const manager = () => S.state.account?.manager !== false;
 
   function draw() {
