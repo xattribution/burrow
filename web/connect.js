@@ -4,7 +4,7 @@
 
 const KIND = {
   windows: ['Windows PC', 'desk'], mac: ['Mac', 'laptop'], linux: ['Linux computer', 'desk'], nas: ['NAS', 'nas'],
-  android: ['Android phone', 'phone'], ios: ['iPhone', 'phone'], web: ['Browser', 'desk'],
+  android: ['Android phone', 'phone'], ios: ['iPhone or iPad', 'phone'], web: ['Browser', 'desk'],
 };
 const kindWord = k => (Object.hasOwn(KIND, k) ? KIND[k][0] : 'device');
 const aKind = k => (/^[aeiou]/i.test(kindWord(k)) ? 'An ' : 'A ') + kindWord(k);

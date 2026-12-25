@@ -75,8 +75,13 @@ func (c *acct) retire() {
 		delete(c.peers, id)
 	}
 	c.mu.Unlock()
-	c.end()
 	c.hc.CloseIdleConnections()
+	c.putDown()
+}
+
+// putDown stops the copies where they are; they go on when c is loaded again.
+func (c *acct) putDown() {
+	c.end()
 	idle := make(chan struct{}) // a copy that is taken up again must not meet itself
 	go func() { c.work.Wait(); close(idle) }()
 	select {
@@ -94,6 +99,16 @@ func (c *acct) hold(on bool) {
 		c.start()
 	}
 	c.changed()
+}
+
+// person is the local user whose account this is.
+func (c *acct) person() int64 {
+	if c.uid != 0 {
+		return c.uid
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.s.Owner
 }
 
 func (c *acct) myID() string {

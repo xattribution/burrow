@@ -94,6 +94,7 @@ func (s *appServer) routes() http.Handler {
 		"GET /api/app/state":               s.state,
 		"GET /api/app/events":              s.events,
 		"POST /api/app/signin":             s.signin,
+		"POST /api/app/signin/back":        s.signedIn,
 		"DELETE /api/app/signin":           func(w http.ResponseWriter, r *http.Request) { s.c.cancelSignin(); ok(w) },
 		"PUT /api/app/server":              s.useServer,
 		"DELETE /api/app/server":           func(w http.ResponseWriter, r *http.Request) { s.reply(w, s.c.useDefault(r.Context())) },
@@ -136,6 +137,10 @@ func (s *appServer) routes() http.Handler {
 		"GET /api/app/sends":               s.listSends,
 		"POST /api/app/sends":              s.startSend,
 		"POST /api/app/sends/{id}":         s.changeSend,
+		"POST /api/app/copy":               s.copy,
+		"GET /api/app/copy":                s.copies,
+		"POST /api/app/copy/{id}":          s.holdCopy,
+		"DELETE /api/app/copy/{id}":        s.endCopy,
 		"POST /api/app/signout":            func(w http.ResponseWriter, r *http.Request) { s.signout(w, r) },
 		"/api/peer/{device}/api/{rest...}": s.peerProxy,
 		"GET /api/tokens":                  a.apiTokens,
@@ -477,7 +482,7 @@ func kindName(k string) string {
 	case "android":
 		return "Android phone"
 	case "ios":
-		return "iPhone"
+		return "iPhone or iPad"
 	}
 	return "Device"
 }
@@ -550,6 +555,15 @@ func (s *appServer) signin(w http.ResponseWriter, r *http.Request) {
 		s.open(u)
 	}
 	writeJSON(w, map[string]string{"url": u})
+}
+
+func (s *appServer) signedIn(w http.ResponseWriter, r *http.Request) {
+	var in struct{ URL string }
+	if readJSON(r, &in) != nil {
+		httpErr(w, 400, "bad request")
+		return
+	}
+	s.reply(w, s.c.signedIn(in.URL))
 }
 
 func (s *appServer) useServer(w http.ResponseWriter, r *http.Request) {

@@ -18,7 +18,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -215,6 +217,88 @@ func taken(err error) error {
 		return errExists
 	}
 	return err
+}
+
+// ---------- a file the app was given ----------
+
+// fromApp as the device of a copy: From is a file or folder on this computer that need not
+// be in a shared one, like what is dropped on the window. A path that isn't absolute is in
+// the folder where the app on a phone puts what is to be sent.
+const fromApp = "file"
+
+type fileSide struct{ dir string }
+
+func (s fileSide) at(p string) (string, error) {
+	switch {
+	case filepath.IsAbs(p):
+		return filepath.Clean(p), nil
+	case s.dir != "" && filepath.IsLocal(p):
+		return filepath.Join(s.dir, p), nil
+	}
+	return "", errNotAllowed
+}
+
+func (s fileSide) stat(_ context.Context, p string) (fs.FileInfo, error) {
+	at, err := s.at(p)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Lstat(at)
+	if err == nil && !fi.IsDir() && !fi.Mode().IsRegular() {
+		return nil, errNotAllowed
+	}
+	return fi, err
+}
+
+func (s fileSide) list(_ context.Context, p string) (out []fs.FileInfo, err error) {
+	at, err := s.at(p)
+	if err != nil {
+		return nil, err
+	}
+	des, err := os.ReadDir(at)
+	for _, d := range des {
+		if fi, err := d.Info(); err == nil && (fi.IsDir() || fi.Mode().IsRegular()) && d.Name() != ".DS_Store" {
+			out = append(out, fi)
+		}
+	}
+	return out, err
+}
+
+func (s fileSide) open(ctx context.Context, p string, fi fs.FileInfo, off int64) (io.ReadCloser, error) {
+	at, err := s.at(p)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(at)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &steady{f, ctx, func() error {
+		if is, err := s.stat(ctx, p); err != nil || !sameVersion(is, fi) {
+			return errCopyChanged
+		}
+		return nil
+	}}, nil
+}
+
+// done takes away what the app had put there only to be sent.
+func (s fileSide) done(p string) {
+	if at, err := s.at(p); err == nil && !filepath.IsAbs(p) && filepath.Clean(p) != "." {
+		_ = os.RemoveAll(at)
+		if box := filepath.Dir(at); box != filepath.Clean(s.dir) {
+			_ = os.Remove(box) // if nothing else is in it
+		}
+	}
+}
+
+func (s fileSide) room(context.Context, string, string) error { return errNotAllowed }
+func (s fileSide) mkdir(context.Context, string) error        { return errNotAllowed }
+func (s fileSide) put(context.Context, string, *upSource, fs.FileInfo) error {
+	return errNotAllowed
 }
 
 // ---------- another device ----------
@@ -628,14 +712,14 @@ type copyRun struct {
 
 // goOnCopies takes up the copies that were under way when this Burrow stopped.
 func (c *acct) goOnCopies() {
-	_, _ = c.a.st.exec(`DELETE FROM copies WHERE user_id=? AND me<>?`, c.uid, c.myID())
-	rows, err := c.a.st.db.Query(`SELECT id,from_dev,from_path,to_dev,to_path,started,file,mark,paused FROM copies WHERE user_id=? ORDER BY started`, c.uid)
+	_, _ = c.a.st.exec(`DELETE FROM copies WHERE user_id=? AND me<>?`, c.person(), c.myID())
+	rows, err := c.a.st.db.Query(`SELECT id,from_dev,from_path,to_dev,to_path,started,file,mark,paused FROM copies WHERE user_id=? ORDER BY started`, c.person())
 	if err != nil {
 		return
 	}
 	var rs []*copyRun
 	for rows.Next() {
-		j, mark := &job{State: "queued", userID: c.uid}, ""
+		j, mark := &job{State: "queued", userID: c.person()}, ""
 		r := &copyRun{c: c, j: j, resumed: true}
 		if rows.Scan(&j.ID, &j.FromDevice, &j.From, &j.ToDevice, &j.To, &j.Started, &r.last, &mark, &j.held) == nil {
 			_ = json.Unmarshal([]byte(mark), &r.mark)
@@ -745,8 +829,14 @@ func (r *copyRun) forget() {
 }
 
 func (c *acct) copySide(p copyPlace, away func(string)) (copySide, error) {
+	if p.Device == fromApp {
+		if !c.a.cfg.App || c.uid != 0 { // a server's users have their own folders and nothing else on it
+			return nil, errNotAllowed
+		}
+		return fileSide{c.a.cfg.SendDir}, nil
+	}
 	if p.Device == "" {
-		return &nasSide{a: c.a, uid: c.uid}, nil
+		return &nasSide{a: c.a, uid: c.person()}, nil
 	}
 	s, err := c.peerSide(p.Device)
 	if err != nil {
@@ -761,6 +851,9 @@ func (c *acct) copySide(p copyPlace, away func(string)) (copySide, error) {
 // nothing in it is replaced.
 func (c *acct) startCopy(ctx context.Context, from, to copyPlace, more bool) (string, error) {
 	for _, p := range []*copyPlace{&from, &to} {
+		if p.Device == fromApp {
+			continue
+		}
 		if p.Path = cleanRel(p.Path); p.Device == "this" || p.Device == c.myID() {
 			p.Device = ""
 		}
@@ -774,7 +867,7 @@ func (c *acct) startCopy(ctx context.Context, from, to copyPlace, more bool) (st
 		}
 		return "", errCopyInside
 	}
-	j := &job{ID: randSlug(12), From: from.Path, FromDevice: from.Device, To: to.Path, ToDevice: to.Device, State: "queued", Started: now(), userID: c.uid}
+	j := &job{ID: randSlug(12), From: from.Path, FromDevice: from.Device, To: to.Path, ToDevice: to.Device, State: "queued", Started: now(), userID: c.person()}
 	r := &copyRun{c: c, j: j}
 	r.begin()
 	fi, err := func() (fi fs.FileInfo, err error) {
@@ -805,7 +898,7 @@ func (c *acct) startCopy(ctx context.Context, from, to copyPlace, more bool) (st
 		j.cancel()
 		return "", err
 	}
-	_, _ = c.a.st.exec(`INSERT INTO copies(id,user_id,me,from_dev,from_path,to_dev,to_path,started) VALUES(?,?,?,?,?,?,?,?)`, j.ID, c.uid, c.myID(), from.Device, from.Path, to.Device, to.Path, j.Started)
+	_, _ = c.a.st.exec(`INSERT INTO copies(id,user_id,me,from_dev,from_path,to_dev,to_path,started) VALUES(?,?,?,?,?,?,?,?)`, j.ID, c.person(), c.myID(), from.Device, from.Path, to.Device, to.Path, j.Started)
 	c.changed() // the other pages this person has open ask for the list then
 	r.start(fi)
 	return j.ID, nil
@@ -861,6 +954,9 @@ func (r *copyRun) run(top fs.FileInfo) {
 	}
 	if !putOff(r.ctx) {
 		r.forget()
+		if s, mine := r.src.(fileSide); mine && err == nil && len(r.j.Problems) == 0 {
+			s.done(r.j.From)
+		}
 	}
 	if r.j.ToDevice == "" {
 		r.c.a.refreshAfterCopy(r.j.To)

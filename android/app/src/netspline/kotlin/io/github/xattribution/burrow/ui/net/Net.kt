@@ -135,7 +135,7 @@ fun CoroutineScope.launchQuiet(block: suspend () -> Unit) = launch(Dispatchers.M
 
 // ---- words for devices and links, as in the browser ----
 
-fun kindWord(kind: String) = when (kind) { "windows" -> "Windows PC"; "mac" -> "Mac"; "linux" -> "Linux computer"; "nas" -> "NAS"; "android" -> "Android phone"; "ios" -> "iPhone"; "web" -> "Browser"; else -> "Device" }
+fun kindWord(kind: String) = when (kind) { "windows" -> "Windows PC"; "mac" -> "Mac"; "linux" -> "Linux computer"; "nas" -> "NAS"; "android" -> "Android phone"; "ios" -> "iPhone or iPad"; "web" -> "Browser"; else -> "Device" }
 
 /** How a device is connected. */
 fun linkWords(d: AccountDevice, l: Link, ctx: Context): String = when {

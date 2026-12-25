@@ -239,6 +239,7 @@ func appMain(args []string) error {
 		}()
 	}
 	s.goOn()
+	n.a.acct.goOnCopies()
 	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 	log.Printf("%s %s: app on http://%s", product.Name, version, run.Addr)
 	if shell {
@@ -259,6 +260,10 @@ func appMain(args []string) error {
 					say(map[string]any{"url": s.openURL(in.Go)})
 				case "answer":
 					s.shell.answer(in.shellAnswer)
+				case "watching":
+					networkWatched()
+				case "moved":
+					networkMoved()
 				}
 			}
 			stop()
@@ -345,6 +350,7 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 func (n *node) close() {
 	n.a.stopUploads()
 	n.a.acct.stop()
+	n.a.acct.putDown()
 	n.a.rx.live.closeSocket()
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

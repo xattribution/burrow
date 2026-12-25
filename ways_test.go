@@ -219,6 +219,20 @@ func TestAVPNThatFoundAStraightWay(t *testing.T) {
 	if m.pinged(12 * time.Millisecond); m.known() {
 		t.Fatal("still taken for the slow one")
 	}
+	// also when nobody asked while it was slow: connecting to it had said how far it is
+	m = &measure{}
+	m.connected(180 * time.Millisecond)
+	m.rate, m.n, m.at = 4e5, 9, time.Now()
+	m.connected(12 * time.Millisecond)
+	if m.pinged(12 * time.Millisecond); m.known() {
+		t.Fatal("taken for the slow one, as nobody had asked before")
+	}
+	if m.rate, m.n = 4e5, 9; !m.known() {
+		t.Fatal(m)
+	}
+	if m.pinged(12 * time.Millisecond); !m.known() {
+		t.Fatal("forgotten again and again")
+	}
 	m = &measure{rate: 4e5, n: 9, at: time.Now().Add(-retryOther - time.Second)}
 	if m.fresh(); m.known() {
 		t.Fatal("never asked again")
@@ -401,5 +415,32 @@ func TestBrowserWay(t *testing.T) {
 		if got := a.browserWay(r); got != c.want {
 			t.Errorf("%s %s: %s, want %s", c.host, c.hdr, got, c.want)
 		}
+	}
+}
+
+// An app that is told of a new network by the system says so, and every way is looked for at
+// once: also when the address stayed the same, and with nothing asking all the time.
+func TestNetworkMoved(t *testing.T) {
+	d := newDevice(t, brokertest.NewTest(t), "Phone", "ios", true)
+	c := d.s.c
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	networkWatched()
+	t.Cleanup(func() { roaming.Lock(); roaming.told = false; roaming.Unlock() })
+	select { // what an earlier start left
+	case <-c.relisten:
+	default:
+	}
+	c.watchNetwork(ctx)
+	networkMoved()
+	select {
+	case <-c.relisten:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody looked for another way")
+	}
+	select {
+	case <-c.relisten:
+		t.Fatal("looked again without a change")
+	case <-time.After(3 * time.Second):
 	}
 }

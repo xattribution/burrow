@@ -202,7 +202,7 @@ func kindName(kind string) string {
 	case "android", "phone":
 		return "Android phone"
 	case "iphone", "ios":
-		return "iPhone"
+		return "iPhone or iPad"
 	case "nas":
 		return "NAS or server"
 	}

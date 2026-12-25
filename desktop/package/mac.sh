@@ -1,6 +1,6 @@
 #!/bin/sh
-# Makes <Name>.app and <Name>.dmg from dist/mac (<Name>, <name>-node, maybe
-# <name>-tether). The name comes from ../main.go. Signs with MAC_IDENTITY ("Developer
+# Makes <Name>.app and <Name>.dmg: the app from ../../apple, which needs Xcode, around the
+# programs in dist/mac (<name>-node, maybe <name>-tether). The name comes from ../main.go. Signs with MAC_IDENTITY ("Developer
 # ID Application: …") and notarizes with MAC_NOTARY_PROFILE when they are set. Without
 # them the app is only signed for this Mac, and others will refuse to open it.
 # MAC_KEYCHAIN names the keychain that holds the notary profile, if not the usual one.
@@ -13,35 +13,14 @@ eval "$(sh "$HERE/names.sh")"
 N=$APP_SLUG
 APP="$D/$APP_NAME.app"
 rm -rf "$APP" "$D/dmg" "$D/$APP_NAME.dmg"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$D/dmg"
-cp "$D/$APP_NAME" "$D/$N-node" "$APP/Contents/MacOS/"
+mkdir -p "$D/dmg" "$HERE/../../apple/build"
+cp "$D/$N-node" "$HERE/../../apple/build/$N-node"
+DD=$(cd "$D" && pwd)/xcode
+xcodebuild -quiet -project "$HERE/../../apple/$APP_NAME.xcodeproj" -scheme "$APP_NAME Mac" -configuration Release -destination 'generic/platform=macOS' \
+  -derivedDataPath "$DD" ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$V" CODE_SIGNING_ALLOWED=NO build
+cp -R "$DD/Build/Products/Release/$APP_NAME.app" "$APP"
 [ ! -f "$D/$N-tether" ] || cp "$D/$N-tether" "$APP/Contents/MacOS/"
-cp "$HERE/../build/app.icns" "$APP/Contents/Resources/"
-cat > "$APP/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleName</key><string>$APP_NAME</string>
-  <key>CFBundleIdentifier</key><string>$APP_ID</string>
-  <key>CFBundleExecutable</key><string>$APP_NAME</string>
-  <key>CFBundleIconFile</key><string>app</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$V</string>
-  <key>CFBundleVersion</key><string>$V</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>NSLocalNetworkUsageDescription</key><string>$APP_NAME connects your devices directly when they are on the same network.</string>
-  <key>NSDesktopFolderUsageDescription</key><string>So you can share folders on your Desktop with your other devices.</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>So you can share folders in Documents with your other devices.</string>
-  <key>NSDownloadsFolderUsageDescription</key><string>So you can save files here and share this folder with your other devices.</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>So you can share folders on this drive with your other devices.</string>
-  <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>$APP_ID</string>
-    <key>CFBundleURLSchemes</key><array><string>$N</string></array>
-  </dict></array>
-</dict></plist>
-PLIST
+[ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" = "$APP_ID" ] || { echo "the app has another ID than desktop/main.go" >&2; exit 1; }
 plutil -lint "$APP/Contents/Info.plist"
 ID=${MAC_IDENTITY:--}
 OPT="--timestamp --options runtime"

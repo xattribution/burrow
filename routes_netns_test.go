@@ -301,6 +301,9 @@ func (b *box) run(dir string) {
 func (w *world) home(b *box, up bool) {
 	w.t.Helper()
 	b.ip("link", "set", "home0", map[bool]string{true: "up", false: "down"}[up])
+	if os.Getenv("BURROW_TEST_TOLD") != "" {
+		b.call("/other-network", nil)
+	}
 }
 
 // mute keeps the interface and its address and loses every packet: out of the Wi-Fi's
@@ -543,6 +546,10 @@ func boxDevice(t *testing.T, role string, say func(string, func(url.Values) (str
 		}
 		return ""
 	}
+	if os.Getenv("BURROW_TEST_TOLD") != "" { // as the Apple apps do, which hear of it from the system
+		networkWatched()
+	}
+	say("/other-network", func(url.Values) (string, error) { networkMoved(); return "", nil })
 	say("/signin", func(url.Values) (string, error) {
 		if err := soon(func() error { _, err := c.startSignin("password"); return err }); err != nil {
 			return "", err

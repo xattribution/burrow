@@ -87,7 +87,7 @@ An AI that runs on a website sends files in parts through the connection, or wit
 
 ## For scripts
 
-A phone or computer on your account asks what waits at `/api/ai/requests`, and answers at `/api/ai/shares/{id}`. API tokens can't use either.
+A phone or computer on your account reads the AIs at `/api/ai` and what they hand on at `/api/ai/shares`, asks what waits at `/api/ai/requests`, and answers at `/api/ai/shares/{id}`. API tokens can't use either.
 
 ## If something goes wrong
 

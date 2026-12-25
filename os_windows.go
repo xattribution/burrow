@@ -178,18 +178,21 @@ var addrsChange = sync.OnceValue(func() chan struct{} {
 	return ch
 })
 
-// untilRoamed waits until the network may be another one. Asking Windows for all its
-// addresses every other second is work that never ends; being told costs nothing. The
-// time limit is for a computer that slept and woke up in the same place.
-func untilRoamed(every time.Duration) {
+// untilRoamed waits until the network may be another one, or until told says that it is.
+// Asking Windows for all its addresses every other second is work that never ends; being
+// told costs nothing. The time limit is for a computer that slept and woke up in the same
+// place.
+func untilRoamed(every time.Duration, told <-chan struct{}) bool {
 	ch := addrsChange()
-	if ch == nil {
-		time.Sleep(every)
-		return
+	if ch != nil {
+		every *= 10
 	}
 	select {
+	case <-told:
+		return true
 	case <-ch:
-		time.Sleep(every / 4) // a new address needs a moment before it can be used
-	case <-time.After(10 * every):
+		time.Sleep(every / 40) // a new address needs a moment before it can be used
+	case <-time.After(every):
 	}
+	return false
 }

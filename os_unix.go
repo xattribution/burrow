@@ -49,8 +49,15 @@ func lockState(dir string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-// untilRoamed waits until the network may be another one.
-func untilRoamed(every time.Duration) { time.Sleep(every) }
+// untilRoamed waits until the network may be another one, or until told says that it is.
+func untilRoamed(every time.Duration, told <-chan struct{}) bool {
+	select {
+	case <-told:
+		return true
+	case <-time.After(every):
+		return false
+	}
+}
 
 // watchTree watches a folder with all below it, where the system has that.
 var watchTree func(ctx context.Context, dir string, began func(), changed func(path string)) error

@@ -11,7 +11,7 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 ## What you need
 
 - **Windows** 10 or later
-- **Mac**: macOS 12 or later
+- **Mac**: macOS 26 or later
 - **Linux**: Debian, Ubuntu or another system that installs `.deb` packages. It says so if a part is missing
 - A Google or Apple account. If you or someone you know runs a server, you need [its address](own-connect#tell-your-devices-about-it) and what it asks for, often [a username and password](password)
 
@@ -27,7 +27,7 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 
    ![The page in the browser that names the device and the account before you agree](first-browser)
 
-4. Under **Choose folders for your other devices**, choose **Add** next to each folder you want to open on your other devices. For one that isn't suggested, choose **Choose a folder**.
+4. Under **Choose folders for your other devices**, choose **Add** next to each folder you want to open on your other devices. For one that isn't suggested, choose **Choose a folder**. On a Mac, turn on each folder you want and choose **Share**.
 
    ![The step where you choose folders, with suggestions such as Pictures and Downloads](first-folders)
 
@@ -62,7 +62,7 @@ Either way, your devices stay on your account meanwhile, and keep working.
 ## Good to know
 
 - **It isn't a backup.** A file is only on the device it's on. Keep a second copy of what matters.
-- **The computer has to be on** for others to open its files. In **Settings**, turn on **Start with the computer** so you don't have to open {app} each time.
+- **The computer has to be on** for others to open its files. In **Settings**, turn on **Start with the computer**, or on a Mac **Open at Login**, so you don't have to open {app} each time.
 - Closing the window doesn't stop {app}. To stop it, choose **Quit** from its icon next to the clock, or in the menu bar on a Mac.
 
 ## If something goes wrong

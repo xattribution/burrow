@@ -866,6 +866,15 @@ func TestAILonger(t *testing.T) {
 	if len(rq.Requests) != 1 || rq.Requests[0].Why != "On the phone" {
 		t.Errorf("%+v", rq)
 	}
+	// and sees which AIs there are and what they hand on, only its own person's
+	var ais struct{ Agents []struct{ Name string } }
+	var shares []struct{ ID string }
+	pc.do("GET", "/api/peer/"+nas+"/api/ai", nil, 200, &ais)
+	pc.do("GET", "/api/peer/"+nas+"/api/ai/shares", nil, 200, &shares)
+	if len(ais.Agents) != 2 || len(shares) != 1 || shares[0].ID != id {
+		t.Errorf("%+v %+v", ais, shares)
+	}
+	pc.do("POST", "/api/peer/"+nas+"/api/ai/shares", M{}, 404, nil)
 	was := at()
 	pc.do("PATCH", "/api/peer/"+nas+"/api/ai/shares/"+id, M{"hours": 2}, 200, nil)
 	if at() != was+7200 {

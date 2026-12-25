@@ -483,3 +483,17 @@ func TestHostedCopyNeedsRoom(t *testing.T) {
 		t.Fatal("it began")
 	}
 }
+
+// A computer's own app may send any file on it. The people of a server may not.
+func TestHostedCopyStaysInTheFolders(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	d := h.pc("Tower", false)
+	pc := b.addByCode(netURL, d)
+	b.reaches(pc)
+	secret := filepath.Join(h.cfg.StateDir, "burrow.db")
+	b.copyTo(404, fromApp, secret, pc, "Docs/x.db")
+	b.copyTo(404, fromApp, secret, "", "Music/x.db")
+	b.copyTo(404, "", "Music/in Music.txt", fromApp, filepath.Join(h.cfg.StateDir, "x"))
+}
