@@ -91,10 +91,11 @@ function notices() {
 function arrivals() {
   const st = $('#status'), out = [];
   if (!st) return;
-  if (route().view !== 'transfers' && S.state && !S.down) for (const { id, r, t, s: x, c } of news().slice(0, 3)) {
-    const say = r ? `${t.who || 'Someone'} sent ${plural(t.files_done, 'file')} to ${placeOf(r)}` : c ? (c.state === 'done' && !c.skipped ? `${c.to.split('/').pop()} is copied` : `${c.to.split('/').pop()} couldn\u2019t be copied whole`)
+  const all = route().view !== 'transfers' && S.state && !S.down ? news() : [], { r, t, s: x, c } = all[0] || {};
+  if (all.length) { // one line, however much it was
+    const say = all.length > 1 ? `${all.length} transfers ended` : r ? `${t.who || 'Someone'} sent ${plural(t.files_done, 'file')} to ${placeOf(r)}` : c ? (c.state === 'done' && !c.skipped ? `${c.to.split('/').pop()} is copied` : `${c.to.split('/').pop()} couldn\u2019t be copied whole`)
       : x.phase === 'done' ? (x.failed_count ? `Sent, except ${plural(x.failed_count, 'file')}` : `${x.names[0]}${x.count > 1 ? ` and ${x.count - 1} more` : ''} ${x.count > 1 ? 'are' : 'is'} sent`) : 'Sending stopped';
-    out.push(h('div', { class: 'toast news' }, h('span', {}, say), r ? show(r, t.saved?.[0]) : h('a', { class: 'btn', href: href('transfers') }, 'Show'), iconBtn('x', 'Close', () => { sawIt(id); arrivals(); }, { cls: 'plain' })));
+    out.push(h('div', { class: 'toast news' }, h('span', {}, say), r && all.length < 2 ? show(r, t.saved?.[0]) : h('a', { class: 'btn', href: href('transfers') }, 'Show'), iconBtn('x', 'Close', () => { sawIt(...all.map(n => n.id)); arrivals(); }, { cls: 'plain' })));
   }
   const key = out.map(n => n.textContent).join('|');
   let box = $('.newsbox', st);

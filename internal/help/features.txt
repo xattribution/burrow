@@ -42,6 +42,7 @@ join-code | Add a device
 later:server-app | Add person
 later:server-app | Add to shared folder
 later:server-app | Authenticator app
+later:server-app | Change key
 drive-changes | Changes from the drive
 later:server-app | Confirm
 later:server-app | Connect a NAS
@@ -129,6 +130,7 @@ plan | Plan
 later:server-app | Reached from outside
 approve-device | Recovery code
 later:server-app | Scanning now
+later:server-app | Scripts can use it too
 later:server-app | Second step
 own-connect | Server
 later:server-app | Shown to people and devices
@@ -269,6 +271,7 @@ later:server-app | Path copied
 ai-access | Pick at least one folder.
 recently-deleted | Put back
 recovery-code | Recovery code saved
+later:server-app | Saved
 later:server-app | Scanning every folder
 search | Search didn't work
 later:server-app | Settings couldn't be read

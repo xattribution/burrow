@@ -581,6 +581,13 @@ await test('signed out before the server could be told: said until it was', { sc
   await said.waitFor({ state: 'detached' });
   await p.getByRole('button', { name: 'Continue with Google' }).waitFor();
 });
+await test('AI: a key is changed, tool by tool', { hash: '#/ai', size: [1440, 900] }, async ({ p, w, btn }) => {
+  await btn('Change').click(); const f = p.locator('.panel');
+  await f.getByLabel('Name').fill('Claude at home'); await f.getByLabel('Projects').uncheck();
+  await f.getByRole('radiogroup', { name: 'Create folder' }).getByRole('radio', { name: 'Ask' }).check({ force: true }); await f.getByLabel('Scripts can use it too').check(); await btn('Save').click();
+  await until(() => w.tokens[0].name === 'Claude at home', 'saved');
+  assert.deepEqual([w.tokens[0].scope.folders, w.tokens[0].scope.tools.create_folder, w.tokens[0].scope.api, w.tokens[0].scope.devices['d-nas']], [['Documents'], 'ask', true, ['Films', 'Music']]);
+});
 await test('settings: drive, folders, appearance, recovery code, sign out', { hash: '#/settings', before: w => { w.shell = true; } }, async ({ p, w, btn }) => {
   await p.getByRole('switch', { name: 'Netspline drive' }).click();
   await until(() => !w.drive.on, 'the drive is off');
@@ -681,16 +688,18 @@ await test('what is coming in: numbers, pause, stop, and nothing moves under the
   await o.getByText('Stopped by you').waitFor(); assert.equal(t.state, 'stopped');
   await o.getByRole('button', { name: 'Let it go on' }).click(); await until(() => t.state === 'sending', 'after a stop too');
 });
-await test('a notice when everything arrived, until it is seen', { scene: 'transfers' }, async ({ p, w, poke }) => {
-  const t = w.ds[0].receives.find(r => r.id === 'rcvMovies001').transfers[0];
+await test('a notice when everything arrived, until it is seen', { scene: 'transfers', before: w => { w.sends = w.sends.filter(s => !s.ended); } }, async ({ p, w, poke, btn }) => {
+  const t = w.ds[0].receives.find(r => r.id === 'rcvMovies001').transfers[0], n = p.locator('#status .news');
   await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
-  assert.equal(await p.getByText('Jonas sent').count(), 0);
+  assert.equal(await n.count(), 0);
   Object.assign(t, { bytes_done: t.bytes, files_done: t.files, state: 'done' }); poke();
-  const n = p.locator('#status .news', { hasText: 'Jonas sent 1,204 files to Projects on Studio PC' });
+  await n.getByText('Jonas sent 1,204 files to Projects on Studio PC').waitFor();
   await n.getByRole('button', { name: 'Show in folder' }).click(); await until(() => w.shown, 'the folder opens');
   assert.deepEqual(w.shown, { receive: 'rcvMovies001', name: 'Wedding raw' });
+  Object.assign(w.sends[0], { phase: 'done', ended: Math.floor(Date.now() / 1000) }); poke();
+  await n.getByText('2 transfers ended').waitFor(); assert.equal(await n.count(), 1, 'one line, however many');
   await n.getByRole('button', { name: 'Close' }).click(); await until(async () => !await n.count(), 'it goes');
-  await p.reload(); await p.getByText('Sending stopped').waitFor(); // another one is still there
+  await p.reload(); await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor(); await p.waitForTimeout(300);
   assert.equal(await n.count(), 0, 'and stays away');
 });
 await test('looking at files doesn\u2019t wake the other devices for transfers', { hash: '#/files' }, async ({ p, w, poke }) => {

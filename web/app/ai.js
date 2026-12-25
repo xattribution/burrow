@@ -5,6 +5,7 @@ import { h, put, icon, btn, busy, api, post, dialog, segmented, toggle, errorLin
 import { S, here, devices, device, reachable, linkWords, nameOf, go, href } from './state.js';
 import { load } from './cache.js';
 import { split } from './split.js';
+import { panel } from './side.js';
 import { addFolder } from './folders.js';
 
 const ENDS = [[24, '1 day'], [168, '7 days'], [720, '30 days'], [0, 'Never']];
@@ -58,7 +59,29 @@ export function aiScreen(main) {
       h('div', { class: 'section' }, !k.scope.none_here && place(here().name, folders.length ? folders.join(', ') : 'Every folder', can),
         Object.entries(k.scope.devices || {}).map(([id, list]) => place(cap(nameOf(id)), list.join(', '), !device(id) ? 'Not on your account any more, so not read' : reachable(device(id)) ? 'Read only' : `Read only. ${linkWords(device(id))}`))),
       h('h2', {}, 'Activity'), act,
-      h('div', { class: 'actions start' }, btn(over(k) ? 'Remove' : 'Turn off', () => off(k), { ic: 'stop', cls: 'danger' })));
+      h('div', { class: 'actions start' }, !over(k) && btn('Change', () => change(k), { ic: 'edit' }), btn(over(k) ? 'Remove' : 'Turn off', () => off(k), { ic: 'stop', cls: 'danger' })));
+  }
+  // change: the name, the folders here, and each tool by itself
+  function change(k) {
+    return panel('Change key', close => {
+      const err = errorLine(), sc = structuredClone(k.scope), name = h('input', { type: 'text', autocomplete: 'off', maxlength: 80, required: true, value: k.name });
+      const all = (S.state.folders || []).filter(f => f.ok).map(f => f.name), had = new Set(sc.none_here ? [] : sc.folders.length ? sc.folders.map(f => f.split('/')[0]) : all);
+      const deep = sc.folders.filter(f => f.includes('/')); // folders inside others stay as they are
+      const picks = all.map(n => h('input', { type: 'checkbox', class: 'check', value: n, id: `c-${n}`, checked: had.has(n) }));
+      const ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Save'));
+      return h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => {
+        put(err);
+        const chosen = picks.filter(c => c.checked).map(c => c.value);
+        sc.folders = chosen.flatMap(n => { const d = deep.filter(f => f.startsWith(n + '/')); return d.length ? d : [n]; });
+        sc.none_here = !chosen.length;
+        if (sc.none_here && !Object.keys(sc.devices || {}).length) { fail(err, new Error('Pick at least one folder.')); return; }
+        if (!sc.none_here) delete sc.none_here;
+        try { await api('/api/tokens/' + k.id, { method: 'PATCH', body: { name: name.value.trim(), scope: sc } }); close(); toast('Saved'); read(); } catch (x) { fail(err, x); }
+      }); } }, h('label', { class: 'field' }, h('span', {}, 'Name'), name),
+      h('fieldset', {}, h('legend', {}, `Folders on ${here().name}`), h('div', { class: 'section' }, picks.map(c => row(c.value, c, { ic: 'folder', forId: c.id })))),
+      h('fieldset', {}, h('legend', {}, 'Tools'), h('div', { class: 'section' }, tools.map(t => h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, cap(t.name.replaceAll('_', ' '))), segmented(cap(t.name.replaceAll('_', ' ')), [['off', 'Off'], ['ask', 'Ask'], ['on', 'On']], sc.tools[t.name] || 'off', v => { sc.tools[t.name] = v; }))))),
+      h('div', { class: 'section' }, row('Scripts can use it too', toggle(sc.api, v => { sc.api = v; }, { 'aria-label': 'Scripts can use it too' }))), err, h('div', { class: 'actions foot' }, ok));
+    });
   }
   // a turned-off key can't be brought back, since only the AI still has it
   async function off(k) {

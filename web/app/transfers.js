@@ -22,7 +22,8 @@ function ofCopy(c) {
         : post('/api/app/copy/' + c.id, { action: a })) };
 }
 function ofGift(r, t) {
-  return { id: r.id + t.id, state: t.state, dir: true, name: t.saved?.length ? words(t.saved) : labelOf(r), line: `From ${t.who || 'someone'} to ${base(r.path)} on ${nameOf(r.device)}`,
+  const one = t.files === 1 && t.saved?.length === 1 && /\.\w+$/.test(t.saved[0]);
+  return { id: r.id + t.id, state: t.state, dir: !one, name: t.saved?.length ? words(t.saved) : labelOf(r), line: `From ${t.who || 'someone'} to ${base(r.path)} on ${nameOf(r.device)}`,
     bytes: t.bytes, done: t.bytes_done, files: t.files, files_done: t.files_done, speed: t.speed, left: t.left, link: t.link, ended: t.updated, lost: t.failed, why: { stopped: 'Stopped by you', left: 'Stopped by the sender' }[t.state], to: r.outside ? '' : fileHref(r.device, r.path),
     fixed: r.mode === 'drop', again: t.state === 'stopped' && 'Let it go on', act: a => post(peerURL(r.device, `receives/${r.id}/transfers/${t.id}`), { action: a === 'again' ? 'resume' : a }) };
 }

@@ -43,14 +43,15 @@ export function linksScreen(main) {
   }
   const recv = r => r.s.mode === 'receive' || r.s.mode === 'drop';
   const summary = r => {
-    if (recv(r)) return r.s.received ? `${plural(r.s.received, 'file')} arrived` : 'Nothing yet';
+    const got = r.s.received || (M.receives || []).find(x => x.id === r.s.id)?.received;
+    if (recv(r)) return got ? `${plural(got, 'file')} arrived` : 'Nothing yet';
     if (!r.ev) return r.s.downloads ? plural(r.s.downloads, 'download') : '';
     const { opened, downloads } = visits(r.ev);
     return opened || downloads ? [h('span', {}, plural(opened, 'visit')), downloads > 0 && [', ', h('span', {}, plural(downloads, 'download'))]] : 'Not opened yet';
   };
   const pic = r => (recv(r) ? h('span', { class: 'pic' }, icon('inbox')) : r.s.mode === 'collection' ? h('span', { class: 'pic k-folder' }, icon('folder')) : thumb(r.dev, { path: r.s.path, name: base(r.s.path), dir: r.s.dir, ext: r.s.dir ? '' : base(r.s.path).split('.').pop().toLowerCase(), kind: r.s.kind || 'doc', mtime: r.s.created }));
   const item = r => h('a', { class: 'row link-row', href: href('links', [r.dev, r.s.id]), 'data-id': r.s.id, 'aria-current': sel === r.s.id ? 'true' : null }, pic(r),
-    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, r.s.label || base(r.s.path)), h('span', { class: 'note' }, `${recv(r) ? 'Into' : 'From'} ${recv(r) || r.s.mode === 'collection' ? base(r.s.path) : base(parent(r.s.path)) || base(r.s.path)} on ${nameOf(r.dev)}${r.s.owner && S.state.host && r.s.owner !== S.state.host.user ? `, by ${r.s.owner}` : ''}`)),
+    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, r.s.label || base(r.s.path)), h('span', { class: 'note' }, r.s.mode === 'collection' ? `${plural(r.s.items || 0, 'item')} on ${nameOf(r.dev)}` : `${recv(r) ? 'Into' : 'From'} ${recv(r) ? base(r.s.path) : base(parent(r.s.path)) || base(r.s.path)} on ${nameOf(r.dev)}${r.s.owner && S.state.host && r.s.owner !== S.state.host.user ? `, by ${r.s.owner}` : ''}`)),
     r.s.state === 'active' && h('span', { class: 'num visits' }, summary(r)),
     h('span', { class: 'num visits until' }, r.s.state !== 'active' ? STATES[r.s.state] || 'Not working' : r.s.expires ? `Until ${shortDate(r.s.expires)}` : 'No end'), icon('chevron', 'go'));
 

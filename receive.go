@@ -1317,7 +1317,7 @@ func (x *rxLink) pack(w http.ResponseWriter, r *http.Request) (any, error) {
 	var files, bytes int64
 	defer func() {
 		if files > 0 {
-			x.a.logShare(r, x.s.ID, "upload", fmt.Sprintf("%d small files (%s)", files, humanSize(bytes)))
+			x.a.logShare(r, x.s.ID, "upload", fmt.Sprintf("%d small file%s (%s)", files, map[bool]string{true: "", false: "s"}[files == 1], humanSize(bytes)))
 		}
 	}()
 	flush := func() error {

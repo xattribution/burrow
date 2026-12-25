@@ -219,7 +219,7 @@ export function serve(w, port = 0) {
       if (!sc.folders.every(f => knows(w.ds[0], f)) || (sc.none_here && (sc.folders.length || !far.length))) return err(400, 'choose at least one folder');
       const k = { id: w.tokens.length + 5, name: body.name, created: now(), last_used: 0, last_ip: '', scope: body.scope, act: [] }; k.expires = body.expires_hours > 0 ? now() + body.expires_hours * 3600 : 0; w.tokens.unshift(k); return send(200, { token: 'brw_q8Lr2vXzT6mNp4KsYd1cWbEa9HfJg3Uo', name: k.name, mcp_url: 'http://127.0.0.1:47825/mcp', scope: k.scope, expires: k.expires });
     }
-    if (p.startsWith('/api/tokens/')) { const [id, what] = p.slice(12).split('/'), k = w.tokens.find(x => String(x.id) === id); if (!k) return err(404, 'no such token'); if (what === 'activity') return send(200, k.act); w.tokens = w.tokens.filter(x => x !== k); return send(200, { ok: true }); }
+    if (p.startsWith('/api/tokens/')) { const [id, what] = p.slice(12).split('/'), k = w.tokens.find(x => String(x.id) === id); if (!k) return err(404, 'no such token'); if (what === 'activity') return send(200, k.act); if (m === 'PATCH') { Object.assign(k, body); return send(200, { ok: true }); } w.tokens = w.tokens.filter(x => x !== k); return send(200, { ok: true }); }
 
     const pm = p.match(/^\/api\/peer\/([^/]+)\/api\/(.*)$/);
     if (!pm) return err(404, 'not found');

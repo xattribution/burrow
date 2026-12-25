@@ -59,7 +59,7 @@ export function activityScreen(main) {
       h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, one ? `${es[0].name} ${VERB[g.kind]}` : `${plural(g.items.length, 'file')} ${VERB[g.kind]}`), h('span', { class: 'note' }, `In ${g.dir.replaceAll('/', ' / ')}`),
         !one && g.kind !== 'deleted' && pics.length > 1 && h('span', { class: 'pics' }, pics.map(e => thumb(me, e)))), time(g.ts));
   }
-  const visit = ({ e, s, ts, did }) => h('a', { class: 'row act-row', href: href('links', [me, e.share]) }, h('span', { class: 'pic' }, icon(e.kind === 'password-fail' ? 'lock' : s?.mode === 'receive' ? 'inbox' : 'link')),
+  const visit = ({ e, s, ts, did }) => h('a', { class: 'row act-row', href: href('links', [me, e.share]) }, h('span', { class: 'pic' }, icon(e.kind === 'password-fail' ? 'lock' : ['receive', 'drop'].includes(s?.mode) ? 'inbox' : 'link')),
     h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.kind === 'password-fail' ? `Wrong password for ${s?.label || 'a link that is gone'}` : `${s?.label || 'A link that is gone'} ${did.map(k => DID[k] || k).join(' and ')}`), h('span', { class: 'note' }, [e.detail, `Link, from ${e.ip}`].filter(Boolean).join(', '))), time(ts));
   return { show: read, leave() { seq++; } };
 }
