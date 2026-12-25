@@ -13,7 +13,21 @@ env:
   BURROW_REQUIRE_DRIVE: '1' # a missing facility fails instead of being skipped
   VERSION: 0.1.${{ github.run_number }}
 jobs:
+  # what changed since the last run that passed decides which of the others run (ci/jobs.sh)
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { jobs: "${{ steps.jobs.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", fetch-depth: 0, filter: 'blob:none' }
+      - id: jobs
+        run: sh ci/jobs.sh | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}", WORKFLOW: connect.yml, BRANCH: "${{ github.head_ref }}" }
   linux:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'linux')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,12 +49,14 @@ jobs:
           desktop/package/linux.sh "$VERSION" dist/linux
           sh desktop/package/send.sh "$VERSION"
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 2 }
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ env.APP_SLUG }}-send", path: dist/send/*, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-send", path: dist/send/*, retention-days: 2 }
 
   # Both web UIs in Chromium, against stand-ins for the server.
   web:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'web')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,6 +75,8 @@ jobs:
 
   # One state folder: a released Burrow, this one as its own Connect server, and back.
   upgrade:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'upgrade')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -73,6 +91,8 @@ jobs:
   # The image from the TrueNAS settings, behind a TLS proxy as the README sets one up:
   # a node signs in and reads a file each way.
   container:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'container')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -82,6 +102,8 @@ jobs:
       - run: ci/container-test.sh
 
   windows:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'windows')
     runs-on: windows-latest
     timeout-minutes: 40
     defaults: { run: { shell: bash } }
@@ -142,9 +164,11 @@ jobs:
           if (Get-Process "$env:APP_SLUG-node" -ErrorAction SilentlyContinue) { throw 'The program is still running' }
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: "${{ env.APP_SLUG }}-windows", path: "dist/windows/${{ env.APP_NAME }}-Setup.exe", retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-windows", path: "dist/windows/${{ env.APP_NAME }}-Setup.exe", retention-days: 2 }
 
   mac:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'mac')
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -191,12 +215,14 @@ jobs:
           pkill -f "$APP_SLUG-send"
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: "${{ env.APP_SLUG }}-send-mac", path: dist/send/*.dmg, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-send-mac", path: dist/send/*.dmg, retention-days: 2 }
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 2 }
 
   server:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'server')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -216,8 +242,8 @@ jobs:
 
   # An image to try the Connect server with before any release. It never touches :latest.
   preview:
-    needs: [server, container]
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: [changes, server, container]
+    if: github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON(needs.changes.outputs.jobs), 'preview')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions: { contents: read, packages: write }
