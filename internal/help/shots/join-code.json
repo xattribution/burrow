@@ -2,7 +2,7 @@
  "open": "#/devices",
  "size": [
   1120,
-  760
+  900
  ],
  "do": [
   {
@@ -41,7 +41,7 @@
   ],
   "size": [
    372,
-   760
+   900
   ],
   "crop": ".panel",
   "css": ".nav, .bar { visibility: hidden }"

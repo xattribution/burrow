@@ -1,20 +1,66 @@
 {
-  "open": "#/ai",
-  "size": [1120, 1100],
-  "world": { "tokens": [] },
-  "devices": ["d-desk", "d-nas"],
-  "do": [
-    { "click": "role=button[name=\"Make a key\"]" },
-    { "fill": ["dialog input[type=text]", "Claude on Studio PC"] },
-    { "click": "dialog >> text=\"Documents\"" },
-    { "wait": "dialog >> text=\"Films\"" }
+ "open": "#/ai",
+ "size": [
+  1120,
+  1000
+ ],
+ "world": {
+  "tokens": []
+ },
+ "devices": [
+  "d-desk",
+  "d-nas"
+ ],
+ "do": [
+  {
+   "click": "role=button[name=\"Make a key\"]"
+  },
+  {
+   "fill": [
+    ".panel input[type=text]",
+    "Claude on Studio PC"
+   ]
+  },
+  {
+   "click": ".panel >> text=\"Documents\""
+  },
+  {
+   "wait": ".panel >> text=\"Films\""
+  }
+ ],
+ "css": "main, .nav, .bar { visibility: hidden }",
+ "crop": ".panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": ".panel input[type=text]",
+   "n": 3
+  },
+  {
+   "target": ".panel fieldset >> nth=0",
+   "n": 4
+  },
+  {
+   "target": "role=button[name=\"Make key\"]",
+   "n": 5
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   1000
   ],
-  "css": ".dialog { max-height: none !important }",
-  "crop": "dialog", "pad": [24, 72, 24, 72],
-  "marks": [
-    { "target": "dialog input[type=text]", "n": 3 },
-    { "target": "dialog fieldset >> nth=0", "n": 4 },
-    { "target": "role=button[name=\"Make key\"]", "n": 5 }
+  "pad": [
+   0,
+   0,
+   0,
+   0
   ],
-  "narrow": { "size": [372, 1300], "pad": [28, 12, 28, 12] }
+  "css": ".nav, .bar { visibility: hidden }"
+ }
 }

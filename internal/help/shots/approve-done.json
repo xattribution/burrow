@@ -54,7 +54,8 @@
    620
   ],
   "crop": ".panel",
-  "css": ".nav, .bar { visibility: hidden }"
+  "css": ".nav, .bar { visibility: hidden }",
+  "marks": []
  },
  "size": [
   1120,

@@ -11,7 +11,7 @@ import { A, askButtons, onAsks } from './asks.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { activityScreen } from './activity.js';
 import { signIn, nextStep, goNext, againForm } from './signin.js';
-import { navEl, navState, drawTree, readFavorites, host } from './nav.js';
+import { navEl, navState, drawTree, readFavorites, keepMarked, host } from './nav.js';
 import { sideEl, closeForms, formOpen } from './side.js';
 import { welcome, codeForm } from './welcome.js';
 import { guardDrops, busyUploads } from './uploads.js';
@@ -49,7 +49,7 @@ function shell() {
     navEl(),
     h('div', { class: 'body' }, h('div', { class: 'bar' }, searchBox()),
       h('div', { class: 'sheets' }, h('main', { id: 'main', tabindex: -1 }), sideEl())));
-  drawTree(); readFavorites();
+  drawTree(); readFavorites(); keepMarked();
 }
 
 function notice(ic, title, text, ...actions) {

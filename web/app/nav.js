@@ -32,6 +32,10 @@ export function navEl() {
       ['Recently deleted', 'trash', () => { location.hash = href('trash'); }],
       helpURL() && ['Help', 'help', () => open(helpURL(), '_blank', 'noopener')]]) }, h('span', { class: 'nav-ic' }, icon('menu'), h('span', { class: 'badge', hidden: true })), h('span', { class: 'nav-t' }, 'More')));
 }
+let marked = '';
+// news below the folders takes room from them, and must not hide the one that is open
+const roomFor = new ResizeObserver(() => { marked = ''; navState(route().view); });
+export const keepMarked = () => roomFor.observe($('#places'));
 export function navState(view) {
   const r = route(), cur = { search: 'files', trash: 'files', ai: host() ? 'settings' : 'ai' }[view] || view, roomy = matchMedia('(min-width: 1100px)').matches;
   // one place is marked: the folder itself among the favorites, else the shared folder it is in, else the screen
@@ -47,6 +51,9 @@ export function navState(view) {
     put(b, n, h('span', { class: 'sr' }, fresh ? ' ended' : ais ? ' waiting for an answer' : ' waiting to join'));
   }
   for (const a of $$('#places a')) if (a === twig) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  // where one is stays in view in a long list of folders
+  const box = $('#places'), now = twig?.getAttribute('href') || '';
+  if (now !== marked) { marked = now; if (now && box) { const a = twig.getBoundingClientRect(), b = box.getBoundingClientRect(); if (a.top < b.top) box.scrollTop -= b.top - a.top + 8; else if (a.bottom > b.bottom) box.scrollTop += a.bottom - b.bottom + 8; } }
   const moving = $('.moving'), k = S.state?.moving || 0;
   if (moving) { moving.hidden = !k; put(moving, k, h('span', { class: 'sr' }, ' on the way')); }
 }

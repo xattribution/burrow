@@ -1031,7 +1031,7 @@ await test('server: what arrived is moved, and gets a link', { scene: 'nas', siz
 // the server tells someone who isn't an admin less, and leaves out how much the whole index holds
 await test('server: settings of someone who isn\u2019t an admin', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.host.admin = w.settings.admin = false; w.stats.status = { scanning: false, scanned_dirs: 0, last_end: w.stats.status.last_end }; } }, async ({ p }) => {
   await p.locator('.set-index').getByText('Storage and index').waitFor(); assert.equal(await p.locator('.set-index').getByText('People', { exact: true }).count(), 0);
-  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.locator('.set-page').getByRole('heading', { name: 'AIs' }).waitFor(); await p.getByText('Netspline Files').waitFor(); assert.equal(await p.getByRole('switch').count(), 0);
+  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.locator('.set-page').getByRole('heading', { name: 'AIs', exact: true }).waitFor(); await p.getByText('Netspline Files').waitFor(); assert.equal(await p.getByRole('switch').count(), 0);
 });
 await test('server: on a phone, news goes by itself and Transfers keeps its number', { scene: 'nas', size: [412, 915], hash: '#/files' }, async ({ p }) => {
   await p.locator('.toast.news').waitFor(); await p.locator('.nav [data-view=transfers] .badge').waitFor(); await p.locator('.toast.news').waitFor({ state: 'detached', timeout: 12000 }); assert.ok(await p.locator('.nav [data-view=transfers] .badge').isVisible());

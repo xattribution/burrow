@@ -157,10 +157,16 @@ async function latest(box) {
   show(news ? news() : Array.from({ length: 8 }, () => h('li', { class: 'tile ghost', 'aria-hidden': 'true' }, h('span', { class: 'pic' }), h('span', { class: 'fname' }, '\u00a0'), h('span', { class: 'note' }, '\u00a0'))));
   const dev = devices().find(d => d.this)?.id;
   let rows;
-  try { rows = await api('/api/changes?' + new URLSearchParams({ since: Math.floor(Date.now() / 1000 - 30 * 86400), kind: 'added', limit: 60 })); } catch { if (!news) show([]); return; }
+  const since = Math.floor(Date.now() / 1000 - 30 * 86400), gone = new Map();
+  try {
+    const [added, deleted] = await Promise.all(['added', 'deleted'].map(kind => api('/api/changes?' + new URLSearchParams({ since, kind, limit: kind === 'added' ? 60 : 1000 }))));
+    for (const c of deleted) gone.set(c.path, Math.max(c.ts, gone.get(c.path) || 0));
+    const lost = c => { for (let p = c.path; p; p = parent(p)) if (gone.get(p) >= c.ts) return true; };
+    rows = added.filter(c => !lost(c)); // what came and went again is no news
+  } catch { if (!news) show([]); return; }
   rows = rows.filter(c => !c.dir).slice(0, 8);
   // a server that was just set up has seen nothing arrive yet: then what is newest by its date
-  if (rows.length < 8) try { rows.push(...(await api('/api/search?' + new URLSearchParams({ sort: 'newest', after: Math.floor(Date.now() / 1000 - 30 * 86400), limit: 40 }))).entries.filter(e => !e.dir && !rows.some(c => c.path === e.path)).slice(0, 8 - rows.length).map(e => ({ ...e, ts: e.mtime }))); } catch { /* what arrived is enough */ }
+  if (rows.length < 8) try { rows.push(...(await api('/api/search?' + new URLSearchParams({ sort: 'newest', after: since, limit: 40 }))).entries.filter(e => !e.dir && !rows.some(c => c.path === e.path)).slice(0, 8 - rows.length).map(e => ({ ...e, ts: e.mtime }))); } catch { /* what arrived is enough */ }
   news = () => rows.map(c => {
     const e = entryOf(c), to = fileHref(dev, parent(c.path), { open: e.name });
     return h('li', { class: 'tile' }, thumb(dev, e), h('a', { class: 'fname', href: to }, e.name), h('span', { class: 'note' }, cap(ago(c.ts))));

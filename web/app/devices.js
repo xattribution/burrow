@@ -184,7 +184,7 @@ export async function addDevice() {
     show('any');
     // when the new device appears, say so and get out of the way
     stop = onState(() => { const n = devices().find(d => !known.has(d.id)); if (n) { close(); toast(`${n.name} was added`, 'Show', () => go(href('devices', [n.id]))); } });
-    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server'], ...(S.state.host ? [['old', 'Burrow phone app']] : [])], 'any', show), pane);
+    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server'], ...(S.state.host ? [['old', 'Burrow app']] : [])], 'any', show), pane);
   });
   stop?.();
 }
