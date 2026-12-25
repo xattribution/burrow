@@ -28,7 +28,6 @@
                             }
                         }
                         .searchable(text: $desk.query, isPresented: $desk.finding, placement: .toolbar, prompt: "Search")
-                        .modifier(WithBeside(files: files))
                 }
                 .environment(\.go, Go(id: desk.id) { s in
                     desk.query = ""
@@ -41,7 +40,6 @@
         }
 
         private var searching: Bool { desk.query.count > 1 }
-        private var files: Bool { if searching { true } else if case .folder = desk.trail.here.stop { true } else { false } }
 
         @ViewBuilder private var place: some View {
             let h = desk.trail.here

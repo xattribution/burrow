@@ -87,6 +87,7 @@
                 .confirmationDialog("Delete \(ending.map { $0.count == 1 ? $0[0].name : count($0.count, "item") } ?? "")?", isPresented: Binding { ending != nil } set: { if !$0 { ending = nil } }, presenting: ending) { es in
                     Button("Delete", role: .destructive) { delete(es) }
                 }
+                .beside()
                 .focusedSceneValue(\.folder, actions)
                 .environment(\.changing, Changing(rename: { renaming = $0.id }, delete: delete))
         }

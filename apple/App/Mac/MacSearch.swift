@@ -48,6 +48,7 @@
                 let (t, k) = (desk.query, kind.rawValue)
                 if let r = try? await model.calls.search(t, kind: k), !Task.isCancelled { got = r } // no message over what one is typing
             }
+            .beside()
             .onDisappear { desk.picked = Picked() }
         }
 

@@ -22,20 +22,21 @@
         }
     }
 
-    /// One for the window and not one for each folder, so that it stays while one goes from
-    /// folder to folder. The last button of the toolbar shows and hides it.
-    struct WithBeside: ViewModifier {
-        /// Whether there are files to look at.
-        let files: Bool
+    extension View {
+        /// Where there are files to look at. The last button of the toolbar shows and hides it.
+        /// Each such place has its own: one for the window doesn't open when one goes from a
+        /// place without files to one with them.
+        func beside() -> some View { modifier(WithBeside()) }
+    }
+
+    private struct WithBeside: ViewModifier {
         @AppStorage("beside") private var on = true
         func body(content: Content) -> some View {
-            content.inspector(isPresented: Binding { on && files } set: { if files { on = $0 } }) {
+            content.inspector(isPresented: $on) {
                 Beside().inspectorColumnWidth(min: 220, ideal: 290, max: 520)
                     .toolbar {
-                        if files {
-                            Spacer()
-                            Button("Preview", systemImage: "sidebar.trailing") { on.toggle() }
-                        }
+                        Spacer()
+                        Button("Preview", systemImage: "sidebar.trailing") { on.toggle() }
                     }
             }
         }
@@ -110,7 +111,7 @@
             return v
         }
         func updateNSView(_ v: QLPreviewView, context _: Context) { if (v.previewItem as? NSURL) as URL? != url { v.previewItem = url as NSURL } }
-        static func dismantleNSView(_ v: QLPreviewView, coordinator _: ()) { v.close() }
+        static func dismantleNSView(_ v: QLPreviewView, coordinator _: ()) { v.previewItem = nil } // close() ends the app when it hasn't begun to show anything yet
     }
 
     private struct Player: NSViewRepresentable {

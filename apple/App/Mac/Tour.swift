@@ -193,6 +193,17 @@
             try await both("11-search-near")
             desk.query = ""
 
+            // quicker than previews can come and go
+            for i in 0..<30 {
+                desk.trail.visit(.files, .folder(Spot(device: i % 3 == 0 ? mac : nas, path: i % 2 == 0 ? "Documents" : "Photos/Canada 2026")))
+                await wait(0.1 + Double(i % 5) * 0.12)
+                for _ in 0..<(i % 4) {
+                    key(w, "\u{F701}", 125, .function)
+                    await wait(0.15)
+                }
+            }
+            check(true, "going from folder to folder in haste")
+
             // a folder of this Mac's own, and what can be done in it
             let own = Spot(device: mac, path: "Documents")
             desk.trail.visit(.files, .folder(own))
