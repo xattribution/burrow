@@ -12,7 +12,9 @@ import (
 // requests only), until ctx ends. Two devices need that to reach each other directly
 // through their routers. An answer is hardly larger than the question, so it is no use
 // to someone who fakes the sender's address.
-func (s *Server) ServeSTUN(ctx context.Context, c net.PacketConn) error { return ServeSTUN(ctx, c, nil) }
+func (s *Server) ServeSTUN(ctx context.Context, c net.PacketConn) error {
+	return ServeSTUN(ctx, c, nil)
+}
 
 // ServeSTUN is the same without a server; asked hears of each address that got an answer.
 func ServeSTUN(ctx context.Context, c net.PacketConn, asked func(netip.Addr)) error {

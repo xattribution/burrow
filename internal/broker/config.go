@@ -29,8 +29,8 @@ type Config struct {
 	Hosts       []string // more Host values to accept in signed requests, besides URL's
 	LinksDomain string   // share hostnames are <random>.<LinksDomain>; "" turns them off
 	DBPath      string
-	Relays      []string // iroh relays that help devices find a direct path; none: same network or /r/
-	STUN        []string // host:port of STUN servers for direct connections, usually this one's (ServeSTUN)
+	Relays      []string        // iroh relays that help devices find a direct path; none: same network or /r/
+	STUN        []string        // host:port of STUN servers for direct connections, usually this one's (ServeSTUN)
 	STUNNow     func() []string // instead of STUN, where it can change while the server runs
 	Version     string
 
