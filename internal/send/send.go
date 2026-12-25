@@ -137,16 +137,16 @@ func (s *Sender) Progress() Progress {
 	p.Failed = slices.Clone(p.Failed)
 	p.BytesDone = min(s.sent.Load(), p.Bytes)
 	p.Link = s.c.link()
-	if p.Phase != Sending {
-		return p
-	}
-	if s.here {
+	if s.here && (p.Phase == Sending || p.Phase == Looking) {
 		p.Paused = "here"
-	} else if s.there {
+	} else if s.there && (p.Phase == Sending || p.Phase == Looking) {
 		p.Paused = "there"
 	}
 	if p.Paused != "" {
 		s.marks = nil
+		return p
+	}
+	if p.Phase != Sending {
 		return p
 	}
 	if s.stuck > 0 && s.stuck >= s.works {
