@@ -111,7 +111,7 @@ import XCTest
         sleep(2)
         app.buttons["BackButton"].tap()
         if !row("Documents").waitForExistence(timeout: 2) { app.swipeDown() }
-        see(row("Documents")).tap()
+        find("Documents").tap()
         _ = see(row("Budget 2027.txt"), 8)
         picture("9 back again")
     }

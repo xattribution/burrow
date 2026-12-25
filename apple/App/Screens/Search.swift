@@ -40,7 +40,7 @@ struct SearchPlace: View {
         .overlay { if let got, got.results.isEmpty, text.count > 1 { ContentUnavailableView.search(text: text) } }
         .navigationTitle("Search")
         .searchable(text: $text, isPresented: $typing, placement: pad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "All devices")
-        .searchPresentationToolbarBehavior(.avoidHidingContent) // the way to the other places stays there
+        .searchPresentationToolbarBehavior(pad ? .avoidHidingContent : .automatic) // on an iPad the way to the other places stays there
         .onAppear { if pad, text.isEmpty { typing = true } } // an iPhone's bar becomes the field by itself
         .searchScopes($kind) { ForEach(Kind.allCases, id: \.self) { Text($0.word).tag($0) } }
         .task(id: text + kind.rawValue) {

@@ -17,7 +17,7 @@ import XCTest
     private func row(_ s: String) -> XCUIElement { app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
     private func find(_ s: String) -> XCUIElement {
         _ = app.collectionViews.cells.firstMatch.waitForExistence(timeout: 30)
-        for _ in 0..<14 where !row(s).isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<14 where !row(s).isHittable || row(s).frame.maxY > app.frame.maxY - 130 { app.swipeUp(velocity: .slow) } // not under the bar
         return row(s)
     }
     private func time(_ what: String, _ f: () -> Void) {
@@ -87,6 +87,7 @@ import XCTest
             if app.buttons["BackButton"].firstMatch.exists { app.buttons["BackButton"].firstMatch.tap() }
         }
         find("Photos").tap()
+        _ = row("Canada 2026").waitForExistence(timeout: 10)
         row("Canada 2026").tap()
         sleep(2)
         audit("a folder")
@@ -133,7 +134,7 @@ import XCTest
     func testAway() throws {
         app.launch()
         find("Photos").tap()
-        _ = row("Canada 2026").waitForExistence(timeout: 10)
+        if !row("Canada 2026").waitForExistence(timeout: 10) { shot("79 lost") }
         FileManager.default.createFile(atPath: ProcessInfo.processInfo.environment["AWAY"]!, contents: nil)
         sleep(3)
         row("Canada 2026").tap()
