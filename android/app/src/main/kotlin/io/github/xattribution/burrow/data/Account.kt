@@ -12,6 +12,7 @@ import io.github.xattribution.burrow.core.AccountStore
 import io.github.xattribution.burrow.core.BurrowApi
 import io.github.xattribution.burrow.core.DeviceReach
 import io.github.xattribution.burrow.core.UnreachableException
+import io.github.xattribution.burrow.core.Way
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,9 @@ class AccountFiles(context: Context, private val wrapper: KeyWrapper) : AccountS
 interface BurrowConn {
     val status: StateFlow<Link>
     suspend fun <T> use(block: suspend (BurrowApi) -> T): T
+
+    /** The address requests go to right now, where that can change under a long one. */
+    val base: String? get() = null
 }
 
 /** One of the account's devices. */
@@ -77,8 +81,18 @@ class DeviceConnection(account: AccountClient, id: String, scope: CoroutineScope
         awake = !asleep
     }
 
+    override val base: String? get() = reach.base
+
+    private fun seen() = reach.path.value?.let { Link.Online(it == Way.HOME, "", way = it) }
+
+    /** Finds out how it is connected before anything is opened there. */
+    suspend fun peek() {
+        reach.peek()
+        seen()?.let { _status.value = it }
+    }
+
     override suspend fun <T> use(block: suspend (BurrowApi) -> T): T = try {
-        reach.use(block).also { _status.value = Link.Online(reach.path.value == DeviceReach.Path.HOME, "") }
+        reach.use(block).also { seen()?.let { l -> _status.value = l } }
     } catch (e: UnreachableException) {
         _status.value = Link.Offline(e.message.orEmpty())
         throw e

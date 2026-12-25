@@ -307,7 +307,7 @@ await test('removed from the account', { scene: 'removed' }, async ({ p, btn }) 
 });
 
 await test('files: every device, then into a folder and back', {}, async ({ p, text }) => {
-  await text('Same network').waitFor(); await text('Through Netspline Connect').waitFor(); await p.getByText('Offline since').waitFor();
+  await text('Home network').waitFor(); await text('Through Netspline Connect').waitFor(); await p.getByText('Offline since').waitFor();
   await p.locator('main').getByText('Photos', { exact: true }).click();
   await p.getByRole('heading', { name: 'Photos' }).waitFor();
   await p.getByRole('link', { name: 'Norway 2026' }).click();
@@ -562,7 +562,29 @@ await test('devices: removing one takes its name typed', { hash: '#/devices/d-la
 });
 await test('devices: each says in words how it is connected', { hash: '#/devices' }, async ({ p }) => {
   await p.locator('.twig').first().waitFor();
-  assert.deepEqual((await p.locator('.twig .row-text > .note').allInnerTexts()).map(x => x.split(' since')[0]), ['This device', 'Same network', 'Direct', 'Through Netspline Connect', 'Offline']);
+  assert.deepEqual((await p.locator('.twig .row-text > .note').allInnerTexts()).map(x => x.split(' since')[0]), ['This device', 'Home network', 'Direct', 'Through Netspline Connect', 'Offline']);
+});
+const signs = p => p.locator('.stem .way').evaluateAll(all => all.map(x => [x.firstChild.textContent, x.lastChild.textContent]));
+await test('the sidebar says how each device is connected', { size: [1440, 900], hash: '#/files' }, async ({ p, w, poke }) => {
+  await p.locator('.stem .way').first().waitFor();
+  assert.deepEqual((await signs(p)).sort(), [['Direct', 'Direct'], ['Home', 'Home network'], ['Via server', 'Through Netspline Connect']]);
+  const at = l => w.ds.find(d => d.link === l);
+  Object.assign(at('direct'), { link: 'tailscale' }); Object.assign(at('relay'), { cloudflare: true }); at('home').link = 'vpn';
+  poke();
+  await p.locator('.stem .way', { hasText: 'Tailscale' }).waitFor();
+  assert.deepEqual((await signs(p)).sort(), [['Cloudflare', 'Cloudflare'], ['Tailscale', 'Tailscale'], ['VPN', 'VPN']]);
+});
+await test('a browser is no nearer to a device than the server it comes through', { scene: 'nas', size: [1440, 900], hash: '#/devices/d-desk' }, async ({ p, w, poke }) => {
+  const fact = n => p.locator('.device .row', { hasText: n }).locator('.value');
+  await fact('Connection').filter({ hasText: 'Cloudflare' }).waitFor();
+  await fact('From Atlas').filter({ hasText: 'Home network' }).waitFor();
+  assert.deepEqual(new Set((await signs(p)).map(x => x[1])), new Set(['Cloudflare']));
+  Object.assign(w.host, { way: 'home', cloudflare: false }); // opened at its home address
+  poke();
+  await fact('Connection').filter({ hasText: 'Home network' }).waitFor();
+  Object.assign(w.host, { way: 'relay' });
+  poke();
+  await fact('Connection').filter({ hasText: 'Through connect.example' }).waitFor();
 });
 await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai' }, async ({ p, w, btn }) => {
   await p.getByText('Read a file').first().waitFor();

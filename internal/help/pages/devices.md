@@ -2,7 +2,7 @@
 title: Your devices and how they're connected
 about: See every device on your account, whether it's on, and which way the data takes.
 for: computer, android
-words: device list, online, offline, same network, direct, relay, connection type, lan, status, last seen, slow, connected through
+words: device list, online, offline, same network, home network, tailscale, vpn, wireguard, cloudflare, fastest route, speed, direct, relay, connection type, lan, status, last seen, slow, connected through
 related: trouble-reach, remove-device, how-it-works
 ---
 
@@ -14,16 +14,24 @@ Open **Devices**. Your own device is at the top, the others are below it with a 
 
 | Words | What it means |
 |---|---|
-| **Same network** | Straight across your own network. The fastest way |
+| **Home network** | Straight across your own network. The fastest way |
+| **Tailscale** or **VPN** | Straight between the two devices, through a VPN that both are in |
 | **Direct** | Straight between the two devices, over the internet |
-| **Through {connect}** | No direct way was found, so the server passes the data along. It's sealed on one device and opened on the other. It's slower, and it counts toward [the data limit](plan) |
-| **On** | The device is on. The way there is chosen when you open something on it |
+| **Through {connect}**, or the name of your own server | No direct way was found, so the server passes the data along. It's sealed on one device and opened on the other. It's slower, and it counts toward [the data limit](plan) |
+| **Cloudflare** | The same, with a server that is behind Cloudflare |
+| **On** | The device is on. The way there isn't known yet |
 | **On, but out of reach from here** | It's connected to the server, but no connection from here got through |
 | **Offline since** a time | The device is off, asleep, or has no internet |
 
-{app} picks the best way by itself and switches when a better one appears. There is nothing to set.
+{app} picks the best way by itself, in the order of the table. There is nothing to set. It looks again when a network comes or goes, and about each minute while you use a device that isn't on the home network. A file that is under way goes on over the new way. A VPN that turns out slower than the server isn't used, because some VPNs lead through a slow server of their own. While you use the device it is tried again after a while.
 
-On a phone the words are **Connected on this network**, **Connected over the internet**, **Online**, and when it was last seen.
+The list of folders on the left has the same in a word: **Home**, **Tailscale**, **VPN**, **Direct**, **Via server**, **Cloudflare**.
+
+## In the browser
+
+A browser that shows {app} from your server gets everything from there, so it says how the browser reaches the server. With **Cloudflare**, all you open passes Cloudflare, also when the device with the file is in the next room. The details of a device have one more line, like **From Attic NAS**, with the way from the server to it.
+
+The apps can move to a better way and a browser can't: it stays at the address you typed. [At home you can shorten that](burrow-connect#the-browser-at-home).
 
 ![The list of devices on a phone](phone-devices)
 
@@ -38,7 +46,7 @@ On a phone the words are **Connected on this network**, **Connected over the int
 
 ## What happens behind it
 
-Each device tells the server that it's on, and leaves its name and home addresses there, sealed so that only your devices can read them. When you open something, your device tries the home address first, then a direct connection, and the server as the last way. All three carry the same sealed data.
+Each device tells the server that it's on, and leaves its name and its addresses at home and in a VPN there, sealed so that only your devices can read them. Your device tries all of them at once and takes the one on the home network, even if it answers a moment later. Only the device with the right key counts as an answer, so a stranger's network learns nothing. Whichever way it is, it carries the same sealed data.
 
 ## Limits
 

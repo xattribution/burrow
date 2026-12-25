@@ -170,6 +170,15 @@ class ConnectWorld(private val passwords: Boolean = false) : AutoCloseable {
             proc?.waitFor(10, TimeUnit.SECONDS)
         }
 
+        /** Other devices are told this address from now on. */
+        fun homeAt(url: String) {
+            stop()
+            java.sql.DriverManager.getConnection("jdbc:sqlite:" + File(state, "burrow.db").absolutePath).use { db ->
+                db.createStatement().use { it.executeUpdate("INSERT OR REPLACE INTO settings(k,v) VALUES('lan_url','$url')") }
+            }
+            start()
+        }
+
         /** Links made here from now on have this address, as if the server had a domain for them. */
         fun linksAt(url: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:" + File(state, "burrow.db").absolutePath + "?busy_timeout=5000").use { db ->
             db.createStatement().use { it.executeUpdate("INSERT OR REPLACE INTO settings(k,v) VALUES('public_url','$url')") }

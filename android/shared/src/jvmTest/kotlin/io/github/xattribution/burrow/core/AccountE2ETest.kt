@@ -137,6 +137,73 @@ class AccountE2ETest {
         fun left() = Memory().also { it.files.putAll(files) }
     }
 
+    /** A home network that can go silent, as when the phone leaves it: nothing is refused, and nothing arrives. */
+    private class HomeLine(private val to: Int) : AutoCloseable {
+        private val ln = java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())
+        val port = ln.localPort
+        @Volatile var silent = false
+        val passed = java.util.concurrent.atomic.AtomicLong()
+
+        init {
+            kotlin.concurrent.thread(isDaemon = true) {
+                while (true) {
+                    val a = try { ln.accept() } catch (e: java.io.IOException) { return@thread }
+                    val b = java.net.Socket("127.0.0.1", to)
+                    for ((x, y) in listOf(a to b, b to a)) kotlin.concurrent.thread(isDaemon = true) {
+                        runCatching {
+                            val buf = ByteArray(32 * 1024)
+                            while (true) {
+                                val n = x.getInputStream().read(buf)
+                                while (silent) Thread.sleep(20)
+                                if (n < 0) break
+                                y.getOutputStream().write(buf, 0, n)
+                                if (passed.addAndGet(n.toLong()) % 7 == 0L || n > 8000) Thread.sleep(1) // about 30 MB/s
+                            }
+                        }
+                        runCatching { x.close(); y.close() }
+                    }
+                }
+            }
+        }
+
+        override fun close() = ln.close()
+    }
+
+    @Test
+    fun leavingHomeInTheMiddleOfAFile() {
+        val pc = world.node("Study PC")
+        pc.file("Photos/a.txt", "a")
+        HomeLine(pc.lanPort).use { line ->
+            pc.homeAt("https://127.0.0.1:${line.port}")
+            pc.first("ann@example.test", "Photos")
+            phone { p ->
+                p.signIn("ann@example.test")
+                pc.until("a request") { pc.joins().size == 1 }
+                pc.api("POST", "/api/app/joins/${pc.joins()[0]}/open")
+                pc.api("POST", "/api/app/joins/${pc.joins()[0]}/approve", """{"code":"${p.until("digits") { it.digits != null }.digits!!}"}""")
+                p.until("asked") { it.confirm }
+                runBlocking { p.client.confirmApproval() }
+                val id = p.until("the PC") { s -> s.devices.any { it.hasFiles && it.online } }.devices.single { it.hasFiles }.id
+                val big = ByteArray(80 shl 20) { (it * 7).toByte() }
+                val reach = p.reach(id)
+                runBlocking {
+                    reach.peek()
+                    assertEquals(Way.HOME, reach.path.value, "known before anything is opened")
+                    kotlin.concurrent.thread(isDaemon = true) {
+                        while (line.passed.get() < 20 shl 20) Thread.sleep(5)
+                        line.silent = true
+                    }
+                    val took = kotlin.time.measureTime { reach.use { Uploader(it).upload("Photos", "big.bin", big.size.toLong(), 1_700_000_000_000, { okio.Buffer().write(big) }) } }
+                    assertTrue(line.silent)
+                    assertTrue(took.inWholeSeconds < 30, "it took $took")
+                    println("left home in the middle: 80 MB in $took")
+                    assertContentEquals(big, File(pc.files, "Photos/big.bin").readBytes())
+                    assertEquals(Way.RELAY, reach.path.value)
+                }
+            }
+        }
+    }
+
     @Test
     fun approvedByAComputerThenReadsItsFiles() {
         val pc = world.node("Study PC")

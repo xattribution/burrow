@@ -27,6 +27,7 @@ import (
 )
 
 type App struct {
+	home      homeState // homeaddrs.go
 	cfg       Config
 	st        *Store
 	idx       *Indexer
@@ -1023,6 +1024,8 @@ type Settings struct {
 	RecoveryLeft       int        `json:"recovery_left"`
 	PublicURL          string     `json:"public_url"`
 	LanURL             string     `json:"lan_url"`
+	LanURLs            string     `json:"lan_urls"`            // all of them, one on each line
+	LanFound           []string   `json:"lan_found,omitempty"` // those that were found out
 	DefaultExpiryHours float64    `json:"default_expiry_hours"`
 	MaxUploadMB        int64      `json:"max_upload_mb"`
 	Roots              []rootInfo `json:"roots"`
@@ -1054,7 +1057,10 @@ func (a *App) currentSettings(u *User) Settings {
 		out.Roots, out.Excludes, out.AdminCIDRs = a.availableRoots(), ex, a.st.get("admin_cidrs")
 		out.DataDir, out.DropDir, out.ScanHours = a.cfg.DataDir, a.cfg.DropDir, a.cfg.ScanInterval.Hours()
 		out.PublicUI, out.PublicMCP, out.PublicAddr = a.publicUI.Load(), a.publicMCP.Load(), a.cfg.PublicAddr
-		out.LanURL = a.st.get("lan_url")
+		out.LanURL, out.LanURLs = a.st.get("lan_url"), strings.Join(a.homeURLs(), "\n")
+		if a.hosted != nil || ownNetwork() {
+			out.LanFound = a.homesFound()
+		}
 		out.Tether = a.st.get("tether") == "1"
 		out.Unnamed = a.unnamedProxies()
 	}
@@ -1070,6 +1076,7 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PublicURL          *string   `json:"public_url"`
 		LanURL             *string   `json:"lan_url"`
+		LanURLs            *string   `json:"lan_urls"`
 		PublicUI           *bool     `json:"public_ui"`
 		PublicMCP          *bool     `json:"public_mcp"`
 		Roots              *[]string `json:"roots"`
@@ -1102,6 +1109,18 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var homes []string
+	if in.LanURLs != nil {
+		var err error
+		if homes, err = parseHomeURLs(*in.LanURLs); err != nil {
+			httpErr(w, 400, strings.Replace(err.Error(), "public address", "an address at home", 1))
+			return
+		}
+		if len(homes) > homeMost {
+			httpErr(w, 400, "at most 8 addresses")
+			return
+		}
+	}
 	if in.AdminCIDRs != nil {
 		v := strings.TrimSpace(*in.AdminCIDRs)
 		if bad := badCIDR(v); bad != "" {
@@ -1126,6 +1145,14 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.LanURL != nil {
 		a.st.set("lan_url", lanURL)
+	}
+	if in.LanURLs != nil {
+		a.setHomeURLs(homes)
+	}
+	if in.LanURL != nil || in.LanURLs != nil {
+		for _, c := range a.accts() {
+			c.publishSoon()
+		}
 	}
 	setFlag := func(key string, v *bool, f *atomic.Bool) {
 		if v != nil {

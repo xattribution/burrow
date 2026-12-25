@@ -116,13 +116,14 @@ type presence struct {
 }
 
 type acctDevice struct {
-	ID       string   `json:"id"`
-	Kind     string   `json:"kind"`
-	Online   bool     `json:"online"`
-	LastSeen int64    `json:"last_seen"`
-	Epoch    int      `json:"epoch"`
-	Sealed   []byte   `json:"sealed"`
-	P        presence `json:"-"`
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	Online     bool     `json:"online"`
+	LastSeen   int64    `json:"last_seen"`
+	Epoch      int      `json:"epoch"`
+	Sealed     []byte   `json:"sealed"`
+	Cloudflare bool     `json:"cloudflare"` // its connection to the server leads through it
+	P          presence `json:"-"`
 }
 
 type joinReq struct {
@@ -153,7 +154,8 @@ type meReply struct {
 		Used  int64 `json:"used"`
 		Limit int64 `json:"limit"`
 	} `json:"relay"`
-	Host string `json:"host"`
+	Host       string `json:"host"`
+	Cloudflare bool   `json:"cloudflare"` // this device's requests to the server lead through it
 }
 
 type acct struct {
@@ -2024,6 +2026,7 @@ func (c *acct) start() {
 	working := c.phase == phaseReady
 	c.mu.Unlock()
 	go c.eventLoop(ctx)
+	c.watchNetwork(ctx)
 	if working { // else only hear what happens to the list
 		go c.tunnelLoop(ctx)
 		go c.presenceLoop(ctx)
@@ -2178,7 +2181,7 @@ func (c *acct) loadJoins(ctx context.Context) {
 // every call would go on to wait on it, for as long as a quarter of an hour.
 var serverTransport http.RoundTripper = func() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext
+	t.DialContext = openLines.dial(&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second})
 	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
 	return t
 }()
@@ -2313,6 +2316,15 @@ func (c *acct) presenceLoop(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
+		if c.learns() {
+			go func() {
+				if c.a.checkHomes(ctx) {
+					for _, c := range c.a.accts() {
+						c.publishSoon()
+					}
+				}
+			}()
+		}
 		if p := c.myPresence(); p != nil {
 			b, _ := json.Marshal(p)
 			r, me, ok := c.ready()
@@ -2368,39 +2380,6 @@ func (c *acct) myPresence() *presence {
 	}
 	return &presence{Name: name, Model: runtime.GOOS + "/" + runtime.GOARCH, Version: version, LAN: c.lanAddrs(), Pins: c.a.certPins(),
 		Tether: c.a.tether.address(), Host: host, Folders: len(roots), Files: files, Free: free, Total: total}
-}
-
-// lanAddrs are the addresses this device has on its own networks.
-func (c *acct) lanAddrs() []string {
-	if v := c.a.st.get("lan_url"); v != "" {
-		return []string{v}
-	}
-	if c.uid != 0 {
-		if v := c.a.st.get("lan_seen"); v != "" {
-			return []string{v}
-		}
-	}
-	if c.port == "" || ownNetwork() {
-		return nil // a container's own address means nothing outside it; set BURROW_LAN_URL
-	}
-	var out []string
-	ifs, _ := net.Interfaces()
-	for _, i := range ifs {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || strings.HasPrefix(i.Name, "docker") || strings.HasPrefix(i.Name, "br-") || strings.HasPrefix(i.Name, "veth") {
-			continue
-		}
-		as, _ := i.Addrs()
-		for _, x := range as {
-			if n, ok := x.(*net.IPNet); ok && n.IP.To4() != nil && (n.IP.IsPrivate() || cgnat.Contains(n.IP)) {
-				out = append(out, "https://"+net.JoinHostPort(n.IP.String(), c.port))
-			}
-		}
-	}
-	slices.Sort(out)
-	if len(out) > 8 {
-		out = out[:8]
-	}
-	return out
 }
 
 var _, cgnat, _ = net.ParseCIDR("100.64.0.0/10") // VPNs such as Tailscale

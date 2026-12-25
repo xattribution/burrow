@@ -16,18 +16,23 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.share.DiskShare
 import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.Entry
+import io.github.xattribution.burrow.core.FileChangedException
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.core.SteadySource
 import io.github.xattribution.burrow.core.SyncEngine
 import io.github.xattribution.burrow.core.Uploader
 import io.github.xattribution.burrow.core.safeName
 import io.github.xattribution.burrow.core.safePath
 import io.github.xattribution.burrow.work.Outbox
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okio.BufferedSource
+import okio.ForwardingSource
 import okio.Source
 import okio.buffer
 import okio.source
@@ -103,7 +108,26 @@ class BurrowFs(override val id: String, val conn: BurrowConn, private val outbox
         // "bytes 100-999/1000" when a range was asked for, else the length
         val total = r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
             ?: r.header("Content-Length")?.toLongOrNull()?.plus(if (r.status == 206) from else 0) ?: -1
-        return Opened(total, r.body, r::close)
+        val mark = r.header("ETag") ?: r.header("Last-Modified")
+        if (conn.base == null || total < 0 || mark == null) return Opened(total, r.body, r::close)
+        // the rest comes over another way when this one breaks, or a better one is found
+        var at = conn.base
+        var tries = 0
+        val s = SteadySource(r.body, total, from, moved = { conn.base.let { it != null && it != at } }) { off ->
+            runBlocking {
+                if (tries++ > 0) delay(300L shl minOf(tries, 4))
+                val n = conn.use { it.raw(path, off, mark) }
+                val same = (n.header("ETag") ?: n.header("Last-Modified")) == mark && n.header("Content-Range")?.substringAfterLast('/') == total.toString()
+                if (n.status != 206 || !same) {
+                    n.close()
+                    throw FileChangedException()
+                }
+                at = conn.base
+                tries = 0
+                object : ForwardingSource(n.body) { override fun close() = n.close() }
+            }
+        }
+        return Opened(total, s.buffer(), { r.close(); s.close() })
     }
 
     override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit) =

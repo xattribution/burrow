@@ -185,7 +185,7 @@ class AccountUiTest {
 
         // how each is reached
         tab("Devices")
-        waitFor("Same network")
+        waitFor("Home network")
         waitFor("Through Netspline Connect")
         shots("devices")
         press("Add device")

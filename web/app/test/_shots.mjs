@@ -32,6 +32,8 @@ const SHOTS = {
   '14-devices': ['#/devices'],
   '15-device-asks-to-join': ['#/devices', async p => { await name(p, 'Review').first().click(); await p.locator('.digits:enabled').waitFor(); }],
   '16-device-details': ['#/devices/d-phone'],
+  '36-device-way': ['#/devices/d-desk'],
+  '37-settings-addresses': ['#/settings/address'],
   '17-activity': ['#/activity'],
   '18-settings': ['#/settings'],
   '19-settings-folders': ['#/settings/folders'],

@@ -284,7 +284,7 @@ func (s *appServer) fetchTo(u *User, device, p string, zip bool, dir string, x *
 		if err != nil {
 			return err
 		}
-		resp, err := pe.do(ctx, "GET", uri, nil, nil, 0)
+		resp, err := pe.get(ctx, uri, nil)
 		if err != nil {
 			return err
 		}

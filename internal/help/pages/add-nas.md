@@ -55,6 +55,8 @@ BURROW_LAN_URL: https://192.168.1.20:47823
 
 The first is the name your devices show. With the second they connect straight to it at home. Without it, a container only knows its inner address, so they may take the longer way through {connect}.
 
+If the NAS is in Tailscale or another VPN too, put both addresses there with a space in between: `https://192.168.1.20:47823 https://100.101.102.103:47823`.
+
 ## Update it
 
 In the folder with `compose.yaml`, run `docker compose pull && docker compose up -d`. Everything it knows is in `state`, so it stays on your account.
