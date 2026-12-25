@@ -304,7 +304,8 @@ const ROOT = path.join(APP, '../..'), PAGE = path.join(ROOT, 'internal/sendpage'
 export const CODE = 'BS-000G-40R4-0M30-E209-185G-R3EZ'; // the bytes 0 to 13; the last one checks them
 export const HANDLE = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('burrow-v1 receive handle'), Buffer.from([...Array(14).keys()])])).digest('hex').slice(0, 32);
 const PAGEKEY = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('burrow-v1 receive page'), Buffer.from([...Array(14).keys()])])).digest('base64url');
-const asset = f => { const n = path.basename(f), at = path.join(PAGE, n); return fs.existsSync(at) && TYPE[extOf(n)] ? [TYPE[extOf(n)], fs.readFileSync(at)] : null; };
+const LOOK = path.join(PAGE, '..', 'look'); // what sendpage.Asset puts in front of send.css
+const asset = f => { const n = path.basename(f), at = path.join(n.endsWith('.woff2') ? LOOK : PAGE, n); if (n === 'send.css') return [TYPE.css, Buffer.concat([path.join(LOOK, 'page.css'), at].map(x => fs.readFileSync(x)))]; if (n.endsWith('.woff2')) return ['font/woff2', fs.readFileSync(at)]; return fs.existsSync(at) && TYPE[extOf(n)] ? [TYPE[extOf(n)], fs.readFileSync(at)] : null; };
 const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${srv.address().port}`, close: () => { srv.closeAllConnections(); srv.close(); } })));
 
 // sendPage: with here it is the device itself, which takes files as receive.go does;
