@@ -67,6 +67,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
       - run: ci/upgrade-test.sh
+      - run: OLDER=ef82b6e ci/upgrade-test.sh   # the first one that people had as their own server
 
   # The image from the TrueNAS settings, behind a TLS proxy as the README sets one up:
   # a node signs in and reads a file each way.

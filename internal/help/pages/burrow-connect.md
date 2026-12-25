@@ -2,7 +2,7 @@
 title: One server for your files and all your devices
 about: One more line turns your {server} into the server your computers and phones sign in to. Same container, same username and password, and every device's folders in one place.
 for: server, computer, android
-words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, change address, rename server, move to another domain, websockets support, migrate, switch from burrow-connect, client id, client secret, redirect address, invitation, link google, unlink, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
+words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, rename server, other domain, websockets support, migrate, switch from burrow-connect, client id, client secret, redirect address, invitation, link google, unlink, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
 related: burrow, server-app, burrow-devices, ai-share, trouble-signin
 ---
 
