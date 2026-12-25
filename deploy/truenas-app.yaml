@@ -17,6 +17,7 @@ services:
     ports:
       - "47823:47823"   # the whole app, HTTPS: keep this one on your LAN
       - "47824:47824"   # share links and the phone app, HTTPS: point your reverse proxy here
+      # - "3478:3478/udp"   # with BURROW_SERVE_CONNECT: lets files go straight between two places outside your home
     environment:
       TZ: UTC
       BURROW_SCAN_HOURS: "6"

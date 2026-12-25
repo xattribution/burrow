@@ -1,5 +1,9 @@
 # What the web UI asks of a Burrow that serves Connect
 
+With `BURROW_SERVE_CONNECT` the browser gets the app (`web/app`), at home and under the Connect
+name. `web/app.js` stays for a Burrow without that line, and its calls stay for tabs that are open
+during an update. What the app needs beyond the calls below is at the end, under "The app in the browser".
+
 The calls `web/app.js` and `web/connect.js` make beyond what every Burrow answers, as `_mock.mjs`
 answers them too. They are `connectRoutes` and `connectState` in `connecthost.go`; shapes marked
 *as is* come from `appapi.go`.
@@ -114,7 +118,8 @@ GET    /api/users             also "ways": ["password", "google"] and "invited":
 ## /api/peer/{device}/api/…
 
 The other device's own answers (`peerProxy`, as is), for: `ls`, `search`, `info`, `raw`, `thumb`, `zip`,
-`uploads…`, `fs/mkdir`, `fs/move`, `fs/delete`, `trash…`, `jobs/{id}`. Anything else 404.
+`uploads…`, `send…`, `fs/mkdir`, `fs/move`, `fs/delete`, `trash…`, `jobs/{id}`, `shares…`, `receives…`. Anything else 404.
+`{device}` may be this server itself, by its id or as `this`.
 A device that is off or doesn't answer: 503. One that isn't on the account: 404. A 401 from the
 other device must not be passed on as 401 (same reason as above).
 
@@ -254,3 +259,27 @@ is how many), asked, extended, refused, ended.
 
 **Phones and computers of the account** may call `GET /api/ai/requests` and `PATCH /api/ai/shares/{id}`
 too, through their channel (`/api/peer/<this server>/api/ai/…` in the app). API tokens can't call any of this.
+
+## The app in the browser (`appweb.go`)
+
+```
+GET  /, /app/{file}             the app. web/app/main.js turns ?view=…&path=… of the page before into its own places
+GET  /api/app/state             also "moving": how many transfers run, "free" and "total" of a device (bytes; admins for this server), and
+                                "host": {"user", "admin", "link_hours", "ways": ["google"], "folders": [{"name", "ok", "files", "bytes", "path"? (admins)}]}
+                                host is there only in the browser of a server. Another "version" than before: the page loads itself once
+GET  /api/app/search?q=&kind=   all devices: {"results": [entry with "device"], "missing": ["<id>"]}
+GET  /api/app/receives?here=1   links that take files and what comes in through each, file drops included; without here=1 of all devices
+POST /api/app/copy/{id}         {"action": "pause"|"resume"}. Paused stays paused through a restart. 409: it is just stopping
+                                a job also has "speed" (bytes a second), "link": "home"|"direct"|"relay"
+POST /api/app/stun              admins: {"stun_ok", "stun_note"}: asks the helper, or says whether anyone from outside has reached the own port
+GET, PUT /api/settings          also "google", "apple" (the address linked or ""), and for admins "stun": "own"|"helper"|"off", "stun_helper", "stun_ok", "stun_note"
+GET  /api/users                 also "google", "apple"
+```
+
+**Links that take files.** `POST shares` with `"mode": "receive"` and `path`, `label`, `note`, `sort` (`""`, `"sender"`, `"day"`),
+`max_bytes`, `expires_hours` or `expires_at`. A code is its own password, so with a password it is
+`"mode": "drop"` with a `path`: the page under `/s/`, for browsers, into that folder (sorted by day at most). A drop without `path`
+goes below `/drop` as before, for admins only, and says `"outside": true`.
+`PATCH shares/{id}` takes `path`, `sort`, `max_bytes` too, for older drops as well. The link stays, what is halfway goes on in
+the new folder (or begins again when that is on another disk), and with `"move": true` what has arrived goes there as well.
+Both the person and the link's owner must be allowed to add and share there. A link stays on its device.

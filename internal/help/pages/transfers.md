@@ -10,16 +10,18 @@ Someone has files for you, however many and however large. Make a link and give 
 
 ## Receive files
 
-1. Open **Transfers** and choose **Receive files**.
-2. Choose the folder the files should land in. If you have several devices, it first asks **On which device?** The folder has to be shared with your devices. If it isn't yet, it asks **Share Films with your devices?**
-3. If you like, set when the link ends and how much it takes. Choose **Make link**.
-4. Send the link, or the code that starts with `BS-`, to the person with the files.
-
-You can also start from a folder: open its menu and choose **Receive files here**.
+1. Open **Transfers** or **Links** and choose **Receive files**, or open the menu of a folder and choose **Receive files here**.
+2. Give it a **Name**, such as "Photos from Mom". The sender sees it.
+3. Under **Save in**, choose the folder the files should land in, on any of your devices. **New folder** makes one. On a computer, **Another folder on this device** takes one that isn't shared yet and asks **Share Films with your devices?**
+4. If you like, set under **Sort into folders** whether each sender or each day gets a folder, when the link ends, a password and how much it takes. Choose **Make link**, then **Copy link**.
 
 The device with the folder has to be on while they send. It stays awake for it.
 
-**Transfers** shows who is sending, how much has arrived, how fast, and whether it comes directly or through the server. You can pause or stop it. When it says **Everything arrived**, all files are there and each one was compared with its checksum. **Show in folder** opens them. **Remove from list** takes away the entry, not the files.
+You can change all of this later under **Links**, while the link stays the same. When you choose another folder there, what comes next goes to it, and **Move the others too** brings along what has arrived. A file that is halfway goes on in the new folder. A link leads to one device: for another one, choose **Make another like this**.
+
+A link with a password works in the browser only. Without one, the sender can also use the program, which is faster and goes on by itself.
+
+**Transfers** shows who is sending, how much has arrived, how fast, and whether it goes through the server. You can pause or stop it, and let it go on after a stop. When it is under **Done**, all files are there and each one was compared with its checksum. Click it to open the folder. The cross takes away the entry, not the files.
 
 A link that has ended can be used again with **Turn on for 7 days**.
 
@@ -60,12 +62,10 @@ If the other disk is full, it waits and goes on once there is room. Before the f
 | Films.zip can't be opened | It was moved or deleted, or {app} may not read it |
 | These files are being sent already | Look in **Transfers** |
 | That isn't here any more | The entry was removed on another screen |
-| This isn't here any more | The same |
 | that transfer isn't here any more | The same |
 | That can't be done now | It has ended or gone on in the meantime. Look at it again |
-| it is still going on; stop it first | Choose **Stop**, then **Remove from list** |
+| it is still going on; stop it first | Stop it first, then take it off the list |
 | Attic NAS didn't answer. | Turn it on and try again |
-| Attic NAS didn't answer. Turn it on and try again. | The same |
 | Transfers couldn't be read | {app} on this computer didn't answer. Choose **Try again** |
 | the folder these files go to can't be reached right now | Its disk or NAS isn't there. It goes on when it's back |
 | can't receive files in Films: … | {app} may not write there. Choose another folder |
@@ -75,4 +75,4 @@ If the other disk is full, it waits and goes on once there is room. Before the f
 | this server doesn't keep files with that name | The device hides names like that. Rename the file |
 | this server couldn't make the folder | Something else has that name, or the disk is full |
 
-Under the list you also see "Get files from anyone, whatever the size" while there is nothing yet, "Ann sent Films." when a transfer is done, "Films sent." and "Sent, except 2 files." for what you sent, and "Sending stopped." if it ended early.
+When something ended while you looked elsewhere, a line at the foot of the navigation says so until you close it: "Ann sent 12 files to Films on Attic NAS". On a computer, **Show in folder** there opens them.

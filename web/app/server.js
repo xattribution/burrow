@@ -78,7 +78,7 @@ export function serverSettings(main) {
     storage,
     links: () => [h('div', { class: 'field' }, h('span', {}, 'New links end after', saved()), segmented('New links end after', EXPIRY, String(c.st.default_expiry_hours), v => set({ default_expiry_hours: +v }, pane.querySelector('.seg')))),
       line('Largest file people can send, in MB', 'max_upload_mb', { type: 'number', min: 0, placeholder: 'No limit', value: c.st.max_upload_mb || '' })],
-    address: () => [line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), line('Address at home', 'lan_url', { placeholder: 'https://192.168.1.10:47823', inputmode: 'url' }),
+    address: () => [section('', row('For your devices and this app', h('span', { class: 'value' }, S.state.account.url.replace(/^https:\/\/|\/account$/g, '')))), line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), line('Address at home', 'lan_url', { placeholder: 'https://192.168.1.10:47823', inputmode: 'url' }),
       section('Also open from outside', onoff('This app under every address', 'public_ui'), onoff('AI access', 'public_mcp'))],
     direct: () => [h('div', { class: 'field' }, h('span', {}, 'Finding a direct way between devices', saved()), segmented('Finding a direct way', [['own', 'Own port'], ['helper', 'With a helper'], ['off', 'Off']], c.st.stun, async v => { if (await set({ stun: v }, pane.querySelector('.seg'))) show(); })),
       c.st.stun === 'helper' && line('Helper', 'stun_helper', { placeholder: 'stun.example.com:3478', class: 'mono' }),

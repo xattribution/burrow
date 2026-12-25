@@ -50,6 +50,7 @@ jobs:
       - run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
       - run: node web/test/_test.mjs
       - run: node web/app/test/_test.mjs
+      - run: node web/app/test/_real.mjs   # the real program: a server, a computer that joins it, a browser at both
         if: success() || failure()
       # real folders dropped on the page behind a link, against a real Burrow
       - uses: actions/setup-go@v5

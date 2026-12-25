@@ -300,12 +300,13 @@ Your computers and phones then sign in there with your Burrow username, password
 
 1. Give that name a proxy host like the one in [Option A](#option-a-proxy-host-recommended): scheme `https`, port **47824**, the same **Advanced** lines. Also turn on **Websockets Support**. Use a name of its own, not the one your share links have. A [Cloudflare tunnel](#option-c-cloudflare-tunnel) can lead both in.
 2. Check that the proxy's address is in `BURROW_TRUSTED_PROXIES`. The limits on wrong passwords count visitors by it.
-3. Add the line and start the container again. **Settings → Connect** shows the address, or why it didn't start.
+3. Add the line and start the container again. The browser now shows the Netspline app instead of Burrow's own page, at home and under the new name; old bookmarks lead to the same places. **Settings → Addresses** shows the name. If you still see Burrow's page, **Settings → Connect** there says why it didn't start.
 4. Under **Settings**, set the home address (for example `https://192.168.1.20:47823`), so devices at home don't go through the proxy. Turn on two-factor sign-in: this address takes sign-ins from the internet.
 5. On a computer, choose **Use my own server** in the app, type the address and sign in. Then open the address in any browser and approve it there. Or use a code from **Add device**.
 
 Good to know:
 
+- **Straight from device to device:** without anything else, files between two places outside your home go through this server. Publish UDP port **3478** (`3478:3478/udp`) and forward it, and many go straight from one side to the other. If you'd rather open nothing, an admin can name a public STUN server under **Settings → Direct connections**; it sees the public addresses of the two sides, never files or codes. `BURROW_CONNECT_STUN_ADDR: off` turns it off.
 - **Lost a device, or think someone has your password?** Remove a device under **Devices**. To sign out everything at once, have an admin set a new password under **Users**, or run `burrow reset-password <username>` in the container. That also ends the user's sign-ins, tokens, paired phones and open codes. Changing your own password under Settings leaves your devices signed in.
 - **Your password again:** adding a device or a phone, making a token, changing users and opening the web UI or MCP to the internet ask for it when you signed in more than ten minutes ago.
 - **Back up** the state folder. `burrow backup x.db` also writes `x.connect.db`, but the NAS's own keys are only in `connect/users` in the state folder. After putting an older copy back, look through **Devices**: one you removed since then can be on the list again until a device that knows better connects.
