@@ -487,6 +487,10 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 	return nil
 }
 
+// naming holds the parts that are whole and about to get their names. They have the age of
+// their originals already.
+var naming sync.Map
+
 // dropLeftover deletes the hidden part of a file that was being written into dir when
 // Burrow was killed. A copy goes on after a restart, so its part is kept for a week.
 func (ix *Indexer) dropLeftover(dir string, e fs.DirEntry) {
@@ -497,7 +501,8 @@ func (ix *Indexer) dropLeftover(dir string, e fs.DirEntry) {
 	case !strings.HasPrefix(e.Name(), partPrefix+"text-"):
 		return
 	}
-	if info, err := e.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > keep {
+	info, err := e.Info()
+	if _, busy := naming.Load(e.Name()); err == nil && !busy && info.Mode().IsRegular() && time.Since(info.ModTime()) > keep {
 		_ = os.Remove(filepath.Join(dir, e.Name()))
 	}
 }

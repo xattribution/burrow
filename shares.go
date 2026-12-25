@@ -408,17 +408,20 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		if in.MailPeople && !a.mayMail(u, len(in.People)) {
 			return Share{}, errPeople{errPeopleMails}
 		}
-		if err := a.tx(func(tx *sql.Tx) error { return setPeople(tx, id, in.People) }); err != nil {
-			return Share{}, err
-		}
 		pw = peopleMark + pw
 	}
 	label := strings.TrimSpace(in.Label)
 	if label == "" && (in.Mode == "link" || in.Mode == "receive" || inLibrary) {
 		label = path.Base(rel)
 	}
-	_, err := a.st.exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick,in_library,sort,max_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick, inLibrary, in.Sort, max64(in.MaxBytes, 0))
+	err := a.tx(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick,in_library,sort,max_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick, inLibrary, in.Sort, max64(in.MaxBytes, 0))
+		if err == nil && in.People != nil { // only now is the name this link's
+			err = setPeople(tx, id, in.People)
+		}
+		return err
+	})
 	if err != nil {
 		return Share{}, err
 	}
@@ -473,6 +476,14 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	if p.AllowUpload != nil && *p.AllowUpload && !u.Admin {
 		return errAdminsOnly
 	}
+	pw := ""
+	if p.Password != nil && *p.Password != "" {
+		b, err := bcrypt.GenerateFromPassword([]byte(*p.Password), 10)
+		if err != nil {
+			return err
+		}
+		pw = string(b)
+	}
 	if p.Anyone || p.People != nil {
 		list := []string{}
 		if p.People != nil {
@@ -489,8 +500,10 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 		case len(a.linkWays()) == 0:
 			return errPeople{errNoPeople}
 		}
-		if err := a.limitShare(s, list, p.Anyone); err != nil {
-			return err
+		if !p.Anyone { // that comes last, once the password and the rest are in place
+			if err := a.limitShare(s, list, false); err != nil {
+				return err
+			}
 		}
 	}
 	if s.Quick {
@@ -557,15 +570,7 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 		}
 	}
 	if p.Password != nil {
-		h := ""
-		if *p.Password != "" {
-			b, err := bcrypt.GenerateFromPassword([]byte(*p.Password), 10)
-			if err != nil {
-				return err
-			}
-			h = string(b)
-		}
-		setTo(`pw_hash=CASE WHEN pw_hash LIKE '`+peopleMark+`%' THEN '`+peopleMark+`' ELSE '' END||?`, h)
+		setTo(`pw_hash=CASE WHEN pw_hash LIKE '`+peopleMark+`%' THEN '`+peopleMark+`' ELSE '' END||?`, pw)
 	}
 	if p.MaxDownloads != nil {
 		set("max_dl", max64(*p.MaxDownloads, 0))
@@ -579,11 +584,15 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	if p.ResetCount {
 		set("dl", 0)
 	}
-	if len(cols) == 0 {
-		return nil
+	if len(cols) > 0 {
+		if _, err = a.st.exec(`UPDATE shares SET `+strings.Join(cols, `, `)+` WHERE id=?`, append(args, id)...); err != nil {
+			return err
+		}
 	}
-	_, err = a.st.exec(`UPDATE shares SET `+strings.Join(cols, `, `)+` WHERE id=?`, append(args, id)...)
-	return err
+	if p.Anyone {
+		return a.limitShare(s, nil, true)
+	}
+	return nil
 }
 
 func max64(a, b int64) int64 {
