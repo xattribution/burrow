@@ -116,7 +116,7 @@ function home(head, body) {
       const lost = d.this ? (S.state.folders || []).filter(f => !f.ok) : [];
       put(list, v.entries.map(e => {
         const f = d.this && S.state.folders?.find(x => x.name === e.name);
-        return plainRow(d.id, e, { href: fileHref(d.id, e.path), open: () => go(fileHref(d.id, e.path)), note: f && f.files ? `${plural(f.files, 'file')}, ${size(f.bytes)}` : null });
+        return plainRow(d.id, e, { href: fileHref(d.id, e.path), open: () => go(fileHref(d.id, e.path)), note: f ? (f.files ? `${plural(f.files, 'file')}, ${size(f.bytes)}` : '\u00a0') : null });
       }), lost.filter(f => !v.entries.some(e => e.name === f.name)).map(f => h('div', { class: 'file plain gone' }, h('span', { class: 'pic' }, icon('warn')), h('span', { class: 'names' }, h('span', { class: 'fname' }, f.name), h('span', { class: 'note' }, 'Not found. Its disk may be disconnected.')))));
     };
     const fill = async () => {
@@ -142,7 +142,7 @@ function home(head, body) {
     fav.hidden = !favorites().length && !favoritesComing();
     put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, ghosts(favoritesComing()), favorites().map(e => { const to = e.dir ? fileHref(me, e.path) : fileHref(me, parent(e.path), { open: e.name }); return plainRow(me, e, { href: to, open: () => go(to) }); })));
     put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
-      ds.length < 2 && h('div', { class: 'alone' }, h('p', {}, 'Add your other devices to open their files here.'), btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
+      ds.length < 2 && h('div', { class: 'alone' }, btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
     if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
   }
   draw();
@@ -159,6 +159,8 @@ async function latest(box) {
   let rows;
   try { rows = await api('/api/changes?' + new URLSearchParams({ since: Math.floor(Date.now() / 1000 - 30 * 86400), kind: 'added', limit: 60 })); } catch { if (!news) show([]); return; }
   rows = rows.filter(c => !c.dir).slice(0, 8);
+  // a server that was just set up has seen nothing arrive yet: then what is newest by its date
+  if (rows.length < 8) try { rows.push(...(await api('/api/search?' + new URLSearchParams({ sort: 'newest', after: Math.floor(Date.now() / 1000 - 30 * 86400), limit: 40 }))).entries.filter(e => !e.dir && !rows.some(c => c.path === e.path)).slice(0, 8 - rows.length).map(e => ({ ...e, ts: e.mtime }))); } catch { /* what arrived is enough */ }
   news = () => rows.map(c => {
     const e = entryOf(c), to = fileHref(dev, parent(c.path), { open: e.name });
     return h('li', { class: 'tile' }, thumb(dev, e), h('a', { class: 'fname', href: to }, e.name), h('span', { class: 'note' }, cap(ago(c.ts))));

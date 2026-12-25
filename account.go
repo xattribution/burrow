@@ -1079,7 +1079,7 @@ func (c *acct) startSignin(provider string) (string, error) {
 		if r.URL.Query().Get("error") != "" {
 			msg = "Signing in was canceled. You can close this tab."
 		}
-		_, _ = io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width"><title>`+product.Name+`</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;display:grid;place-items:center;min-height:90vh;margin:0 24px;text-align:center}</style><p>`+msg)
+		_, _ = io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width"><title>`+product.Name+`</title><style>:root{color-scheme:light dark}body{font:17px/1.5 "Nunito Sans",system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:light-dark(#eef0f4,#16181c);color:light-dark(#23272f,#e6e8ec)}p{max-width:20em;margin:24px;padding:36px 32px;border-radius:24px;background:light-dark(#fff,#212429);text-align:center}</style><p>`+msg)
 		once.Do(func() {
 			go func() {
 				defer cancel()

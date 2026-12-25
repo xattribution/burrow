@@ -35,8 +35,9 @@ export function activityScreen(main) {
   }
   // what the same thing happened to in one folder, close together
   function group(rows) {
-    const out = [];
-    for (const c of [...rows].sort((a, b) => b.ts - a.ts)) {
+    // a folder that came with files in it is told by its files
+    const full = new Set(rows.filter(c => c.kind === 'added').map(c => parent(c.path))), out = [];
+    for (const c of rows.filter(c => !(c.dir && c.kind === 'added' && full.has(c.path))).sort((a, b) => b.ts - a.ts)) {
       const g = out.find(x => x.kind === c.kind && x.dir === parent(c.path) && x.last - c.ts < 5400);
       if (g) { g.items.push(c); g.last = c.ts; } else out.push({ ts: c.ts, last: c.ts, kind: c.kind, dir: parent(c.path), items: [c] });
     }
@@ -60,6 +61,6 @@ export function activityScreen(main) {
         !one && g.kind !== 'deleted' && pics.length > 1 && h('span', { class: 'pics' }, pics.map(e => thumb(me, e)))), time(g.ts));
   }
   const visit = ({ e, s, ts, did }) => h('a', { class: 'row act-row', href: href('links', [me, e.share]) }, h('span', { class: 'pic' }, icon(e.kind === 'password-fail' ? 'lock' : ['receive', 'drop'].includes(s?.mode) ? 'inbox' : 'link')),
-    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.kind === 'password-fail' ? `Wrong password for ${s?.label || 'a link that is gone'}` : `${s?.label || 'A link that is gone'} ${did.map(k => DID[k] || k).join(' and ')}`), h('span', { class: 'note' }, [e.detail, `Link, from ${e.ip}`].filter(Boolean).join(', '))), time(ts));
+    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.kind === 'password-fail' ? `Wrong password for ${s?.label || 'a link that is gone'}` : `${s?.label || 'A link that is gone'} ${did.map(k => DID[k] || k).join(' and ')}`), h('span', { class: 'note' }, [`Link, from ${e.ip}`, e.detail].filter(Boolean).join(', '))), time(ts));
   return { show: read, leave() { seq++; } };
 }

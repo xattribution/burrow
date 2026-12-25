@@ -62,6 +62,9 @@ func (a *App) disks() (free, total int64) {
 // countIn is how much u may read in a shared folder. Counting a large one takes a while
 // and the pages ask every few seconds, so an answer is good for a minute.
 func (a *App) countIn(u *User, root string) (files, bytes int64) {
+	if a.st.get("initial_scan_done") != "1" {
+		return 0, 0 // not all of it was seen yet, and half a number is a wrong one
+	}
 	key := fmt.Sprintf("%d %s", u.ID, root)
 	if v, ok := a.counts.Load(key); ok && time.Since(v.(folderCount).at) < time.Minute {
 		return v.(folderCount).files, v.(folderCount).bytes

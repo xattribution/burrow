@@ -130,7 +130,7 @@ function dayWord(d) {
   if (n === -1) return 'yesterday';
   if (n === 1) return 'tomorrow';
   const o = { month: 'short', day: 'numeric' };
-  if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
+  if (d.getFullYear() !== new Date().getFullYear() && Math.abs(n) > 180) o.year = 'numeric';
   return d.toLocaleDateString('en-US', o);
 }
 export function when(t) { // "today, 2:14 PM"

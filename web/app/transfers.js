@@ -1,6 +1,6 @@
 // Transfers: what is on its way right now, on any device, what waits for files to arrive,
 // and what is done. What this page itself uploads is in the frame's own place as well.
-import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, ago, empty, loading, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
+import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, date, ago, empty, loading, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
 import { nameOf, here, go, href, fileHref } from './state.js';
 import { M, read, watch, onMoves, labelOf, sawIt, news, mineIs, timeLeft } from './moves.js';
 import { host } from './nav.js';
@@ -26,7 +26,7 @@ function ofCopy(c) {
 }
 function ofGift(r, t) {
   const one = t.files === 1 && t.saved?.length === 1 && /\.\w+$/.test(t.saved[0]);
-  return { id: r.id + t.id, state: t.state, dir: !one, name: t.saved?.length ? words(t.saved) : labelOf(r), line: `From ${t.who || 'someone'} to ${base(r.path)} on ${nameOf(r.device)}`,
+  return { id: r.id + t.id, state: t.state, dir: !one, name: t.saved?.length && !RUN.includes(t.state) ? words(t.saved) : labelOf(r), line: `From ${t.who || 'someone'} to ${base(r.path)} on ${nameOf(r.device)}`,
     bytes: t.bytes, done: t.bytes_done, files: t.files, files_done: t.files_done, speed: t.speed, left: t.left, link: t.link, ended: t.updated, lost: t.failed, why: { stopped: 'Stopped by you', left: 'Stopped by the sender' }[t.state], to: r.outside ? '' : fileHref(r.device, r.path),
     got: t.state === 'done' && !r.outside && t.saved?.length && { r, t }, fixed: r.mode === 'drop', again: t.state === 'stopped' && 'Let it go on', act: a => post(peerURL(r.device, `receives/${r.id}/transfers/${t.id}`), { action: a === 'again' ? 'resume' : a }) };
 }
@@ -37,6 +37,7 @@ const everything = () => [...(M.receives || []).flatMap(r => r.transfers.map(t =
 
 function pace(x) {
   const there = `${size(x.done)} of ${size(x.bytes)}`;
+  if (x.state === 'paused' && !x.done) return x.theirs ? 'Paused by the other side' : 'Paused';
   if (x.state === 'paused') return x.theirs ? `Paused by the other side at ${there}` : `Paused at ${there}`;
   if (x.state === 'waiting') return x.note || `Waiting for ${x.away ? nameOf(x.away) : 'the sender'}, ${there} are there`;
   if (!x.bytes) return x.state === 'sending' && x.files ? `${x.files_done} of ${plural(x.files, 'file')}` : 'Looking at the files';
@@ -131,7 +132,7 @@ export function transfersScreen(main) {
       put(body, !all.length && !open.length && empty('Nothing is on its way'),
         now.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'On the way'), lists.get('now')),
         open.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Waiting for files'), h('div', { class: 'section' }, open.map(r => h('a', { class: 'row', href: href('links', [r.device, r.id]) }, h('span', { class: 'pic' }, icon('inbox')),
-          h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, labelOf(r)), h('span', { class: 'note' }, `Into ${base(r.path)} on ${nameOf(r.device)}`)), h('span', { class: 'visits num' }, r.expires ? `Until ${when(r.expires).split(',')[0]}` : 'No end'), icon('chevron', 'go'))))),
+          h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, labelOf(r)), h('span', { class: 'note' }, `Into ${base(r.path)} on ${nameOf(r.device)}`)), h('span', { class: 'visits num' }, r.expires ? `Until ${date(r.expires)}` : 'No end'), icon('chevron', 'go'))))),
         over.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Done'), lists.get('over')),
         off.map(n => h('p', { class: 'missing' }, `${n} is offline, so what it receives isn\u2019t listed.`)));
     }

@@ -92,7 +92,7 @@ async function invited(box, site, done) {
 async function setUp(box, site, done, key = '') {
   const err = errorLine();
   if (site.needs_key && !key) {
-    const f = h('input', { type: 'text', class: 'mono', autocomplete: 'off', spellcheck: 'false', required: true, autofocus: true, placeholder: 'Printed in the log at the first start' }), go = submit('Continue');
+    const f = h('input', { type: 'text', class: 'mono', autocomplete: 'off', spellcheck: 'false', required: true, autofocus: true, placeholder: 'From the server\u2019s log' }), go = submit('Continue');
     door(box, `Set up ${APP}`, h('form', { onsubmit: e => { e.preventDefault(); busy(go, async () => { put(err); try { await ask('/api/roots/available?key=' + encodeURIComponent(f.value.trim())); setUp(box, site, done, f.value.trim()); } catch (x) { fail(err, x.status === 403 ? new Error('That key is wrong.') : x); f.select(); } }); } }, field('Setup key', f), err, go));
     return;
   }

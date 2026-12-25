@@ -11,9 +11,10 @@ const SERVERS = [['files', `${APP} Files`, 'Reads the folders you choose', 'nets
 const used = t => (t ? `Last used ${when(t)}` : 'Not used yet');
 const GB = 1024; // of MB
 
-export function aisScreen(main) {
-  const admin = S.state.host.admin, body = h('div', { class: 'content ais' });
-  main.append(h('header', { class: 'top' }, h('div', { class: 'place' }, h('nav', { class: 'crumbs', 'aria-label': 'Place' }, h('a', { class: 'iconbtn plain up', href: href('settings'), 'aria-label': 'Back' }, icon('back')), h('ol', {}, h('li', {}, h('a', { href: href('settings') }, 'Settings')))), h('h1', {}, 'AIs')), btn('Make a key', () => makeKey(read), { ic: 'key' })), body);
+// aisPage fills box, a page of Settings; add is the button of its heading.
+export function aisPage(box) {
+  const admin = S.state.host.admin, body = h('div', { class: 'ais' });
+  box.append(body);
   const sp = split(body, { view: 'ai' }), away = () => go(href('ai'), true);
   let v = null, shares = [], keys = [], sel = [], dead = false, reading = false, drawn = '', seen = '', more = false;
 
@@ -33,7 +34,7 @@ export function aisScreen(main) {
   const names = l => l.map(x => x.name).join(', ');
   const live = () => shares.filter(s => s.state !== 'ended');
   const connections = () => [...v.connections.filter(c => c.server === 'files').map(c => ({ ...c, conn: c.id, id: c.token, expires: 0, from: c.host || c.client })), ...keys];
-  const shareLine = s => line(['share', s.id], 'file', s.title, `From ${s.from.name}${s.to.length ? ` to ${names(s.to)}` : ''}${s.link ? (s.to.length ? ', and by link' : ', by link') : ''}`, s.state === 'waiting_for_files' || s.state === 'copying' ? 'Files on the way' : `Until ${shortDate(s.ends)}`);
+  const shareLine = s => line(['share', s.id], 'file', s.title, `From ${s.from.name}${s.to.length ? ` to ${names(s.to)}` : ''}${s.link ? (s.to.length ? ', and by link' : ', by link') : ''}`, s.state === 'waiting_for_files' || s.state === 'copying' ? 'Files on the way' : `Until ${shortDate(s.ends).replace(/^T/, 't')}`);
 
   function draw() {
     const key = JSON.stringify([v, live(), keys, A.list.map(x => x.id)]);
@@ -44,7 +45,7 @@ export function aisScreen(main) {
         A.list.length > 0 && section('Waiting for you', A.list.map(askRow)),
         section('Addresses for Claude, ChatGPT and other AIs', SERVERS.map(server), commands()),
         (on || v.agents.length > 0) && section('Agents', v.agents.length ? v.agents.map(g => line(['agent', g.id], 'person', g.name, used(g.last_used), { off: 'Off', waiting: 'Waiting for an admin' }[g.state])) : h('p', { class: 'none' }, 'No AI has signed in yet')),
-        (on || l.length > 0) && section('On its way between agents', l.length ? l.map(shareLine) : h('p', { class: 'none' }, 'Nothing right now')),
+        l.length > 0 && section('On its way between agents', l.map(shareLine)),
         section('Can open your files', files.length ? files.map(k => line([k.conn ? 'files' : 'key', String(k.conn || k.id)], 'key', k.name, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${used(k.last_used)}`)) : h('p', { class: 'none' }, 'No AI can')),
         v.agents.length > 0 && section('Groups', v.groups.map(g => h('button', { type: 'button', class: 'row', onclick: () => group(g) }, icon('person', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, g.name), h('span', { class: 'note' }, names(v.agents.filter(a => g.agents.includes(a.id))))), icon('chevron', 'go'))),
           h('button', { type: 'button', class: 'row add', onclick: () => group() }, icon('plus', 'lead'), h('span', { class: 'row-text' }, 'New group'))),
@@ -62,7 +63,7 @@ export function aisScreen(main) {
   // commands: a connector added on claude.ai is one agent for all of Claude; this makes one of a computer
   function commands() {
     const on = SERVERS.filter(([id]) => v.servers[id].on);
-    return on.length > 0 && h('details', { class: 'more', open: more, ontoggle: e => { more = e.target.open; } }, h('summary', {}, 'Claude Code as an agent of its own'), on.map(([id, name, , tag]) => {
+    return on.length > 0 && h('details', { class: 'more', open: more, ontoggle: e => { more = e.target.open; } }, h('summary', {}, 'Commands for Claude Code'), on.map(([id, name, , tag]) => {
       const cmd = `claude mcp add --transport http ${tag} ${v.servers[id].address}`;
       return h('div', { class: 'address' }, h('code', { class: 'join-code' }, cmd), iconBtn('copy', `Copy the command for ${name}`, async () => { await copy(cmd); toast('Command copied'); }, { cls: 'plain' }));
     }), h('p', { class: 'fine' }, 'Then type /mcp in Claude Code to sign in.'));
@@ -174,5 +175,5 @@ export function aisScreen(main) {
 
   const off = onAsks(() => v && draw());
   addEventListener('ais-changed', read);
-  return { title: () => 'AIs', show(r) { sel = r.parts; if (v) pick(); else { if (sel.length) sp.room(); read(); } }, update: read, leave() { dead = true; off(); removeEventListener('ais-changed', read); sp.leave(); } };
+  return { add: btn('Make a key', () => makeKey(read), { ic: 'key' }), show(r) { sel = r.parts; if (v) pick(); else { if (sel.length) sp.room(); read(); } }, update: read, leave() { dead = true; off(); removeEventListener('ais-changed', read); sp.leave(); } };
 }

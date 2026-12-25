@@ -11,6 +11,7 @@ import { receive } from './receive.js';
 import { chooseFolder } from './choose.js';
 import { addDevice } from './devices.js';
 import { A } from './asks.js';
+import { news } from './moves.js';
 
 export const host = () => S.state?.host; // set when a server shows this app in the browser
 const NAV = () => [['files', 'Files', 'files'], ['links', 'Links', 'link'], ['transfers', 'Transfers', 'swap'], ['devices', 'Devices', 'devices'],
@@ -40,10 +41,10 @@ export function navState(view) {
     const more = a.dataset.view === 'more' && ['activity', 'ai', 'settings'].includes(cur);
     if ((a.dataset.view === cur || more) && !twig) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     // what waits for an answer: devices that want to join, and AIs, which are in Settings here
-    const v = a.dataset.view, b = $('.badge', a), ais = v === 'more' || v === (host() ? 'settings' : 'ai'), n = v === 'devices' ? S.state?.joins?.length || 0 : ais ? A.list.length : 0;
+    const v = a.dataset.view, b = $('.badge', a), ais = v === 'more' || v === (host() ? 'settings' : 'ai'), fresh = v === 'transfers' && view !== 'transfers' && !roomy, n = fresh ? news().length : v === 'devices' ? S.state?.joins?.length || 0 : ais ? A.list.length : 0;
     if (!b) continue;
     b.hidden = !n;
-    put(b, n, h('span', { class: 'sr' }, ais ? ' waiting for an answer' : ' waiting to join'));
+    put(b, n, h('span', { class: 'sr' }, fresh ? ' ended' : ais ? ' waiting for an answer' : ' waiting to join'));
   }
   for (const a of $$('#places a')) if (a === twig) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   const moving = $('.moving'), k = S.state?.moving || 0;

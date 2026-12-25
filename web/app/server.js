@@ -6,10 +6,13 @@ import { setTheme } from './settings.js';
 import { signingPage } from './account.js';
 import { renameThis } from './devices.js';
 import { peoplePage } from './people.js';
+import { aisPage } from './agents.js';
 import { panel, beside } from './side.js';
 import { A } from './asks.js';
 import { canNotify, notifies, setNotify } from './moves.js';
 
+// pages with a sheet of their own beside them
+const OWN = { people: peoplePage, ai: aisPage };
 const theme = () => document.documentElement.dataset.theme || 'system';
 const LOOK = [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']];
 const EXPIRY = [['24', '1 day'], ['168', '7 days'], ['720', '30 days'], ['0', 'Never']];
@@ -83,7 +86,7 @@ export function serverSettings(main) {
     links: () => [h('div', { class: 'field' }, h('span', {}, 'New links end after', saved()), segmented('New links end after', EXPIRY, String(c.st.default_expiry_hours), v => set({ default_expiry_hours: +v }, pane.querySelector('.seg')))),
       line('Largest file people can send, in MB', 'max_upload_mb', { type: 'number', min: 0, placeholder: 'No limit', value: c.st.max_upload_mb || '' })],
     address: () => [section('', row('For your devices and this app', h('span', { class: 'value' }, S.state.account.url.replace(/^https:\/\/|\/account$/g, '')))), line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), line('Address at home', 'lan_url', { placeholder: 'https://192.168.1.10:47823', inputmode: 'url' }),
-      section('Also open from outside', onoff('This app under every address', 'public_ui'), onoff('AI access', 'public_mcp'))],
+      section('Also open from outside', onoff('This app under every address', 'public_ui'), onoff('AI keys', 'public_mcp'))],
     direct: () => [h('div', { class: 'field' }, h('span', {}, 'Finding a direct way between devices', saved()), segmented('Finding a direct way', [['own', 'Own port'], ['helper', 'With a helper'], ['off', 'Off']], c.st.stun, async v => { if (await set({ stun: v }, pane.querySelector('.seg'))) show(); })),
       c.st.stun === 'helper' && line('Helper', 'stun_helper', { placeholder: 'stun.example.com:3478', class: 'mono' }),
       c.st.stun !== 'off' && row(c.st.stun === 'own' ? 'Reached from outside' : 'Helper answers', [h('span', { class: 'value' }, c.st.stun_ok ? 'Yes' : c.st.stun === 'own' ? 'Not yet' : 'No'), btn('Check', e => busy(e.currentTarget, async () => { try { Object.assign(c.st, { stun_note: '' }, await post('/api/app/stun')); show(); } catch (x) { toast(x.message); } }))], { note: c.st.stun_note || (c.st.stun === 'own' ? 'Port 3478, UDP' : 'It sees only the public addresses of the two sides') }),
@@ -124,18 +127,18 @@ export function serverSettings(main) {
   }
 
   async function show(r) {
-    const id = r ? r.parts[0] || '' : at, p = flat.find(x => x[0] === id);
-    if (!c) { main.classList.toggle('on-page', !!p); if (id === 'people' && r.parts[1]) beside(h('div', {}), { page: true }); const t = setTimeout(() => put(index, loading()), 250); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } finally { clearTimeout(t); } if (dead) return; }
+    const id = !r ? at : r.view === 'ai' ? 'ai' : r.parts[0] || '', p = flat.find(x => x[0] === id);
+    if (!c) { main.classList.toggle('on-page', !!p); if (OWN[id] && r.parts[id === 'ai' ? 0 : 1]) beside(h('div', {}), { page: true }); const t = setTimeout(() => put(index, loading()), 250); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } finally { clearTimeout(t); } if (dead) return; }
     at = p ? id : '';
-    if (id !== 'people') beside(null);
+    if (page?.id !== id) { page?.leave?.(); if (!OWN[id]) beside(null); }
     draw();
     if (!p) { put(pane); page = null; return; }
-    if (id === 'people' && page?.id === 'people') { page.show(r); return; }
+    if (OWN[id] && page?.id === id) { if (r) page.show(r); return; }
     const back = h('a', { class: 'btn plain back', href: href('settings') }, icon('back'), h('span', {}, 'Settings'));
     const box = h('div', { class: 'content' });
-    page = id === 'people' ? { id, ...peoplePage(box, async () => { await read(); draw(); }) } : { id };
+    page = { id, ...OWN[id]?.(box, async () => { await read(); draw(); }) };
     put(pane, back, h('header', { class: 'top' }, h('h2', { class: 'd-title', tabindex: -1 }, p[1]), page.add), box);
-    if (id === 'people') page.show(r); else put(box, VIEW[id]());
+    if (OWN[id]) page.show(r); else put(box, VIEW[id]());
   }
-  return { show, update() {}, title: () => flat.find(x => x[0] === at)?.[1] || 'Settings', leave() { dead = true; beside(null); if (bar && files) bar.replaceChildren(files); } };
+  return { show, update() { page?.update?.(); }, title: () => flat.find(x => x[0] === at)?.[1] || 'Settings', leave() { dead = true; page?.leave?.(); beside(null); if (bar && files) bar.replaceChildren(files); } };
 }

@@ -60,13 +60,14 @@ export function peoplePage(box, again) {
       h('div', { class: 'actions start' }, btn(`Remove ${u.username}`, async () => { if (!await confirm({ title: `Remove ${u.username}?`, text: 'Their links stop working and their devices leave this server. No file is deleted.', action: 'Remove' })) return; try { await api('/api/users/' + u.id, { method: 'DELETE' }); await read(); close(); draw(); again(); } catch (x) { toast(x.message); } }, { cls: 'danger' })));
   }
   // invite makes a new link; the one before ends
-  const linkOf = (v, close) => { const c = btn('Copy link', () => copy(v.url, c), { ic: 'copy', cls: 'primary copy' }); return h('div', {}, h('output', { class: 'url' }, v.url.replace(/^https:\/\//, '')), h('div', { class: 'actions start' }, c), h('p', { class: 'note' }, `Works once, until ${when(v.expires)}`), h('div', { class: 'actions foot' }, btn('Done', () => close(), { cls: 'big' }))); };
+  const linkOf = (v, close) => { const c = btn('Copy link', () => copy(v.url, c), { ic: 'copy', cls: 'primary copy' }); return h('div', {}, h('output', { class: 'url' }, v.url.replace(/^https:\/\//, '')), h('div', { class: 'actions start' }, c), h('p', { class: 'note' }, `Works once, until ${when(v.expires)}`)); };
   const invite = async u => { try { const v = await post(`/api/users/${u.id}/invite`); panel(`Invitation for ${u.username}`, close => linkOf(v, close)); } catch (x) { toast(x.message); } };
   const password = u => panel(`New password for ${u.username}`, close => {
     const err = errorLine(), p = h('input', { type: 'text', autocomplete: 'off', minlength: 10, required: true, placeholder: 'At least 10 characters', autofocus: true }), ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Set password'));
     return h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { try { await api('/api/users/' + u.id, { method: 'PATCH', body: { password: p.value } }); close(); toast('Password set'); } catch (x) { fail(err, x); } }); } }, field('Password', p), err, h('div', { class: 'actions foot' }, ok));
   });
-  const add = btn('Add person', () => panel('Add person', close => {
+  const add = btn('Add person', () => { if (sel) { addEventListener('hashchange', () => adding(), { once: true }); go(href('settings', ['people']), true); } else adding(); }, { ic: 'plus' });
+  const adding = () => panel('Add person', close => {
     // with Google or Apple set up here, someone can choose their own account for it
     const ways = (S.state.host?.ways || []).map(w => ({ google: 'Google', apple: 'Apple' }[w])).filter(Boolean);
     let how = ways.length ? 'invite' : 'password';
@@ -76,7 +77,7 @@ export function peoplePage(box, again) {
     fit();
     return put(box, h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { try { const u = await post('/api/users', { username: name.value.trim(), ...(how === 'invite' ? { invite: true } : { password: pass.value }), admin: false, grants }); await read(); draw(); again(); if (u.invitation) put(box, linkOf(u.invitation, close)); else { close(); go(href('settings', ['people', String(u.id)])); } } catch (x) { fail(err, x); } }); } },
       field('Username', name), ways.length > 0 && h('div', { class: 'field' }, h('span', {}, 'Signs in with'), segmented('Signs in with', [['invite', ways.join(' or ')], ['password', 'A password']], how, v => { how = v; fit(); })), pw, h('div', { class: 'field' }, h('span', {}, 'Folders'), access(grants, () => {})), err, h('div', { class: 'actions foot' }, ok)));
-  }), { ic: 'plus' });
+  });
   return { add, async show(r) {
     sel = r?.parts[1] || '';
     if (!users.length) try { await read(); } catch (x) { toast(x.message); }

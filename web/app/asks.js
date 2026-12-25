@@ -1,6 +1,6 @@
 // What an AI asks for and only a person can give: more time for something it shared, and
 // for admins letting a new agent in. It is asked where a device that wants to join is.
-import { api, h, icon, btn, busy, peerURL, plural, size, store, toast, when } from './util.js';
+import { api, h, icon, btn, busy, peerURL, plural, store, toast, when } from './util.js';
 import { S, onState, devices, reachable } from './state.js';
 
 export const A = { list: [] }; // [{ id, title, text, no, yes, answer(ok) }]
@@ -8,7 +8,7 @@ const subs = new Set();
 export const onAsks = fn => { subs.add(fn); return () => subs.delete(fn); };
 
 const hours = n => plural(n, 'more hour');
-const forTime = (r, call) => ({ id: `${r.share}/${r.asked}`, title: `${r.by.name || 'An agent'} wants ${hours(r.hours)} for ${r.title}`, text: `\u201c${r.why}\u201d ${size(r.bytes)}, ends ${when(r.ends)}`, no: 'No', yes: `Allow ${hours(r.hours)}`,
+const forTime = (r, call) => ({ id: `${r.share}/${r.asked}`, title: `${r.by.name || 'An agent'} wants ${hours(r.hours)} for ${r.title}`, text: `\u201c${r.why.replace(/[.\s]+$/, '')}.\u201d Ends ${when(r.ends)}.`, no: 'No', yes: `Allow ${hours(r.hours)}`,
   answer: ok => call(r.share, { method: 'PATCH', body: ok ? { hours: r.hours } : { refuse: true } }) });
 const forAgent = g => ({ id: `agent/${g.id}`, title: `${g.name} wants to connect`, text: g.user ? `For ${g.user}, to share files with other agents` : 'To share files with your other agents', no: 'Don\u2019t allow', yes: 'Allow',
   answer: ok => (ok || g.user ? api('/api/ai/agents/' + g.id, { method: 'PATCH', body: { state: ok ? 'on' : 'off' } }) : api('/api/ai/agents/' + g.id, { method: 'DELETE' })) });

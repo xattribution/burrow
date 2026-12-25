@@ -7,7 +7,6 @@ import { transfersScreen, show } from './transfers.js';
 import { news, newsLine, announce, sawIt, onMoves } from './moves.js';
 import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
-import { aisScreen } from './agents.js';
 import { A, askButtons, onAsks } from './asks.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { activityScreen } from './activity.js';
@@ -17,7 +16,7 @@ import { sideEl, closeForms, formOpen } from './side.js';
 import { welcome, codeForm } from './welcome.js';
 import { guardDrops, busyUploads } from './uploads.js';
 
-const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, activity: activityScreen, devices: devicesScreen, ai: main => (host() ? aisScreen(main) : aiScreen(main)), settings: settingsScreen };
+const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, activity: activityScreen, devices: devicesScreen, ai: main => aiScreen(main), settings: settingsScreen };
 const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', transfers: 'Transfers', activity: 'Activity', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
 
 // Addresses of the page that was here before, kept as bookmarks and in links of the apps.
@@ -90,13 +89,21 @@ function notices() {
   if (box.dataset.key !== key) { box.dataset.key = key; put(box, out); }
 }
 
+// On a screen where news lies over the page it goes by itself; the number at Transfers stays.
+let told = '', toldAt = 0;
+function passed(got) {
+  const key = got.map(n => n.id).join();
+  if (key !== told) { told = key; toldAt = Date.now(); if (key) setTimeout(arrivals, 10100); }
+  return Date.now() - toldAt > 10000 && matchMedia('(max-width: 1099.9px)').matches;
+}
+
 // what arrived or was sent while one looked elsewhere: in the frame's own place, until it is seen
 function arrivals() {
   const st = $('#status'), out = [];
   if (!st) return;
   const got = S.state && !S.down ? news() : [];
   announce([...got, ...(S.down ? [] : A.list.map(x => ({ id: x.id, ask: x })))], n => go(href(n.ask ? 'ai' : 'transfers')));
-  const all = route().view !== 'transfers' ? got : [], { r, t } = all[0] || {};
+  const all = route().view !== 'transfers' && !passed(got) ? got : [], { r, t } = all[0] || {};
   if (all.length) { // one line, however much it was
     const say = all.length > 1 ? (all.some(n => n.still) ? `${all.length} transfers ended or stand still` : `${all.length} transfers ended`) : newsLine(all[0]);
     out.push(h('div', { class: 'toast news' }, h('span', {}, say), r && all.length < 2 ? show(r, t.saved?.[0]) : h('a', { class: 'btn', href: href('transfers') }, 'Show'), iconBtn('x', 'Close', () => { sawIt(...all.map(n => n.id)); arrivals(); }, { cls: 'plain' })));
@@ -136,7 +143,7 @@ function draw(fromState) {
     return;
   }
   if (mode !== 'app') { mode = 'app'; shell(); screen = null; screenKey = ''; }
-  const r = route();
+  const r = route(), of = r.view === 'ai' && host() ? 'settings' : r.view; // on a server the AIs are a page of Settings
   if (r.parts[0] === 'this' && ['files', 'links', 'trash'].includes(r.view)) { const me = devices().find(d => d.this)?.id; if (me) { go(href(r.view, [me, ...r.parts.slice(1)], Object.fromEntries(r.q)), true); return; } }
   if (r.view === 'join') { toast('This device is already on an account. The code is for another device.'); go(href('files'), true); return; }
   if (!SCREENS[r.view]) { go(href('files'), true); return; }
@@ -144,14 +151,14 @@ function draw(fromState) {
   drawTree();
   navState(r.view);
   // a screen stays up while its view is the same, so moving between folders never blanks it
-  if (screenKey !== r.view) {
+  if (screenKey !== of) {
     screen?.leave?.();
-    screenKey = r.view;
+    screenKey = of;
     const main = $('#main');
-    main.className = 'v-' + r.view;
+    main.className = 'v-' + of;
     put(main);
-    screen = SCREENS[r.view](main);
-    document.body.dataset.view = r.view;
+    screen = SCREENS[of](main);
+    document.body.dataset.view = of;
     screen.show(r, { restore: restoreTo() });
   } else if (fromState) screen.update?.();
   else screen.show(r, { restore: restoreTo() });
@@ -175,7 +182,7 @@ addEventListener('hashchange', () => {
   if (mode === 'app' || route().view === 'join') draw();
 });
 onState(() => draw(true));
-onMoves(() => { if (mode === 'app') notices(); });
+onMoves(() => { if (mode === 'app') { navState(route().view); notices(); } });
 onAsks(() => { if (mode === 'app') { navState(route().view); notices(); } });
 
 document.addEventListener('keydown', e => {

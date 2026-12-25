@@ -28,7 +28,7 @@ export function devicesScreen(main) {
       put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: joins.length ? '' : 'primary' }));
       const one = d => h('a', { class: 'row twig' + (reachable(d) ? '' : ' off'), href: href('devices', [d.id]), 'data-id': d.id }, h('span', { class: 'dev-ic' }, icon(kindOf(d.kind).icon)),
         h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, d.name), h('span', { class: 'note' }, linkWords(d))),
-        d.total > 0 && h('span', { class: 'space num' }, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${100 - 100 * d.free / d.total}%` })), h('span', { class: 'note' }, `${size(d.free)} free`)), icon('chevron', 'go'));
+        d.total > 0 && h('span', { class: 'visits num' }, `${size(d.free)} free`), icon('chevron', 'go'));
       sp.list(
         joins.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Waiting to join'), h('div', { class: 'section' }, joins.map(j => h('div', { class: 'row ask' }, h('span', { class: 'dev-ic' }, icon(kindOf(j.kind).icon)),
           h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `A ${kindOf(j.kind).word}`), h('span', { class: 'note' }, `Asked ${when(j.created)}`)), btn('Review', () => reviewJoin(j), { cls: 'primary' }))))),
