@@ -36,8 +36,8 @@ function access(grants, changed) {
 }
 
 export function peoplePage(box, again) {
-  let users = [], sel = '';
-  async function read() { users = await api('/api/users'); }
+  let users = [], sel = '', passwords = true;
+  async function read() { const v = await Promise.all([api('/api/users'), api('/api/signin').catch(() => null)]); users = v[0]; passwords = v[1]?.rules?.passwords !== false; }
   function draw() {
     put(box, h('div', { class: 'section' }, users.map(u => h('a', { class: 'row' + (u.disabled ? ' off' : ''), href: href('settings', ['people', String(u.id)]), 'aria-current': String(u.id) === sel && wide() ? 'true' : null }, icon('person', 'lead'),
       h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, u.username), h('span', { class: 'note' }, reach(u))), h('span', { class: 'visits' }, u.disabled ? 'Can\u2019t sign in' : u.invited ? 'Invited' : u.admin ? 'Admin' : ''), icon('chevron', 'go')))));
@@ -55,7 +55,8 @@ export function peoplePage(box, again) {
         !u.invited && row('Google', h('span', { class: 'value' }, u.google || 'Not linked')), u.apple && row('Apple', h('span', { class: 'value' }, u.apple)),
         !u.invited && row('Second step', [h('span', { class: 'value' }, u.two_factor ? 'On' : 'Off'), u.two_factor && u.username !== S.state.host?.user && btn('Turn off', async () => { if (await confirm({ title: `Turn off the second step of ${u.username}?`, text: 'For someone who lost their phone. They sign in with the password alone until they set it up again.', action: 'Turn off' })) await save(u, { reset_2fa: true }).then(again_); }, { 'aria-label': `Turn off the second step of ${u.username}` })]),
         u.invited && row('Invitation', btn('New link', () => invite(u)), { note: 'They haven\u2019t used it yet' }),
-        u.username !== S.state.host?.user && row('Password', btn('Set a new one', () => password(u), { 'aria-label': `Set a new password for ${u.username}` }))),
+        !passwords && !u.invited && u.username !== S.state.host?.user && row('Lost their account', btn('New invitation', async () => { if (await confirm({ title: `New invitation for ${u.username}?`, text: 'Their accounts here, sessions and devices end. The link lets them choose another Google or Apple account.', action: 'Make link' })) await invite(u); })),
+        passwords && u.username !== S.state.host?.user && row('Password', btn('Set a new one', () => password(u), { 'aria-label': `Set a new password for ${u.username}` }))),
       folders,
       h('div', { class: 'actions start' }, btn(`Remove ${u.username}`, async () => { if (!await confirm({ title: `Remove ${u.username}?`, text: 'Their links stop working and their devices leave this server. No file is deleted.', action: 'Remove' })) return; try { await api('/api/users/' + u.id, { method: 'DELETE' }); await read(); close(); draw(); again(); } catch (x) { toast(x.message); } }, { cls: 'danger' })));
   }
@@ -76,7 +77,7 @@ export function peoplePage(box, again) {
     const pw = field('Password', pass), fit = () => { pw.hidden = pass.disabled = how === 'invite'; };
     fit();
     return put(box, h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { try { const u = await post('/api/users', { username: name.value.trim(), ...(how === 'invite' ? { invite: true } : { password: pass.value }), admin: false, grants }); await read(); draw(); again(); if (u.invitation) put(box, linkOf(u.invitation, close)); else { close(); go(href('settings', ['people', String(u.id)])); } } catch (x) { fail(err, x); } }); } },
-      field('Username', name), ways.length > 0 && h('div', { class: 'field' }, h('span', {}, 'Signs in with'), segmented('Signs in with', [['invite', ways.join(' or ')], ['password', 'A password']], how, v => { how = v; fit(); })), pw, h('div', { class: 'field' }, h('span', {}, 'Folders'), access(grants, () => {})), err, h('div', { class: 'actions foot' }, ok)));
+      field('Username', name), ways.length > 0 && passwords && h('div', { class: 'field' }, h('span', {}, 'Signs in with'), segmented('Signs in with', [['invite', ways.join(' or ')], ['password', 'A password']], how, v => { how = v; fit(); })), pw, h('div', { class: 'field' }, h('span', {}, 'Folders'), access(grants, () => {})), err, h('div', { class: 'actions foot' }, ok)));
   });
   return { add, async show(r) {
     sel = r?.parts[1] || '';
