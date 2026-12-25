@@ -43,6 +43,7 @@ public final class Inside: Wire {
     public let outbox: URL?
     private let talk: Talk
     private let running = NSLock()
+    private let moves = Moves { NetsplineMoved() }
     nonisolated(unsafe) private var ended = false
 
     public init(_ s: Settings, keys: any KeyKeeper) throws {

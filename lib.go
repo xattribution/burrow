@@ -142,6 +142,7 @@ func startLib(in libConfig, keys keyStore, say func(int64, int32, []byte)) (_ *e
 	if err != nil {
 		return nil, errors.New(product.Name + " is running already")
 	}
+	networkWatched()
 	ctx, stop := context.WithCancel(context.Background())
 	n, err := startNode(ctx, cfg, in.Kind, false)
 	if err != nil {
@@ -449,6 +450,11 @@ func NetsplineWake() {
 		e.wake()
 	}
 }
+
+// NetsplineMoved: this device is on another network now.
+//
+//export NetsplineMoved
+func NetsplineMoved() { networkMoved() }
 
 //export NetsplineStop
 func NetsplineStop() {

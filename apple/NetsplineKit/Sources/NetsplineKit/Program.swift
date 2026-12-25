@@ -17,6 +17,7 @@
         private var base: URL? // the running one's, once its address was opened
         private var waiting: [CheckedContinuation<URL, any Error>] = []
         private var ended = false
+        private var moves: Moves?
         private let web: URLSession = {
             let c = URLSessionConfiguration.ephemeral
             c.timeoutIntervalForRequest = 150
@@ -30,6 +31,7 @@
             self.path = path
             self.environment = environment
             self.asked = asked
+            moves = Moves { [weak self] in self?.tell(["cmd": "moved"]) }
             Thread.detachNewThread { [self] in keep() }
         }
 
@@ -126,6 +128,7 @@
             if let ask = m.ask, let id = m.id {
                 do { tell(["cmd": "answer", "id": id, "value": try asked(ask, m.on)]) } catch { tell(["cmd": "answer", "id": id, "error": error.localizedDescription]) }
             } else if let u = m.url {
+                tell(["cmd": "watching"])
                 Task { // the address opens a session, once
                     do {
                         _ = try await web.data(from: u)

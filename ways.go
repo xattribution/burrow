@@ -930,9 +930,26 @@ var roaming struct {
 	sync.Mutex
 	on      map[context.Context]*acct
 	running bool
+	told    bool // the app hears of changes from the system and calls networkMoved
 }
 
-const roamEvery = 2 * time.Second
+const (
+	roamEvery = 2 * time.Second
+	roamTold  = 30 * time.Second // still looked at, should the system have said nothing
+)
+
+var roamNow = make(chan struct{}, 1)
+
+// networkWatched: the app says when the network changes, so asking all the time isn't needed.
+func networkWatched() {
+	roaming.Lock()
+	roaming.told = true
+	roaming.Unlock()
+}
+
+// networkMoved is called when the system says that this device is on another network. That can
+// be one where it has the same address as before.
+func networkMoved() { poke(roamNow) }
 
 func (c *acct) watchNetwork(ctx context.Context) {
 	roaming.Lock()
@@ -955,7 +972,23 @@ func (c *acct) watchNetwork(ctx context.Context) {
 func roam() {
 	was, at := ownAddrs(), time.Now()
 	for {
-		time.Sleep(roamEvery)
+		roaming.Lock()
+		every := roamEvery
+		if roaming.told {
+			every = roamTold
+		}
+		roaming.Unlock()
+		moved := false
+		select {
+		case <-roamNow:
+			moved = true
+			time.Sleep(roamEvery / 4) // it says so more than once, the last time when all is set up
+			select {
+			case <-roamNow:
+			default:
+			}
+		case <-time.After(every):
+		}
 		roaming.Lock()
 		if len(roaming.on) == 0 {
 			roaming.running = false
@@ -970,10 +1003,10 @@ func roam() {
 		slept := time.Now().Round(0).Sub(at.Round(0)) > time.Minute // the clock went on without us
 		at = time.Now()
 		is := ownAddrs()
-		if is == nil || !slept && sameAddrs(is, was) {
+		if is == nil || !slept && !moved && sameAddrs(is, was) {
 			continue
 		}
-		if !slept { // one that comes back at once, like Wi-Fi between two access points, was no change
+		if !slept && !moved { // one that comes back at once, like Wi-Fi between two access points, was no change
 			time.Sleep(roamEvery / 4)
 			if is = ownAddrs(); is == nil || sameAddrs(is, was) {
 				continue

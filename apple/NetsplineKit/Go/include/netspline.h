@@ -19,6 +19,8 @@ int32_t NetsplineCall(int64_t id, const char *request);
 void NetsplineCancel(int64_t id);
 void NetsplineSleep(void);
 void NetsplineWake(void);
+// This device is on another network now. Without that it is noticed late.
+void NetsplineMoved(void);
 void NetsplineStop(void);
 void NetsplineFree(char *s);
 

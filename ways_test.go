@@ -403,3 +403,30 @@ func TestBrowserWay(t *testing.T) {
 		}
 	}
 }
+
+// An app that is told of a new network by the system says so, and every way is looked for at
+// once: also when the address stayed the same, and with nothing asking all the time.
+func TestNetworkMoved(t *testing.T) {
+	d := newDevice(t, brokertest.NewTest(t), "Phone", "ios", true)
+	c := d.s.c
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	networkWatched()
+	t.Cleanup(func() { roaming.Lock(); roaming.told = false; roaming.Unlock() })
+	select { // what an earlier start left
+	case <-c.relisten:
+	default:
+	}
+	c.watchNetwork(ctx)
+	networkMoved()
+	select {
+	case <-c.relisten:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody looked for another way")
+	}
+	select {
+	case <-c.relisten:
+		t.Fatal("looked again without a change")
+	case <-time.After(3 * time.Second):
+	}
+}

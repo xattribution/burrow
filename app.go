@@ -259,6 +259,10 @@ func appMain(args []string) error {
 					say(map[string]any{"url": s.openURL(in.Go)})
 				case "answer":
 					s.shell.answer(in.shellAnswer)
+				case "watching":
+					networkWatched()
+				case "moved":
+					networkMoved()
 				}
 			}
 			stop()
