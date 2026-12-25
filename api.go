@@ -226,6 +226,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/favorites", us(a.apiAddFavorite))
 	mux.HandleFunc("DELETE /api/favorites", us(a.apiDelFavorite))
 	mux.HandleFunc("GET /api/shares", us(a.apiShares))
+	mux.HandleFunc("GET /api/shares/people", us(a.apiLinkPeople))
 	mux.HandleFunc("POST /api/shares", us(a.apiCreateShare))
 	mux.HandleFunc("PATCH /api/shares/{id}", us(a.apiPatchShare))
 	mux.HandleFunc("DELETE /api/shares/{id}", us(a.apiDeleteShare))
@@ -294,6 +295,7 @@ func (a *App) deviceRoutes() http.Handler {
 		{"POST /api/favorites", a.apiAddFavorite},
 		{"DELETE /api/favorites", a.apiDelFavorite},
 		{"GET /api/shares", a.apiShares},
+		{"GET /api/shares/people", a.apiLinkPeople},
 		{"POST /api/shares", a.apiCreateShare},
 		{"PATCH /api/shares/{id}", a.apiPatchShare},
 		{"DELETE /api/shares/{id}", a.apiDeleteShare},
@@ -401,7 +403,7 @@ func (a *App) secure(next http.Handler) http.Handler {
 		baseHeaders(w, r)
 		p := r.URL.Path
 		public := strings.HasPrefix(p, "/s/") || p == "/send" || strings.HasPrefix(p, "/send/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
-			p == "/api/d" || strings.HasPrefix(p, "/api/d/")
+			strings.HasPrefix(p, "/signin/") && strings.HasSuffix(p, "/callback") || p == "/api/d" || strings.HasPrefix(p, "/api/d/")
 		if !public && !a.adminAllowed(r) {
 			http.Error(w, "not available from this network", http.StatusForbidden)
 			return
@@ -1304,7 +1306,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, err.Error())
 			return
 		}
-		if errors.Is(err, errNoReceivePW) || errors.As(err, new(badFolder)) {
+		if errors.Is(err, errNoReceivePW) || errors.As(err, new(badFolder)) || errors.As(err, new(errPeople)) {
 			httpErr(w, 400, err.Error())
 			return
 		}
@@ -1313,6 +1315,9 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
+	if s.Limited {
+		s.People = a.people(s.ID)
+	}
 	a.address(r, &s)
 	writeJSON(w, s)
 }
@@ -1334,6 +1339,7 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, s.ID)
+	a.forgetPeople(s.ID)
 	// share_events are kept: who opened what stays in the admins' activity log
 	// (pruned after a year like all link activity)
 	writeJSON(w, map[string]bool{"ok": true})

@@ -24,6 +24,9 @@
   --bad: #bf3b35;
   --on-status: #ffffff;
   --shadow: 0 8px 32px rgb(30 38 54 / .16);  /* true overlays only */
+  --google: #f2f2f2; --google-ink: #1f1f1f; --google-line: transparent; /* ledger: Google's neutral button, and its dark one below */
+  --apple: #000000; --apple-ink: #ffffff;                           /* ledger: Apple's black button */
+  --g-red: #ea4335; --g-blue: #4285f4; --g-yellow: #fbbc05; --g-green: #34a853; /* ledger: Google's mark must keep its colors */
   --r-section: 20px;
   --r-fill: 12px;
   --r-small: 8px;
@@ -41,6 +44,7 @@
     --accent: #4a73bb; --accent-ink: #9cbcf4; --accent-press: #3f66a9; --on-accent: #ffffff;
     --folder: #fbe09a; --folder-2: #ebc674;
     --ok: #7cc793; --warn: #f0935f; --bad: #f08a84; --on-status: #1b1d21;
+    --google: #131314; --google-ink: #e3e3e3; --google-line: #8e918f; --apple: #ffffff; --apple-ink: #000000;
     --shadow: 0 8px 32px rgb(0 0 0 / .5);
   }
 }
@@ -51,5 +55,6 @@
   --accent: #4a73bb; --accent-ink: #9cbcf4; --accent-press: #3f66a9; --on-accent: #ffffff;
   --folder: #fbe09a; --folder-2: #ebc674;
   --ok: #7cc793; --warn: #f0935f; --bad: #f08a84; --on-status: #1b1d21;
+  --google: #131314; --google-ink: #e3e3e3; --google-line: #8e918f; --apple: #ffffff; --apple-ink: #000000;
   --shadow: 0 8px 32px rgb(0 0 0 / .5);
 }

@@ -4,14 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>{{if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
+<title>{{if .Door}}This link is for certain people{{else if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/assets/base.css">
 <link rel="stylesheet" href="/assets/share.css">
 </head>
 <body>
 <main class="share">
-{{if eq .State "missing"}}
+{{if .Door}}
+  <h1>This link is for certain people</h1>
+  <p>It can't be opened right now. Ask the person who sent it.</p>
+{{else if eq .State "missing"}}
   <h1>This link doesn't exist</h1>
   <p>It may have been typed wrong, or the file it pointed to was moved or deleted. Ask the sender for a new link.</p>
 {{else if eq .State "expired"}}

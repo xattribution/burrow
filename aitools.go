@@ -128,11 +128,22 @@ var aiFilesTool = mcpTool{Name: "share_with_agents", group: groupShare, Annotati
 
 // tools are the ones Files can offer here now.
 func (a *App) tools() []mcpTool {
-	if a.ai == nil || !a.ai.settings().ShareOn {
-		return mcpTools
+	out := mcpTools
+	if len(a.linkWays()) > 0 {
+		out = slices.Clone(out)
+		for i, t := range out {
+			if slices.Contains([]string{"create_share_link", "create_file_drop", "create_shared_folder"}, t.Name) {
+				out[i] = withArg(t, "people", aiPeopleIn)
+			}
+		}
 	}
-	return append(slices.Clone(mcpTools), aiFilesTool)
+	if a.ai == nil || !a.ai.settings().ShareOn {
+		return out
+	}
+	return append(slices.Clone(out), aiFilesTool)
 }
+
+var aiPeopleIn = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Email addresses of the only people who may open it. They prove who they are by signing in with Google or Apple. Leave it out for a link that opens for whoever has it."}
 
 // ---- inputs, as models really write them ----
 

@@ -485,7 +485,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		return map[string]any{"changes": out}, nil
 
 	case "create_share_link":
-		in := ShareInput{Path: argS(args, "path"), Mode: "link", Password: argS(args, "password"), Note: argS(args, "note"), Label: argS(args, "label"), ExpiresHours: argF(args, "expires_hours"), MaxDownloads: int64(argF(args, "max_downloads"))}
+		in := ShareInput{Path: argS(args, "path"), Mode: "link", Password: argS(args, "password"), Note: argS(args, "note"), Label: argS(args, "label"), ExpiresHours: argF(args, "expires_hours"), MaxDownloads: int64(argF(args, "max_downloads")), People: argPeople(args)}
 		s, err := a.createShare(r, u, in)
 		if err != nil {
 			return nil, err
@@ -493,7 +493,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		return shareSummary(s), nil
 
 	case "create_file_drop":
-		in := ShareInput{Mode: "drop", Label: argS(args, "label"), Password: argS(args, "password"), Note: argS(args, "note"), ExpiresHours: argF(args, "expires_hours")}
+		in := ShareInput{Mode: "drop", Label: argS(args, "label"), Password: argS(args, "password"), Note: argS(args, "note"), ExpiresHours: argF(args, "expires_hours"), People: argPeople(args)}
 		s, err := a.createShare(r, u, in)
 		if err != nil {
 			return nil, err
@@ -502,7 +502,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 
 	case "create_shared_folder":
 		up, _ := args["allow_uploads"].(bool)
-		in := ShareInput{Mode: "collection", Label: argS(args, "label"), Password: argS(args, "password"), Note: argS(args, "note"), ExpiresHours: argF(args, "expires_hours"), AllowUpload: up, Items: argList(args, "paths")}
+		in := ShareInput{Mode: "collection", Label: argS(args, "label"), Password: argS(args, "password"), Note: argS(args, "note"), ExpiresHours: argF(args, "expires_hours"), AllowUpload: up, Items: argList(args, "paths"), People: argPeople(args)}
 		s, err := a.createShare(r, u, in)
 		if err != nil {
 			return nil, err
@@ -595,6 +595,20 @@ func argList(m map[string]any, k string) []string {
 	return out
 }
 
+// argPeople is the list of people a link is for, nil when none was asked for. One that can't
+// be read is empty, which is refused: it must not become a link for anyone.
+func argPeople(m map[string]any) []string {
+	if m["people"] == nil {
+		return nil
+	}
+	l, ok := m["people"].([]any)
+	out := argList(m, "people")
+	if !ok || len(out) == 0 || len(out) != len(l) {
+		return []string{}
+	}
+	return out
+}
+
 func shareSummary(s Share) map[string]any {
 	m := map[string]any{"id": s.ID, "url": s.URL, "qr_png": s.URL + "/qr.png", "path": s.Path, "mode": s.Mode, "state": s.State, "downloads": s.DL, "password": s.HasPW}
 	if s.Expires > 0 {
@@ -607,6 +621,9 @@ func shareSummary(s Share) map[string]any {
 	}
 	if s.Label != "" {
 		m["label"] = s.Label
+	}
+	if s.Limited {
+		m["only_for"] = s.People
 	}
 	if s.Mode == "receive" { // its picture is only the owner's to show
 		delete(m, "qr_png")

@@ -7,6 +7,7 @@ import { entryOf } from './files.js';
 import { cache } from './cache.js';
 
 const VERB = { added: 'added', modified: 'changed', deleted: 'deleted' };
+const ALONE = ['password-fail', 'refused', 'mailed', 'mail-failed']; // never one line with a visit
 const DID = { view: 'opened', download: 'downloaded', zip: 'downloaded as zip', upload: 'got files', incomplete: 'got only a part of the files' };
 
 export function activityScreen(main) {
@@ -47,8 +48,8 @@ export function activityScreen(main) {
   function visits(rows, names) {
     const out = [];
     for (const e of [...rows].sort((a, b) => b.ts - a.ts)) {
-      const g = out.find(x => x.e.share === e.share && x.e.ip === e.ip && (x.e.kind === 'password-fail') === (e.kind === 'password-fail') && x.last - e.ts < 5400);
-      if (g) { g.last = e.ts; if (!g.did.includes(e.kind)) g.did.unshift(e.kind); } else out.push({ ts: e.ts, last: e.ts, e, did: [e.kind], s: names.get(e.share) });
+      const g = out.find(x => x.e.share === e.share && x.e.ip === e.ip && (x.e.who === e.who || e.kind === 'mailed') && (x.e.kind === e.kind || !ALONE.includes(x.e.kind) && !ALONE.includes(e.kind)) && x.last - e.ts < 5400);
+      if (g) { g.last = e.ts; if (!g.did.includes(e.kind)) g.did.unshift(e.kind); g.who.add(e.who); } else out.push({ ts: e.ts, last: e.ts, e, did: [e.kind], who: new Set([e.who]), s: names.get(e.share) });
     }
     return out;
   }
@@ -60,7 +61,8 @@ export function activityScreen(main) {
       h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, one ? `${es[0].name} ${VERB[g.kind]}` : `${plural(g.items.length, 'file')} ${VERB[g.kind]}`), h('span', { class: 'note' }, `In ${g.dir.replaceAll('/', ' / ')}`),
         !one && g.kind !== 'deleted' && pics.length > 1 && h('span', { class: 'pics' }, pics.map(e => thumb(me, e)))), time(g.ts));
   }
-  const visit = ({ e, s, ts, did }) => h('a', { class: 'row act-row', href: href('links', [me, e.share]) }, h('span', { class: 'pic' }, icon(e.kind === 'password-fail' ? 'lock' : ['receive', 'drop'].includes(s?.mode) ? 'inbox' : 'link')),
-    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.kind === 'password-fail' ? `Wrong password for ${s?.label || 'a link that is gone'}` : `${s?.label || 'A link that is gone'} ${did.map(k => DID[k] || k).join(' and ')}`), h('span', { class: 'note' }, [`Link, from ${e.ip}`, e.detail].filter(Boolean).join(', '))), time(ts));
+  const about = (e, s) => { const n = s?.label || 'a link that is gone'; return { 'password-fail': `Wrong password for ${n}`, refused: `Someone not on the list tried ${n}`, mailed: `Emailed ${n}`, 'mail-failed': `Couldn\u2019t email ${n}` }[e.kind]; };
+  const visit = ({ e, s, ts, did, who }) => h('a', { class: 'row act-row', href: href('links', [me, e.share]) }, h('span', { class: 'pic' }, icon(['password-fail', 'refused'].includes(e.kind) ? 'lock' : ['receive', 'drop'].includes(s?.mode) ? 'inbox' : 'link')),
+    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, about(e, s) || `${s?.label || 'A link that is gone'} ${did.map(k => DID[k] || k).join(' and ')}`), h('span', { class: 'note' }, [e.kind === 'mailed' ? `To ${[...who].slice(0, 3).join(', ')}${who.size > 3 ? ` and ${who.size - 3} more` : ''}` : e.who, e.ip && `${e.who ? 'from' : 'Link, from'} ${e.ip}`, e.detail].filter(Boolean).join(', '))), time(ts));
   return { show: read, leave() { seq++; } };
 }

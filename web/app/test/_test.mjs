@@ -480,6 +480,30 @@ await test('a sleeping device says so, and its files open when it is back', { ha
   Object.assign(w.ds[4], { online: true, link: 'home' }); poke();
   await p.locator('main').getByRole('link', { name: 'Recipes' }).waitFor();
 });
+await test('links: only for certain people, and what a device that can\u2019t do that shows', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos', before: w => { w.people.mail = true; } }, async ({ p, w, btn, act }) => {
+  await act('Garden', 'Share link'); await btn('Make link').waitFor();
+  assert.equal(await p.getByLabel('Email address').count() && await p.getByLabel('Email address').isVisible(), false);
+  await p.getByRole('radio', { name: 'Only these people' }).check({ force: true });
+  const n = w.ds[0].shares.length, email = p.getByLabel('Email address');
+  await btn('Make link').click(); await p.getByText('Add an email address first').waitFor();
+  await email.fill('mom'); await email.press('Enter'); await p.getByText('mom isn\u2019t an email address').waitFor();
+  await email.fill('mom@example.com, dad@example.com'); await email.press('Enter'); await btn('Remove dad@example.com').waitFor();
+  await email.fill('lena@example.com'); // typed and not added
+  await p.getByRole('switch', { name: 'Email them the link' }).check({ force: true });
+  await btn('Make link').click(); await btn('Copy link').waitFor();
+  const s = w.ds[0].shares[0];
+  assert.deepEqual([s.people, s.mailed], [['mom@example.com', 'dad@example.com', 'lena@example.com'], true]);
+  await p.getByText('for 3 people').waitFor();
+  assert.equal(await p.getByRole('switch', { name: 'Email them the link' }).isVisible(), false);
+  await btn('Remove dad@example.com').click(); await until(() => s.people.length === 2, 'taken off');
+  await email.fill('dad@example.com'); await email.press('Enter'); await until(() => s.people.length === 3, 'added');
+  for (const a of ['mom', 'lena', 'dad']) await btn(`Remove ${a}@example.com`).click();
+  await p.getByText('nobody can open it yet').waitFor(); assert.ok(s.limited, 'an empty list isn\u2019t everyone');
+  await p.getByRole('radio', { name: 'Anyone with the link' }).check({ force: true }); await until(() => !s.limited, 'open again');
+  await btn('Close').first().click();
+  w.people = null; await p.goto(p.url().split('#')[0] + '#/links'); await p.reload(); await btn('Receive files').first().click();
+  await btn('Make link').waitFor(); assert.equal(await p.getByText('Who can open it').first().isVisible(), false);
+});
 await test('a device that drops out leaves its list up, and says from when', { hash: '#/files/d-mac/Work' }, async ({ p, w, poke, btn }) => {
   await p.getByRole('link', { name: 'Notes.md' }).waitFor();
   Object.assign(w.ds[2], { online: false, link: 'offline' }); poke();

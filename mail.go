@@ -128,10 +128,18 @@ func (m *mailer) send(ctx context.Context, to, subject, body string) error {
 
 // soon sends in the background, for answers that must not show whether a mail went out.
 func (m *mailer) soon(to, subject, body string) {
+	m.soonThen(to, subject, body, func(err error) {
+		if err != nil {
+			log.Printf("mail: %q wasn't sent: %v", subject, err)
+		}
+	})
+}
+
+func (m *mailer) soonThen(to, subject, body string, then func(error)) {
 	m.mu.Lock()
 	if m.wait >= mailsMax {
 		m.mu.Unlock()
-		log.Print("mail: too many wait to be sent, so one was dropped")
+		then(errors.New("too many emails wait to be sent"))
 		return
 	}
 	m.wait++
@@ -143,9 +151,7 @@ func (m *mailer) soon(to, subject, body string) {
 		m.mu.Lock()
 		m.wait--
 		m.mu.Unlock()
-		if err != nil {
-			log.Printf("mail: %q wasn't sent: %v", subject, err)
-		}
+		then(err)
 	}()
 }
 

@@ -5,8 +5,8 @@ package main
 //
 // A Google or Apple identity belongs to one user, who can have several. The person links it
 // while signed in, or takes an admin's invitation with it. An email address never decides
-// anything: it can change hands, and it isn't always checked. Someone unknown gets no
-// account.
+// who signs in: it can change hands, and it isn't always checked. Someone unknown gets no
+// account. (A link for certain people does go by the address, see sharepeople.go.)
 //
 // What a provider says counts like the password alone. A user with two-factor sign-in is
 // still asked for the code, unless they chose otherwise, and what outlives a session still
@@ -77,6 +77,8 @@ type signinWith struct {
 	ways  map[string]*providerWay
 	flows map[string]*signinFlowWith // by the state sent to the provider
 	halts map[string]*halted         // by the browser's cookie
+
+	tickets map[string]ticket // sharepeople.go
 }
 
 // providerConf is what an admin gets from Google or Apple.
@@ -107,6 +109,7 @@ type signinFlowWith struct {
 	// changed their mind)
 	done func(http.ResponseWriter, *http.Request, *broker.Identity)
 	stop func(http.ResponseWriter, *http.Request, string)
+	tag  string // the state begins with it
 }
 
 // halted is a sign-in that stopped on the way: at the authenticator code, or for good.
@@ -126,6 +129,9 @@ func (a *App) startSigninWith() error {
 	if _, err := a.st.db.Exec(signinSchema + recoverySchema); err != nil {
 		return err
 	}
+	if err := startSharePeople(a.st); err != nil {
+		return err
+	}
 	_, _ = a.st.exec(`ALTER TABLE sessions ADD COLUMN way TEXT NOT NULL DEFAULT ''`) // "duplicate column" means already applied
 	for _, t := range []string{"recovery_emails", "resets"} {
 		_, _ = a.st.exec(`DELETE FROM ` + t + ` WHERE user_id NOT IN (SELECT id FROM users)`)
@@ -133,7 +139,7 @@ func (a *App) startSigninWith() error {
 	// those of users an older version deleted, so the identity can be linked again
 	_, _ = a.st.exec(`DELETE FROM identities WHERE user_id NOT IN (SELECT id FROM users)`)
 	_, _ = a.st.exec(`DELETE FROM invitations WHERE expires<? OR user_id NOT IN (SELECT id FROM users)`, now())
-	s := &signinWith{ways: map[string]*providerWay{}, flows: map[string]*signinFlowWith{}, halts: map[string]*halted{}}
+	s := &signinWith{ways: map[string]*providerWay{}, flows: map[string]*signinFlowWith{}, halts: map[string]*halted{}, tickets: map[string]ticket{}}
 	for _, id := range providerIDs {
 		w := a.readWay(id)
 		if w.err != "" {
@@ -596,6 +602,11 @@ func (s *signinWith) sweep() {
 			delete(s.halts, k)
 		}
 	}
+	for k, x := range s.tickets {
+		if t.After(x.expires) {
+			delete(s.tickets, k)
+		}
+	}
 }
 
 // begin keeps a flow and says where the browser goes. It answers for itself when it
@@ -610,7 +621,7 @@ func (a *App) begin(w http.ResponseWriter, r *http.Request, f *signinFlowWith) s
 	if c, err := r.Cookie(flowCookie(f.way.id)); err == nil && len(c.Value) == len(f.browser) {
 		f.browser = c.Value // another tab may be on its way too
 	}
-	state := randToken(24)
+	state := f.tag + randToken(24)
 	s := a.with
 	s.mu.Lock()
 	s.sweep()
@@ -799,7 +810,15 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 	delete(a.with.flows, q.Get("state")) // once, whatever comes of it
 	a.with.mu.Unlock()
 	if f == nil || !mine || f.way.id != way.id || time.Now().After(f.expires) {
+		if to := a.lostFlow(r, q.Get("state")); to != "" {
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
 		a.halt(w, r, &halted{note: signinOver, next: "/"})
+		return
+	}
+	if f.done == nil && !a.adminAllowed(r) { // secure() lets everyone get here, for links
+		http.Error(w, "not available from this network", http.StatusForbidden)
 		return
 	}
 	stop := func(note string) { a.halt(w, r, &halted{note: note, next: f.next}) }

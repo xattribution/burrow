@@ -706,7 +706,7 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 				return
 			}
 		case strings.HasPrefix(p, "/s/"):
-			if !h.linksHere() {
+			if !h.linksHere() && !linkFlow(r) {
 				// pages for strangers stay off the name with the signed-in file manager
 				w.Header().Set("Referrer-Policy", "no-referrer")
 				http.Redirect(w, r, strings.TrimRight(h.a.st.get("public_url"), "/")+r.URL.RequestURI(), http.StatusTemporaryRedirect)
