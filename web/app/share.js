@@ -42,10 +42,10 @@ export async function shareSheet(dev, e) {
       const b = btn('Make link', () => busy(b, async () => {
         put(err);
         try {
-          const s = await post(peerURL(dev, 'shares'), { path: e.path, mode: 'link', ...o.read() });
+          const v = o.read(), s = await post(peerURL(dev, 'shares'), { path: e.path, mode: 'link', ...v });
           made = s;
           say('Link made');
-          put(box, what(), linkView(dev, s, { onoff: () => put(box, form()) }));
+          put(box, what(), linkView(dev, { ...s, typed: v.password }, { onoff: () => put(box, form()) }));
           $('.copy', box)?.focus();
         } catch (x) { fail(err, x.away ? new Error(`${nameOf(dev)} didn\u2019t answer. Links are made on the device that has the file.`) : x); }
       }), { ic: 'link', cls: 'primary big', autofocus: true });
@@ -67,7 +67,7 @@ export function options(init, save) {
     field.hidden = !was;
     return h('div', { class: 'opt' }, h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, label)), toggle(was, v => { field.hidden = !v; if (v) field.focus(); else { field.value = ''; save?.(off); } }, { 'aria-label': label })), field);
   };
-  const pw = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Password for this link', placeholder: init.pw ? 'Type a new password' : 'Type a password', maxlength: 72, onchange: () => pw.value && save?.({ password: pw.value }) });
+  const pw = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Password for this link', placeholder: init.pw ? 'Type a new password' : 'Type a password', maxlength: 72, value: init.typed || '', onchange: () => pw.value && save?.({ password: pw.value }) });
   const max = init.receive
     ? h('input', { type: 'number', min: 1, step: 1, inputmode: 'numeric', 'aria-label': 'Size limit in GB', value: init.bytes ? init.bytes / 2 ** 30 : '', placeholder: '50 GB', onchange: () => max.value > 0 && save?.({ max_bytes: max.value * 2 ** 30 }) })
     : h('input', { type: 'number', min: 1, step: 1, inputmode: 'numeric', 'aria-label': 'How many downloads', value: init.max || '', placeholder: '10', onchange: () => max.value > 0 && save?.({ max_downloads: Math.floor(+max.value) }) });
@@ -84,7 +84,8 @@ export function options(init, save) {
   };
 }
 
-// linkView shows one working link: the address, its limits, the QR code, off.
+// linkView shows one working link: the address, its limits, the QR code, off. s.typed is the
+// password as it was just made; later nobody can read it again.
 export function linkView(dev, s, { another, onoff, changed: tell }) {
   const recv = s.mode === 'receive' || s.mode === 'drop';
   const state = h('p', { class: 'note', role: 'status' });
@@ -102,7 +103,7 @@ export function linkView(dev, s, { another, onoff, changed: tell }) {
   };
   const left = s.expires ? (s.expires - s.created) / 3600 : -1;
   const near = ENDS.find(([v]) => v === Math.round(left))?.[0];
-  const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection' }, save);
+  const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, typed: s.typed, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection' }, save);
   const named = s.mode !== 'link' && h('input', { type: 'text', value: s.label, autocomplete: 'off', maxlength: 100, onchange: () => named.value.trim() && save({ label: named.value.trim() }) });
   const c = btn('Copy link', () => copy(s.url, c), { ic: 'copy', cls: 'primary copy' });
   const warn = recv && REACH[s.reach]?.(dev) || reach(s.url, dev);

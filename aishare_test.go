@@ -1276,7 +1276,7 @@ func TestAILink(t *testing.T) {
 	if g := maria.send("POST", link, url.Values{"secret": {" " + strings.ToUpper(secret) + " "}}, html...); g.code != 303 || g.to() != link[len(netURL):] || !strings.Contains(g.h.Get("Set-Cookie"), "Path="+link[len(netURL):]) || !strings.Contains(g.h.Get("Set-Cookie"), "HttpOnly; Secure") {
 		t.Error(g.code, g.h)
 	}
-	if g := maria.send("GET", link, nil, html...); g.code != 200 || !strings.Contains(g.body, "For &lt;Maria&gt;") || !strings.Contains(g.body, "Available until") {
+	if g := maria.send("GET", link, nil, html...); g.code != 200 || !strings.Contains(g.body, "For &lt;Maria&gt;") || !strings.Contains(g.body, "Until <time") {
 		t.Error(g.code, g.body)
 	}
 	if g := maria.want(200, "GET", link+"/1", nil); g.body != "the offer" || !strings.HasPrefix(g.h.Get("Content-Disposition"), "attachment") {

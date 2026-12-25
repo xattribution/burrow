@@ -599,7 +599,7 @@ var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
 
 // visitTmpl is the same page in the look of the consumer edition (internal/look).
 var visitTmpl = template.Must(template.New("").Funcs(template.FuncMap{
-	"size":    humanSize,
+	"size":    sizeWords,
 	"version": func() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) },
 	"date": func(t int64) string {
 		if d := time.Unix(t, 0); time.Until(d).Abs() > 300*24*time.Hour {
@@ -679,14 +679,11 @@ func (p sharePage) Above() []crumb { return p.Crumbs[:max(len(p.Crumbs)-1, 0)] }
 func (p sharePage) Tiles() bool {
 	n := 0
 	for _, e := range p.Entries {
-		if e.IsDir {
-			return false
-		}
 		if thumbExts[e.Ext] {
 			n++
 		}
 	}
-	return n > 0 && n*5 >= len(p.Entries)*4
+	return n > 0 && n*4 >= len(p.Entries)*3
 }
 
 func (p sharePage) Holds() string {
@@ -1357,6 +1354,22 @@ func humanSize(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// sizeWords is a size as the app writes it (web/app/util.js).
+func sizeWords(n int64) string {
+	if n < 1000 {
+		return fmt.Sprintf("%d byte%s", n, map[bool]string{true: "", false: "s"}[n == 1])
+	}
+	v, i := float64(n)/1024, 0
+	for ; v >= 999.5 && i < 4; i++ {
+		v /= 1024
+	}
+	digits := 1
+	if i == 0 || v >= 99.5 {
+		digits = 0
+	}
+	return fmt.Sprintf("%.*f %cB", digits, v, "KMGTP"[i])
 }
 
 func atoiDef(s string, d int) int {

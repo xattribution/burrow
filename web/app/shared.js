@@ -18,9 +18,9 @@ export function newShared(es, from) {
     put(box, h('form', { onsubmit: ev => { ev.preventDefault(); busy(go, async () => {
       put(err);
       try {
-        const s = await post('/api/shares', { mode: 'collection', label: name.value.trim(), allow_upload: add, items: es.map(e => e.path), ...o.read() });
+        const v = o.read(), s = await post('/api/shares', { mode: 'collection', label: name.value.trim(), allow_upload: add, items: es.map(e => e.path), ...v });
         say('Link made'); dispatchEvent(new Event('links-changed'));
-        put(box, linkView(here().id, s, { onoff: () => close() }), contents(s));
+        put(box, linkView(here().id, { ...s, typed: v.password }, { onoff: () => close() }), contents(s));
         box.querySelector('.copy')?.focus();
       } catch (x) { fail(err, x); }
     }); } }, field('Name', name), es.length > 0 && h('div', { class: 'field' }, h('span', {}, 'Holds'), es.map(e => h('div', { class: 'row' }, thumb(here().id, e), h('span', { class: 'row-text' }, e.name)))),

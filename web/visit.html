@@ -52,7 +52,7 @@
 {{if eq .Preview "image"}}<img src="{{.At .Sub "raw"}}" alt="{{.File.Name}}">
 {{else if eq .Preview "video"}}<video src="{{.At .Sub "raw"}}" controls preload="metadata" playsinline></video>
 {{else if eq .Preview "audio"}}<audio src="{{.At .Sub "raw"}}" controls preload="metadata"></audio>
-{{else if eq .Preview "pdf"}}<iframe src="{{.At .Sub "raw"}}" title="{{.File.Name}}"></iframe>
+{{else if eq .Preview "pdf"}}<span class="pic">{{icon .File.Kind}}</span><iframe data-pdf="{{.At .Sub "raw"}}" title="{{.File.Name}}" hidden></iframe>
 {{else if eq .Preview "text"}}<pre tabindex="0" aria-label="{{.File.Name}}" data-text="{{.At .Sub "raw"}}"></pre>
 {{else}}<span class="pic">{{icon .File.Kind}}</span>{{end}}
 </div>
@@ -72,7 +72,7 @@
 {{if and .S.Note (eq .Sub "")}}<p class="said">{{.S.Note}}</p>{{end}}
 {{if gt (len .Entries) 30}}<p class="find"><input type="search" id="find" placeholder="Find in this folder" aria-label="Find in this folder" autocomplete="off"></p>{{end}}
 {{if .Tiles}}<ul class="tiles" id="list">
-{{range .Entries}}{{$sub := join $.Sub .Name}}<li><a href="{{$.At $sub ""}}"><span class="pic">{{icon .Kind}}{{if .IsDir}}{{else}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}</span><span class="fname">{{.Name}}</span></a></li>
+{{range .Entries}}{{$sub := join $.Sub .Name}}<li><a href="{{$.At $sub ""}}"><span class="pic">{{icon .Kind}}{{if eq .Kind "image"}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}</span><span class="fname">{{.Name}}</span></a></li>
 {{end}}</ul>
 {{else}}<ul class="files" id="list">
 {{range .Entries}}{{$sub := join $.Sub .Name}}<li><span class="pic">{{if .IsDir}}{{icon "folder"}}{{else}}{{icon .Kind}}{{if eq .Kind "image"}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}{{end}}</span><a href="{{$.At $sub ""}}">{{.Name}}</a><span>{{if not .IsDir}}{{size .Size}}{{end}}</span><span class="when">{{day .Mtime}}</span>{{if .IsDir}}<a class="iconbtn" href="{{$.At $sub "zip"}}" aria-label="Download {{.Name}}">{{else}}<a class="iconbtn" href="{{$.At $sub "dl"}}" aria-label="Download {{.Name}}">{{end}}{{icon "download"}}</a></li>

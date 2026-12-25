@@ -1,5 +1,5 @@
 // A look at one file beside the list: the picture, what is known, and what can be done.
-import { h, put, icon, btn, iconBtn, api, peerURL, size, when, parent, plural } from './util.js';
+import { h, put, icon, btn, iconBtn, api, peerURL, size, when, cap, parent, plural } from './util.js';
 import { nameOf, href, reachable, device } from './state.js';
 import { kindIcon } from './list.js';
 import { previewKind } from './viewer.js';
@@ -18,7 +18,7 @@ export function preview(dev, e, { canWrite, open, close }) {
   const facts = h('dl', { class: 'facts' });
   const fact = (k, v) => v && facts.append(h('div', {}, h('dt', {}, k), h('dd', { class: 'num' }, v)));
   fact('Folder', `${parent(e.path).replaceAll('/', ' / ')} on ${nameOf(dev)}`);
-  fact('Changed', when(e.mtime));
+  fact('Changed', cap(when(e.mtime)));
   fact('Size', size(e.size));
   if (on) api(peerURL(dev, 'info', { path: e.path })).then(i => {
     const live = (i.shares || []).filter(s => s.state === 'active');

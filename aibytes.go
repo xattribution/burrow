@@ -314,7 +314,7 @@ func aiHTML(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-var aiLinkPage = template.Must(template.New("ailink.html").Funcs(template.FuncMap{"size": humanSize, "when": aiWhen, "icon": func(name string) template.HTML {
+var aiLinkPage = template.Must(template.New("ailink.html").Funcs(template.FuncMap{"size": sizeWords, "when": aiWhen, "iso": aiTime, "icon": func(name string) template.HTML {
 	if name != "download" {
 		name = extKind[extOf(name)]
 	}
@@ -333,7 +333,7 @@ type aiLinkView struct {
 func (s *aiServer) linkPage(w http.ResponseWriter, code int, v aiLinkView) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(code)
 	_ = aiLinkPage.Execute(w, v)
 }

@@ -30,7 +30,7 @@ let back = '#/files'; // where search was started from
 const sleeping = (d, retry) => h('div', { class: 'empty' },
   h('span', { class: 'dev-big' }, icon(kindOf(d.kind).icon)),
   h('h2', {}, d.online ? `${d.name} can\u2019t be reached from here` : `${d.name} is offline`),
-  h('p', {}, d.online ? 'It\u2019s on, but no connection got through.' : `${lastSeen(d)}. Its files open again when it\u2019s on.`),
+  h('p', {}, d.online ? 'It\u2019s on, but no connection got through.' : lastSeen(d)),
   h('div', { class: 'actions' }, btn('Try again', async e => { e.currentTarget.setAttribute('aria-disabled', 'true'); await refresh(); retry(); }, { ic: 'retry' })));
 
 export function filesScreen(main) {
@@ -196,7 +196,7 @@ function folder(head, body, d, path, first) {
       es.length === 1 && !es[0].dir && `application/octet-stream:${es[0].name.replaceAll(':', '_')}:${new URL(peerURL(dev, 'raw', { path: es[0].path, dl: 1 }), location.href)}`),
   });
   const cols = h('div', { class: 'cols' });
-  const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Folder actions' });
+  const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Folder actions', onkeydown: e => { if (e.key === 'Escape' && (list.sel.size || list.picking)) { e.preventDefault(); list.clear(); } } });
   const note = h('div', {}), holder = h('div', { class: 'section list-section' });
   const kill = async es => { if (await remove(dev, es)) list.clear(); };
   const many = at => { const es = list.chosen; menu(at, [['Download', 'download', () => download(dev, es)], data.canWrite && ['Move', 'move', () => moveTo(dev, es)], data.canWrite && ['Delete', 'trash', () => kill(es), { danger: true, sep: true }]], plural(es.length, 'item')); };
@@ -344,7 +344,7 @@ export function searchScreen(main) {
       const q = r.q.get('q') || '';
       if (!head.firstChild) put(head, h('h1', {}, 'Search'));
       const f = $('#q');
-      if (document.activeElement !== f) { f.value = q; if (!f.dataset.used) f.focus(); }
+      if (document.activeElement !== f || !f.value) { f.value = q; if (!f.dataset.used) f.focus(); }
       closeViewer(true);
       if (q) run(q); else put(body);
     },

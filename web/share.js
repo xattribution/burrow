@@ -4,6 +4,8 @@
 
 // ---- a page with files to look at ----
 for (const t of document.querySelectorAll('time[datetime]')) t.textContent = new Date(t.dateTime).toLocaleString('en-US', { month: 'short', day: 'numeric', year: Math.abs(Date.now() - new Date(t.dateTime)) > 300 * 864e5 ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' }); // the server writes its own time zone
+// browsers on phones show nothing where a PDF should be: there the icon stays, and Download
+for (const f of document.querySelectorAll('[data-pdf]')) if (navigator.pdfViewerEnabled !== false) { f.previousElementSibling.remove(); f.src = f.dataset.pdf; f.hidden = false; }
 document.getElementById('find')?.addEventListener('input', e => {
   const q = e.target.value.trim().toLowerCase();
   let n = 0;

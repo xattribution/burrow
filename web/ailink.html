@@ -9,11 +9,12 @@
 <link rel="icon" href="/assets/netspline.svg">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/nunito-sans-latin-wght-normal.woff2">
 <link rel="stylesheet" href="/assets/page.css">
+<script type="module" src="/assets/share.js"></script>
 </head>
 <body>
 {{if eq .State "open"}}{{$link := .Share.Link}}<main class="sheet">
 <h1>{{.Share.Title}}</h1>
-<p class="muted">Available until {{when .Share.Ends}}</p>
+<p class="muted">Until <time datetime="{{iso .Share.Ends}}">{{when .Share.Ends}}</time></p>
 {{if .Share.Note}}<p class="said">{{.Share.Note}}</p>{{end}}
 <ul class="files plain">
 {{range .Share.Files}}<li><span class="pic">{{icon .Name}}</span><a href="/x/{{$link}}/{{.N}}" aria-label="Download {{.Name}}">{{.Name}}</a><span>{{size .Size}}</span><span class="get">{{icon "download"}}</span></li>

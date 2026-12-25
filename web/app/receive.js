@@ -27,7 +27,7 @@ export function receive({ dev, path, like } = {}) {
           const s = await post(peerURL(to.dev, 'shares'), { mode: v.password ? 'drop' : 'receive', path: to.path, label: name.value.trim(), sort, ...v });
           remember(to); say('Link made'); read();
           dispatchEvent(new Event('links-changed'));
-          put(box, linkView(to.dev, s, { onoff: () => close() }));
+          put(box, linkView(to.dev, { ...s, typed: v.password }, { onoff: () => close() }));
           box.querySelector('.copy')?.focus();
         } catch (x) { fail(err, x.away ? new Error(`${nameOf(to.dev)} didn\u2019t answer.`) : x); }
       });
