@@ -20,6 +20,8 @@ The rest of this page is about {app} Share. It's a quick way over and not a plac
 1. As an admin, open **Settings**, **AIs**, and turn on **{app} Share**.
 2. Under **Addresses for Claude, ChatGPT and other AIs**, copy its address. It says **Address copied**. It looks like `https://netspline.example.com/share/mcp`.
 
+   ![The page AIs in Settings with the switch of each server and the button that copies its address](ai-page)
+
 ## Connect an AI
 
 1. In the AI app, add a connector and paste the address. In Claude that's **Settings**, **Connectors**. In Claude Code, type:

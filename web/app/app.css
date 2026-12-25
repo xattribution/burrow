@@ -251,10 +251,12 @@ p.none { padding: 16px 0; color: var(--ink-2); text-align: left; }
 .content[data-drop].drop-on .list-section { outline: 2px solid var(--accent); }
 .canvas { position: relative; }
 .cols:empty { display: none; }
+/* what is done with the chosen files stays in reach, however far down they are */
+@media (min-width: 700.1px) { .top:has(> .selecting) { position: sticky; top: 68px; z-index: 4; margin-left: -24px; margin-right: -24px; padding: 0 24px 8px; margin-bottom: 4px; background: var(--surface); } }
 @container sheet (min-width: 560px) { .toolbar .sort-btn:has(+ .seg input[value=list]:checked) { display: none; } } /* the column headings sort */
 .cols, .files:not(.grid) .file { display: grid; grid-template-columns: var(--tick) 50px minmax(0, 1fr) 120px 84px 48px; align-items: center; padding: 0 4px 0 0; }
 .cols { grid-template-columns: calc(var(--tick) + 50px) minmax(0, 1fr) 120px 84px 48px; height: 34px; font-size: var(--t-s); color: var(--ink-2); }
-.cols button { display: flex; align-items: center; gap: 2px; height: 34px; font-weight: 650; }
+.cols button { display: flex; align-items: center; gap: 2px; height: 34px; font-weight: 650; border-radius: var(--r-small); }
 .cols button.on { color: var(--ink); } .cols .icon { width: 14px; height: 14px; stroke-width: 2.4; }
 .cols .size { justify-content: flex-end; }
 .files .file { position: absolute; top: 0; left: 0; border-radius: var(--r-fill); cursor: default; content-visibility: auto; user-select: none; -webkit-user-select: none; }
