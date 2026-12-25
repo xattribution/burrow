@@ -1,5 +1,5 @@
 // Links: everything that is shared right now, on every device, and who opened it.
-import { h, put, icon, api, peerURL, empty, loading, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm } from './util.js';
+import { h, put, icon, api, peerURL, empty, loading, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm, dialog } from './util.js';
 import { S, devices, device, here, reachable, nameOf, go, href, fileHref } from './state.js';
 import { contents } from './shared.js';
 import { linkView, visits, ends } from './share.js';
@@ -80,8 +80,12 @@ export function linksScreen(main) {
   }
   const change = async (r, body) => { try { await api(peerURL(r.dev, 'shares/' + r.s.id), { method: 'PATCH', body }); } catch (x) { toast(x.message); } seen = ''; read(); };
   async function gone(r) {
-    if (!await confirm({ title: `Delete the link ${r.s.label || base(r.s.path)}?`, text: 'Its address never works again. No file is deleted.', action: 'Delete link' })) return;
-    try { await api(peerURL(r.dev, 'shares/' + r.s.id), { method: 'DELETE' }); go(href('links'), true); read(); } catch (x) { toast(x.message); }
+    // a shared folder and an older upload link have a folder of their own for what was sent
+    const own = r.s.mode === 'collection' || r.s.outside, title = `Delete the link ${r.s.label || base(r.s.path)}?`;
+    const v = own ? await dialog(title, close => h('div', {}, h('p', {}, 'Its address never works again. Uploads that are deleted can\u2019t be brought back.'), h('div', { class: 'actions' }, btn('Cancel', () => close()), btn('Delete link and uploads', () => close('all'), { cls: 'danger' }), btn('Delete link, keep uploads', () => close('link'), { cls: 'bad' }))), { cls: 'narrow' })
+      : await confirm({ title, text: 'Its address never works again. No file is deleted.', action: 'Delete link' });
+    if (!v) return;
+    try { await api(peerURL(r.dev, 'shares/' + r.s.id) + (v === 'all' ? '?purge=1' : ''), { method: 'DELETE' }); go(href('links'), true); read(); } catch (x) { toast(x.message); }
   }
   function detail(r) {
     gifts = recv(r) ? giftList(() => (M.receives || []).find(x => x.device === r.dev && x.id === r.s.id)) : null;

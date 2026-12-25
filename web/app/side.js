@@ -58,4 +58,4 @@ export function panel(title, body, { onclose, cls = '', keep = false } = {}) {
     if (!f.el.contains(document.activeElement)) ($('[autofocus]', f.el) || $('h2', f.el)).focus({ preventScroll: true });
   });
 }
-export const sideHead = (title, close, ic) => h('header', {}, ic && icon(ic, 'lead'), h('h2', { class: 'd-title', tabindex: -1 }, title), close && iconBtn('x', 'Close', close, { cls: 'plain' }));
+export const sideHead = (title, close, ic) => h('header', {}, ic && icon(ic, 'lead'), h('h2', { class: 'd-title', tabindex: -1 }, title), close && iconBtn('x', 'Close', close, { cls: 'plain only-wide' }));

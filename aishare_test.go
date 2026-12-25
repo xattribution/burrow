@@ -850,6 +850,18 @@ func TestAILonger(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var st struct {
+		Host struct {
+			AI struct {
+				Share    bool
+				Requests int
+				Asks     []struct{ Why string }
+			}
+		}
+	}
+	if e.b.want(200, "GET", netURL+"/api/app/state", nil).into(t, &st); !st.Host.AI.Share || st.Host.AI.Requests != 1 || len(st.Host.AI.Asks) != 1 {
+		t.Errorf("the app isn't told: %+v", st)
+	}
 	pc.do("GET", "/api/peer/"+nas+"/api/ai/requests", nil, 200, &rq)
 	if len(rq.Requests) != 1 || rq.Requests[0].Why != "On the phone" {
 		t.Errorf("%+v", rq)

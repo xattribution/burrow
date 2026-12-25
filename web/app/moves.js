@@ -61,7 +61,8 @@ function stands(r, t) {
   if (was?.done !== t.bytes_done + t.files_done) moved.set(r.id + t.id, { done: t.bytes_done + t.files_done, at: t.state === 'waiting' ? t.updated : now });
   return now - moved.get(r.id + t.id).at > STILL;
 }
-export function newsLine({ r, t, s: x, c, still }) {
+export function newsLine({ r, t, s: x, c, still, ask }) {
+  if (ask) return ask.title;
   const part = t && `${t.files_done.toLocaleString('en-US')} of ${plural(t.files, 'file')} arrived in ${placeOf(r)}`;
   if (still) return `${t.who || 'Someone'} hasn\u2019t sent anything for a while. ${part}`;
   if (r) return t.state === 'left' ? `${t.who || 'Someone'} stopped sending. ${part}` : `${t.who || 'Someone'} sent ${plural(t.files_done, 'file')} to ${placeOf(r)}${t.failed ? `, except ${plural(t.failed, 'file')}` : ''}`;
@@ -82,7 +83,7 @@ export function announce(all, open) {
   if (!fresh.length) return;
   store('moves-told', [...told, ...fresh.map(n => n.id)].slice(-500));
   if (!notifies() || document.hasFocus()) return;
-  for (const n of fresh.slice(0, 3)) { const x = new Notification(newsLine(n), { tag: n.id, icon: '/app/icon.svg' }); x.onclick = () => { focus(); open(); x.close(); }; }
+  for (const n of fresh.slice(0, 3)) { const x = new Notification(newsLine(n), { tag: n.id, icon: '/app/icon.svg' }); x.onclick = () => { focus(); open(n); x.close(); }; }
 }
 export function news() {
   const old = seen(), recent = Date.now() / 1000 - 2 * 86400, out = [];

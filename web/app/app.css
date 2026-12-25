@@ -176,6 +176,10 @@ main { min-height: calc(100dvh - 68px - var(--gap)); padding: 22px 24px 32px; bo
 .notice > .icon { color: var(--ink-2); }
 .notice.in { margin-bottom: 16px; }
 
+/* the AIs of a server */
+.address { display: flex; align-items: center; gap: 6px; margin: 8px 0; } .address .join-code { flex: 1; min-width: 0; } .ais details.more { margin-top: 8px; }
+.said + h2 { margin-top: 20px !important; } .said { white-space: pre-wrap; overflow-wrap: anywhere; } .question { flex-wrap: wrap; } .question > .row-text { min-width: 220px; } .question > .actions { margin: 0; }
+
 /* what is running, and what was just said: a place of its own, over nothing */
 #status { flex: none; display: grid; gap: 8px; }
 
@@ -473,7 +477,7 @@ main.gate { border-radius: 0; } .gate { min-height: 100dvh; display: grid; place
 /* the sheet has a margin wide enough for the ticks, so names line up with the title */
 @media (min-width: 1100px) {
   main { padding: 22px 36px 32px; } .list-section { --tick: 32px; margin: 0 -32px; } .files:not(.grid) .file { padding-right: 8px; } .cols { padding-right: 8px; }
-  .nav a { position: relative; } .nav-links .nav-ic { position: static; } .badge { top: 50%; left: auto; right: 10px; translate: 0 -50%; } .nav [aria-current] .badge { background: var(--on-accent); color: var(--accent); }
+  .nav a { position: relative; } .nav a .nav-ic { position: static; } .badge { top: 50%; left: auto; right: 10px; translate: 0 -50%; } .nav [aria-current] .badge { background: var(--on-accent); color: var(--accent); }
 }
 @media (pointer: coarse) and (max-width: 1099.9px) {
   .files:not(.picking), .cols:has(+ .files:not(.picking)) { --tick: 8px; } .files:not(.picking, .grid) .tick { visibility: hidden; }
@@ -489,14 +493,14 @@ main.gate { border-radius: 0; } .gate { min-height: 100dvh; display: grid; place
   .nav a[aria-current] { background: none; color: var(--ink); } .nav-ic { padding: 5px 18px; border-radius: 99px; } .nav [aria-current] .nav-ic { background: var(--accent); color: var(--on-accent); } .nav a:not([aria-current]) { color: var(--ink-2); }
   .badge { top: -3px; left: 34px; }
   #status { position: fixed; z-index: 11; left: calc(var(--side) + var(--gap)); right: var(--gap); bottom: calc(var(--bottom) + 8px); } #status:empty { display: none; }
-  #status > * { background: var(--fill-2); color: var(--ink); box-shadow: var(--shadow); } #status .hint { background: var(--accent); color: var(--on-accent); } #status :is(.note, .iconbtn) { color: inherit; } #status .hint .btn { color: inherit; } #status .btn:hover { background: none !important; text-decoration: underline; } #status .toast > span { min-width: 0; } #status .toast { flex-wrap: nowrap; } #status .toast .btn { order: 0; margin: 0; }
+  #status > * { border-radius: var(--r-fill); background: var(--fill-2); color: var(--ink); box-shadow: var(--shadow); } #status .hint { background: var(--accent); color: var(--on-accent); } #status :is(.note, .iconbtn) { color: inherit; } #status .hint .btn { color: inherit; } #status .btn:hover { background: none !important; text-decoration: underline; } #status .toast > span { min-width: 0; } #status .toast { flex-wrap: nowrap; } #status .toast .btn { order: 0; margin: 0; }
   #status .tray { background: var(--surface); color: var(--ink); } #status .tray .note { color: var(--ink-2); }
   body:has(#status > *) .body { padding-bottom: 96px; } body:has(#status > *) .side { height: calc(100dvh - 68px - 92px); }
 }
 @media (max-width: 859.9px) {
   .side-page main, .side-page .bar { display: none; } .side-page .body { padding-top: 0; }
   .side { position: static; height: auto; overflow: visible; border-radius: 0; margin: 0 calc(-1 * var(--gap)); } .side .panel { min-height: calc(100dvh - var(--bottom) - 12px); }
-  .side .only-wide { display: none; } .side .back { display: inline-flex; padding: 0 14px 0 10px; margin: 0 0 8px -12px; } .actions.foot { bottom: var(--bottom); }
+  .side .only-wide { display: none; } .side .back { display: inline-flex; padding: 0 14px 0 10px; margin: 0 0 8px -12px; } .actions.foot { bottom: var(--bottom); } body:has(#status > *) .actions.foot { bottom: calc(var(--bottom) + 84px); } /* above the strip, not under it */
   .side-page { background: var(--surface); }
 }
 @media (max-width: 700px) {

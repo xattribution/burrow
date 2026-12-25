@@ -592,7 +592,7 @@ await test('signed out before the server could be told: said until it was', { sc
 });
 await test('AI: a key is changed, tool by tool', { hash: '#/ai', size: [1440, 900] }, async ({ p, w, btn }) => {
   await btn('Change').click(); const f = p.locator('.panel');
-  await f.getByLabel('Name').fill('Claude at home'); await f.getByLabel('Projects').uncheck();
+  await f.getByLabel('Name').fill('Claude at home'); await f.getByRole('button', { name: 'Take Projects off' }).click(); await f.getByText('Choose each tool').click();
   await f.getByRole('radiogroup', { name: 'Create folder' }).getByRole('radio', { name: 'Ask' }).check({ force: true }); await f.getByLabel('Scripts can use it too').check(); await btn('Save').click();
   await until(() => w.tokens[0].name === 'Claude at home', 'saved');
   assert.deepEqual([w.tokens[0].scope.folders, w.tokens[0].scope.tools.create_folder, w.tokens[0].scope.api, w.tokens[0].scope.devices['d-nas']], [['Documents'], 'ask', true, ['Films', 'Music']]);
@@ -723,7 +723,7 @@ await test('a notice when a sender stops, or nothing has come for a quarter of a
   await n.getByText('Jonas stopped sending.').waitFor();
 });
 await test('server: a notification of the system, once it is allowed and nobody is looking', { scene: 'nas', size: [1440, 900], hash: '#/settings/notices', init: `window.shown = []; window.Notification = class { static permission = 'default'; static requestPermission() { return Promise.resolve(Notification.permission = window.answer || 'denied'); } constructor(t) { shown.push(t); } close() {} }; document.hasFocus = () => false;` }, async ({ p, w, poke }) => {
-  const on = p.getByLabel('When a transfer ends or stands still');
+  const on = p.getByLabel('Transfers and questions from AIs');
   await on.click(); await p.getByText('Notifications are blocked').waitFor(); assert.equal(await on.isChecked(), false);
   await p.evaluate(() => { window.answer = 'granted'; }); await on.click(); await p.getByText('On in this browser').first().waitFor({ state: 'attached' });
   const t = w.ds[0].receives.find(r => r.id === 'Jon8rF3cB6Nd').transfers[0], before = await p.evaluate(() => shown.length);
@@ -965,7 +965,7 @@ await test('server: a folder that can only be read says so where someone gets to
   await p.getByLabel('What Films is open for').waitFor(); assert.equal(await p.getByText('Mounted read-only').count(), 0);
   await p.getByLabel('What Films is open for').selectOption('write'); await p.getByText('Mounted read-only').waitFor();
 });
-for (const [n, size] of [['a desktop', [1440, 900]], ['a folded phone', [412, 915]]]) for (const at of ['#/files', '#/files/d-nas/House', '#/links/d-nas/Mom9xK2vT4Lq', '#/activity', '#/devices/d-desk'])
+for (const [n, size] of [['a desktop', [1440, 900]], ['a folded phone', [412, 915]]]) for (const at of ['#/files', '#/files/d-nas/House', '#/links/d-nas/Mom9xK2vT4Lq', '#/links/d-nas/Col4aS9dG2Hj', '#/activity', '#/devices/d-desk', '#/ai', '#/ai/agent/desk-2p8x4v'])
   await test(`server: nothing moves while ${at} loads slowly on ${n}`, { scene: 'nas', size, hash: at, init: `window.moves = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) for (const x of e.sources) { const a = x.previousRect, b = x.currentRect; if (a.width && b.width && (Math.abs(a.x - b.x) >= 8 || Math.abs(a.y - b.y) >= 8)) moves.push((x.node?.outerHTML || x.node?.data || '').slice(0, 120)); } }).observe({ type: 'layout-shift', buffered: true });
     const ask = window.fetch; window.fetch = async (...a) => { await new Promise(ok => setTimeout(ok, 500)); return ask(...a); };` }, async ({ p }) => {
     await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(1800);
@@ -984,11 +984,59 @@ await test('server: opening the preview and choosing files move nothing under th
   await p.keyboard.press('Escape'); await p.locator('.preview').waitFor({ state: 'detached' });
 });
 
+// ---- the AIs of a server ----
+
+await test('server: an AI that asks for more time is a line on Files and a number, and is answered there', { scene: 'nas', size: [1440, 900], hash: '#/files' }, async ({ p, w, btn }) => {
+  await p.locator('#notices').getByText('Claude wants 24 more hours for Kitchen render, all angles.').waitFor(); await p.getByText('Still comparing the second file', { exact: false }).waitFor();
+  assert.match(await p.locator('.nav .last .badge').innerText(), /^1/);
+  const was = w.lent[0].ends; await btn('Allow 24 more hours').click();
+  await until(() => w.lent[0].ends === was + 86400 && !w.lent[0].request, 'it has more time'); await p.locator('.nav .last .badge').waitFor({ state: 'hidden' });
+});
+await test('server: no to more time, and a new agent is allowed', { scene: 'nas', size: [412, 915], touch: true, hash: '#/ai', before: w => { w.ai.agents[1].state = 'waiting'; w.ai.others[0].state = 'waiting'; } }, async ({ p, w, btn }) => {
+  const q = n => p.locator('.question', { hasText: n });
+  await q('Kitchen render').getByRole('button', { name: 'No' }).click(); await until(() => w.lent[0].answered?.refuse, 'refused');
+  await q('Claude Code on Studio PC wants to connect').getByRole('button', { name: 'Allow', exact: true }).click(); await until(() => w.ai.agents[1].state === 'on', 'allowed');
+  await q('For jonas').getByRole('button', { name: 'Don\u2019t allow' }).click(); await until(() => w.ai.others[0].state === 'off', 'not allowed'); await q('jonas').waitFor({ state: 'detached' });
+});
+await test('server: the AIs: switched on, addresses copied, an agent renamed, turned off with what it shared, removed', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.ai.servers.share.on = w.ai.settings.share_on = false; } }, async ({ p, w, btn }) => {
+  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.getByRole('switch', { name: 'Netspline Share' }).check(); await until(() => w.ai.settings.share_on, 'it is on');
+  await btn('Copy the address of Netspline Share').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.example.com/share/mcp');
+  await p.locator('main').getByRole('link', { name: /^Claude Code on Studio PC/ }).click(); const s = p.locator('.side');
+  await s.getByLabel('Name').fill('Workbench'); await s.getByLabel('Name').press('Tab'); await until(() => w.ai.agents[1].name === 'Workbench', 'renamed');
+  await s.getByRole('switch', { name: 'On' }).click(); await btn('Cancel').click(); assert.ok(await s.getByRole('switch', { name: 'On' }).isChecked()); assert.equal(w.ai.agents[1].state, 'on');
+  await s.getByRole('switch', { name: 'On' }).click(); await btn('Turn off and end them').click(); await until(() => w.ai.agents[1].state === 'off' && w.ended && w.lent[0].state === 'ended', 'off, and what it shared ended');
+  await s.getByRole('button', { name: 'Remove' }).click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click(); await until(() => w.ai.agents.length === 2, 'removed'); await s.waitFor({ state: 'hidden' });
+});
+await test('server: what is on its way between agents, its files, more time, ended', { scene: 'nas', size: [1440, 900], hash: '#/ai' }, async ({ p, w, btn }) => {
+  await p.locator('main').getByRole('link', { name: /^Site photos/ }).click(); await p.getByText('91.6 MB of 202 MB so far').waitFor();
+  const was = w.lent[2].ends; await p.locator('.side').getByRole('button', { name: 'Allow 24 more hours' }).click(); await until(() => w.lent[2].ends === was + 86400, 'longer');
+  await btn('End now').click(); await p.locator('dialog').getByRole('button', { name: 'End now' }).click(); await until(() => w.lent[2].state === 'ended', 'ended'); await p.locator('main').getByText('Site photos').waitFor({ state: 'detached' });
+});
+await test('server: an AI that opens files: folders, tools, disconnected; limits and groups', { scene: 'nas', size: [1440, 900], hash: '#/ai/files/31' }, async ({ p, w, btn }) => {
+  await btn('Change').click(); await btn('Take Lamp off').click(); await btn('Add folder').click(); await p.locator('.pick-list').getByText('Studio PC').click(); await p.locator('.pick-list').getByText('Pictures').click(); await btn('Add Pictures').click();
+  await p.getByRole('switch', { name: 'Change files' }).uncheck(); await btn('Save').click();
+  await until(() => w.ai.connections[0].scope.devices['d-desk'].join() === 'Documents,Pictures', 'saved'); const sc = w.ai.connections[0].scope;
+  assert.deepEqual([sc.folders, sc.tools.create_folder, sc.tools.read_text_file], [['Documents'], 'off', 'on']);
+  await btn('Disconnect').click(); await p.locator('dialog').getByRole('button', { name: 'Disconnect' }).click(); await until(() => w.ai.connections.length === 2, 'signed out');
+  await p.locator('main').getByRole('link', { name: /^Limits/ }).click(); const f = p.getByLabel('Longest time, in hours');
+  await f.fill('30'); await f.press('Tab'); await p.getByText('The longest time is 1 to 24 hours', { exact: false }).waitFor(); await f.fill('12'); await f.press('Tab'); await until(() => w.ai.settings.max_hours === 12, 'shorter');
+  await btn('New group').click(); await p.getByLabel('Name', { exact: true }).fill('Night shift'); await p.locator('.panel').getByLabel('Claude', { exact: true }).check(); await btn('Make group').click(); await until(() => w.ai.groups.some(g => g.name === 'night-shift' && g.agents.length === 1), 'made');
+});
+await test('server: what arrived is moved, and gets a link', { scene: 'nas', size: [1440, 900], hash: '#/transfers' }, async ({ p, w, btn }) => {
+  const more = async what => { await p.locator('.over', { hasText: 'From Mom' }).hover(); await btn('Actions for Old cars, Sunday.jpg and 1 more').click(); await p.getByRole('menuitem', { name: what }).click(); };
+  await more('Make a link to them'); assert.equal(await p.getByLabel('Name', { exact: true }).inputValue(), 'From Mom'); await btn('Make link').click(); await btn('Copy link').waitFor(); assert.equal(w.ds[0].shares[0].in.length, 2); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
+  await more('Move 2 items'); await btn('Up one folder').click(); await p.locator('.pick-list').getByText('Summer at the farm').click(); await btn('Move here').click();
+  await until(() => w.ds[0].tree.has('Family/Summer at the farm/Old cars, Sunday.jpg'), 'moved');
+});
+await test('server: a shared folder is deleted with what was sent to it, when that is chosen', { scene: 'nas', size: [1440, 900], hash: '#/links/d-nas/Col4aS9dG2Hj' }, async ({ p, w, btn }) => {
+  await p.locator('.side').getByRole('button', { name: 'Turn off' }).click(); await btn('Delete').click(); await btn('Delete link and uploads').click(); await until(() => w.purged === 'Col4aS9dG2Hj', 'both are gone');
+});
+
 // every place at every size: nothing wider than the screen, targets big enough, names on controls, contrast
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

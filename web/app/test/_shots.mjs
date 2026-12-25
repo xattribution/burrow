@@ -40,6 +40,16 @@ const SHOTS = {
   '22-people': ['#/settings/people'],
   '23-person-folders': ['#/settings/people/3'],
   '24-deleted-undo': ['#/files/d-nas/House', p => item(p, 'Boiler manual.pdf', 'Delete')],
+  '35-arrived': ['#/transfers', async p => { await p.locator('.over', { hasText: 'From Mom' }).hover(); await p.getByRole('button', { name: /^Actions for Old cars/ }).click(); await p.getByRole('menuitem', { name: 'Move 2 items' }).waitFor(); }],
+  '26-ais': ['#/ai'],
+  '27-ai-agent': ['#/ai/agent/desk-2p8x4v'],
+  '28-ai-share': ['#/ai/share/sh-4mz8tq2w'],
+  '29-ai-files': ['#/ai/files/31', async p => { await name(p, 'Change').click(); await p.getByText('Choose each tool').click(); }],
+  '30-ai-limits': ['#/ai/limits'],
+  '31-ai-history': ['#/ai/history'],
+  '32-ai-make-key': ['#/ai', p => name(p, 'Make a key').click()],
+  '33-ai-group': ['#/ai', p => p.getByRole('button', { name: /^reviewers/ }).click()],
+  '34-ai-off': ['#/ai', null, w => { Object.assign(w.ai, { agents: [], connections: [], groups: [], others: [] }); w.ai.servers.files.on = w.ai.servers.share.on = w.ai.settings.files_on = w.ai.settings.share_on = false; w.lent = []; }],
   '25-new-menu': ['#/files', p => p.locator('.btn', { hasText: /^New$/ }).filter({ visible: true }).first().click()],
 };
 const SIZES = [['desktop', 1440, 900], ['fold', 880, 980], ['phone', 412, 915]];
