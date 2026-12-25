@@ -26,6 +26,8 @@ import (
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
+
+	"burrow/internal/edge"
 )
 
 const deviceSchema = `
@@ -775,6 +777,7 @@ func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSess
 	iw := &innerWriter{outer: w, key: chExpand(s.key, "burrow-v1 s2c "+msgNo), aad: head[:], header: http.Header{}}
 	serve(iw, ir, s)
 	iw.finish()
+	edge.Linger(w, r.Body)
 }
 
 // innerWriter is the http.ResponseWriter handlers see inside the tunnel. The

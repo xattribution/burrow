@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"time"
 
+	"burrow/internal/edge"
 	"burrow/internal/receive"
 )
 
@@ -220,7 +221,7 @@ func (s *Server) sendTo(w http.ResponseWriter, r *http.Request) error {
 	in := r.Clone(ctx)
 	in.Header = http.Header{"Content-Type": {"application/octet-stream"}} // no more than that is needed
 	if r.Body != http.NoBody {
-		in.Body = &idleBody{ReadCloser: body, rc: rc}
+		in.Body = &idleBody{ReadCloser: io.NopCloser(body), rc: rc} // left open for Linger
 	}
 	p := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -252,5 +253,6 @@ func (s *Server) sendTo(w http.ResponseWriter, r *http.Request) error {
 		},
 	}
 	p.ServeHTTP(&idleWriter{ResponseWriter: w, rc: rc}, in)
+	edge.Linger(w, body)
 	return nil
 }

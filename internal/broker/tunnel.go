@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"burrow/internal/edge"
 	"burrow/internal/ws"
 
 	"github.com/hashicorp/yamux"
@@ -437,7 +438,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 		in.Header.Del(k)
 	}
 	if in.Body != nil && in.Body != http.NoBody {
-		in.Body = &idleBody{ReadCloser: in.Body, rc: rc}
+		in.Body = &idleBody{ReadCloser: io.NopCloser(in.Body), rc: rc} // left open for Linger
 	}
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	p := &httputil.ReverseProxy{
@@ -460,6 +461,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 		},
 	}
 	p.ServeHTTP(&idleWriter{ResponseWriter: w, rc: rc}, in)
+	edge.Linger(w, r.Body)
 	return nil
 }
 
