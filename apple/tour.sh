@@ -18,19 +18,13 @@ run() { # test, more settings
     -destination "platform=iOS Simulator,name=$PHONE" -only-testing:"UITests/$T" > "$D/log" 2>&1 || { echo "$T: not everything was found"; grep -E 'error:' "$D/log" | sort -u | head -8; }
   rm -rf "$D/new"
   xcrun xcresulttool export attachments --path "$HERE/build/tour.xcresult" --output-path "$D/new" > /dev/null
-  python3 - "$D" <<'P'
-import json,os,re,sys
-d=sys.argv[1]
-for t in json.load(open(d+'/new/manifest.json')):
-    for a in t['attachments']:
-        n=a['suggestedHumanReadableName'].rsplit('_',2)[0]
-        if re.match(r'(\w+ )?\d+ [a-z]',n): os.replace(d+'/new/'+a['exportedFileName'], d+'/'+n+'.png')
-P
+  python3 "$HERE/pictures.py" "$D"
 }
 if [ ! -f "$D/in" ]; then
   xcrun simctl uninstall "$PHONE" com.netspline.app || true
   xcrun simctl keychain "$PHONE" add-root-cert "$HERE/build/server/cert.pem"
   run PhoneTests/test1SignInAndBeApproved
+  grep -q "TEST EXECUTE SUCCEEDED" "$D/log" || exit 1
   touch "$D/in"
 fi
 for M in "$@"; do

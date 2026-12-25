@@ -15,7 +15,7 @@ import XCTest
     }
 
     private func picture(_ name: String) {
-        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let a = XCTAttachment(screenshot: XCUIDevice.shared.hinge == nil ? XCUIScreen.main.screenshot() : app.screenshot()) // a Duo has two screens, and only one is on
         a.name = name
         a.lifetime = .keepAlways
         add(a)
@@ -25,8 +25,8 @@ import XCTest
 
     /// A list only has the rows near the screen.
     private func find(_ name: String) -> XCUIElement {
-        _ = row("Documents").waitForExistence(timeout: 20)
-        for _ in 0..<6 where !row(name).isHittable { app.swipeUp(velocity: .slow) }
+        _ = app.collectionViews.cells.firstMatch.waitForExistence(timeout: 20)
+        for _ in 0..<12 where !row(name).isHittable { app.swipeUp(velocity: .slow) }
         return see(row(name))
     }
 
@@ -43,27 +43,32 @@ import XCTest
             see(app.buttons["Sign in with a password"]).tap()
             see(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"]).tap()
             let web = see(app.webViews.firstMatch, 120) // long on a simulator that was just started
+            if !web.buttons["Sign in this device"].waitForExistence(timeout: 8) { // else the page still knows her
             _ = see(web.textFields.firstMatch, 40)
             sleep(1) // the page puts the cursor there
             web.textFields.firstMatch.typeText("mara")
-            // the keyboard of a phone covers the next field, so there its own way to it is used
-            if UIDevice.current.userInterfaceIdiom == .pad { web.secureTextFields.firstMatch.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.235, dy: 0.585)).tap() }
+            app.typeText("\t") // the keyboard may cover the next field
             sleep(1)
-            web.secureTextFields.firstMatch.typeText(password + "\n")
+            app.typeText(password + "\n")
             if app.buttons["Not Now"].waitForExistence(timeout: 5) { app.buttons["Not Now"].tap() } // the system offers to save the password
+            }
             picture("2 the server's page")
             see(web.buttons["Sign in this device"]).tap()
-            _ = see(app.staticTexts["Approve this device on another one"])
+            if ProcessInfo.processInfo.environment["DIGITS"] == nil { _ = see(app.staticTexts["Approve this device on another one"]) }
         }
-        try await mara.approve { @MainActor [app] in
+        if let f = ProcessInfo.processInfo.environment["DIGITS"] { // MoreTests.testApprove on another simulator does it
+            let t = see(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")).firstMatch, 60)
+            picture("2 digits")
+            try t.label.replacingOccurrences(of: " ", with: "").write(toFile: f, atomically: true, encoding: .utf8)
+        } else { try await mara.approve { @MainActor [app] in
             let t = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")).firstMatch
             return t.exists ? t.label.replacingOccurrences(of: " ", with: "") : nil
-        }
+        } }
         do {
             _ = see(app.buttons["Yes, the same"])
             picture("3 the question")
             app.buttons["Yes, the same"].tap()
-            _ = see(row("Documents"))
+            _ = see(app.collectionViews.cells.firstMatch)
             picture("4 files")
         }
     }
@@ -104,7 +109,7 @@ import XCTest
         sleep(45) // the system has suspended it by then
         app.activate()
         sleep(2)
-        app.navigationBars.buttons["BackButton"].tap()
+        app.buttons["BackButton"].tap()
         see(row("Documents")).tap()
         _ = see(row("Budget 2027.txt"), 8)
         picture("9 back again")
@@ -112,7 +117,7 @@ import XCTest
 
     func test4Places() {
         app.launch()
-        _ = see(row("Documents"))
+        _ = see(app.collectionViews.cells.firstMatch)
         app.buttons["Devices"].firstMatch.tap()
         _ = see(row("Atlas"))
         picture("10 devices")
