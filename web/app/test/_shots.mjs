@@ -40,6 +40,7 @@ const SHOTS = {
   '22-people': ['#/settings/people'],
   '23-person-folders': ['#/settings/people/3'],
   '24-deleted-undo': ['#/files/d-nas/House', p => item(p, 'Boiler manual.pdf', 'Delete')],
+  '35-arrived': ['#/transfers', async p => { await p.locator('.over', { hasText: 'From Mom' }).hover(); await p.getByRole('button', { name: /^Actions for Old cars/ }).click(); await p.getByRole('menuitem', { name: 'Move 2 items' }).waitFor(); }],
   '26-ais': ['#/ai'],
   '27-ai-agent': ['#/ai/agent/desk-2p8x4v'],
   '28-ai-share': ['#/ai/share/sh-4mz8tq2w'],

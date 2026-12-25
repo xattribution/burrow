@@ -56,7 +56,7 @@ export function aisScreen(main) {
   function server([id, name, does]) {
     const s = v.servers[id], err = errorLine(), c = iconBtn('copy', `Copy the address of ${name}`, async () => { await copy(s.address); toast('Address copied'); }, { cls: 'plain', disabled: !s.on });
     if (s.problem) fail(err, new Error(s.problem));
-    return [h('div', { class: 'row' + (s.on ? '' : ' off') }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, name), h('span', { class: 'note' }, does), h('span', { class: 'note mono' }, s.address)), c,
+    return [h('div', { class: 'row' + (s.on ? '' : ' off') }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, name), h('span', { class: 'note' }, does), h('span', { class: 'note mono' }, new URL(s.address).origin, h('wbr'), new URL(s.address).pathname)), c,
       admin ? toggle(s.on, async (x, el) => { const e = await set({ [id + '_on']: x }, el); if (e) fail(err, e); }, { 'aria-label': name }) : !s.on && h('span', { class: 'visits' }, 'Off')), err];
   }
   // commands: a connector added on claude.ai is one agent for all of Claude; this makes one of a computer

@@ -493,14 +493,14 @@ main.gate { border-radius: 0; } .gate { min-height: 100dvh; display: grid; place
   .nav a[aria-current] { background: none; color: var(--ink); } .nav-ic { padding: 5px 18px; border-radius: 99px; } .nav [aria-current] .nav-ic { background: var(--accent); color: var(--on-accent); } .nav a:not([aria-current]) { color: var(--ink-2); }
   .badge { top: -3px; left: 34px; }
   #status { position: fixed; z-index: 11; left: calc(var(--side) + var(--gap)); right: var(--gap); bottom: calc(var(--bottom) + 8px); } #status:empty { display: none; }
-  #status > * { background: var(--fill-2); color: var(--ink); box-shadow: var(--shadow); } #status .hint { background: var(--accent); color: var(--on-accent); } #status :is(.note, .iconbtn) { color: inherit; } #status .hint .btn { color: inherit; } #status .btn:hover { background: none !important; text-decoration: underline; } #status .toast > span { min-width: 0; } #status .toast { flex-wrap: nowrap; } #status .toast .btn { order: 0; margin: 0; }
+  #status > * { border-radius: var(--r-fill); background: var(--fill-2); color: var(--ink); box-shadow: var(--shadow); } #status .hint { background: var(--accent); color: var(--on-accent); } #status :is(.note, .iconbtn) { color: inherit; } #status .hint .btn { color: inherit; } #status .btn:hover { background: none !important; text-decoration: underline; } #status .toast > span { min-width: 0; } #status .toast { flex-wrap: nowrap; } #status .toast .btn { order: 0; margin: 0; }
   #status .tray { background: var(--surface); color: var(--ink); } #status .tray .note { color: var(--ink-2); }
   body:has(#status > *) .body { padding-bottom: 96px; } body:has(#status > *) .side { height: calc(100dvh - 68px - 92px); }
 }
 @media (max-width: 859.9px) {
   .side-page main, .side-page .bar { display: none; } .side-page .body { padding-top: 0; }
   .side { position: static; height: auto; overflow: visible; border-radius: 0; margin: 0 calc(-1 * var(--gap)); } .side .panel { min-height: calc(100dvh - var(--bottom) - 12px); }
-  .side .only-wide { display: none; } .side .back { display: inline-flex; padding: 0 14px 0 10px; margin: 0 0 8px -12px; } .actions.foot { bottom: var(--bottom); }
+  .side .only-wide { display: none; } .side .back { display: inline-flex; padding: 0 14px 0 10px; margin: 0 0 8px -12px; } .actions.foot { bottom: var(--bottom); } body:has(#status > *) .actions.foot { bottom: calc(var(--bottom) + 84px); } /* above the strip, not under it */
   .side-page { background: var(--surface); }
 }
 @media (max-width: 700px) {
