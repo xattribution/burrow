@@ -183,7 +183,7 @@ jobs:
       - name: Names, from desktop/main.go
         shell: bash
         run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
-      - run: go vet ./...
+      - run: go vet ./... && go vet -tags applib . # that is how it goes into the iPhone app
       - name: Trust core, server and whole devices
         if: success() || failure()
         run: set -o pipefail; go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && { set +e; go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive|Send|Drop|Upload|Link' . 2>&1 | grep -v '^20' > out.txt; code=${PIPESTATUS[0]}; grep -B14 -A6 -E '^ *--- FAIL|^panic:' out.txt | head -120; tail -120 out.txt; exit $code; }

@@ -14,6 +14,8 @@ files() { # one path a line -> jobs
       android/*) echo native android android-device test ;; # test: the help is checked against the phone's words
       internal/drive/*_windows*.go|internal/drive/cloudfiles/*) echo windows linux ;;
       internal/drive/*_darwin*.go|desktop/package/*mac*.sh) echo mac linux ;;
+      apple/*.md) echo server ;;
+      apple/*) echo mac ;;
       desktop/*) echo linux windows mac ;;
       web/*|internal/help/*) echo web server container preview native test ;;
       docs/*|README.md|deploy/*.md|deploy/netspline-image) echo server ;;

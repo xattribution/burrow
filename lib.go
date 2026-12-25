@@ -260,7 +260,7 @@ func (e *embedded) serve(ctx context.Context, w *libAnswer, c libCall) (err erro
 	if k := e.session(); k != nil {
 		r.AddCookie(k)
 	}
-	if away(c.Path) {
+	if libAway(c.Path) {
 		e.settle(ctx)
 	}
 	defer func() {
@@ -275,8 +275,8 @@ func (e *embedded) serve(ctx context.Context, w *libAnswer, c libCall) (err erro
 	return ctx.Err()
 }
 
-// away: calls that need another device.
-func away(p string) bool {
+// libAway: calls that need another device.
+func libAway(p string) bool {
 	return strings.HasPrefix(p, "/api/peer/") && !strings.HasPrefix(p, "/api/peer/this/") || strings.HasPrefix(p, "/api/app/search") || strings.HasPrefix(p, "/api/app/copy")
 }
 
