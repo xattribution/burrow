@@ -323,7 +323,7 @@ export function sendPage(s) {
     if (u.pathname === '/send') {
       const list = (s.programs || []).map(([system, file, size]) => `<data hidden value="${file}" data-system="${system}" data-size="${size}"></data>`).join('');
       const html = fs.readFileSync(path.join(PAGE, 'page.html'), 'utf8').replace('{{.Name}}', 'Netspline').replace('{{.Base}}', 'netspline-send').replace('{{if .Here}} data-here{{end}}', s.here ? ' data-here' : '').replace(/\{\{range[^]*\{\{end\}\}/, list);
-      r.writeHead(200, { 'Content-Type': TYPE.html, 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'" }); return r.end(html);
+      r.writeHead(200, { 'Content-Type': TYPE.html, 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'" }); return r.end(html);
     }
     if (parts[1] === 'page') { const a = asset(parts[2]); if (!a) return send(404, {}); r.writeHead(200, { 'Content-Type': a[0] }); return r.end(a[1]); }
     if (parts[1] === 'get') { r.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return r.end('program'); }
