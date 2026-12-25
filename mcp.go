@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -170,7 +171,11 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusMethodNotAllowed, "POST JSON-RPC messages to this endpoint")
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if tooBig := (*http.MaxBytesError)(nil); errors.As(err, &tooBig) {
+		httpErr(w, http.StatusRequestEntityTooLarge, "too much for one request: 1 MB at most")
+		return
+	}
 	if err != nil {
 		httpErr(w, 400, "bad body")
 		return
@@ -277,7 +282,7 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 		out, err := a.mcpCall(r, p.Name, p.Arguments)
 		a.logTokenUse(authOf(r).tokenID, p.Name, p.Arguments, err == nil)
 		if err != nil {
-			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + err.Error()}}, "isError": true}
+			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + noPath(err).Error()}}, "isError": true}
 			break
 		}
 		b, _ := json.MarshalIndent(out, "", " ")
@@ -441,14 +446,17 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		if kb > 512 {
 			kb = 512
 		}
-		f, err := os.Open(abs)
+		if st, err := os.Stat(abs); err == nil && st.IsDir() {
+			return nil, fmt.Errorf("that is a folder")
+		}
+		f, err := a.openNoFollow(abs)
 		if err != nil {
 			return nil, err
 		}
 		defer f.Close()
-		st, _ := f.Stat()
-		if st.IsDir() {
-			return nil, fmt.Errorf("that is a folder")
+		st, err := f.Stat()
+		if err != nil {
+			return nil, err
 		}
 		buf := make([]byte, int(kb*1024))
 		n, _ := io.ReadFull(f, buf)
@@ -525,7 +533,8 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		} else {
 			_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=? AND path=?`, s.ID, cleanRel(argS(args, "path")))
 		}
-		return map[string]any{"id": s.ID, "items": a.itemPaths(s.ID)}, nil
+		items, err := a.itemPaths(s.ID)
+		return map[string]any{"id": s.ID, "items": items}, err
 
 	case "list_share_links":
 		active, _ := args["active_only"].(bool)

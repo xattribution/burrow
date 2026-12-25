@@ -1,7 +1,7 @@
 // The sheet beside the list: a preview, what is known about the chosen row, or a form such
 // as making a link. The files stay in view next to it. Without room for two it is a page of
 // its own, with a way back.
-import { h, put, icon, iconBtn, dialog, $ } from './util.js';
+import { h, put, icon, iconBtn, dialog, typing, $ } from './util.js';
 
 const roomy = matchMedia('(min-width: 860px)');
 export const wide = () => roomy.matches;
@@ -52,7 +52,7 @@ export function panel(title, body, { onclose, cls = '', keep = false } = {}) {
       if (back?.isConnected) back.focus({ preventScroll: true });
       done(v);
     };
-    const f = { close, keep, el: h('section', { class: 'panel ' + cls, 'aria-labelledby': id, onkeydown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close(); } } }) };
+    const f = { close, keep, el: h('section', { class: 'panel ' + cls, 'aria-labelledby': id, onkeydown: e => { if (typing(e)) $('h2', f.el).focus({ preventScroll: true }); else if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); close(); } } }) };
     put(f.el, h('header', {}, inner && iconBtn('back', 'Back', () => close(), { cls: 'plain' }), h('h2', { id, tabindex: -1 }, title), !inner && iconBtn('x', 'Close', () => close(), { cls: 'plain' })), h('div', { class: 'panel-in' }, body(close)));
     forms.push(f); el.append(f.el); fit();
     if (!f.el.contains(document.activeElement)) ($('[autofocus]', f.el) || $('h2', f.el)).focus({ preventScroll: true });

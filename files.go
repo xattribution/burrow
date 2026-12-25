@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,7 +30,7 @@ func (a *App) resolve(rel string) (string, string, error) {
 	abs := a.idx.abs(rel)
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return "", "", err
+		return "", "", noPath(err)
 	}
 	if real != abs {
 		// the library itself may be reached through a link; nothing inside it may be
@@ -42,7 +43,16 @@ func (a *App) resolve(rel string) (string, string, error) {
 	return abs, rel, nil
 }
 
-// openNoFollow opens a file that resolve (or an upload folder lookup) already
+// noPath is err without the place on this machine it speaks of.
+func noPath(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+// openNoFollow opens a file (never a pipe or a device) that resolve (or an upload folder lookup) already
 // approved, so that nothing can be swapped in between the check and the open: no
 // component may be a symlink and the path can't leave the library or drop folder.
 // openBeneath does the work with what the operating system offers.
@@ -68,7 +78,15 @@ func (a *App) openNoFollow(abs string) (*os.File, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
 		return nil, errNotAllowed
 	}
-	return openBeneath(base, rel, abs)
+	f, err := openBeneath(base, rel, abs)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, errNotAllowed
+	}
+	return f, nil
 }
 
 // exactName checks that every segment of rel is spelled exactly as it is on disk.
@@ -492,5 +510,5 @@ func (a *App) changes(u *User, since int64, root, kind string, limit int) ([]Cha
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out, rows.Err()
 }

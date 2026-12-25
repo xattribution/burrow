@@ -133,19 +133,21 @@ func (a *App) addItems(owner *User, id string, paths []string, by *User) error {
 	return nil
 }
 
-func (a *App) itemPaths(id string) []string {
+func (a *App) itemPaths(id string) ([]string, error) {
 	rows, err := a.st.db.Query(`SELECT path FROM share_items WHERE share_id=? ORDER BY added, path`, id)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var p string
-		_ = rows.Scan(&p)
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
 		out = append(out, p)
 	}
-	return out
+	return out, rows.Err()
 }
 
 // sources lists what sits at the collection root, with unique display names.
@@ -167,7 +169,8 @@ func (a *App) sources(s Share, owner *User) []collSource {
 		c.Name = n
 		out = append(out, c)
 	}
-	for _, p := range a.itemPaths(s.ID) {
+	items, _ := a.itemPaths(s.ID)
+	for _, p := range items {
 		abs, rel, err := a.resolve(p)
 		if err != nil || !owner.can(rel, permShare) {
 			continue
@@ -363,7 +366,8 @@ func (a *App) collectionView(s Share) CollectionView {
 		v.Folder = ""
 	}
 	owner := a.shareOwner(s)
-	for _, p := range a.itemPaths(s.ID) {
+	items, _ := a.itemPaths(s.ID)
+	for _, p := range items {
 		abs, rel, err := a.resolve(p)
 		if err == nil && !owner.can(rel, permShare) {
 			err = errNotAllowed // the owner lost access: recipients no longer see it

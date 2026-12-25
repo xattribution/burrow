@@ -51,6 +51,22 @@ func env(k, def string) string {
 	return def
 }
 
+// backupStore copies the database, also while it is in use. The copy holds password hashes
+// and 2FA secrets, so it is private before the first byte is in it.
+func backupStore(s *Store, file string) error {
+	_ = os.MkdirAll(filepath.Dir(file), 0o750)
+	_ = os.Remove(file)
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // SQLite takes an empty file too
+	if err != nil {
+		return err
+	}
+	f.Close()
+	if _, err = s.db.Exec(`VACUUM INTO ?`, file); err != nil {
+		_ = os.Remove(file)
+	}
+	return err
+}
+
 func loadConfig() Config {
 	scan, watch := "6", "true"
 	if runtime.GOOS == "darwin" { // no cheap way to watch folders: see maxWatches
@@ -133,12 +149,9 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
-			_ = os.MkdirAll(filepath.Dir(os.Args[2]), 0o750)
-			_ = os.Remove(os.Args[2])
-			if _, err := s.db.Exec(`VACUUM INTO ?`, os.Args[2]); err != nil {
+			if err := backupStore(s, os.Args[2]); err != nil {
 				log.Fatal(err)
 			}
-			_ = os.Chmod(os.Args[2], 0o600) // holds password hashes and 2FA secrets
 			println("backup written to " + os.Args[2])
 			if f, err := backupConnect(cfg.StateDir, os.Args[2]); err != nil {
 				log.Fatal(err)

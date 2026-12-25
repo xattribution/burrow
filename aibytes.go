@@ -314,7 +314,7 @@ func aiHTML(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-var aiLinkPage = template.Must(template.New("ailink.html").Funcs(template.FuncMap{"size": sizeWords, "when": aiWhen, "iso": aiTime, "icon": func(name string) template.HTML {
+var aiLinkPage = template.Must(template.New("ailink.html").Funcs(template.FuncMap{"version": assetVersion, "size": sizeWords, "when": aiWhen, "iso": aiTime, "icon": func(name string) template.HTML {
 	if name != "download" {
 		name = extKind[extOf(name)]
 	}

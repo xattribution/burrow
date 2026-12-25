@@ -982,6 +982,7 @@ burrow-nas | could not read the stored connection
 trouble-files | could not record the deletion
 trouble-files | could not record the old version
 recently-deleted | could not restore it
+trouble-files | could not save that change
 trouble-files | could not save the device
 trouble-signin | could not save this device's key: …
 trouble-files | could not save …
@@ -1396,6 +1397,7 @@ phone-pair | too many pairing codes open; close one or wait ten minutes
 transfers | too many tries; wait 15 minutes
 burrow-links | too many unfinished uploads on this link; try again later
 trouble-files | too many unfinished uploads; finish or cancel some first
+never: only a broken or foreign program gets to see it | too much for one request: 1 MB at most
 never: only an AI gets to see it, with what to do next | two files are called …. Give them different names
 burrow-users | two-factor sign-in is already on
 trouble-server | type only the server's name, like connect.example.com

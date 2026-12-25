@@ -106,6 +106,7 @@ Most messages name the reason in one sentence. Look for a few of its words here,
 
 These point to a problem on the device itself. Restart {app} there. If it stays, look whether the disk is full or damaged.
 
+- could not save that change
 - could not save the device
 - device not found
 - couldn't decrypt: wrong key or damaged data

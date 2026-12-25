@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -147,8 +148,16 @@ func (a *App) dropDeviceSessions(deviceID string, userID int64) {
 	}
 }
 
+// dropDevice removes a paired phone, with the tokens it made for itself.
+func (a *App) dropDevice(id string) {
+	_, _ = a.st.exec(`DELETE FROM tokens WHERE device_id=?`, id)
+	_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
+	a.dropDeviceSessions(id, 0)
+}
+
 // revokeDevices removes every device of a user (account recovery, deleted user).
 func (a *App) revokeDevices(userID int64) {
+	_, _ = a.st.exec(`DELETE FROM tokens WHERE device_id IN (SELECT id FROM devices WHERE user_id=?)`, userID)
 	_, _ = a.st.exec(`DELETE FROM devices WHERE user_id=?`, userID)
 	a.dropDeviceSessions("", userID)
 	go a.tether.reconcile()
@@ -211,8 +220,53 @@ func (a *App) certPins() []string {
 	if c == nil || len(c.Certificate) == 0 {
 		return []string{}
 	}
-	sum := sha256.Sum256(c.Certificate[0])
-	return []string{base64.RawURLEncoding.EncodeToString(sum[:])}
+	pins := []string{certPin(c.Certificate[0])}
+	if own := a.ownCert(); own != nil {
+		pins = append(pins, certPin(own.Certificate[0]))
+	}
+	return pins
+}
+
+// ownCert is a certificate that stays, next to one from BURROW_TLS_CERT that is renewed
+// every few weeks; nil without one of those.
+func (a *App) ownCert() *tls.Certificate {
+	if a.cfg.TLSCert == "" {
+		return nil
+	}
+	a.certMu.Lock()
+	defer a.certMu.Unlock()
+	if a.certOwn == nil {
+		cs, err := newCertSource(Config{StateDir: a.cfg.StateDir})
+		if err != nil {
+			log.Printf("tls: no certificate of its own for the bridge: %v", err)
+			return nil
+		}
+		a.certOwn = cs.cert
+	}
+	return a.certOwn
+}
+
+// tetherCert is what a phone meets that came through the bridge. There it can check
+// nothing but the pins it was told last, so after a renewal it would be locked out. It
+// was told the pin of ownCert too. Phones paired before that know only the certificate
+// there was then, so that one is shown until it changes.
+func (a *App) tetherCert(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	cur, err := a.certs.get(hi)
+	if err != nil {
+		return nil, err
+	}
+	pin, first := certPin(cur.Certificate[0]), a.st.get("tether_pin")
+	if first == "" {
+		a.st.set("tether_pin", pin)
+	} else if own := a.ownCert(); first != pin && own != nil {
+		return own, nil
+	}
+	return cur, nil
+}
+
+func certPin(cert []byte) string {
+	sum := sha256.Sum256(cert)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // serverInfo is what a device learns about the server, inside the channel.
@@ -412,20 +466,32 @@ func (a *App) apiRevokeDevice(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "device not found")
 		return
 	}
-	_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
-	a.dropDeviceSessions(id, 0)
+	a.dropDevice(id)
 	go a.tether.reconcile()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // ---- the channel endpoints ----
 
+// chFrom is whose failed attempts r, with the body req, counts with. Everything through
+// the bridge has one address, so there the device or pairing code counts that it names:
+// one phone that keeps failing mustn't keep the others out. Their keys can't be guessed.
+func (a *App) chFrom(r *http.Request, req []byte) string {
+	if viaTether(r) && len(req) > chIDLen {
+		return "bridge " + hex.EncodeToString(req[1:1+chIDLen])
+	}
+	return a.limitFrom(r)
+}
+
 func chBody(w http.ResponseWriter, r *http.Request, max int64) ([]byte, bool) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(chWait))
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, max))
 	if err != nil || len(b) == 0 || b[0] != chVersion {
-		httpErr(w, 400, "bad request")
+		httpErr(w, 400, "bad request") // the deadline stays: the server reads the rest of the request
 		return nil, false
 	}
+	_ = rc.SetReadDeadline(time.Time{})
 	return b, true
 }
 
@@ -437,13 +503,13 @@ func chReply(w http.ResponseWriter, b []byte) {
 
 // handlePair completes a pairing started in the web UI.
 func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
-	ipKey := "pair:" + limitIP(a.clientIP(r))
-	if !a.limiter.take(ipKey, pairLimit, 15*time.Minute) {
-		httpErr(w, 429, "too many attempts; wait 15 minutes")
-		return
-	}
 	req, ok := chBody(w, r, 8<<10)
 	if !ok {
+		return
+	}
+	ipKey := "pair:" + a.chFrom(r, req)
+	if !a.limiter.take(ipKey, pairLimit, 15*time.Minute) {
+		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
 	const head = 1 + chIDLen + chNonce + chEK + chX
@@ -530,13 +596,13 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 
 // handleHello starts a session for a paired device.
 func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
-	ipKey := "hello:" + a.limitFrom(r)
-	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
-		httpErr(w, 429, "too many attempts; wait 15 minutes")
-		return
-	}
 	req, ok := chBody(w, r, 4<<10)
 	if !ok {
+		return
+	}
+	ipKey := "hello:" + a.chFrom(r, req)
+	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
+		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
 	if len(req) != chHelloLen {
@@ -570,6 +636,9 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	}
 	chReply(w, reply)
 }
+
+// chWait is how long the start of a request may take, until a device has shown its key.
+var chWait = 30 * time.Second
 
 const chHelloLen = 1 + chIDLen + chNonce + chEK + chX + chMAC
 
@@ -699,6 +768,8 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 // if any), hands it to serve, and encrypts the reply. still is asked again once the
 // request has arrived, whether the other end may go on.
 func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSession) (int, string), serve func(http.ResponseWriter, *http.Request, *devSession), still func(id string) bool) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(chWait))
 	br := bufio.NewReaderSize(r.Body, 64<<10)
 	var head [1 + chIDLen + 8]byte
 	if _, err := io.ReadFull(br, head[:]); err != nil || head[0] != chVersion {
@@ -744,7 +815,8 @@ func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSess
 		}
 		return
 	}
-	if !still(s.deviceID) { // removed while the request was on its way
+	_ = rc.SetReadDeadline(time.Time{}) // it has shown its key; a file may take its time
+	if !still(s.deviceID) {             // removed while the request was on its way
 		httpErr(w, 401, "session")
 		return
 	}
@@ -779,7 +851,7 @@ func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSess
 	if ih.Length != nil && *ih.Length >= 0 {
 		ir.ContentLength = *ih.Length
 	}
-	_ = http.NewResponseController(w).EnableFullDuplex()
+	_ = rc.EnableFullDuplex()
 	iw := &innerWriter{outer: w, key: chExpand(s.key, "burrow-v1 s2c "+msgNo), aad: head[:], header: http.Header{}}
 	serve(iw, ir, s)
 	iw.finish()
@@ -881,8 +953,7 @@ func (a *App) apiDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 // apiDeviceUnpair lets the app remove itself.
 func (a *App) apiDeviceUnpair(w http.ResponseWriter, r *http.Request) {
 	id := authOf(r).deviceID
-	_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
-	a.dropDeviceSessions(id, 0)
+	a.dropDevice(id)
 	go a.tether.reconcile()
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -890,7 +961,7 @@ func (a *App) apiDeviceUnpair(w http.ResponseWriter, r *http.Request) {
 // apiDeviceLinkToken makes an API token for linking this Burrow to another one
 // from a paired phone (the phone's "Link to my NAS"). It reaches what the user
 // does, over the REST API only (no MCP tools), and is listed under the user's
-// tokens, so it can be deleted there like any other. It returns the certificate
+// tokens, so it can be deleted there like any other. Removing the phone ends it too. It returns the certificate
 // fingerprint too, for a link made straight to this Burrow's own address.
 func (a *App) apiDeviceLinkToken(w http.ResponseWriter, r *http.Request) {
 	ai := authOf(r)
@@ -904,7 +975,7 @@ func (a *App) apiDeviceLinkToken(w http.ResponseWriter, r *http.Request) {
 	b, _ := json.Marshal(sc)
 	tok := "brw_" + randToken(24)
 	name := trunc("Linked from "+strings.TrimSpace(dev), 80)
-	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope) VALUES(?,?,?,?,?)`, name, sha(tok), now(), ai.user.ID, string(b)); err != nil {
+	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,device_id) VALUES(?,?,?,?,?,?)`, name, sha(tok), now(), ai.user.ID, string(b), ai.deviceID); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}

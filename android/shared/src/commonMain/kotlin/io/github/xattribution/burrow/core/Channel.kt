@@ -123,10 +123,11 @@ class BurrowChannel(
         val resp = postFirst("/api/d/hello", OutgoingBody(hs.request.size.toLong()) { it.write(hs.request) })
         val reply = resp.use { r ->
             val bytes = r.body.readByteArray()
+            if (!fromBurrow(r.code, bytes)) base = null // the other addresses may still lead there
             when (r.code) {
                 200 -> bytes
-                401 -> throw NotPairedException("This phone was removed from Burrow. Pair it again.")
-                403 -> throw AccountDisabledException(errorText(bytes, "Your user account there is turned off."))
+                401 -> throw refused(errorText(bytes, ""))
+                403 -> throw turnedOff(errorText(bytes, ""))
                 429 -> throw ChannelException("Too many attempts. Try again in 15 minutes.")
                 else -> throw ChannelException(errorText(bytes, "The other device answered with error ${r.code}."))
             }
@@ -143,6 +144,12 @@ class BurrowChannel(
     /** Forgets which address worked (the phone changed networks); the next request tries them in order. */
     fun forgetRoute() {
         base = null
+    }
+
+    /** What answers at this address isn't Burrow: the next request looks for it at all of them. */
+    private suspend fun searchAgain() {
+        reset()
+        forgetRoute()
     }
 
     /** Sends what comes next to [b]. The session goes on: it doesn't depend on the path. */
@@ -175,12 +182,12 @@ class BurrowChannel(
                 if (winner.isCompleted) return@launch
                 try {
                     val r = transport.post(b.trimEnd('/') + path, body)
-                    if (r.code in burrowCodes) {
-                        if (winner.complete(b to r)) return@launch
-                    } else {
-                        last = ChannelException("$b answered ${r.code}, which isn't Burrow.")
+                    val bytes = r.use { it.body.readByteArray() }
+                    if (fromBurrow(r.code, bytes)) {
+                        winner.complete(b to IncomingResponse(r.code, Buffer().write(bytes)) {})
+                        return@launch
                     }
-                    r.close()
+                    last = if (r.code == 401) refused("") else ChannelException("$b answered ${r.code}, which isn't Burrow.")
                 } catch (e: UnreachableException) {
                     routes.failed(b)
                     last = e
@@ -295,9 +302,14 @@ class BurrowChannel(
                         renew = true // the server restarted or the session ran out: new handshake, same request
                         continue
                     }
-                    throw NotPairedException("This phone was removed from Burrow. Pair it again.")
+                    if (msg != NOT_PAIRED && only == null) searchAgain()
+                    throw refused(msg)
                 }
-                403 -> throw AccountDisabledException(resp.use { errorText(it.body.readByteArray(), "Your user account there is turned off.") })
+                403 -> {
+                    val msg = resp.use { errorText(it.body.readByteArray(), "") }
+                    if (msg.isEmpty() && only == null) searchAgain()
+                    throw turnedOff(msg)
+                }
                 else -> throw ChannelException(resp.use { errorText(it.body.readByteArray(), "The other device answered with error ${it.code}.") })
             }
         }
@@ -337,5 +349,19 @@ internal fun BufferedSource.drain(): Buffer = Buffer().also { readAll(it) }
 /** Head start the preferred address gets before the next one is tried too. */
 internal const val STAGGER_MS = 300L
 
-/** What a Burrow answers a handshake with; anything else at that address isn't Burrow. */
-private val burrowCodes = setOf(200, 401, 403, 429)
+/** Whether a Burrow answered the handshake that way, and not a sign-in page or something else at that address. */
+private fun fromBurrow(code: Int, body: ByteArray) = when (code) {
+    200 -> body.firstOrNull() == Wire.VERSION
+    401 -> errorText(body, "") == NOT_PAIRED
+    403, 429 -> errorText(body, "").isNotEmpty()
+    else -> false
+}
+
+private const val NOT_PAIRED = "this device isn't paired"
+
+/** What a 401 means. Only Burrow's own word ends the pairing: whoever hears that throws the keys away. */
+private fun refused(msg: String) =
+    if (msg == NOT_PAIRED) NotPairedException("This phone was removed from Burrow. Pair it again.")
+    else ChannelException("Something between this phone and the other device asks for a sign-in.")
+
+private fun turnedOff(msg: String) = if (msg.isNotEmpty()) AccountDisabledException(msg) else ChannelException("Something between this phone and the other device refused the connection.")

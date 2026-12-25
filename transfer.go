@@ -338,6 +338,8 @@ func (s localSide) put(ctx context.Context, rel string, src *upSource, mtime tim
 	if err = f.Close(); err != nil {
 		return err
 	}
+	naming.Store(partName(src.mark.ID), true)
+	defer naming.Delete(partName(src.mark.ID))
 	_ = os.Chtimes(tmp, mtime, mtime)
 	err = renameNoReplace(tmp, filepath.Join(dabs, name))
 	return err

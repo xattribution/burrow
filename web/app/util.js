@@ -269,6 +269,16 @@ export function menu(at, items, title) {
 
 // dialog shows a modal. body(close) returns its contents. Resolves when it closes.
 // Over the viewer it takes the viewer's own place, so there is never a second one on top.
+// typing: Escape in a field with something typed in it leaves the field. The next one closes
+// what the field is in, and what was typed there is gone.
+export function typing(e) {
+  const f = e.target;
+  if (e.key !== 'Escape' || e.defaultPrevented || !f.matches?.('textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit])') || f.value === f.defaultValue) return false;
+  e.preventDefault(); e.stopPropagation();
+  f.blur();
+  return true;
+}
+
 export function dialog(title, body, { cls = '', onclose, label } = {}) {
   const v = $('.viewer[open]');
   if (v && !$('dialog[open]:not(.viewer)')) return inside(v, title, body, { cls, onclose, label });
@@ -282,6 +292,7 @@ export function dialog(title, body, { cls = '', onclose, label } = {}) {
   d.append(inner);
   // a press that starts and ends outside the box closes it
   let down = false;
+  d.addEventListener('keydown', typing);
   d.addEventListener('pointerdown', e => { down = e.target === d; });
   d.addEventListener('click', e => { if (e.target === d && down) close(); });
   document.body.append(d);

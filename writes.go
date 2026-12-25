@@ -1422,11 +1422,15 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 	}
 	var cursor int64
 	_ = a.st.db.QueryRow(`SELECT coalesce(max(id),0) FROM changes`).Scan(&cursor)
+	unread := []string{} // what is in there may well exist, so nobody may take it for deleted
 	out := []syncEntry{}
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == abs {
-				return err
+				return noPath(err)
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				unread = append(unread, filepath.ToSlash(p[len(abs)+1:]))
 			}
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
@@ -1453,6 +1457,9 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 		}
 		fi, err := d.Info()
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				unread = append(unread, sub)
+			}
 			return nil
 		}
 		e := syncEntry{Path: sub, IsDir: d.IsDir(), Mtime: mtimeMs(fi)}
@@ -1488,7 +1495,7 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 	excl := append([]string{".burrow-*"}, a.idx.excludes...)
 	a.idx.mu.Unlock()
 	writeJSON(w, map[string]any{
-		"path": rel, "cursor": cursor, "entries": out, "excludes": excl,
+		"path": rel, "cursor": cursor, "entries": out, "unread": unread, "excludes": excl,
 		"writable": u.can(rel, permWrite) && mountWritable(abs),
 	})
 }
@@ -1506,8 +1513,9 @@ func (a *App) apiSyncChanged(w http.ResponseWriter, r *http.Request) {
 	var cursor, oldest, hit int64
 	_ = a.st.db.QueryRow(`SELECT coalesce(max(id),0), coalesce(min(id),0) FROM changes`).Scan(&cursor, &oldest)
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM (SELECT 1 FROM changes WHERE id > ? AND (path = ? OR (path >= ? AND path < ?)) LIMIT 1)`, since, rel, rel+"/", rel+"0").Scan(&hit)
-	// a cursor older than the log's start (pruned) can't vouch for anything
-	changed := hit > 0 || since <= 0 || (oldest > 0 && since < oldest-1)
+	// a cursor older than the log's start (pruned), or from after a database that was put
+	// back from a backup, can't vouch for anything
+	changed := hit > 0 || since <= 0 || (oldest > 0 && since < oldest-1) || since > cursor
 	writeJSON(w, map[string]any{"changed": changed, "cursor": cursor, "watching": a.idx.Status().Watching})
 }
 

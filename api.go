@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +26,8 @@ import (
 
 	"burrow/internal/edge"
 	"burrow/internal/look"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type App struct {
@@ -57,13 +61,15 @@ type App struct {
 	jobs      jobSet       // copies between libraries
 	slow      slowAnswers  // work that outlasts a request through Cloudflare
 	tether    *tether      // reach from anywhere, over tethersys
-	tlsCfg    *tls.Config  // what the listeners serve, for the tether listener too
-	acct      *acct        // Burrow Connect, nil unless this Burrow can join an account
-	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
-	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
-	with      *signinWith  // Google and Apple, nil unless hosting (signinwith.go)
-	tail      *tailnet     // this server in a Tailscale network, nil unless hosting and built in (tailnet.go)
-	mail      *mailer      // nil like with (mail.go)
+	certMu    sync.Mutex
+	certOwn   *tls.Certificate // see ownCert
+	tlsCfg    *tls.Config      // what the listeners serve, for the tether listener too
+	acct      *acct            // Burrow Connect, nil unless this Burrow can join an account
+	hosted    *hostedAccts     // nil unless this Burrow runs the Connect server; see acctOf
+	host      *hosting         // the Connect server, nil if none was asked for (connecthost.go)
+	with      *signinWith      // Google and Apple, nil unless hosting (signinwith.go)
+	tail      *tailnet         // this server in a Tailscale network, nil unless hosting and built in (tailnet.go)
+	mail      *mailer          // nil like with (mail.go)
 	mailed    mailCodes
 	ai        *aiServer // the servers AIs sign in to, nil unless hosting (aishare.go)
 
@@ -524,6 +530,8 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing UI", 500)
 		return
 	}
+	b = bytes.ReplaceAll(b, []byte(`.js"`), []byte(`.js?v=`+assetVersion()+`"`))
+	b = bytes.ReplaceAll(b, []byte(`.css"`), []byte(`.css?v=`+assetVersion()+`"`))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'")
@@ -618,6 +626,11 @@ func (a *App) availableRoots() []rootInfo {
 	a.st.getJSON("folders", &mapped)
 	for name := range mapped {
 		out = append(out, rootInfo{Name: name, Enabled: en[name]})
+	}
+	for name := range en { // on a disk that isn't there right now: saving the list must not drop it
+		if !slices.ContainsFunc(out, func(r rootInfo) bool { return r.Name == name }) {
+			out = append(out, rootInfo{Name: name, Enabled: true})
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
@@ -770,6 +783,11 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.checkPassword(in.User, in.Password)
 	done()
 	if !ok {
+		who := "an unknown user" // what was typed there can be a password
+		if u, err := a.userByName(in.User); err == nil {
+			who = u.Name
+		}
+		log.Printf("sign-in failed for %s from %s", who, a.clientIP(r))
 		httpErr(w, 401, "wrong username or password")
 		return
 	}
@@ -783,11 +801,13 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !a.codeOK(w, u, lim, in.Code) {
+			log.Printf("sign-in failed for %s from %s: the code", u.Name, a.clientIP(r))
 			return
 		}
 	}
 	a.newSession(w, r, u.ID)
 	a.rememberBrowser(w, r, u.ID)
+	log.Printf("sign-in: %s from %s", u.Name, a.clientIP(r))
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -1001,7 +1021,7 @@ func (a *App) apiStats(w http.ResponseWriter, r *http.Request) {
 	for i := 6; i >= 0; i-- {
 		day := time.Date(y, m, d-i, 0, 0, 0, 0, time.Local) // local midnight, not UTC
 		var n int64
-		_ = a.st.db.QueryRow(`SELECT count(*) FROM changes WHERE ts >= ? AND ts < ? AND `+cond, append([]any{day.Unix(), day.AddDate(0, 0, 1).Unix()}, cargs...)...).Scan(&n)
+		_ = a.st.db.QueryRow(`SELECT count(*) FROM changes WHERE ts >= ? AND ts < ? AND path<>'' AND `+cond, append([]any{day.Unix(), day.AddDate(0, 0, 1).Unix()}, cargs...)...).Scan(&n)
 		week = append(week, n)
 	}
 	var activeShares int64
@@ -1338,7 +1358,16 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, err.Error())
 			return
 		}
-		httpErr(w, 404, "share not found")
+		if errors.Is(err, sql.ErrNoRows) {
+			httpErr(w, 404, "share not found")
+			return
+		}
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			httpErr(w, 400, "password must be at most 72 characters")
+			return
+		}
+		log.Printf("links: %v", err)
+		httpErr(w, 500, "could not save that change")
 		return
 	}
 	s, _ := a.getShare(r.PathValue("id"))

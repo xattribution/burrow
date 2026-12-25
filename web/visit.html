@@ -53,6 +53,7 @@
 {{else if .NeedPW}}<main class="sheet small">
 <h1>{{if .Title}}{{.Title}}{{else}}Shared files{{end}}</h1>
 <form method="post" action="/s/{{.S.ID}}/auth" class="stack">
+{{if .Sub}}<input type="hidden" name="p" value="{{.Sub}}">{{end}}
 <div class="field"><label class="name" for="pw">Password</label>
 <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus{{if .PWError}} aria-invalid="true" aria-describedby="pw-err"{{end}}>
 {{if .PWError}}<p class="err" id="pw-err" role="alert">That password is wrong.</p>{{end}}</div>
@@ -96,10 +97,10 @@
 {{if and .S.Note (eq .Sub "")}}<p class="said">{{.S.Note}}</p>{{end}}
 {{if gt (len .Entries) 30}}<p class="find"><input type="search" id="find" placeholder="Find in this folder" aria-label="Find in this folder" autocomplete="off"></p>{{end}}
 {{if .Tiles}}<ul class="tiles" id="list">
-{{range .Entries}}{{$sub := join $.Sub .Name}}<li><a href="{{$.At $sub ""}}"><span class="pic">{{icon .Kind}}{{if eq .Kind "image"}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}</span><span class="fname">{{.Name}}</span></a></li>
+{{range .Entries}}{{$sub := join $.Sub .Name}}<li><a href="{{$.At $sub ""}}"><span class="pic">{{icon .Kind}}{{if thumb .}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}</span><span class="fname">{{.Name}}</span></a></li>
 {{end}}</ul>
 {{else}}<ul class="files" id="list">
-{{range .Entries}}{{$sub := join $.Sub .Name}}<li><span class="pic">{{if .IsDir}}{{icon "folder"}}{{else}}{{icon .Kind}}{{if eq .Kind "image"}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}{{end}}</span><a href="{{$.At $sub ""}}">{{.Name}}</a><span>{{if not .IsDir}}{{size .Size}}{{end}}</span><span class="when">{{day .Mtime}}</span>{{if .IsDir}}<a class="iconbtn" href="{{$.At $sub "zip"}}" aria-label="Download {{.Name}}">{{else}}<a class="iconbtn" href="{{$.At $sub "dl"}}" aria-label="Download {{.Name}}">{{end}}{{icon "download"}}</a></li>
+{{range .Entries}}{{$sub := join $.Sub .Name}}<li><span class="pic">{{if .IsDir}}{{icon "folder"}}{{else}}{{icon .Kind}}{{if thumb .}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}{{end}}</span><a href="{{$.At $sub ""}}">{{.Name}}</a><span>{{if not .IsDir}}{{size .Size}}{{end}}</span><span class="when">{{day .Mtime}}</span>{{if .IsDir}}<a class="iconbtn" href="{{$.At $sub "zip"}}" aria-label="Download {{.Name}}">{{else}}<a class="iconbtn" href="{{$.At $sub "dl"}}" aria-label="Download {{.Name}}">{{end}}{{icon "download"}}</a></li>
 {{end}}</ul>
 {{end}}{{if not .Entries}}<p class="none">{{if .Sub}}This folder is empty.{{else}}Nothing here yet.{{end}}</p>{{end}}
 <p class="none" id="nothing" hidden>No file has that name.</p>

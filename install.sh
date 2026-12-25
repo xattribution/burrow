@@ -28,6 +28,12 @@ set_env() {
   [ -n "$2" ] && echo "$1=$2" >> "$DIR/.env.tmp"
   mv "$DIR/.env.tmp" "$DIR/.env"
 }
+# copy_db FROM TO copies a database with its log, which can hold the last changes
+copy_db() {
+  rm -f "$2-wal" "$2-shm"
+  cp "$1" "$2" || return 1
+  if [ -f "$1-wal" ]; then cp "$1-wal" "$2-wal" || return 1; fi
+}
 # image_tag turns a running version (main-<commit> or v1.2.3-<commit>) into the image tag that holds it
 image_tag() { c=$(printf '%s' "$1" | grep -oE '[0-9a-f]{40}$' || true); [ -n "$c" ] && echo "sha-${c:0:7}" || echo ""; }
 
@@ -52,7 +58,8 @@ TZ=$(cat /etc/timezone 2>/dev/null || echo UTC)
 EOF
     fi
     chown -R "$OWNER": "$DIR"
-    compose pull && compose up -d
+    compose pull
+    compose up -d
     ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     echo "Burrow is running. Open https://${ip:-localhost}:$(grep ^PORT= "$DIR/.env" | cut -d= -f2) to finish setup (accept the self-signed certificate)."
     echo "The setup key is in the log: docker logs burrow"
@@ -67,7 +74,12 @@ EOF
     if running; then
       before=$(docker exec burrow burrow version 2>&1 || true)
       f="burrow-$(date +%Y%m%d-%H%M%S)-before-update.db"
-      backup_to "$f" && echo "Backed up first: $DIR/backups/$f"
+      # set -e doesn't see what fails before an &&
+      if ! backup_to "$f"; then
+        echo "The backup didn't work, so nothing was updated. To update without one, stop Burrow first: docker stop burrow"
+        exit 1
+      fi
+      echo "Backed up first: $DIR/backups/$f"
     fi
     # Take the new compose.yaml, unless you edited yours (then it's left alone).
     new=$(mktemp)
@@ -82,13 +94,19 @@ EOF
     fi
     cp "$new" "$DIR/.compose.upstream.yaml" && rm -f "$new"
     chown "$OWNER": "$DIR/compose.yaml" "$DIR/.compose.upstream.yaml"
+    had=$(grep '^BURROW_TAG=' "$DIR/.env" | cut -d= -f2- || true)
     # A version pins that image (going back is an update to the older version); "latest" unpins.
     case "$want" in
       "") ;;
       latest) set_env BURROW_TAG "" ;;
       *) set_env BURROW_TAG "$want" ;;
     esac
-    compose pull && compose up -d
+    if ! compose pull; then
+      set_env BURROW_TAG "$had"
+      echo "The new version couldn't be downloaded. Burrow keeps running as before."
+      exit 1
+    fi
+    compose up -d
     for i in $(seq 1 30); do docker exec burrow burrow healthcheck >/dev/null 2>&1 && break; sleep 2; done
     if ! docker exec burrow burrow healthcheck >/dev/null 2>&1; then
       echo "Burrow isn't answering after the update. See: docker logs burrow"
@@ -120,11 +138,23 @@ EOF
     need_root
     f="${2:-}"; [ -f "$f" ] || { echo "Usage: restore /path/to/burrow-backup.db"; exit 1; }
     compose stop
-    cp "$DIR/state/burrow.db" "$DIR/state/burrow.db.before-restore" 2>/dev/null || true
-    rm -f "$DIR/state/burrow.db-wal" "$DIR/state/burrow.db-shm"
-    cp "$f" "$DIR/state/burrow.db" && chown "$OWNER": "$DIR/state/burrow.db"
+    db="$DIR/state/burrow.db" was="$DIR/state/burrow.db.before-restore"
+    if [ "$f" -ef "$was" ]; then was="$was-2"; fi # going back: the way there isn't overwritten first
+    if [ -f "$db" ] && ! copy_db "$db" "$was"; then
+      compose start
+      echo "The database you have now couldn't be copied, so nothing was restored. Is the disk full?"
+      exit 1
+    fi
+    if ! copy_db "$f" "$db"; then
+      [ ! -f "$was" ] || copy_db "$was" "$db"
+      compose start
+      echo "$f couldn't be copied. Burrow has the database it had before."
+      exit 1
+    fi
+    chown "$OWNER": "$db"*
     compose start
-    echo "Restored from $f. The previous database is at $DIR/state/burrow.db.before-restore."
+    echo "Restored from $f."
+    [ ! -f "$was" ] || echo "The previous database is at $was."
     ;;
   status)
     compose ps

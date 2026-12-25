@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -203,7 +204,11 @@ func (a *App) shareInScope(u *User, s Share) bool {
 	case "link", "receive":
 		return u.lim.covers(s.Path)
 	case "collection":
-		for _, p := range a.itemPaths(s.ID) {
+		items, err := a.itemPaths(s.ID)
+		if err != nil {
+			return false
+		}
+		for _, p := range items {
 			if !u.lim.covers(p) {
 				return false
 			}
@@ -282,6 +287,10 @@ func (a *App) apiTokens(w http.ResponseWriter, r *http.Request) {
 		t.Scope = parseScope(sc)
 		out = append(out, t)
 	}
+	if err := rows.Err(); err != nil {
+		httpErr(w, 500, err.Error())
+		return
+	}
 	writeJSON(w, out)
 }
 
@@ -309,7 +318,10 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 		Scope   *TokenScope
 		Expires float64 `json:"expires_hours"` // 0: never
 	}
-	_ = readJSON(r, &in)
+	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) { // half read, it could be a wider one than was asked for
+		httpErr(w, 400, "bad request")
+		return
+	}
 	exp := int64(0)
 	if in.Expires > 0 {
 		exp = now() + int64(min(in.Expires, 24*366*10)*3600)
