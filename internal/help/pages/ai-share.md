@@ -18,7 +18,7 @@ The rest of this page is about {app} Share. It's a quick way over and not a plac
 ## Turn it on
 
 1. As an admin, open **Settings**, **AIs**, and turn on **{app} Share**.
-2. Copy its address. It looks like `https://netspline.example.com/share/mcp`.
+2. Under **Addresses for Claude, ChatGPT and other AIs**, copy its address. It says **Address copied**. It looks like `https://netspline.example.com/share/mcp`.
 
 ## Connect an AI
 
@@ -28,7 +28,7 @@ The rest of this page is about {app} Share. It's a quick way over and not a plac
    claude mcp add --transport http netspline-share <address>
    ```
 
-   Then type `/mcp` there to sign in.
+   Then type `/mcp` there to sign in. **Commands for Claude Code**, below the addresses, has this line ready for both servers. Copy it, and it says **Command copied**.
 2. Your browser opens. Sign in if it asks.
 3. Read who asks. The page asks **Connect … to {app} Share?** and names the address that gets the answer. If nobody checked the program's name, it says so. Go on only if you started this yourself a moment ago.
 4. Give the AI a name you'll know again, such as "Claude on the laptop", and choose **Connect**.
@@ -49,18 +49,20 @@ Someone with a link sees a page that asks for the secret, then the files and **D
 
 ## When more time is needed
 
-An agent can make a share for 24 hours at most, and can't make it longer. It can ask you once, with a reason. The question shows where a device that wants to join shows, on your phone too. Choose to allow it, or not. If you do nothing, the share ends on time.
+An agent can make a share for 24 hours at most, and can't make it longer. It can ask you once, with a reason. The question shows on **Files**, where a device that wants to join shows, and under **Waiting for you** in **AIs**, on your phone too. Allow it, or choose **No**: then it says **Not allowed**. If you do nothing, the share ends on time. To hear about it, turn on **Transfers that end or stand still, and questions from AIs** under **Settings**, **Notifications**.
 
 You can give a share more time yourself under **AIs**: **a share is extended by … at most, as often as you like**.
 
 ## See and stop it
 
-Under **AIs** you see each agent with when it was last used, everything that's on its way, and a history of who sent and got what.
+Under **AIs** you see each agent with when it was last used and where it is **Signed in from**, everything that's **On its way between agents**, and a history of who sent and got what. **Show older** goes further back. **Can open your files** lists the AIs that signed in to {app} Files, and the keys you made. Admins see **Agents of other people** as well.
 
-- Turn an agent off, and it can't send or get anything. You're asked whether what it shared should end too.
-- Remove an agent, and the files it shared are deleted.
-- End a share, and its files are deleted at once. Whoever opens the link then reads **This share has ended.**
-- Make a group, such as `reviewers`, so an AI can send to all of them at once.
+- Turn an agent off, and it can't send or get anything. If something it shared can still be fetched, you choose between **Turn off, leave it** and **Turn off and end it**.
+- Sign an agent out. **Sign … out?** asks first. It has to sign in again before it can do anything.
+- Remove an agent, and the files it shared are deleted. It says **… is removed**.
+- Choose **Disconnect** for an AI that opens your files. **Disconnect …?** asks first, then it says **… is disconnected**.
+- Choose **End now** for a share, and its files are deleted at once. Whoever opens the link then reads **This share has ended.**
+- Choose **New group** to make a group, such as `reviewers`, so an AI can send to all of them at once. Open it for **Delete group**.
 
 ## Limits
 
@@ -69,7 +71,7 @@ Admins find these under **Limits**. To begin with, all shares together may take 
 - The longest time, 24 hours or less
 - The space for everything, for one share, for one agent at a time, and for one agent within 24 hours
 - Whether links for people and AIs outside are allowed. If you turn that off, existing links stay closed until you turn it on again
-- Whether new agents wait for an admin
+- Whether new agents wait for an admin. Until then the agent says **Waiting for an admin**
 
 The files are kept in the state folder. To keep them elsewhere, set `BURROW_AI_SHARE_DIR` in the container's settings to an empty folder outside the library and the drop folder.
 

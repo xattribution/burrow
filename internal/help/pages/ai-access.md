@@ -20,7 +20,7 @@ related: share-folder, drive
    ![Making a key: a name for it, the folders it may read on each device, and the button Make key](ai-make)
 
 6. Choose **Copy key** and paste it into your AI app, where it asks for a token. It isn't shown again.
-7. Choose **Copy address** and paste it where the app asks for the address of an MCP server.
+7. Choose **Copy address** and paste it where the app asks for the address of an MCP server. For an app with a settings file, **Copy configuration** has both in one.
 
    ![The finished key and the address to paste into the AI app](ai-key)
 

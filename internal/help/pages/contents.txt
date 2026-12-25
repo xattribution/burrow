@@ -18,7 +18,6 @@ lost-devices
 sign-out
 
 server-app
-?phone-app Netspline on your phone
 
 # Files and folders
 share-folder
@@ -43,6 +42,7 @@ ai-agents
 ai-share
 
 # On your phone
+phone-app
 phone-files
 phone-share
 phone-sync

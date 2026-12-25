@@ -49,7 +49,7 @@ A shared folder is one link to files from different places, and you can change w
 1. Choose **New**, then **Shared folder**, and give it a name.
 2. In the menu of any file or folder on the server, choose **Add to shared folder**. It then says **… is in …**.
 
-If you allow it, people can add files of their own. Open the link in **Links** to see what's in it, take something out, or use **Upload files** and **Upload folder** there. **Delete the link …?** asks before a link goes for good. No file is deleted with it.
+If you allow it, people can add files of their own. Open the link in **Links** to see what's in it, take something out, or use **Upload files** and **Upload folder** there. If others have sent files into it, deleting the link asks what to do with them: **Delete link, keep uploads** or **Delete link and uploads**.
 
 ## Send a link
 
@@ -57,9 +57,9 @@ Choose **Share link** in the menu of a file or folder on any device. [Make a lin
 
 ## See what is on its way
 
-**Transfers** shows copies between your devices and what others send. **Copying … to …** names both ends. **Pause** and **Go on** work for copies, also after the server was started again. **Stopped …** stands there once you end one. When nothing runs, it says **Nothing is on its way**.
+**Transfers** shows copies between your devices and what others send. **Copying … to …** names both ends. **Pause** and **Go on** work for copies, also after the server was started again. **Stopped …** stands there once you end one. When nothing runs, it says **Nothing is on its way**. What has arrived has a menu: move it, **Make a link to** it, or **Take off the list**. The files stay when you take it off.
 
-To hear about it, turn on **When a transfer ends or stands still** under **Settings**, **Notifications**. Your browser asks once. If you said no then, the page says **Notifications are blocked for this page in the browser's own settings.** Allow them there, beside the address.
+To hear about it, turn on **Transfers that end or stand still, and questions from AIs** under **Settings**, **Notifications**. Your browser asks once. If you said no then, the page says **Notifications are blocked for this page in the browser's own settings.** Allow them there, beside the address.
 
 In **Activity** you can choose the time and the kind of change. **Nothing happened in this time** means that no file changed and nobody opened a link.
 
@@ -109,7 +109,7 @@ How long links last unless you choose something else, and the largest file peopl
 
 **For your devices and this app** is the address from the container's settings. The address for links and for everyone outside goes into links and QR codes. The address at home is what devices use on your own network, so that files don't go through the proxy.
 
-**Also open from outside** opens two things under every address of the server: this app, and AI access. Without it, only the links work there.
+**Also open from outside** opens two things under every address of the server: this app, and AI keys. Without it, only the links work there.
 
 ### Direct connections
 
