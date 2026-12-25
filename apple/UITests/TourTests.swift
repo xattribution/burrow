@@ -34,7 +34,9 @@ import XCTest
             XCTFail("never seen: \(e)")
             return false
         }
-        for _ in 0..<5 where !there(e) { app.swipeUp() }
+        for i in 0..<8 where !there(e) { // it can also be above
+            if let f = try? e.snapshot().frame, f.minY.isFinite ? f.minY < 60 : i > 4 { app.swipeDown() } else { app.swipeUp() }
+        }
         e.tap()
         return true
     }

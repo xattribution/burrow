@@ -94,6 +94,7 @@ import XCTest
         see(row("Studio")).tap()
         see(row("Video editing")).tap()
         see(app.buttons["Copy"].firstMatch).tap()
+        for _ in 0..<3 where !app.buttons["Transfers"].firstMatch.exists { app.swipeDown() } // the bar is small after scrolling
         app.buttons["Transfers"].firstMatch.tap()
         sleep(2)
         picture("94 on the way")
