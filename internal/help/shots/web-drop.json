@@ -1,9 +1,9 @@
 {
- "from": "nas",
+ "from": "burrow",
  "open": "?view=shares&tab=newdrop",
  "size": [
   1120,
-  430
+  620
  ],
  "do": [
   {

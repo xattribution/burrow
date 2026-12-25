@@ -1,40 +1,30 @@
 {
-  "open": "#/search?q=budget",
-  "size": [
-    860,
-    560
-  ],
-  "do": [
-    {
-      "wait": "text=\"Autumn budget.pdf\""
-    }
-  ],
-  "crop": [
-    ".top",
-    ".missing",
-    ".group >> nth=2"
-  ],
-  "pad": [
-    0,
-    24,
-    16,
-    24
-  ],
-  "marks": [
-    {
-      "target": "#q",
-      "n": 1
-    },
-    {
-      "target": ".group >> nth=0 >> .file >> nth=0",
-      "n": 2
-    }
-  ],
-  "css": ".nav { visibility: hidden }",
-  "narrow": {
-    "size": [
-      372,
-      700
-    ]
+ "open": "#/search?q=budget",
+ "size": [
+  1120,
+  600
+ ],
+ "do": [
+  {
+   "wait": "main .file >> nth=2"
   }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#q",
+   "n": 1
+  },
+  {
+   "target": "main .file >> nth=0",
+   "n": 2
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   640
+  ]
+ }
 }

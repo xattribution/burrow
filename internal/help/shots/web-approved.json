@@ -1,13 +1,15 @@
 {
  "from": "nas",
+ "narrow": false,
  "asking": true,
  "answer": {
   "/api/app/joins/*/open": {},
   "/api/app/joins/*/approve": {}
  },
+ "open": "#/files",
  "size": [
-  900,
-  620
+  1120,
+  560
  ],
  "do": [
   {
@@ -15,7 +17,7 @@
   },
   {
    "fill": [
-    "input[name=digits]",
+    "input.digits",
     "482913"
    ]
   },
@@ -23,15 +25,10 @@
    "click": "role=button[name=\"Approve\"]"
   },
   {
-   "wait": "text=\"Approved.\""
+   "wait": "text=\"Approved\""
   }
  ],
- "crop": "dialog",
- "pad": [
-  24,
-  24,
-  24,
-  24
- ],
- "narrow": false
+ "crop": ".panel",
+ "pad": 0,
+ "css": ".nav, .bar, main { visibility: hidden }"
 }

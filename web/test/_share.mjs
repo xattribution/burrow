@@ -34,7 +34,8 @@ class Burrow {
   constructor(dir) { this.dir = dir; this.port = 10000 + 2 * Math.floor(Math.random() * 11000); /* below what the system gives to outgoing connections */ this.url = `https://127.0.0.1:${this.port}`; }
   async start() {
     for (const d of ['data/DOCS', 'drop', 'state']) fs.mkdirSync(path.join(this.dir, d), { recursive: true });
-    const env = { ...process.env, BURROW_DATA: this.dir + '/data', BURROW_DROP: this.dir + '/drop', BURROW_STATE: this.dir + '/state', BURROW_ADDR: `127.0.0.1:${this.port}`, BURROW_PUBLIC_ADDR: `127.0.0.1:${this.port + 1}`, ...(process.env.LOOK === 'app' ? { BURROW_SERVE_CONNECT: `https://localhost:${this.port + 1}` } : {}) };
+    fs.mkdirSync(path.join(this.dir, 'programs'), { recursive: true }); fs.writeFileSync(path.join(this.dir, 'programs', 'netspline-send.exe'), 'x');
+    const env = { ...process.env, BURROW_SEND_PROGRAMS: this.dir + '/programs', BURROW_DATA: this.dir + '/data', BURROW_DROP: this.dir + '/drop', BURROW_STATE: this.dir + '/state', BURROW_ADDR: `127.0.0.1:${this.port}`, BURROW_PUBLIC_ADDR: `127.0.0.1:${this.port + 1}`, ...(process.env.LOOK === 'app' ? { BURROW_SERVE_CONNECT: `https://localhost:${this.port + 1}` } : {}) };
     this.log = '';
     this.p = spawn(bin, [], { env });
     for (const s of [this.p.stdout, this.p.stderr]) s.on('data', b => { this.log += b; });
@@ -328,6 +329,14 @@ await test('Choose folder: with its empty folders, and pause and resume', {}, as
   await btn('Send').click(); await btn('Pause').click(); await btn('Resume').waitFor();
   await btn('Resume').click(); await sentAll(p);
   assert.deepEqual(Object.keys(tree(t.in)).sort(), ['Picked/', 'Picked/empty/', 'Picked/in/', 'Picked/in/a.bin']);
+});
+
+if (process.env.LOOK === 'app') await test('more than 20 GB: the program is offered with the time each way takes, and leads to its page', { link: { path: 'DOCS', label: 'Films' } }, async ({ p, src, s, btn }) => {
+  const f = src + '/film.mov'; fs.writeFileSync(f, ''); fs.truncateSync(f, 21 * 2 ** 30); // takes no room on the disk
+  await p.setInputFiles('#files', f);
+  await p.locator('#up-program', { hasText: /^Here (about|less).*With the program (about|less).* or less/ }).waitFor();
+  await p.getByRole('link', { name: 'Get the program' }).click();
+  await p.getByRole('heading', { name: 'Films' }).waitFor(); await p.getByText(/With the .* Send program/).waitFor();
 });
 
 // ---- the web UI, signed in ----

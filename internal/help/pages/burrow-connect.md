@@ -3,12 +3,12 @@ title: One server for your files and all your devices
 about: One more line turns your {server} into the server your computers and phones sign in to. Same container, same username and password, and every device's folders in one place.
 for: server, computer, android
 words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, websockets support, migrate, switch from burrow-connect, client id, client secret, redirect address, invitation, link google, unlink, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
-related: burrow, burrow-web, burrow-devices, burrow-users, trouble-signin
+related: burrow, server-app, burrow-devices, ai-share, trouble-signin
 ---
 
 If you have {server} already, there's no second container to run and no new account to make. Your container also becomes the server that {app} signs in to. Then:
 
-- the browser shows the folders of the NAS **and** of your computers, and searches all of them
+- the browser shows {app}, [the same app as on your computers](server-app), with the folders of the NAS **and** of your computers
 - {app} on a computer shows the NAS as a device, also on [the drive](drive)
 - everyone with a username on the NAS has devices of their own that nobody else sees
 
@@ -25,17 +25,17 @@ You need a name for it that's different from the one your share links have, such
    BURROW_SERVE_CONNECT: https://netspline.example.com
    ```
 
-3. At home, open `https://<address of the NAS>:47823` and choose **Settings**. **Connect** shows the address. Under **Home address for phones and computers**, type the address you're on now, so that devices at home don't go through the proxy.
+3. At home, open `https://<address of the NAS>:47823` and choose **Settings**, **Addresses**. **For your devices and this app** shows the new address. Under **Address at home**, type the one you're on now, so that devices at home don't go through the proxy.
 
-   ![Settings with the address under Connect, the button Show devices, and the home address](web-connect)
+   ![Settings, Addresses: the address for devices, the one for links, and the address at home](web-connect)
 
-4. Turn on [two-factor sign-in](burrow-users#two-factor-sign-in). This address takes sign-ins from the internet, and whoever has your password could add a device.
+4. Turn on [the second step](server-app#your-sign-in). This address takes sign-ins from the internet, and whoever has your password could add a device.
 
-Now open `https://netspline.example.com` and sign in with the username and password you have. You see [all your files](burrow-web). Next, [add a computer or a phone](burrow-devices).
+Now open `https://netspline.example.com` and sign in with the username and password you have. You see [all your files](server-app). Next, [add a computer or a phone](burrow-devices).
 
 ## Google and Apple for usernames
 
-An admin sets this up once, under **Settings**, **Sign-in with Google and Apple**:
+An admin sets this up once, under **Settings**, **Signing in**, **Google and Apple on this server**:
 
 1. Open the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of the type **Web application**.
 2. Copy the redirect address from Settings into **Authorized redirect URIs**. It looks like `https://netspline.example.com/signin/google/callback`.
@@ -45,10 +45,10 @@ For Apple you need a paid developer membership, a services ID with the redirect 
 
 A Google or Apple account opens nothing by itself, whatever its email address is. There are two ways to give someone theirs:
 
-- **You have a username already:** sign in with your password and choose **Link Google** in Settings.
-- **For a new user:** under **Users**, make the user with **Google or Apple, with an invitation link** and send them the link. It works once, for seven days. They have no password.
+- **You have a username already:** sign in with your password, open **Settings**, **Signing in** and choose **Link** beside Google.
+- **For a new user:** under **Settings**, **People**, choose **Add person** with **Invitation** and send them the link. It works once, for seven days. They have no password.
 
-With two-factor sign-in on, you're asked for the code after Google too. {server} can't see whether Google asked for a second step. You can choose **Skip the code with Google** in Settings, which takes a code once.
+With two-factor sign-in on, you're asked for the code after Google too. {server} can't see whether Google asked for a second step. You can turn on **… is enough without the code** under **Signing in**, which takes a code once.
 
 Adding a device still asks for your password when you came in with Google: a browser someone borrows is often signed in to Google as well. Without a password you enter the code from your authenticator app. Without that either, you sign in with Google again, and Google has to say that you did it a moment ago. It doesn't always say so. So turn on two-factor sign-in or set a password right after you took the invitation.
 
@@ -89,7 +89,7 @@ After you put an older copy back, look through **Devices**: one you removed sinc
 
 ## What happens behind it
 
-The Connect server runs inside {server}, on the same port. The name in the address decides: under the new one you get the web UI and the sign-in for devices, under every other name what was there before.
+The Connect server runs inside {server}, on the same port. The name in the address decides: under the new one you get {app} and the sign-in for devices, under every other name what was there before.
 
 Each username is one account. The NAS is the first device on it, and can let others in. That's why you can approve a new device in any browser and don't need a second one.
 
@@ -105,9 +105,9 @@ The page that signs in a device says so: **This server is a NAS. Whoever runs it
 
 ## Limits
 
-- Links are made for files on the NAS. To share something from a computer, copy it to the NAS first, or make the link in {app} on that computer.
+- A link stays on the device that has the file. If that's a computer, it has to be on for the link to open.
 - Google and Apple work only at the address of the Connect server, not at the home address.
-- Two people can't share one account or see each other's devices. Give both [access to the same folders](burrow-users#folder-access) on the NAS.
+- Two people can't share one account or see each other's devices. Give both [access to the same folders](server-app#people) on the NAS.
 - It can't be on another server's account at the same time.
 - Away from home, files go through the NAS and your internet connection there.
 

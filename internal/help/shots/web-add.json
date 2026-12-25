@@ -1,27 +1,31 @@
 {
  "from": "nas",
- "open": "?view=devices&tab=add",
+ "narrow": false,
+ "open": "#/devices",
  "size": [
   1120,
-  510
+  760
  ],
- "crop": "#panel",
+ "do": [
+  {
+   "click": "role=button[name=\"Add device\"]"
+  },
+  {
+   "wait": ".panel >> text=\"Use my own server\""
+  }
+ ],
+ "crop": ".panel",
  "pad": [
   0,
   0,
   0,
   72
  ],
+ "css": ".nav, .bar, main { visibility: hidden }",
  "marks": [
   {
-   "target": ".apps",
-   "n": 1
-  },
-  {
-   "target": ".facts.big",
+   "target": "role=button[name=\"Copy address\"]",
    "n": 2
   }
- ],
- "narrow": false,
- "css": ".main { visibility: hidden }"
+ ]
 }

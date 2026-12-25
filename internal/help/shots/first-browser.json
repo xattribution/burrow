@@ -1,11 +1,39 @@
 {
-  "from": "site",
-  "open": "/signin/dev?as=mara@example.com&device=00112233445566778899aabbccddeeff&kind=windows&challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&state=12345678&redirect=http://127.0.0.1:9/x",
-  "size": [760, 700],
-  "crop": ["h1", "form"], "pad": [32, 110, 32, 110],
-  "marks": [
-    { "target": "dl", "label": "Check these" },
-    { "target": "text=\"Sign in this device\"", "n": 3 }
+ "from": "site",
+ "open": "/signin/dev?as=mara@example.com&device=00112233445566778899aabbccddeeff&kind=windows&challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&state=12345678&redirect=http://127.0.0.1:9/x",
+ "size": [
+  760,
+  700
+ ],
+ "crop": "main",
+ "pad": [
+  0,
+  130,
+  0,
+  130
+ ],
+ "marks": [
+  {
+   "target": "dl",
+   "label": "Check these"
+  },
+  {
+   "target": "text=\"Sign in this device\"",
+   "n": 3
+  }
+ ],
+ "narrow": {
+  "crop": "body",
+  "pad": 0,
+  "size": [
+   372,
+   560
   ],
-  "narrow": { "pad": [40, 12, 56, 12] }
+  "marks": [
+   {
+    "target": "text=\"Sign in this device\"",
+    "n": 3
+   }
+  ]
+ }
 }

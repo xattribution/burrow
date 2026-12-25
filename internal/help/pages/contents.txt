@@ -17,7 +17,7 @@ recovery-code
 lost-devices
 sign-out
 
-?server-app Netspline on your own server, in the browser
+server-app
 
 # Files and folders
 share-folder
@@ -39,7 +39,7 @@ transfers
 ai-access
 ai-tools
 ai-agents
-?ai-share Hand files from one AI to another
+ai-share
 
 # On your phone
 phone-files

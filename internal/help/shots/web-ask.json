@@ -1,18 +1,18 @@
 {
  "from": "nas",
+ "narrow": false,
  "asking": true,
+ "open": "#/files",
  "size": [
   1120,
-  420
+  460
  ],
  "do": [
   {
    "wait": "role=button[name=\"Review\"]"
   }
  ],
- "crop": [
-  ".main"
- ],
+ "crop": "body",
  "pad": 0,
  "marks": [
   {

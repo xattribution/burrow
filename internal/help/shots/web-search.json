@@ -1,5 +1,5 @@
 {
- "from": "nas",
+ "from": "burrow",
  "open": "?view=search&q=norway",
  "size": [
   1120,
@@ -7,7 +7,7 @@
  ],
  "do": [
   {
-   "wait": "#on-  >> nth=0"
+   "wait": "#content .files >> nth=0"
   }
  ],
  "crop": ".main",

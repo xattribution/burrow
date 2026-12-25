@@ -1,5 +1,5 @@
 {
- "from": "nas",
+ "from": "burrow",
  "size": [
   1120,
   760
@@ -12,16 +12,8 @@
    "label": "Search everything"
   },
   {
-   "target": "#content >> text=\"Studio PC\"",
-   "label": "Another device"
-  },
-  {
-   "target": "#content >> text=\"Attic NAS\"",
-   "label": "This NAS"
-  },
-  {
-   "target": "role=button[name=\"Add device\"]",
-   "label": "Add one more"
+   "target": "#content >> text=\"Documents\"",
+   "label": "A folder"
   }
  ],
  "narrow": {
@@ -35,13 +27,7 @@
  },
  "do": [
   {
-   "wait": "#content >> text=\"Designs\""
-  },
-  {
-   "wait": "#content >> text=\"Movies\""
-  },
-  {
-   "wait": ".side"
+   "wait": "#content >> text=\"Films\""
   }
  ]
 }

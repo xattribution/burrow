@@ -70,7 +70,7 @@ function page() {
     if (program.hidden) return;
     const t = guessed ? time(send.bytes / guessed) : '', a = document.createElement('a');
     a.href = progURL; a.textContent = 'Get the program';
-    program.replaceChildren(t ? `Here ${t}, with this page open. With the program ${t} too, and it goes on by itself after a break. ` : 'This page has to stay open the whole time. The program goes on by itself after a break. ', a);
+    program.replaceChildren(t ? `Here ${t}, with this page open. With the program ${t} or less, and it goes on by itself after a break. ` : 'This page has to stay open the whole time. The program goes on by itself after a break. ', a);
   }
   input.addEventListener('change', () => { const l = [...input.files]; input.value = ''; if (l.length) take(async () => readFiles(l)); });
   addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); zone.classList.add('over'); } });

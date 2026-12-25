@@ -1,26 +1,21 @@
 {
  "from": "nas",
+ "narrow": false,
  "who": "nobody",
  "open": "{signin}",
  "size": [
   760,
-  620
+  760
  ],
  "do": [
   {
    "fill": [
-    "input[name=user]",
+    "role=textbox[name=\"Username\"]",
     "mara"
-   ]
-  },
-  {
-   "fill": [
-    "input[name=password]",
-    "only-for-pictures"
    ]
   }
  ],
- "crop": ".gate form",
+ "crop": ".gate-in",
  "pad": [
   24,
   64,
@@ -29,13 +24,8 @@
  ],
  "marks": [
   {
-   "target": ".where-to",
-   "label": "Your NAS's address"
-  },
-  {
    "target": "role=button[name=\"Sign in\"]",
    "n": 3
   }
- ],
- "narrow": false
+ ]
 }
