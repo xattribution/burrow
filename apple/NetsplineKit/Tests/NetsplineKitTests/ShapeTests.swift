@@ -39,12 +39,15 @@ final class Canned: Wire, @unchecked Sendable {
     }
 
     @Test func signingInIsSetOnTheServer() async throws {
-        func state(_ manager: Bool) async throws -> AppState {
-            try await Netspline(Canned([(200, #"{"phase":"ready","device":{},"server":{},"approve":{},"account":{"url":"https://nas.example/account"},"devices":[{"id":"b","name":"Atlas","kind":"nas","manager":\#(manager),"link":"home"}]}"#)])).state()
+        func state(_ manager: Bool, own: Bool = true) async throws -> AppState {
+            try await Netspline(Canned([(200, #"{"phase":"ready","device":{},"server":{"own":\#(own)},"approve":{},"account":{"url":"https://nas.example/account"},"devices":[{"id":"b","name":"Atlas","kind":"nas","manager":\#(manager),"link":"home"}]}"#)])).state()
         }
         let nas = try await state(true), other = try await state(false)
-        #expect(nas.page?.title == "All Settings of Atlas" && nas.page?.url.absoluteString == "https://nas.example/#/settings" && nas.deleting == nil)
+        #expect(nas.page?.title == "All Settings of Atlas" && nas.page?.url.absoluteString == "https://nas.example/account" && nas.deleting == nil)
         #expect(other.page?.title == "Account Page" && other.page?.url.absoluteString == "https://nas.example/account" && other.deleting?.fragment() == "delete")
+        // a NAS that was the first device of an account on Netspline Connect doesn't run it
+        let connect = try await state(true, own: false)
+        #expect(connect.page?.title == "Account Page" && connect.deleting != nil)
     }
 
     @Test func anotherNetworkIsHeardOfOnce() {

@@ -138,13 +138,14 @@ extension AppState {
         }
     }
 
-    /// The NAS that runs the account, where the server is one.
-    public var host: Device? { devices.first { $0.kind == .nas && $0.manager } }
+    /// The NAS that runs the account, where the server is one. On the app's own server a NAS can
+    /// be the first of the devices too, and runs nothing.
+    public var host: Device? { server.own ? devices.first { $0.kind == .nas && $0.manager } : nil }
 
     /// Where accounts to sign in with, the recovery email, the authenticator app and passwords
     /// are set: always in the browser, on the server.
     public var page: (title: String, url: URL)? {
-        guard account.url.hasSuffix("/account"), let u = URL(string: host == nil ? account.url : account.url.dropLast(7) + "#/settings") else { return nil }
+        guard !account.url.isEmpty, let u = URL(string: account.url) else { return nil } // a NAS goes on from there to its settings
         return (host.map { "All Settings of \($0.name)" } ?? "Account Page", u)
     }
     /// A username on someone's NAS is theirs to delete.
