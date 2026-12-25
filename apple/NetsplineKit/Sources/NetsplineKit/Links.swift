@@ -1,0 +1,105 @@
+import Foundation
+
+/// A link to a file or folder, or with the mode "receive" one that takes files in.
+public struct Share: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    @Or public var path: String
+    @Or public var dir: Bool
+    /// link, collection, receive or drop
+    public var mode: String
+    @Or public var label: String
+    @Or public var note: String
+    public var created: Date
+    /// 1970 for a link that doesn't end.
+    public var expires: Date
+    @Or public var hasPassword: Bool
+    @Or public var maxDownloads: Int64
+    @Or public var downloads: Int64
+    @Or public var revoked: Bool
+    /// active, expired, revoked, used-up, missing or unavailable
+    @Or public var state: String
+    @Or public var url: String
+    @Or public var maxBytes: Int64
+    @Or public var received: Int
+    @Or public var receivedBytes: Int64
+    public var device: String?
+    public var transfers: [Arrival]?
+}
+
+/// Files that someone sends to a link of the person's.
+public struct Arrival: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    @Or public var who: String
+    /// looking, sending, waiting, paused, stopped, left or done
+    @Or public var state: String
+    @Or public var files: Int
+    @Or public var filesDone: Int
+    @Or public var bytes: Int64
+    @Or public var bytesDone: Int64
+    @Or public var left: Int64
+    @Or public var link: String
+    public var started: Date?
+    public var updated: Date?
+}
+
+/// What a new link is, or what changes on one. What is nil stays, or is as usual there.
+public struct ShareChange: Codable, Sendable {
+    public var path: String?
+    public var mode: String?
+    public var label: String?
+    public var note: String?
+    public var expiresAt: Date?
+    public var password: String?
+    public var maxDownloads: Int64?
+    public var maxBytes: Int64?
+    public var sort: String?
+    public var revoked: Bool?
+    public init() {}
+}
+
+public struct Receives: Codable, Sendable {
+    @Many public var receives: [Share]
+    @Many public var missing: [String]
+}
+
+public struct LinkEvent: Codable, Hashable, Sendable {
+    public var ts: Date
+    /// view, download, zip, upload, password-fail
+    public var kind: String
+    @Or public var ip: String
+    @Or public var detail: String
+}
+
+extension Netspline {
+    public func shares(_ device: String, of path: String? = nil) async throws -> [Share] {
+        try await call("GET", on(device, "shares"), query: [("path", path), ("active", path == nil ? nil : "1")], as: [Share]?.self) ?? []
+    }
+    public func makeLink(_ device: String, _ path: String, _ how: ShareChange = ShareChange()) async throws -> Share {
+        var x = how
+        (x.path, x.mode) = (path, "link")
+        return try await call("POST", on(device, "shares"), body: x)
+    }
+    /// A link through which others send files into the folder at path.
+    public func receive(_ device: String, into path: String, _ how: ShareChange) async throws -> Share {
+        var x = how
+        (x.path, x.mode) = (path, x.password == nil ? "receive" : "drop")
+        return try await call("POST", on(device, "shares"), body: x)
+    }
+    public func change(_ device: String, _ share: String, _ how: ShareChange) async throws -> Share { try await call("PATCH", on(device, "shares/\(share)"), body: how) }
+    public func deleteLink(_ device: String, _ share: String) async throws { try await act("DELETE", on(device, "shares/\(share)"), query: [("purge", "1")]) }
+    public func events(_ device: String, _ share: String, limit: Int = 200) async throws -> [LinkEvent] {
+        try await call("GET", on(device, "shares/\(share)/events"), query: [("limit", String(limit))], as: [LinkEvent]?.self) ?? []
+    }
+    public func qrCode(_ device: String, _ share: String, size: Int = 480) async throws -> Data {
+        let a = try await wire.send(Request("GET", on(device, "shares/\(share)/qr.png"), query: [("size", String(size))]))
+        let d = try await a.data()
+        guard a.status == 200 else { throw Self.error(a.status, d) }
+        return d
+    }
+    /// The links that take files, on all devices.
+    public func receives() async throws -> Receives { try await call("GET", "/api/app/receives") }
+    /// pause, resume or stop
+    public func setArrival(_ device: String, _ share: String, _ transfer: String, _ action: String) async throws {
+        try await act("POST", on(device, "receives/\(share)/transfers/\(transfer)"), body: ["action": action])
+    }
+}

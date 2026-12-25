@@ -1,0 +1,5 @@
+/build/
+/NetsplineKit/.build/
+/NetsplineKit/.swiftpm/
+/NetsplineKit/Go/NetsplineGo.xcframework/
+xcuserdata/

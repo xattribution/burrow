@@ -60,6 +60,7 @@ type embedded struct {
 	unlock func()
 	say    func(call int64, what int32, b []byte)
 
+	work  sync.WaitGroup // of calls
 	mu    sync.Mutex
 	calls map[int64]context.CancelFunc
 	since atomic.Int64 // of the last start or wake, in milliseconds
@@ -155,7 +156,24 @@ func startLib(in libConfig, keys keyStore, say func(int64, int32, []byte)) (_ *e
 	e.since.Store(time.Now().UnixMilli())
 	e.s.goOn()
 	n.a.acct.goOnCopies()
+	e.sweep(in.Outbox)
 	return e, nil
+}
+
+// sweep takes away what was put into the outbox and never sent: canceled, or the app ended
+// before it had asked for it.
+func (e *embedded) sweep(dir string) {
+	des, _ := os.ReadDir(dir)
+	for _, d := range des {
+		fi, err := d.Info()
+		if err != nil || time.Since(fi.ModTime()) < uploadKeep+24*time.Hour {
+			continue
+		}
+		var n int
+		if e.n.st.db.QueryRow(`SELECT count(*) FROM copies WHERE from_dev=? AND (from_path=? OR substr(from_path,1,?)=?)`, fromApp, d.Name(), len(d.Name())+1, d.Name()+"/").Scan(&n) == nil && n == 0 {
+			_ = os.RemoveAll(filepath.Join(dir, d.Name()))
+		}
+	}
 }
 
 func (e *embedded) close() {
@@ -164,6 +182,7 @@ func (e *embedded) close() {
 		stop()
 	}
 	e.mu.Unlock()
+	e.work.Wait()
 	e.s.stopSends()
 	e.n.close()
 	e.stop()
@@ -202,7 +221,9 @@ func (e *embedded) call(id int64, c libCall) {
 	e.mu.Lock()
 	e.calls[id] = stop
 	e.mu.Unlock()
+	e.work.Add(1)
 	go func() {
+		defer e.work.Done()
 		w := &libAnswer{e: e, id: id, into: c.Into, h: http.Header{}}
 		err := e.serve(ctx, w, c)
 		if err == nil {

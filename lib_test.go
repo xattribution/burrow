@@ -218,6 +218,14 @@ func TestLibOnAPhone(t *testing.T) {
 		}
 	}
 	sameFile(t, filepath.Join(pc.dir, "Photos/2026/clip.mov"), want)
+	old := time.Now().Add(-60 * 24 * time.Hour)
+	_ = os.WriteFile(filepath.Join(p.in.Outbox, "stale"), nil, 0o600)
+	_ = os.WriteFile(filepath.Join(p.in.Outbox, "new"), nil, 0o600)
+	_ = os.Chtimes(filepath.Join(p.in.Outbox, "stale"), old, old)
+	p.e.sweep(p.in.Outbox)
+	if des, _ := os.ReadDir(p.in.Outbox); len(des) != 1 || des[0].Name() != "new" {
+		t.Fatal("the outbox holds", des)
+	}
 	p.do("POST", "/api/app/copy", map[string]any{"from": copyPlace{fromApp, "../state/account.json"}, "to": copyPlace{id, "Photos/x"}}, 404, nil)
 
 	// signing out takes the key along

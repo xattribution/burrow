@@ -289,6 +289,9 @@ func (s fileSide) open(ctx context.Context, p string, fi fs.FileInfo, off int64)
 func (s fileSide) done(p string) {
 	if at, err := s.at(p); err == nil && !filepath.IsAbs(p) && filepath.Clean(p) != "." {
 		_ = os.RemoveAll(at)
+		if box := filepath.Dir(at); box != filepath.Clean(s.dir) {
+			_ = os.Remove(box) // if nothing else is in it
+		}
 	}
 }
 

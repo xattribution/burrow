@@ -1,0 +1,4 @@
+module NetsplineGo {
+  header "netspline.h"
+  export *
+}
