@@ -211,6 +211,11 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private fun now() = System.currentTimeMillis() / 1000
 
+    /** Stopped by the person: its row is gone. */
+    private fun goesOn(id: Long) {
+        if (g.db.transferQueries.byId(id).executeAsOneOrNull() == null) throw Dropped()
+    }
+
     private suspend fun run(t: Transfer) {
         val q = g.db.transferQueries
         val (place, dir) = unplace(t.remote_dir)
@@ -255,6 +260,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     runCatching { setForeground(info("Saving ${t.name}", "to $SAVED_IN", 0, t.size)) }
                     val fs = g.places.fs(place)
                     val saved = saveToDownloads(applicationContext, t.name, { fs.open(if (dir.isEmpty()) t.name else "$dir/${t.name}") }) { got ->
+                        goesOn(t.id)
                         q.progress(got, "", now(), t.id, t.local_uri)
                         g.transfers.changed.value++
                         setForegroundAsync(info("Saving ${t.name}", "to $SAVED_IN", got, t.size))
@@ -361,6 +367,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val size = edit?.first?.size ?: e.size
             runCatching { setForeground(info(label, where, done, done + size)) }
             dst.put(into, e.name, size, edit?.first?.mtime ?: (e.mtime * 1000), open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
+                goesOn(id)
                 q.progress(done + n, "", now(), id, from)
                 g.transfers.changed.value++
             }

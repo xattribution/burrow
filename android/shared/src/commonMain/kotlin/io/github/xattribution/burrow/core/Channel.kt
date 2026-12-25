@@ -82,7 +82,7 @@ private data class InnerRequest(val m: String, val u: String, val h: Map<String,
 private data class InnerReply(val s: Int, val h: Map<String, String> = emptyMap())
 
 @Serializable
-internal data class ErrorBody(val error: String = "")
+internal data class ErrorBody(val error: String = "", val code: String = "")
 
 internal fun nowSeconds(): Long = Clock.System.now().epochSeconds
 
