@@ -6,7 +6,7 @@ N=${SHARDS:-4}
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
 go test -c ${RACE:+-race} -o "$D/t" .
-"$D/t" -test.list '.*' | grep '^Test' | grep -v "${SKIP:-^$}" > "$D/all"
+"$D/t" -test.list '.*' | grep '^Test' | grep -E "${ONLY:-.}" | grep -v "${SKIP:-^$}" > "$D/all"
 pids=
 i=0
 while [ $i -lt "$N" ]; do
@@ -18,7 +18,7 @@ done
 fail=0
 i=0
 for p in $pids; do
-  wait "$p" || { fail=1; grep -v '^20[0-9][0-9]/' "$D/$i.log" | tail -60; }
+  wait "$p" || { fail=1; grep -E -A2 '^ *--- FAIL|^panic:' "$D/$i.log" | head -60; grep -v '^20[0-9][0-9]/' "$D/$i.log" | tail -60; }
   i=$((i + 1))
 done
 [ $fail = 0 ] && echo "ok: $(wc -l < "$D/all") tests in $N shards"

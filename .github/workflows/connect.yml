@@ -1,6 +1,6 @@
 name: connect
 # The consumer edition: tests on the three desktop systems with a real drive, and
-# installers. Everything runs on GitHub's own runners; nothing here publishes.
+# installers. Everything runs on GitHub's own runners. The jobs preview and channel publish images.
 on:
   pull_request:
   workflow_dispatch:
@@ -13,7 +13,21 @@ env:
   BURROW_REQUIRE_DRIVE: '1' # a missing facility fails instead of being skipped
   VERSION: 0.1.${{ github.run_number }}
 jobs:
+  # what changed since the last run that passed decides which of the others run (ci/jobs.sh)
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { jobs: "${{ steps.jobs.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", fetch-depth: 0, filter: 'blob:none' }
+      - id: jobs
+        run: sh ci/jobs.sh | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}", WORKFLOW: connect.yml, BRANCH: "${{ github.head_ref }}" }
   linux:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'linux')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,10 +37,15 @@ jobs:
       - name: Names, from desktop/main.go
         shell: bash
         run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
-      - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Packages
+        timeout-minutes: 8
+        run: | # a mirror that crawls took 22 minutes once: give up on it early and ask again
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99-impatient > /dev/null
+          get() { sudo timeout 150 apt-get update -q && sudo timeout 150 apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev; }
+          get || { sudo dpkg --configure -a; get; } || get
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
-        run: go test -race -timeout 20m -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' .
+        run: ONLY='Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' RACE=1 SHARDS=4 sh ci/test-shards.sh -test.timeout 15m
       - name: App
         run: |
           mkdir -p dist/linux
@@ -35,12 +54,14 @@ jobs:
           desktop/package/linux.sh "$VERSION" dist/linux
           sh desktop/package/send.sh "$VERSION"
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 2 }
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ env.APP_SLUG }}-send", path: dist/send/*, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-send", path: dist/send/*, retention-days: 2 }
 
   # Both web UIs in Chromium, against stand-ins for the server.
   web:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'web')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,6 +80,8 @@ jobs:
 
   # One state folder: a released Burrow, this one as its own Connect server, and back.
   upgrade:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'upgrade')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -68,10 +91,13 @@ jobs:
         with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
       - run: ci/upgrade-test.sh
       - run: OLDER=ef82b6e ci/upgrade-test.sh   # the first one that people had as their own server
+      - run: OLDER=8168ecd ci/upgrade-test.sh
 
   # The image from the TrueNAS settings, behind a TLS proxy as the README sets one up:
   # a node signs in and reads a file each way.
   container:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'container')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -81,6 +107,8 @@ jobs:
       - run: ci/container-test.sh
 
   windows:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'windows')
     runs-on: windows-latest
     timeout-minutes: 40
     defaults: { run: { shell: bash } }
@@ -94,7 +122,7 @@ jobs:
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
-        run: go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive' . 2>&1 | grep -v '^20' | tail -200; exit ${PIPESTATUS[0]}
+        run: go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && { set +e; go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive|Send|Drop|Upload|Link' . 2>&1 | grep -v '^20' > out.txt; code=${PIPESTATUS[0]}; grep -B14 -A6 -E '^ *--- FAIL|^panic:' out.txt | head -120; tail -120 out.txt; exit $code; }
       - name: The drive in Explorer
         if: success() || failure()
         run: go test -v -timeout 10m ./internal/drive/... 2>&1 | tail -400; exit ${PIPESTATUS[0]}
@@ -141,9 +169,11 @@ jobs:
           if (Get-Process "$env:APP_SLUG-node" -ErrorAction SilentlyContinue) { throw 'The program is still running' }
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: "${{ env.APP_SLUG }}-windows", path: "dist/windows/${{ env.APP_NAME }}-Setup.exe", retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-windows", path: "dist/windows/${{ env.APP_NAME }}-Setup.exe", retention-days: 2 }
 
   mac:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'mac')
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -156,7 +186,7 @@ jobs:
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
-        run: set -o pipefail; go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive' . 2>&1 | grep -v '^20' | tail -200
+        run: set -o pipefail; go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && { set +e; go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive|Send|Drop|Upload|Link' . 2>&1 | grep -v '^20' > out.txt; code=${PIPESTATUS[0]}; grep -B14 -A6 -E '^ *--- FAIL|^panic:' out.txt | head -120; tail -120 out.txt; exit $code; }
       - name: The drive in Finder
         if: success() || failure()
         run: set -o pipefail; go test -v -timeout 10m ./internal/drive/... 2>&1 | tail -400
@@ -188,12 +218,14 @@ jobs:
           pkill -f "$APP_SLUG-send"
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: "${{ env.APP_SLUG }}-send-mac", path: dist/send/*.dmg, retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-send-mac", path: dist/send/*.dmg, retention-days: 2 }
       - uses: actions/upload-artifact@v4
         if: success() || failure()
-        with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 14 }
+        with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 2 }
 
   server:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'server')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -213,8 +245,8 @@ jobs:
 
   # An image to try the Connect server with before any release. It never touches :latest.
   preview:
-    needs: [server, container]
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: [changes, server, container]
+    if: github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON(needs.changes.outputs.jobs), 'preview')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions: { contents: read, packages: write }
@@ -244,3 +276,22 @@ jobs:
           build-args: VERSION=preview-${{ github.event.pull_request.head.sha }}
           cache-from: type=gha,scope=preview
           cache-to: type=gha,scope=preview,mode=max
+  # :netspline is the image named in deploy/netspline-image, which changes once its checks have passed
+  channel:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha }}" }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - run: |
+          want=$(grep -E '^sha256:[0-9a-f]{64}$' deploy/netspline-image)
+          docker buildx imagetools create -t "$IMAGE:netspline" "$IMAGE@$want"
+          got=$(docker buildx imagetools inspect "$IMAGE:netspline" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "$got"
+          [ "$got" = "$want" ]
+        env: { IMAGE: "ghcr.io/${{ github.repository }}" }

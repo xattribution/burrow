@@ -99,7 +99,7 @@ func (s *aiServer) getCmds(share, name, u, sha string, secret bool) *aiCmds {
 	return &aiCmds{
 		Unix:  fmt.Sprintf(`curl -fsS --retry 5%s --create-dirs -o '%s' '%s'`, head, name, u),
 		Win:   fmt.Sprintf(`curl.exe -fsS --retry 5%s --create-dirs -o '%s' '%s'; (Get-FileHash -LiteralPath '%[2]s').Hash`, head, name, u),
-		Check: fmt.Sprintf(`echo '%s  %s' | $(command -v sha256sum || echo shasum -a 256) -c`, sha, name),
+		Check: fmt.Sprintf(`echo '%s  %s' | $(command -v sha256sum || echo shasum -a 256) -c -`, sha, name),
 	}
 }
 

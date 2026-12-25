@@ -3,7 +3,7 @@ title: {app} on your own server, in the browser
 about: Your NAS shows the same app as your computers. Find the files of every device, let people in, take files from others, and set what only an owner sets.
 for: server
 words: web app, browser, nas in the browser, server settings, people, add user, invitation, second step, two-factor, authenticator, connected nas, smb, index, scan, direct connection, stun, notifications, favorites, shared folder, receive files, upload link, paired phone, burrow phone app, settings search
-related: burrow-connect, burrow-devices, make-link, transfers, ai-share
+related: burrow-connect, server-signin, burrow-devices, make-link, transfers, ai-share
 ---
 
 This is for a {server} that is [the server for your devices](burrow-connect). Open its address and sign in: you see {app}, with the folders of the NAS and of every computer that's on. A {server} without that line shows [its own page](burrow-web).
@@ -68,7 +68,7 @@ In **Activity** you can choose the time and the kind of change. **Nothing happen
 **Settings**, **Signing in** has your **Username** and the ways to get in:
 
 - **Password:** choose **Change**. It answers **Password changed**, or **Password set** if you had none. Other browsers are signed out.
-- **Sign in with** **Google** or **Apple:** choose **Link**. To take it off again, **Unlink**. You can say that **… is enough without the code** if you use the second step.
+- **Google and Apple:** add as many accounts as you like, and remove them again. [Ways to sign in](server-signin) has this, the **Recovery email** and signing in without a password.
 - **Second step:** choose **Set up**, scan the picture with an **Authenticator app** and type the code it shows. Then **Copy codes** and choose **I saved them**. Each code signs you in once if the phone is lost.
 
 When you do something that lasts, such as adding a device, it asks you to **Confirm** with your password first.
@@ -121,9 +121,9 @@ Two devices away from each other try to find a direct way. For that, someone out
 
 Paired phones can be reached without opening a port in the router. **Now** says whether that works at this moment.
 
-### Google and Apple on this server
+### Google, Apple and email
 
-Under **Signing in**, admins find **Google and Apple on this server**. Choose **Set up** and follow [the steps for Google and Apple](burrow-connect#google-and-apple-for-usernames).
+Under **Signing in**, **For everyone on this server**, admins choose [what everyone needs to sign in](server-signin#for-everyone-on-this-server). Choose **Google sign-in** or **Apple sign-in** there and follow [the steps for Google and Apple](burrow-connect#google-and-apple-for-usernames). **Email** is [the mail server](server-signin#email) for recovery emails.
 
 ### Name of this server
 
@@ -139,7 +139,7 @@ A key made in **AI access** works for scripts as well if you turn on **Scripts c
 
 ## Phones with the older app
 
-A phone with the {server} app is paired and not signed in. Choose **Add device**, then **Burrow app**, and scan the picture with that app within a few minutes. **… is paired** says that it worked. **That code ran out.** means that you have to make a new one. To take a phone off, open **Devices** and choose **Remove …**.
+A phone with the {server} app that was paired before goes on working. It shows under **Devices**, **Paired phones**, and **Remove** takes it off. New phones get {app} and sign in.
 
 ## If something goes wrong
 

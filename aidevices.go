@@ -45,10 +45,14 @@ func withDevice(t mcpTool) mcpTool {
 	if !deviceArgTools[t.Name] {
 		return t
 	}
-	props := map[string]any{"device": str("Name of another device from list_devices. Leave it out for this one.")}
 	if t.Name == "search_files" {
-		props["device"] = str("Name of another device from list_devices, or 'all' for every device. Leave it out for this one.")
+		return withArg(t, "device", str("Name of another device from list_devices, or 'all' for every device. Leave it out for this one."))
 	}
+	return withArg(t, "device", str("Name of another device from list_devices. Leave it out for this one."))
+}
+
+func withArg(t mcpTool, name string, arg map[string]any) mcpTool {
+	props := map[string]any{name: arg}
 	in := map[string]any{}
 	for k, v := range t.InputSchema {
 		in[k] = v

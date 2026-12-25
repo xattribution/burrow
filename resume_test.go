@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,8 +252,20 @@ func nothingLeft2(t *testing.T, dir string, want int) {
 }
 
 // bigSource writes a file of size bytes that no two places of are alike, and its hash.
+// bigSource writes a file of random bytes. On Windows another program puts it in its place:
+// Windows doesn't fill the drive for the program that provides it, which is this one.
 func bigSource(t *testing.T, p string, size int64) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		to := p
+		p = filepath.Join(t.TempDir(), filepath.Base(to))
+		defer func() {
+			if out, err := exec.Command("cmd", "/c", "copy", "/y", p, filepath.FromSlash(to)).CombinedOutput(); err != nil {
+				t.Fatal(string(out), err)
+			}
+			_ = os.Remove(p)
+		}()
+	}
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -331,10 +344,35 @@ type theDrive struct {
 
 func driveOf(t *testing.T, laptop *device) *theDrive {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Setenv("BURROW_DRIVE_TRACE", "1") // CI logs are all there is to go by
+	}
 	d := &theDrive{t: t, opt: drive.Options{Dir: filepath.Join(filepath.Dir(laptop.dir), "drive"), DeviceName: "Laptop", Path: filepath.Join(t.TempDir(), "Drive"), Log: t.Logf}}
 	d.on(laptop)
 	t.Cleanup(func() { d.off() })
+	d.listed()
 	return d
+}
+
+// listed waits until the other device's folder is there. Only at first: later a file is on
+// its way, and could be over before anyone looks.
+func (d *theDrive) listed() {
+	d.t.Helper()
+	docs := filepath.Join(d.path, "Study PC", "Docs")
+	if err := soon(func() error {
+		if runtime.GOOS == "windows" { // see bigSource
+			out, err := exec.Command("cmd", "/c", "dir", "/b", docs).CombinedOutput()
+			if err == nil && !strings.Contains(string(out), "plan.txt") {
+				err = errors.New("it is empty")
+			}
+			d.t.Logf("dir, %s: %s %v", time.Now().Format("05.000"), bytes.TrimSpace(out), err)
+			return err
+		}
+		_, err := os.ReadDir(docs)
+		return err
+	}); err != nil {
+		d.t.Fatal("the other device's folder isn't in the drive: ", err)
+	}
 }
 
 func (d *theDrive) on(laptop *device) {
@@ -361,6 +399,18 @@ func (d *theDrive) off() {
 // sent waits until n bytes of the file in the outbox are over there.
 func (d *theDrive) sent(n int64) {
 	d.t.Helper()
+	began := time.Now()
+	defer func() {
+		d.t.Logf("%s: %d MB over there after %s", began.Format("05.000"), n>>20, time.Since(began).Round(time.Millisecond))
+	}()
+	if runtime.GOOS == "windows" { // a file is there first, and the drive notices it a moment later
+		_ = soon(func() error {
+			if len(d.m.Outbox()) == 0 {
+				return errors.New("not noticed yet")
+			}
+			return nil
+		})
+	}
 	if err := soon(func() error {
 		o := d.m.Outbox()
 		if len(o) == 0 {

@@ -18,6 +18,7 @@ lost-devices
 sign-out
 
 server-app
+server-signin
 
 # Files and folders
 share-folder
@@ -31,6 +32,7 @@ drive-changes
 
 # Links for other people
 make-link
+link-people
 manage-links
 open-link
 transfers

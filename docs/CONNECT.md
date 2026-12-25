@@ -89,7 +89,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | `POST /v1/roster` `{account, entry}` (pending) | appends one entry. The server verifies the chain itself. `409 {"code":"behind"}` if someone else was first. An `add` signed by an invite may come from a device the server doesn't know yet: the entry itself names it |
 | `GET /v1/invite?account=<a>` (signed by the invite's identity) | roster for someone holding a join code |
 | `POST /v1/roster/reset` `{entry}` (pending, signed in within 10 minutes) | starts over with a new `start` entry. Refused (`still_used`) while a listed device that could approve this one was on in the last day. A list with no devices left, or none that can approve, is no obstacle |
-| `GET /v1/me` | `{account, email, provider, plan, relay:{used,limit}, host}` where `plan` is `{state:"trial\|active\|past_due\|ended\|self_hosted", until}` and `host` is this device's share hostname |
+| `GET /v1/me` | `{account, email, provider, plan, relay:{used,limit}, host, cloudflare}` where `plan` is `{state:"trial\|active\|past_due\|ended\|self_hosted", until}` `host` is this device's share hostname, and `cloudflare` says that this request came through Cloudflare. Each device in `/v1/devices` has the same about its tunnel |
 | `GET /v1/devices` | `[{id, kind, online, last_seen, epoch, sealed}]` |
 | `PUT /v1/presence` `{epoch, sealed}` | this device's `Presence`, sealed with the account key |
 | `GET /v1/events` | server-sent events: `roster`, `joins`, `presence`, `plan`. Data is `{}`; a client refetches. A comment every 20 s |
@@ -137,7 +137,11 @@ For a server a person runs for themselves. On when neither Google nor Apple is s
 
 **Join codes carry the account.** The text a person copies is `BJ-…@<account id>`, plus `#<server host>` when it isn't the default server of the build that made it, also if a person chose it there.
 
-`Presence`, sealed with label `presence`: `{name, model, version, lan:["https://192.168.1.5:47823"], public, pins:[…], tether (the bridge's address as JSON), host, folders, files}`.
+`Presence`, sealed with label `presence`: `{name, model, version, lan:["https://192.168.1.5:47823", "https://100.64.0.5:47823"], public, pins:[…], tether (the bridge's address as JSON), host, folders, files}`.
+
+`lan` has up to eight addresses on private networks: the home network's first, then those in a VPN. A container learns them from the addresses admins' browsers use, and offers each only while its own certificate answers there (`homeaddrs.go`).
+
+**Choosing the way** (`ways.go`; `Ways.kt` for phones). All addresses are tried at once, with the certificate pinned, so a stranger learns nothing. The home network wins if it answers within 400 ms of the first; then come Tailscale or another VPN, a direct connection through tethersys, and the relay. What an address is follows from both ends of the connection: through a VPN one also reaches private addresses. Off the home network it looks again about each minute in use, and at once when this device's own addresses change. A VPN or direct way loses to the relay only if it is clearly slower: by a request of a few hundred bytes, or, while a transfer runs, by what the transfer gets. For that, the next part of a slow one goes through the server once; nothing is sent twice. Seconds in which the way waited for whoever reads or writes, like a paused video, don't count. The way that lost is compared anew when its delay falls below half, as when a VPN finds a straight way, and otherwise every ten minutes in use. When nothing has moved for three seconds, the other end is asked whether it still takes connections. If it doesn't, all requests on that way are ended and go on over the next one. The session doesn't depend on the way.
 
 ---
 
@@ -189,7 +193,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
   "signin":{"url":"","user_code":"","error":"","declined":false},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
   "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"recovery_exists":false,"new_code":"|used|gone","manager":true,"last_manager":false},
-  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|direct|relay|offline","folders":3}],
+  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|offline","cloudflare":false,"folders":3}],
   "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
   "folders":[{"name":"Photos","path":"C:\\Users\\…","ok":true,"files":0,"bytes":0}],
   "drive":{"available":true,"on":true,"path":"","error":""} }
@@ -253,7 +257,9 @@ Direct connections need someone who tells a device its public address. That is U
 - Whoever controls the NAS, or has its state folder, can add a device to any user's account and reach what that person shares from their computers.
 - An admin has no button for that, but can reset a user's password and sign in as them.
 - A stolen web password opens the NAS from the internet and can let devices in.
-- Google and Apple (`signinwith.go`) only stand in for the password. An identity `(iss, sub)` belongs to one user, by linking while signed in or by an admin's invitation; an email address decides nothing and nobody is made a user by signing in. A user with two-factor sign-in is still asked for the code, unless they chose to trust that provider, because its own second step can't be seen. What outlives a session asks for the password again: a session that came from a provider counts as old unless its `auth_time` is recent or a code was typed. People without a password show a code, or a recent `auth_time`. Rows are tied to the password hash, so a reset under an older version, which doesn't know them, ends them too.
+- Google and Apple (`signinwith.go`) only stand in for the password. An identity `(iss, sub)` belongs to one user, who can have several, by linking while signed in or by an admin's invitation; an email address decides nothing and nobody is made a user by signing in. A user with two-factor sign-in is still asked for the code, unless they chose to trust that provider, because its own second step can't be seen. What outlives a session asks for the password again: a session that came from a provider counts as old unless its `auth_time` is recent or a code was typed. People without a password show a code, or a recent `auth_time`. Rows are tied to the password hash, so a reset under an older version, which doesn't know them, ends them too. A flow with `done` and `stop` set isn't about a user: whoever started it gets the identity and answers.
+- What everyone has to do (`signinrules.go`, `PUT /api/signin/rules`): with an authenticator app required, a session of someone who has none opens nothing. `sessionUser` says nobody is there, `sessionOf` says who it is, and only `/api/2fa/start` and `/enable` take it, within 10 minutes of signing in. `sessions.way` is the provider a session began with, for the choice that providers count. Turning a password off empties `users.pw_hash`, which every version takes as "no password opens this"; it goes by way of the provider (`for: no-password`, `no-passwords`), which proves that the way that is left works.
+- Mail (`mail.go`): one SMTP server, sealed in the settings like the providers' secrets. `mailer.send` says what went wrong, `mailer.soon` sends in the background where an answer mustn't show that a mail went out, and `mailCodes` are the six digits. The recovery address and the mailed link (`recovery.go`) are tied to the password hash like the identities. `POST /api/signin/forgot` answers before it looks anyone up.
 
 **Signing in.** The Connect name has a session cookie only that name can set. What outlasts a session asks for the password again when the sign-in is older than ten minutes. Wrong tries are counted apart for:
 

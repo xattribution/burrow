@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -275,8 +276,29 @@ func (d *Drive) dropLocked(it *item) {
 	}
 	_ = os.Remove(d.sidecar(it))
 	if it.Source == "" {
-		_ = os.Remove(it.data) // on Windows this waits for the last reader; loadOutbox cleans up
+		d.removeCopy(it.data)
 	}
+}
+
+// removeCopy deletes a copy that isn't needed anymore. Windows doesn't delete a file that
+// someone still reads, so then it is tried until they are done. What is left when the drive
+// closes goes at the next start (loadOutbox).
+func (d *Drive) removeCopy(file string) {
+	if err := os.Remove(file); err == nil || errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	go func() {
+		for wait := 50 * time.Millisecond; ; wait = min(2*wait, time.Minute) {
+			select {
+			case <-d.ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			if err := os.Remove(file); err == nil || errors.Is(err, fs.ErrNotExist) {
+				return
+			}
+		}
+	}()
 }
 
 // unsent forgets how far an edit was sent, because its content changes. d.mu is held.
@@ -832,7 +854,7 @@ func (d *Drive) sendFile(p, source string, base func() *Version) error {
 		return err
 	}
 	it.file.Close()
-	_ = os.Remove(it.data)
+	d.removeCopy(it.data)
 	it.file, it.data, it.Source = nil, source, source
 	it.Size, it.Mtime = fi.Size(), fi.ModTime().UnixMilli()
 	d.items[p] = it

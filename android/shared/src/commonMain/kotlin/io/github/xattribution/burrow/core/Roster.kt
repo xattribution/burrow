@@ -41,6 +41,7 @@ class Roster private constructor(val account: String) {
     private val open = LinkedHashMap<String, Invite>()
     private val gone = HashSet<String>() // ids that had a role and lost it: devices, used and ended codes
     private val keys = HashMap<Int, HashMap<String, ByteArray>>()
+    private val added = HashMap<String, String>() // device to the key that signed it on
     private var anchor = "" // id of the first device
     private var ts = 0L // of the last entry
 
@@ -87,6 +88,7 @@ class Roster private constructor(val account: String) {
         n.members += members
         n.open += open
         n.gone += gone
+        n.added += added
         keys.forEach { (e, m) -> n.keys[e] = HashMap(m) }
         n.anchor = anchor
         n.ts = ts
@@ -96,6 +98,9 @@ class Roster private constructor(val account: String) {
         n.recoveryBy = recoveryBy
         n.recoveryShown = recoveryShown
     }
+
+    /** The device whose entry added [id], or "". */
+    fun addedBy(id: String): String = added[id].orEmpty()
 
     /** Opens the account key of an epoch (0: the current one) as a member, a join code or the recovery key. */
     fun key(by: Identity, epoch: Int = 0): ByteArray {
@@ -190,6 +195,7 @@ class Roster private constructor(val account: String) {
                 } else if (!viaRecovery && !isManager) bad("not a manager")
                 val k = keyFor(d.id) ?: bad("account key missing")
                 members[d.id] = d
+                added[d.id] = b.by
                 keys.getValue(epoch)[d.id] = k
             }
             "invite" -> {

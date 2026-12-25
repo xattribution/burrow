@@ -3,7 +3,7 @@ title: People and two-factor sign-in
 about: Give everyone a username of their own on your server, decide which folders they may open, set a new password for someone, and turn on two-factor sign-in.
 for: server
 words: add user, family, wife, kids, new user, permissions, folder access, grant, no access, read only user, admin, role, turn off account, disable user, delete user, burrow password, locked out, change password, two factor, totp, authenticator app, recovery codes, sign out everywhere, burrow reset-password, someone has my password
-related: burrow-devices, burrow-links, burrow-settings, password
+related: server-signin, burrow-devices, burrow-links, burrow-settings, password
 ---
 
 Each person signs in with a username. They have their own links, favorites, tokens, phones and, if this is [the server for your devices](burrow-connect), their own computers. Nobody sees another person's devices, not even an admin.
@@ -46,13 +46,15 @@ An admin can do this for anyone else:
 
 **This signs the person out everywhere.** Browsers, tokens, paired phones and open codes end, and their computers and phones are taken off the account. So it's also what to do if someone else got the password or a device. They sign in again on each device and [approve it](burrow-devices). No files are touched.
 
+**Forgot your own?** If the sign-in page has **Forgot password?**, [it mails you a link](server-signin#recovery-email).
+
 **Nobody can sign in any more?** Run this on the NAS:
 
 ```
 docker exec burrow burrow reset-password mara
 ```
 
-On TrueNAS use `sudo docker exec $(sudo docker ps -qf name=burrow)` in front. It prints a new password for that username and does the same as above. It also turns off two-factor sign-in. If no admin is left, add `--admin` at the end.
+On TrueNAS use `sudo docker exec $(sudo docker ps -qf name=burrow)` in front. It prints a new password for that username and does the same as above. It also turns off two-factor sign-in, and turns passwords on again if [they were off](server-signin#without-a-password). If no admin is left, add `--admin` at the end.
 
 ## Two-factor sign-in
 

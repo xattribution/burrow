@@ -189,7 +189,7 @@ func limited[T any](d *Drive, ctx context.Context, path string, first, stall tim
 		select {
 		case r := <-ch:
 			if r.err != nil && !d.online(path) {
-				return zero, ErrOffline // whatever the call says, this is why
+				return zero, Offline(r.err) // whatever the call says, this is why
 			}
 			if errors.Is(r.err, context.DeadlineExceeded) {
 				r.err = ErrTimeout

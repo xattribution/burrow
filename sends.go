@@ -711,6 +711,9 @@ func (a *App) sendPiece(w http.ResponseWriter, r *http.Request, d *sendDest) err
 	if got > 0 && file.Sync() != nil {
 		return errSendWrite
 	}
+	if file.Close() != nil { // before the block counts: whoever adds the last one renames the file, and Windows doesn't rename open ones
+		return errSendWrite
+	}
 	good := false
 	was := off
 	if off += got; off == size {

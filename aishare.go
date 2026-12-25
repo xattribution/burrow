@@ -993,7 +993,12 @@ func (s *aiServer) end(id, why string) bool {
 		return true
 	}
 	for _, f := range sh.Files {
-		if err := os.Remove(s.path(f.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		err := os.Remove(s.path(f.ID))
+		for i := 0; i < 20 && err != nil && !errors.Is(err, os.ErrNotExist); i++ { // Windows: until who was just cut off lets go of it
+			time.Sleep(50 * time.Millisecond)
+			err = os.Remove(s.path(f.ID))
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			log.Printf("ai: %v", err) // tidy tries again
 		}
 		s.a.upLocks.Delete("ai:" + f.ID)

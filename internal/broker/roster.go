@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"burrow/internal/account"
+	"burrow/internal/edge"
 )
 
 // The device list as the server sees it: it stores entries, checks each against the
@@ -676,7 +677,7 @@ func (s *Server) getMe(c *call) error {
 	}
 	return c.json(map[string]any{
 		"account": a.ID, "email": name, "provider": provider, "plan": s.plan(a),
-		"relay": map[string]int64{"used": m.used(), "limit": s.cfg.Limits.MonthlyRelay}, "host": host,
+		"relay": map[string]int64{"used": m.used(), "limit": s.cfg.Limits.MonthlyRelay}, "host": host, "cloudflare": edge.Behind(c.r),
 	})
 }
 
@@ -688,12 +689,13 @@ func errNoAccount(a *acct) error {
 }
 
 type deviceInfo struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Online   bool   `json:"online"`
-	LastSeen int64  `json:"last_seen"`
-	Epoch    int    `json:"epoch"`
-	Sealed   []byte `json:"sealed"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Online     bool   `json:"online"`
+	LastSeen   int64  `json:"last_seen"`
+	Epoch      int    `json:"epoch"`
+	Sealed     []byte `json:"sealed"`
+	Cloudflare bool   `json:"cloudflare,omitempty"` // its tunnel leads through it
 }
 
 func (s *Server) online(id string) bool { return s.tunnels.get(id) != nil || s.hub.has(id) }
@@ -721,6 +723,9 @@ func (s *Server) deviceInfos(r *account.Roster) ([]deviceInfo, error) {
 		i := deviceInfo{ID: id, Kind: r.Devices[id].Kind, Online: s.online(id), LastSeen: s.lastSeen(d), Epoch: d.Epoch, Sealed: d.Sealed}
 		if i.Online {
 			i.LastSeen = s.unix()
+		}
+		if t := s.tunnels.get(id); t != nil {
+			i.Cloudflare = t.cloudflare
 		}
 		out = append(out, i)
 	}

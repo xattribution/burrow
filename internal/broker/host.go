@@ -17,12 +17,18 @@ import (
 // here. It is also a device on every account, and the one that lets others in.
 
 // Person is someone the program around this server has signed in. ID is never reused.
-type Person struct{ ID, Name string }
+type Person struct {
+	ID, Name string
+	Fresh    bool // signed in to this browser just now, not some day
+	Runs     bool // runs this server
+}
 
 // People stands in for sign-in providers when the server runs inside a program with users.
 type People interface {
 	Browser(r *http.Request) (*Person, error) // who is signed in to this browser; nil: nobody
 	Active(id string) bool                    // may this person's account be used now
+	// Admit puts a device on the person's list: they just signed in and said it is theirs.
+	Admit(ctx context.Context, id string, dev account.Public, kind string) error
 }
 
 const issHost = "host" // iss of accounts that belong to a Person
@@ -114,10 +120,13 @@ func (s *Server) hostSignin(w http.ResponseWriter, r *http.Request, a ask, query
 			return err
 		}
 	}
+	if p != nil && a.Add && !p.Fresh { // a browser left signed in doesn't add devices by itself
+		p, query = nil, query+"&again=1"
+	}
 	if p == nil {
 		return seeOther(w, s.cfg.LoginPage+"?next="+url.QueryEscape(withQuery("/signin", query)))
 	}
-	return s.vouched(w, r, &flow{ask: a, provider: issHost, browser: s.browser(w, r), who: p.who(), expires: s.now().Add(flowTTL)})
+	return s.vouched(w, r, &flow{ask: a, provider: issHost, browser: s.browser(w, r), who: p.who(), runs: p.Runs, expires: s.now().Add(flowTTL)})
 }
 
 // query is the ask as it came in the address.
@@ -128,6 +137,9 @@ func (a ask) query() url.Values {
 	q := url.Values{"device": {a.Device}, "challenge": {a.Challenge}, "redirect": {a.Redirect}, "state": {a.State}}
 	if a.Kind != "" {
 		q.Set("kind", a.Kind)
+	}
+	if a.Add {
+		q.Set("add", "1")
 	}
 	return q
 }

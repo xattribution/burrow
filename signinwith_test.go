@@ -219,7 +219,7 @@ func TestHostedGoogleForADevice(t *testing.T) {
 	e.user("ben", true)
 	e.link(e.browser("203.0.113.9").login(netURL, "ben"), "google", "ben-g")
 	d := e.pc("PC", false)
-	ask := strings.Replace(d.startSignin(), "/signin?", "/signin/google?", 1) // the app's own button
+	ask := strings.Replace(withoutAdd(d.startSignin()), "/signin?", "/signin/google?", 1) // the app's own button
 	x := e.browser("203.0.113.10")
 	to, q := e.i.Say("google", x.want(303, "GET", ask, nil).to(), "ben-g", nil)
 	g := x.back("google", to, q)
@@ -254,6 +254,29 @@ func TestHostedGoogleForADevice(t *testing.T) {
 	for _, next := range []string{"https://evil.test", "//evil.test", "/\\evil.test", "/signin.evil", "/api/logout", "javascript:alert(1)", "/signin\n?"} {
 		if g := e.through(y, "google", "login", "ben-g", nil, "next", next); g.to() != "/" {
 			t.Errorf("%q leads to %q", next, g.to())
+		}
+	}
+}
+
+// Google and one button: the owner's choice. What a sign-in asks here is still asked, and a
+// browser that was left signed in here isn't enough.
+func TestHostedGoogleAddsADevice(t *testing.T) {
+	e := newWithEnv(t)
+	e.user("ben", true)
+	e.link(e.browser("203.0.113.9").login(netURL, "ben"), "google", "ben-g")
+	d := e.pc("PC", false)
+	ask := strings.Replace(d.startSignin(), "/signin?", "/signin/google?", 1)
+	x := e.browser("203.0.113.10")
+	to, q := e.i.Say("google", x.want(303, "GET", ask, nil).to(), "ben-g", nil)
+	d.follow(x.allow(netURL + x.back("google", to, q).to()))
+	d.ready()
+	if s := x.until(netURL, "the PC in the list", func(s webState) bool { return len(s.Devices) == 2 }); len(s.Joins) != 0 {
+		t.Errorf("asked again: %+v", s.Joins)
+	}
+	_, _ = e.a.st.exec(`UPDATE sessions SET created=created-3600, expires=expires-3600`)
+	for _, u := range []string{ask, strings.Replace(ask, "/signin/google?", "/signin?", 1)} {
+		if g := x.want(303, "GET", u, nil); strings.HasPrefix(g.to(), "/consent") {
+			t.Error("an old session is enough: ", g.to())
 		}
 	}
 }
@@ -343,13 +366,13 @@ func TestHostedGoogleAttacks(t *testing.T) {
 		t.Fatal(g.code)
 	}
 
-	// one identity, one user; one of a kind per user
+	// one identity, one user; several of a kind per user
 	g := e.through(eve, "google", "link", "ben-g", nil)
 	if m := eve.mine(); len(m.Linked) != 0 || !strings.Contains(m.Note, "another username") {
 		t.Fatalf("%s %+v", g.to(), m)
 	}
-	e.through(ben, "google", "link", "ben-other", nil)
-	if m := ben.mine(); len(m.Linked) != 1 || !strings.Contains(m.Note, "Unlink it first") {
+	e.link(ben, "google", "ben-other")
+	if m := ben.mine(); len(m.Linked) != 2 {
 		t.Fatalf("%+v", m)
 	}
 

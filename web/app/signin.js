@@ -1,6 +1,6 @@
 // The door of a server that shows this app in the browser: signing in with the ways it
 // offers, taking an invitation, and setting it up when it is new. All on one calm page.
-import { APP, h, put, icon, btn, busy, errorLine, fail, field } from './util.js';
+import { APP, h, put, icon, btn, busy, copy, errorLine, fail, field } from './util.js';
 import { brandButton } from './welcome.js';
 
 const ask = async (path, body) => {
@@ -29,7 +29,9 @@ export function goNext(next) {
   location.replace(next.url);
   return true;
 }
-const invitation = () => new URLSearchParams(location.hash.slice(1)).get('invite') || '';
+const inHash = k => new URLSearchParams(location.hash.slice(1)).get(k) || '';
+const invitation = () => inHash('invite');
+export const mailedLink = () => inHash('reset');
 
 const door = (box, title, ...kids) => {
   put(box, h('main', { class: 'gate door', id: 'main' }, h('div', { class: 'gate-in' }, h('img', { class: 'mark-app', src: '/app/icon.svg', alt: '', width: 56, height: 56 }), h('h1', { tabindex: -1 }, title), kids)));
@@ -42,9 +44,11 @@ const start = (provider, more, err) => ask('/api/signin/start', { provider, ...m
 export function signIn(box, site, done) {
   if (site.setup_done === false) { setUp(box, site, done); return; }
   if (invitation()) { invited(box, site, done); return; }
+  if (mailedLink()) { fromMail(box, site, done); return; }
   const next = nextStep(), offered = site.connect.signin || {}, brands = offered.providers || [];
   const entered = () => { if (!next || !goNext(next)) done(); };
   const err = errorLine();
+  if (offered.setup_for) { mustEnroll(box, offered, entered, () => { put(box); done(); }); return; }
   if (offered.code_for) { // after Google or Apple, for someone with two-factor sign-in
     const code = codeField(), go = submit('Continue');
     door(box, 'Sign in', h('form', { onsubmit: e => {
@@ -73,9 +77,50 @@ export function signIn(box, site, done) {
   door(box, 'Sign in',
     offered.note && h('p', { class: 'err', role: 'alert' }, icon('warn'), h('span', {}, offered.note)),
     brands.length > 0 && [h('div', { class: 'brands' }, brands.map(p => brandButton(p.id, () => start(p.id, { for: 'login', next: next?.url || '/' }, err), `Continue with ${p.name}`))), h('div', { class: 'or' }, h('span', {}, 'or'))],
-    form);
+    form, offered.forgot && btn('Forgot password?', () => forgot(box, user.value, () => signIn(box, site, done)), { cls: 'plain' }));
 }
 const codeField = () => h('input', { type: 'text', name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', placeholder: '000000', required: true });
+
+// authenticator is the form that puts this account into an authenticator app, at the door and
+// in Settings. send() turns it on and answers with the recovery codes; more is what else it
+// asks for.
+export function authenticator(d, send, done, more) {
+  const box = h('div', {}), err = errorLine(), code = codeField(), ok = submit('Turn on');
+  code.autofocus = true;
+  put(box, h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { put(err); try {
+    const codes = (await send(code.value)).recovery_codes, c = btn('Copy codes', () => copy(codes.join('\n'), c), { ic: 'copy', cls: 'copy' });
+    put(box, h('p', {}, h('b', {}, 'Save these codes now. Each one signs you in once if the phone is lost.')), h('pre', { class: 'code' }, codes.join('\n')), h('div', { class: 'actions start' }, c), h('div', { class: 'actions foot' }, btn('I saved them', done, { cls: 'primary big' })));
+  } catch (x) { fail(err, x); code.select(); } }); } },
+  h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: d.qr, alt: 'QR code for the authenticator app', width: 200, height: 200 }))), h('div', { class: 'field' }, h('span', {}, 'Or type this into the app'), h('code', { class: 'join-code' }, d.secret)),
+  field('Code from the app', code), more, err, h('div', { class: 'actions foot' }, ok)));
+  return box;
+}
+
+// mustEnroll: this server asks everyone for an authenticator app, and this person has none
+async function mustEnroll(box, { setup_for: who, setup_password }, entered, again) {
+  const title = 'Set up an authenticator app', out = btn('Use another username', async () => { await ask('/api/logout', {}).catch(() => {}); again(); }, { cls: 'plain' });
+  const pass = setup_password && h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  try { door(box, title, h('p', {}, `${who} needs one to sign in here.`), authenticator(await ask('/api/2fa/start', {}), code => ask('/api/2fa/enable', { code, password: pass ? pass.value : '' }), entered, pass && field('Password', pass)), out); } catch (x) { const err = errorLine(); fail(err, x); door(box, title, err, out); }
+}
+
+// forgot answers the same whether there is such a person or not
+function forgot(box, name, back) {
+  const err = errorLine(), user = h('input', { type: 'text', name: 'user', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true, autofocus: true, value: name }), go = submit('Send link');
+  const cancel = () => btn('Back to sign in', back, { cls: 'plain' });
+  door(box, 'Forgot password', h('form', { onsubmit: e => { e.preventDefault(); busy(go, async () => { put(err); try { await ask('/api/signin/forgot', { user: user.value }); door(box, 'Check your email', h('p', {}, 'If ', h('b', {}, user.value.trim()), ' has a recovery email, a link is on its way. It works once, for 30 minutes.'), cancel()); } catch (x) { fail(err, x); } }); } }, field('Username', user), err, go), cancel());
+}
+
+// fromMail: the link in that mail. It asks for a new password, or for someone whose password
+// is off it only signs in.
+async function fromMail(box, site, done) {
+  const token = mailedLink(), err = errorLine(), leave = to => history.replaceState(null, '', '/' + to);
+  try {
+    const v = await ask('/api/signin/reset', { token }), code = codeField(), go = submit(v.password ? 'Set password' : 'Sign in');
+    const pass = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10, required: true, placeholder: 'At least 10 characters', autofocus: true });
+    door(box, v.password ? 'New password' : 'Sign in', h('form', { onsubmit: e => { e.preventDefault(); busy(go, async () => { put(err); try { await ask('/api/signin/reset', { token, go: true, password: v.password ? pass.value : '', code: v.code ? code.value : '' }); leave(v.password ? '' : '#/settings/sign-in'); done(); } catch (x) { fail(err, x); } }); } },
+      field('Username', h('input', { type: 'text', autocomplete: 'username', value: v.username, readonly: true })), v.password && field('New password', pass), v.code && field('Code from your authenticator app', code), err, go));
+  } catch (x) { fail(err, x); door(box, 'Link from your email', err, btn('Sign in', () => { leave(''); signIn(box, site, done); }, { cls: 'big' })); }
+}
 
 // invited: someone without a password picks the Google or Apple account they will use here
 async function invited(box, site, done) {

@@ -27,6 +27,7 @@ import (
 )
 
 type App struct {
+	home      homeState // homeaddrs.go
 	cfg       Config
 	st        *Store
 	idx       *Indexer
@@ -61,7 +62,9 @@ type App struct {
 	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
 	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
 	with      *signinWith  // Google and Apple, nil unless hosting (signinwith.go)
-	ai        *aiServer    // the servers AIs sign in to, nil unless hosting (aishare.go)
+	mail      *mailer      // nil like with (mail.go)
+	mailed    mailCodes
+	ai        *aiServer // the servers AIs sign in to, nil unless hosting (aishare.go)
 
 	hashing, hashStrangers chan struct{} // see hashTurn
 
@@ -185,8 +188,8 @@ func (a *App) routes() http.Handler {
 	adm := a.requireAdmin           // admins, by session or token
 	ses := a.requireSession         // account changes need a browser session, not a token
 	admSes := a.requireAdminSession // server settings and user management
-	mux.HandleFunc("POST /api/2fa/start", ses(a.api2FAStart))
-	mux.HandleFunc("POST /api/2fa/enable", ses(a.api2FAEnable))
+	mux.HandleFunc("POST /api/2fa/start", a.requireEnrolling(a.api2FAStart))
+	mux.HandleFunc("POST /api/2fa/enable", a.requireEnrolling(a.api2FAEnable))
 	mux.HandleFunc("POST /api/2fa/disable", ses(a.api2FADisable))
 	mux.HandleFunc("GET /api/ls", us(a.apiLs))
 	mux.HandleFunc("GET /api/search", us(a.apiSearch))
@@ -224,6 +227,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/favorites", us(a.apiAddFavorite))
 	mux.HandleFunc("DELETE /api/favorites", us(a.apiDelFavorite))
 	mux.HandleFunc("GET /api/shares", us(a.apiShares))
+	mux.HandleFunc("GET /api/shares/people", us(a.apiLinkPeople))
 	mux.HandleFunc("POST /api/shares", us(a.apiCreateShare))
 	mux.HandleFunc("PATCH /api/shares/{id}", us(a.apiPatchShare))
 	mux.HandleFunc("DELETE /api/shares/{id}", us(a.apiDeleteShare))
@@ -292,6 +296,7 @@ func (a *App) deviceRoutes() http.Handler {
 		{"POST /api/favorites", a.apiAddFavorite},
 		{"DELETE /api/favorites", a.apiDelFavorite},
 		{"GET /api/shares", a.apiShares},
+		{"GET /api/shares/people", a.apiLinkPeople},
 		{"POST /api/shares", a.apiCreateShare},
 		{"PATCH /api/shares/{id}", a.apiPatchShare},
 		{"DELETE /api/shares/{id}", a.apiDeleteShare},
@@ -401,7 +406,7 @@ func (a *App) secure(next http.Handler) http.Handler {
 		baseHeaders(w, r)
 		p := r.URL.Path
 		public := strings.HasPrefix(p, "/s/") || p == "/send" || strings.HasPrefix(p, "/send/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
-			p == "/api/d" || strings.HasPrefix(p, "/api/d/")
+			strings.HasPrefix(p, "/signin/") && strings.HasSuffix(p, "/callback") || p == "/api/d" || strings.HasPrefix(p, "/api/d/")
 		if !public && !a.adminAllowed(r) {
 			http.Error(w, "not available from this network", http.StatusForbidden)
 			return
@@ -1021,6 +1026,8 @@ type Settings struct {
 	RecoveryLeft       int        `json:"recovery_left"`
 	PublicURL          string     `json:"public_url"`
 	LanURL             string     `json:"lan_url"`
+	LanURLs            string     `json:"lan_urls"`            // all of them, one on each line
+	LanFound           []string   `json:"lan_found,omitempty"` // those that were found out
 	DefaultExpiryHours float64    `json:"default_expiry_hours"`
 	MaxUploadMB        int64      `json:"max_upload_mb"`
 	Roots              []rootInfo `json:"roots"`
@@ -1052,7 +1059,10 @@ func (a *App) currentSettings(u *User) Settings {
 		out.Roots, out.Excludes, out.AdminCIDRs = a.availableRoots(), ex, a.st.get("admin_cidrs")
 		out.DataDir, out.DropDir, out.ScanHours = a.cfg.DataDir, a.cfg.DropDir, a.cfg.ScanInterval.Hours()
 		out.PublicUI, out.PublicMCP, out.PublicAddr = a.publicUI.Load(), a.publicMCP.Load(), a.cfg.PublicAddr
-		out.LanURL = a.st.get("lan_url")
+		out.LanURL, out.LanURLs = a.st.get("lan_url"), strings.Join(a.homeURLs(), "\n")
+		if a.hosted != nil || ownNetwork() {
+			out.LanFound = a.homesFound()
+		}
 		out.Tether = a.st.get("tether") == "1"
 		out.Unnamed = a.unnamedProxies()
 	}
@@ -1068,6 +1078,7 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PublicURL          *string   `json:"public_url"`
 		LanURL             *string   `json:"lan_url"`
+		LanURLs            *string   `json:"lan_urls"`
 		PublicUI           *bool     `json:"public_ui"`
 		PublicMCP          *bool     `json:"public_mcp"`
 		Roots              *[]string `json:"roots"`
@@ -1100,6 +1111,18 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var homes []string
+	if in.LanURLs != nil {
+		var err error
+		if homes, err = parseHomeURLs(*in.LanURLs); err != nil {
+			httpErr(w, 400, strings.Replace(err.Error(), "public address", "an address at home", 1))
+			return
+		}
+		if len(homes) > homeMost {
+			httpErr(w, 400, "at most 8 addresses")
+			return
+		}
+	}
 	if in.AdminCIDRs != nil {
 		v := strings.TrimSpace(*in.AdminCIDRs)
 		if bad := badCIDR(v); bad != "" {
@@ -1124,6 +1147,14 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.LanURL != nil {
 		a.st.set("lan_url", lanURL)
+	}
+	if in.LanURLs != nil {
+		a.setHomeURLs(homes)
+	}
+	if in.LanURL != nil || in.LanURLs != nil {
+		for _, c := range a.accts() {
+			c.publishSoon()
+		}
 	}
 	setFlag := func(key string, v *bool, f *atomic.Bool) {
 		if v != nil {
@@ -1191,13 +1222,22 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "new "+err.Error())
 		return
 	}
+	way := a.sessionWay(a.sessionID(r))
+	if a.with != nil {
+		a.adminMu.Lock() // with turning passwords off
+		defer a.adminMu.Unlock()
+		if a.passwordsOff() {
+			httpErr(w, 409, errNoPasswords)
+			return
+		}
+	}
 	if err := a.setPassword(u.ID, in.New); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
 	a.keepLinks(u.ID, u.pwHash)
 	a.dropSessions(u.ID) // sign out everywhere else
-	a.newSession(w, r, u.ID)
+	a.setSessionWay(a.newSession(w, r, u.ID), way)
 	a.rememberBrowser(w, r, u.ID)
 	out := map[string]any{"ok": true}
 	if a.hosted != nil {
@@ -1295,7 +1335,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, err.Error())
 			return
 		}
-		if errors.Is(err, errNoReceivePW) || errors.As(err, new(badFolder)) {
+		if errors.Is(err, errNoReceivePW) || errors.As(err, new(badFolder)) || errors.As(err, new(errPeople)) {
 			httpErr(w, 400, err.Error())
 			return
 		}
@@ -1304,6 +1344,9 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
+	if s.Limited {
+		s.People = a.people(s.ID)
+	}
 	a.address(r, &s)
 	writeJSON(w, s)
 }
@@ -1325,6 +1368,7 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, s.ID)
+	a.forgetPeople(s.ID)
 	// share_events are kept: who opened what stays in the admins' activity log
 	// (pruned after a year like all link activity)
 	writeJSON(w, map[string]bool{"ok": true})

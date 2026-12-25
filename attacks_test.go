@@ -130,6 +130,8 @@ func (e *evil) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(code)
 		out(map[string]any{})
+	case p == "/v1/config":
+		out(map[string]any{"name": "X", "providers": []string{"password"}, "self_hosted": true})
 	case strings.HasPrefix(p, "/v1/joins/"):
 		out(map[string]any{"id": "j", "challenge": e.challenge})
 	default:
@@ -396,6 +398,43 @@ func TestAttackContentType(t *testing.T) {
 	}
 }
 
+// A scan reads which folders are shared. One that began before a change must not bring back
+// how it was: a folder that isn't shared any more stays closed, and a new one is open.
+func TestScanKeepsFolderChanges(t *testing.T) {
+	d := newDevice(t, brokertest.NewTest(t), "PC", "windows", true)
+	d.write("Work/x.txt", "x")
+	ix := d.n.a.idx
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				ix.reloadSettings() // as every scan does
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for i := range 150 {
+		d.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(d.dir, "Work")}, 200, nil)
+		for range 20 {
+			if !ix.allowed("Work/x.txt") {
+				t.Fatal("a folder that was just added is refused, try ", i)
+			}
+			time.Sleep(20 * time.Microsecond)
+		}
+		d.do("DELETE", "/api/app/folders/Work", nil, 200, nil)
+		for range 20 {
+			if ix.allowed("Work/x.txt") {
+				t.Fatal("a folder that isn't shared any more is open again, try ", i)
+			}
+			time.Sleep(20 * time.Microsecond)
+		}
+	}
+}
+
 func TestFolderNamesStayWithTheirFolder(t *testing.T) {
 	srv := brokertest.NewTest(t)
 	a := newDevice(t, srv, "A", "linux", true)
@@ -443,7 +482,14 @@ func TestFolderNamesStayWithTheirFolder(t *testing.T) {
 	}
 
 	// what was deleted from a folder is gone from other devices once it isn't shared
-	b.do("POST", "/api/peer/"+aID+"/api/fs/delete", map[string]any{"paths": []string{"Work 2/tax.txt"}}, 200, nil)
+	var gone []struct {
+		OK    bool
+		Error string
+	}
+	b.do("POST", "/api/peer/"+aID+"/api/fs/delete", map[string]any{"paths": []string{"Work 2/tax.txt"}}, 200, &gone)
+	if len(gone) != 1 || !gone[0].OK {
+		t.Fatalf("not deleted: %+v", gone)
+	}
 	var trash []TrashItem
 	b.do("GET", "/api/peer/"+aID+"/api/trash", nil, 200, &trash)
 	if len(trash) != 1 {
@@ -858,9 +904,7 @@ func TestFirstAnswerLost(t *testing.T) {
 	b.signIn(srv, "g@example.test")
 	b.until("trouble", func(s appState) bool { return s.Approve.Error != "" && s.Approve.Waiting == waitConnect })
 	b.do("DELETE", "/api/app/signin", nil, 200, nil)
-	var out struct{ URL string }
-	b.do("POST", "/api/app/signin", nil, 200, &out) // still offline: the key is kept
-	b.do("DELETE", "/api/app/signin", nil, 200, nil)
+	b.do("POST", "/api/app/signin", nil, 400, nil) // still offline: the key is kept
 	b.through(http.DefaultTransport.RoundTrip)
 	b.signIn(srv, "g@example.test")
 	if s := b.ready(); len(s.Devices) != 1 {

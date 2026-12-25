@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"burrow/internal/edge"
 	"burrow/internal/ws"
 
 	"github.com/hashicorp/yamux"
@@ -30,6 +31,7 @@ const tunnelProto = "burrow-tunnel/1"
 type tunnel struct {
 	device, account string
 	sess            *yamux.Session
+	cloudflare      bool // it leads through Cloudflare
 	api, links      atomic.Int32
 	m               *meter
 	tr, sends       *http.Transport // for other devices, and for senders with a code
@@ -196,7 +198,7 @@ func (s *Server) openTunnel(c *call) error {
 		conn.Close()
 		return nil
 	}
-	t := &tunnel{device: c.id, account: c.dev.Account, sess: sess, m: m}
+	t := &tunnel{device: c.id, account: c.dev.Account, sess: sess, m: m, cloudflare: edge.Behind(c.r)}
 	t.tr = &http.Transport{
 		DisableCompression: true, DisableKeepAlives: true,
 		ResponseHeaderTimeout: 2 * time.Minute, ExpectContinueTimeout: time.Second,
@@ -437,7 +439,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 		in.Header.Del(k)
 	}
 	if in.Body != nil && in.Body != http.NoBody {
-		in.Body = &idleBody{ReadCloser: in.Body, rc: rc}
+		in.Body = &idleBody{ReadCloser: io.NopCloser(in.Body), rc: rc} // left open for Linger
 	}
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	p := &httputil.ReverseProxy{
@@ -460,6 +462,7 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 		},
 	}
 	p.ServeHTTP(&idleWriter{ResponseWriter: w, rc: rc}, in)
+	edge.Linger(w, r.Body)
 	return nil
 }
 

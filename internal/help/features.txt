@@ -58,9 +58,11 @@ recovery-code | Make a new recovery code?
 server-app | Missing from …
 change-files | New folder
 ai-share | New group
+server-signin#for-everyone-on-this-server | New invitation for …?
 server-app | New password for …
 lost-devices | No other device?
 transfers | Receive files
+server-signin | Recovery email
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
@@ -127,10 +129,13 @@ ai-access | Ended
 ai-access | Ends
 server-app | Folders
 share-folder | Folders on this device
+server-signin | For everyone on this server
 server-app | For your devices and this app
+burrow-connect | Found by itself
 ai-share | From
 server-app | Google
-server-app | Google and Apple on this server
+server-signin | Google and Apple
+server-signin | Google and Apple sign-ins count
 ai-share | Got
 ai-share | Groups
 settings | Help
@@ -143,6 +148,7 @@ server-app | Last scan
 ai-share | Last used
 sign-out | Leave
 ai-share | Link
+server-signin | Lost their account
 ai-access | Make links
 remove-device | Name of this device
 server-app | Name of this server
@@ -153,13 +159,13 @@ make-link | Password
 plan | Plan
 server-app | Reached from outside
 approve-device | Recovery code
+server-signin | Recovery email
 server-app | Scanning now
 server-app | Scripts can use it too
 server-app | Second step
 own-connect | Server
 ai-share | Shared
 server-app | Shown to people and devices
-server-app | Sign in with
 sign-out | Sign out
 settings | Signed in
 ai-share | Signed in from
@@ -173,7 +179,7 @@ settings | Version
 ai-share | Waiting for an admin
 ai-share | Waiting for you
 drive | {app} drive
-server-app | … is enough without the code
+server-signin | … is enough without the code
 
 == button: buttons
 never: an everyday word that says what it does | Add
@@ -183,6 +189,7 @@ server-app | Add person
 lost-devices | All of these are mine
 ai-share | Allow …
 never: an everyday word that says what it does | Back
+server-signin | Back to sign in
 never: an everyday word that says what it does | Cancel
 server-app | Change
 own-connect | Change server
@@ -211,13 +218,13 @@ never: an everyday word that says what it does | Done
 open-files | Download
 ai-share | End now
 server-app | Find shared folders
+server-signin | Forgot password?
 lost-devices | I have no code
 lost-devices | I have no other device
 start-computer | I saved it
 server-app | I saved them
 lost-devices | It's mine
 start-computer | Later
-server-app | Link
 ai-access | Make a key
 recovery-code | Make a new code
 recovery-code | Make a new one
@@ -229,6 +236,7 @@ add-nas | Make the setup file
 never: an everyday word that says what it does | Move
 server-app | New
 change-files | New folder
+server-signin | New invitation
 server-app | New link
 start-computer | Not now
 never: an everyday word that says what it does | Open
@@ -267,12 +275,12 @@ approve-device | Try again
 make-link | Turn off
 make-link | Turn on again
 transfers | Turn on for 7 days
-server-app | Unlink
 upload | Upload
 server-app | Upload files
 server-app | Upload folder
 join-code | Use a join code
 recovery-code | Use a recovery code
+server-signin | Use another username
 own-connect | Use my own server
 approve-device | Use recovery code
 own-connect | Use {app}
@@ -285,17 +293,22 @@ join-code | A join code starts with BJ-. Copy all of it, including the part afte
 change-files | A name can't contain / or \.
 approve-device | A new … wants to join.
 recovery-code | A recovery code starts with BR-.
+link-people | Add an email address first.
+server-signin | Add your Google or Apple account first.
 ai-share | Address copied
 ai-share | Allowed
+link-people | Check the email address.
 trouble-links | Check your links.
 recovery-code | Check your recovery code.
 server-app | Choose the folder first.
 ai-share | Command copied
 server-app | Copying … to …
 change-files | Deleted …
+server-signin | Email is on
 share-folder | Folder added
 change-files | It couldn't be moved.
 manage-links | Link turned off
+link-people | Links on that device can't be for certain people. Choose Anyone with the link, or another device.
 recovery-code | Make a new recovery code.
 change-files | Moved back
 change-files | Moved … to …
@@ -310,19 +323,21 @@ server-app | Nothing happened in this time
 recently-deleted | Nothing here
 server-app | Nothing is on its way
 server-app | Notifications are blocked for this page in the browser's own settings.
+server-signin | Open … to change this.
 server-app | Password changed
 server-app | Password set
 server-app | Path copied
 ai-access | Pick at least one folder.
 recently-deleted | Put back
 recovery-code | Recovery code saved
+server-signin | Recovery email saved
 server-app | Saved
 server-app | Scanning every folder
 search | Search didn't work
+server-signin | Sent to …
 server-app | Settings couldn't be read
 remove-device | Something is wrong with your device list.
 server-app | Stopped …
-server-app | That code ran out.
 server-app | That device didn't answer.
 remove-device | That device isn't on your account any more
 approve-device | That device stopped asking
@@ -364,8 +379,8 @@ server-app | … is in …
 share-folder | … is no longer shared
 ai-access | … is off
 server-app | … is on
-server-app | … is paired
 ai-share | … is removed
+link-people | … isn't an email address.
 open-files | … isn't in this folder any more
 join-code | … was added
 remove-device | … was removed
@@ -702,6 +717,8 @@ never: programs tell each other this, people see something else | A device can o
 ai-share | A group's name has small letters, digits and dashes, 30 at most.
 password#if-something-goes-wrong | A username has 2 to 64 letters, digits or . _ - @ + and no spaces.
 ai-tools | API token required (create one in Settings)
+server-signin | Add another account for yourself under Signing in.
+server-signin | Add your … account first.
 burrow-users | An admin deletes this user on the NAS.
 ai-share | An admin has to allow this agent.
 lost-devices | Another computer or phone on this account was on in the last day. Approve this device there. If you no longer have it, delete the account on the website and sign up again; no files are lost.
@@ -722,9 +739,11 @@ burrow-settings | Burrow doesn't know an address your phone can use. Set the pub
 burrow-users | Change your own password and two-factor sign-in under Settings.
 ai-share | Choose at least one agent.
 transfers | Choose files or folders to send
+server-signin | Choose how the connection is encrypted.
 burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
 burrow-connect | Enter your password instead.
+server-signin | Everyone on this server needs an authenticator app.
 never: only an AI gets to see it, with what to do next | GET this address
 ai-share | Give the agent a name.
 burrow-connect | Google needs both the client ID and the client secret
@@ -744,8 +763,11 @@ never: programs tell each other this, people see something else | Only the devic
 trouble-signin | Open {app} from its icon to sign in here.
 never: only a broken or foreign program gets to see it | POST JSON-RPC messages to this endpoint
 never: only an AI gets to see it, with what to do next | PUT the file to this address
+server-signin | Passwords are off on this server. Make a new invitation for them.
 remove-device | Pick a name of up to 60 characters without / \ : * ? " < > |
 never: only a program that sends no proper form sees it | Send the secret in the page's field.
+server-signin | Set up email first.
+server-signin | Set up your own authenticator app first.
 lost-devices | Sign in again to do this.
 trouble-signin | Signing in didn't work. Start again, and if it keeps failing, tell the person who runs this server.
 trouble-signin | Signing in was canceled.
@@ -756,6 +778,7 @@ trouble-server | Stripe needs a key, a webhook secret and a monthly price
 never: programs tell each other this, people see something else | That address is too long.
 ai-share | That agent isn't there any more.
 transfers | That can't be done now
+server-signin | That code is wrong or too old.
 ai-share | That connection isn't there any more.
 server-app | That copy isn't there any more.
 trouble-signin | That device hasn't signed in to this account.
@@ -799,6 +822,7 @@ never: programs tell each other this, people see something else | The request is
 never: programs tell each other this, people see something else | The request's signature is wrong.
 trouble-signin | The server is busy. Try again in a minute.
 never: programs tell each other this, people see something else | The state is on or off.
+server-signin | The username or password has a sign in it that can't be sent.
 never: programs tell each other this, people see something else | The webhook's signature is wrong.
 ai-share | There is no such agent.
 ai-share | There is no such connection.
@@ -832,12 +856,16 @@ trouble-signin | This device was removed from the account. It has to join again 
 trouble-signin | This device's clock is wrong. Set the time and try again.
 never: only an AI gets to see it, with what to do next | This file comes in calls of add_to_share.
 never: only an AI gets to see it, with what to do next | This is more than the … bytes given for this file.
+server-signin | This is your only way to sign in. Add another account first.
 burrow-connect | This is your only way to sign in. Set a password first.
 trouble-signin | This isn't the kind of device that was approved.
 trouble-signin | This page is out of date. Go back, reload it and try again.
 never: programs tell each other this, people see something else | This request was already answered.
 never: programs tell each other this, people see something else | This request was already made.
 never: programs tell each other this, people see something else | This request was meant for another server.
+server-signin | This server asks for the code after Google and Apple too.
+server-signin | This server can't send mail yet. An admin sets it up in Settings.
+server-signin | This server can't send mail.
 ai-share | This share has ended.
 start-computer | This sign-in has expired. Start again from the app.
 trouble-signin | This sign-in link isn't complete. Start again from the app.
@@ -845,23 +873,32 @@ burrow-users | This username is turned off on the NAS.
 burrow-connect | This way to sign in isn't set up on this server.
 never: programs tell each other this, people see something else | Those are too many codes.
 burrow-devices | Too many attempts. Wait 15 minutes.
+server-signin | Too many attempts. Wait an hour.
+server-signin | Too many codes were sent. Wait an hour.
 ai-share | Too many programs ask to connect right now. Try again in ten minutes.
 trouble-signin | Too many requests. Wait a moment and try again.
 ai-share | Too many tries. Wait 15 minutes.
 password#if-something-goes-wrong | Too many tries. Wait a minute and try again.
 burrow-connect | Two-factor sign-in is off.
+server-signin | Type the address mails come from, such as nas@example.com.
+server-signin | Type the mail server's name and its port, such as smtp.example.com and 465.
+server-signin | Type the password for the mail server.
 trouble-drive | Windows didn't take the drive: …
+server-signin | With another team ID … couldn't sign in any more. Set a password for them first.
 account-page | You don't have a … account yet. Install the app and sign in there first.
 ai-share | You have … agents, which is the limit. Remove one first.
 ai-share | You have … connections, which is the limit. Remove one first.
+server-signin | You need the code to confirm changes here. …
 account-page | Your subscription couldn't be canceled, so nothing was deleted. Try again in a minute.
 never: only an AI gets to see it, with what to do next | `at` is missing. The server has … bytes of this file
 never: only a broken or foreign program gets to see it | a code for receiving files is its own password
+link-people | a code for receiving files works for whoever has it; make an upload link for certain people instead
 burrow-nas | a connection can't be renamed; remove it and add it again
 never: only an AI gets to see it, with what to do next | a file sent inside calls has … at most. Share it again with its size in `bytes` and upload it with the command
 server-app | a folder can't be copied into itself
 trouble-files | a folder can't be moved into itself
 burrow-nas | a folder on this NAS already has that name
+link-people | a link can be for … people at most
 server-app | a link with a password doesn't ask who is sending; sort by day instead
 never: programs tell each other this, people see something else | a piece arrived damaged
 never: only a broken or foreign program gets to see it | a placeholder without an identity
@@ -874,6 +911,7 @@ never: only an AI gets to see it, with what to do next | a share goes to … age
 never: only an AI gets to see it, with what to do next | a share has … files at most
 ai-share | a share is extended by … at most, as often as you like
 trouble-signin | account.json is damaged: …
+link-people | add the email address of someone who may open it
 burrow-users | admins only
 burrow | already set up
 trouble-server | another burrow-connect seems to be running: …
@@ -881,6 +919,7 @@ burrow-nas | another connection already has that name
 trouble-drive | another copy of the app is already running this drive
 never: programs tell each other this, people see something else | another device did it
 never: sent again by itself | arrived damaged
+burrow-settings | at most 8 addresses
 never: only a broken or foreign program gets to see it | bad body
 never: only a broken or foreign program gets to see it | bad id …
 never: only a broken or foreign program gets to see it | bad message
@@ -892,7 +931,6 @@ never: only an AI gets to see it, with what to do next | box is 'received' or 's
 start-computer | can't add …: …
 trouble-files | can't open this folder
 start-computer | can't reach {connect}; check the internet connection
-trouble-server | can't reach …. Check the address, and that the server is running
 ai-access | can't reach …: …
 transfers | can't receive files in …: …
 share-folder | can't share …: …
@@ -902,6 +940,7 @@ share-folder | choose a folder
 server-app | choose a folder to copy into
 share-folder | choose a folder, not the whole disk
 ai-tools | choose at least one folder
+link-people | choose either anyone or a list of people
 server-app | choose own, helper or off
 ai-tools | choose the folders on each device
 ai-tools | choose the folders on each device, 100 at most
@@ -976,10 +1015,11 @@ never: only an AI gets to see it, with what to do next | give the share a title
 burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
-never: inside the program | has one
 never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it, and ask_to_extend asks them
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
+never: only in the log; people read "the device is offline" | it answered …
+never: only in the log; people read "the device is offline" | it answered … …
 server-app | it is just stopping; try again in a moment
 transfers | it is still going on; stop it first
 transfers | it is too large
@@ -991,6 +1031,7 @@ transfers | its name is too long
 burrow-users | keep at least one active admin
 never: only a broken or foreign program gets to see it | kind must be smb or burrow
 trouble-files | library folders can't be moved or deleted from here
+link-people | links for certain people need sign-in with Google or Apple on this server
 burrow-links | links to a connected NAS aren't available yet; move or copy the files here first
 trouble-drive | macOS didn't mount the drive: …
 never: only a broken or foreign program gets to see it | method not allowed
@@ -1008,6 +1049,8 @@ never: only a broken or foreign program gets to see it | no database path given
 never: programs tell each other this, people see something else | no device has the hostname …
 sign-out | no other device on this account can approve new ones; after signing out here, only the recovery code gets you back in
 never: inside the app on a phone, or shown by it in its own words | no place for the settings
+never: only for the program itself; the file is opened again | no range
+trouble-server | no server found at …. Check the address, and that the server is running
 burrow-links | no share with that id
 burrow-links | no shared folder with that id
 burrow-nas | no such connection
@@ -1015,6 +1058,7 @@ trouble-files | no such job
 ai-tools | no such token
 trouble-files | no such upload
 never: only a broken or foreign program gets to see it | no usable keys
+trouble-server | no … server found at …, something else answers there. Check the address
 own-logins#if-something-goes-wrong | nobody has the username … here
 transfers | nobody receives files with this code
 trouble-drive | not a folder
@@ -1065,6 +1109,7 @@ never: programs tell each other this, people see something else | requests from 
 never: programs tell each other this, people see something else | say first who is sending
 never: only an AI gets to see it, with what to do next | say which `file` by its number
 never: only an AI gets to see it, with what to do next | say who it is for: agent IDs in `to`, or link: true for an AI that isn't connected here or for a person
+link-people | say whom to email the link
 never: only an AI gets to see it, with what to do next | say why in one sentence. The owner reads it
 never: only a broken or foreign program gets to see it | sealed config is too short
 trouble-files | search has too many words (12 at most)
@@ -1082,6 +1127,7 @@ trouble-server | share links need this server's own TLS port: set BURROW_CONNECT
 burrow-links | share not found
 burrow-links | shared folder not found
 never: only an AI gets to see it, with what to do next | sharing doesn't work right now: the server has no place for the files. The owner sees why in {app}
+link-people | sign in again
 burrow-devices | sign in again to do this
 trouble-signin | sign in first
 recovery-code | sign in first, then use the recovery code
@@ -1092,7 +1138,6 @@ trouble-server | sign-in with … isn't fully set up
 never: programs tell each other this, people see something else | signature algorithm … isn't accepted
 burrow-nas | signed in, but couldn't list the shares: …
 trouble-signin | signing in was canceled
-trouble-server | something else answers at …, not a … server. Check the address
 trouble-drive | something of the drive couldn't be removed
 trouble-files | something with that name is already there
 server-app | sort must be sender or day
@@ -1134,6 +1179,7 @@ trouble-files | that isn't a folder
 trouble-signin | that isn't a valid device key
 trouble-files | that isn't a valid name
 never: inside the app on a phone, or shown by it in its own words | that isn't an answer to signing in
+server-signin | that isn't an email address
 trouble-server | that isn't the .p8 key file Apple gives out
 recovery-code | that isn't this account's current recovery code
 burrow-links | that link name is taken
@@ -1151,6 +1197,7 @@ never: programs tell each other this, people see something else | the ID token a
 never: programs tell each other this, people see something else | the ID token has no subject
 burrow-nas | the NAS turned down that user name and password
 burrow-connect | the account of …: …
+server-signin | the address mails come from isn't one
 burrow-settings | the bridge didn't answer
 burrow-settings | the bridge is starting; try again in a minute
 burrow-settings | the bridge made no invite
@@ -1206,7 +1253,14 @@ transfers | the folder these files go to can't be reached right now
 burrow-connect | the folder with this NAS's keys was lost
 trouble-server | the folder … doesn't exist
 trouble-drive | the home folder can't be found: …
+never: only in the log, when the database is damaged | the linked accounts: …
 lost-devices | the list of devices just changed; look at it again
+server-signin | the mail server asks for more than a username and a password
+server-signin | the mail server didn't answer
+server-signin | the mail server doesn't offer STARTTLS on this port
+server-signin | the mail server doesn't speak TLS on this port
+server-signin | the mail server said: … …
+server-signin | the mail server's certificate isn't valid for that name
 burrow-devices | the name comes from BURROW_NAME in the container's settings; change it there
 approve-device | the new device didn't answer; check that {app} is open there
 trouble-signin | the new device's answer doesn't match its request, so it wasn't approved
@@ -1218,6 +1272,7 @@ never: only an AI gets to see it, with what to do next | the owner allows sharin
 never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that
 never: only an AI gets to see it, with what to do next | the owner turned this agent off
 never: only an AI gets to see it, with what to do next | the owner was asked already and hasn't answered yet. Until they do, the share ends at …
+never: programs tell each other this, people see something else | the provider doesn't know this client or its secret
 trouble-server | the public address must look like https://connect.example.com, not …
 trouble-server | the public address must start with https://. Plain http only works on 127.0.0.1
 trouble-server | the server answered …
@@ -1247,6 +1302,7 @@ drive | there are already files in …. Move or rename that folder, then turn th
 transfers | there are too many folders inside each other
 trouble-drive | there is already something with this name
 trouble-server | there is no command …
+server-signin | there is no mail server with that name
 trouble-drive | there is no such file or folder
 never: only an AI gets to see it, with what to do next | there is no such share for you. It may have ended. list_shares shows what you have
 ai-tools | there is no tool called …
@@ -1290,6 +1346,7 @@ trouble-drive | this is a file, not a folder
 trouble-drive | this is a folder, not a file
 ai-tools | this key can't read a device called …; list_devices shows the ones it can
 burrow-links | this link has expired or was turned off
+link-people | this link is for certain people
 server-app | this link takes … in all, and that would make it …
 burrow-links | this link's owner is no longer active
 trouble-drive | this name can't be used
@@ -1314,11 +1371,13 @@ approve-device | those digits don't match the ones on the new device
 burrow-nas | those two folders are on different mounts; move it from the NAS instead
 burrow | tls certificate: …
 never: inside the program | too late
+never: inside the program | too many
 trouble-files | too many at once (1000 at most)
 burrow-users | too many attempts; wait 15 minutes
 burrow-users | too many attempts; wait a few minutes
 burrow-users | too many codes tried; wait 15 minutes
 server-app | too many copies are under way; let some finish first
+link-people | too many emails wait to be sent
 trouble-files | too many files with that name
 burrow-users | too many folder grants (200 max)
 phone-pair | too many pairing codes open; close one or wait ten minutes
@@ -1341,12 +1400,14 @@ trouble-reach | what answered isn't that device, so nothing was sent
 never: only an AI gets to see it, with what to do next | what arrived doesn't match the SHA-256 you gave. The file starts over at 0
 burrow-connect | what was saved can't be read any more. Enter it again
 never: only an AI gets to see it, with what to do next | with this part the file has … of its … bytes. Send all of the rest, or more: true with a part of it
+server-signin | without encryption only a mail server on your own network can be used
 trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments
 transfers | wrong code
 burrow-users | wrong username or password
 trouble-files | you can't change this folder
 burrow-users | you can't delete yourself
+link-people | you emailed too many links today; make it without emailing it
 never: only an AI gets to see it, with what to do next | you have … shares that haven't ended yet, which is the limit. End some with end_share
 plan | your plan has ended: devices still reach each other on the same network
 never: only an AI gets to see it, with what to do next | {app} Share is turned off
@@ -1367,6 +1428,7 @@ ai-share | … asked to be answered at an address that isn't its own, so this wa
 burrow-connect | … can sign in already. If they lost their way in, set a new password.
 transfers | … can't be opened
 never: only an AI gets to see it, with what to do next | … couldn't be copied, so nothing was shared: …
+burrow-connect | … doesn't accept that client ID with that secret.
 never: only an AI gets to see it, with what to do next | … has no input called …
 burrow-connect | … has no other way to sign in than …. Set a password for them first.
 never: only an AI gets to see it, with what to do next | … has nobody in it but you
@@ -1374,6 +1436,7 @@ never: only an AI gets to see it, with what to do next | … has to be a whole n
 never: only an AI gets to see it, with what to do next | … has to be a whole number, 0 or more
 never: only an AI gets to see it, with what to do next | … isn't a file. Folders can't be shared this way
 ai-tools | … isn't a folder you can see
+link-people | … isn't an email address
 server-app | … isn't on your account any more
 never: only the program itself can cause it | … isn't the server in this process
 burrow-connect | … only works at …. Open that address first.
@@ -1522,6 +1585,7 @@ api | GET /api/search
 api | GET /api/send/{action}
 burrow-settings | GET /api/settings
 api | GET /api/shares
+api | GET /api/shares/people
 api | GET /api/shares/{id}/events
 api | GET /api/shares/{id}/items
 api | GET /api/shares/{id}/qr.png

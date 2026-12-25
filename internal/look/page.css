@@ -54,6 +54,11 @@ h2 { font-size: var(--t-l); line-height: 1.35; font-weight: 650; }
   .btn.main:hover:not(:disabled) { background: var(--accent-press); }
   .iconbtn:hover { background: var(--fill-2); }
 }
+.brands { display: grid; gap: 12px; }
+.brand { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; border-radius: 99px; font-weight: 650; font-size: var(--t-l); text-decoration: none; }
+.brand.google { background: var(--google); color: var(--google-ink); border: 1px solid var(--google-line); } .brand.apple { background: var(--apple); color: var(--apple-ink); }
+.i-brand { width: 20px; height: 20px; } .g-r { fill: var(--g-red); } .g-b { fill: var(--g-blue); } .g-y { fill: var(--g-yellow); } .g-g { fill: var(--g-green); }
+.or { display: flex; align-items: center; gap: 14px; color: var(--ink-2); font-size: var(--t-s); } .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
 .iconbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 99px; color: var(--ink-2); }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .field { display: grid; gap: 6px; }

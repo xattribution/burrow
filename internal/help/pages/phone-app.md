@@ -12,8 +12,9 @@ This is the app called {app}, for a phone on your own server. A phone with the B
 
 1. Choose **Use my own server**, type its address, and choose **Use this server**. The next page is called **Sign in** and says **This phone connects to …**.
 2. Choose **Sign in with a password**, **Continue with Google** or **Continue with Apple**. Your browser opens. The phone says **Sign in in your browser** and **{app} goes on here once you have.** If you closed the page, choose **Open the browser again**.
-3. The phone shows six digits. Type them where a device of yours asks: in the browser under **Devices**, **Review**.
-4. Then the phone asks **Does …** say Approved with these same digits? Say yes only if they are the same. **If it shows other digits, says anything else, or shows nothing, tap No.**
+3. In the browser, choose **Add this device**. The phone is on your account then, and steps 4 and 5 are only for a server that is an earlier version.
+4. The phone shows six digits. Type them where a device of yours asks: in the browser under **Devices**, **Review**.
+5. Then the phone asks **Does …** say Approved with these same digits? Say yes only if they are the same. **If it shows other digits, says anything else, or shows nothing, tap No.**
 
 **Or with a code** is quicker when another device is in front of you: **Scan** the QR code there (**Scan the code under Add device**), or choose **Type a code** and enter a **Join code or recovery code** under **Type the code**.
 

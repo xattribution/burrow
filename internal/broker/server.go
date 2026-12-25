@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/account"
@@ -67,6 +68,7 @@ type Server struct {
 
 	ctx  context.Context
 	stop context.CancelFunc
+	busy atomic.Int64 // requests under way
 	wg   sync.WaitGroup
 	once sync.Once
 }
@@ -131,6 +133,11 @@ func (s *Server) Close() error {
 		s.hub.closeAll()
 		s.tunnels.closeAll()
 		s.wg.Wait()
+		// Requests that are under way still use the database. One that ends after it was closed
+		// would leave its changes in a file next to it, or put them in place much later.
+		for end := time.Now().Add(3 * time.Second); s.busy.Load() > 0 && time.Now().Before(end); {
+			time.Sleep(5 * time.Millisecond)
+		}
 		s.flush()
 		err = s.st.db.Close()
 	})
@@ -458,6 +465,8 @@ func clientIP(r *http.Request) string {
 
 func (s *Server) outer(next http.Handler) http.Handler {
 	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.busy.Add(1)
+		defer s.busy.Add(-1)
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")

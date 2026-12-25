@@ -1,6 +1,7 @@
 package drive_test
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +33,7 @@ const places = `<?xml version="1.0" encoding="UTF-8"?>
 `
 
 func leftBehind(path string) string {
-	if b, _ := os.ReadFile("/proc/self/mountinfo"); strings.Contains(string(b), " fuse."+product.ID+" ") {
+	if b, _ := os.ReadFile("/proc/self/mountinfo"); strings.Contains(string(b), " "+strings.ReplaceAll(path, " ", `\040`)+" ") {
 		return "a mount"
 	}
 	home := filepath.Dir(path)
@@ -97,7 +98,16 @@ func (x *mounted) crashable(t *testing.T) string {
 	in, err := c.StdinPipe()
 	must(t, err)
 	defer in.Close()
+	said, err := c.StderrPipe()
+	must(t, err)
 	must(t, c.Start())
+	// It says so once it is done mounting. Until then it uses its own drive, and Linux can't
+	// end a program that waits for itself.
+	for l := bufio.NewScanner(said); l.Scan(); {
+		if strings.Contains(l.Text(), "the drive is at") {
+			break
+		}
+	}
 	eventually(t, 15e9, "it is mounted", func() bool { return len(dirNames(at)) == 1 })
 	must(t, c.Process.Kill())
 	_ = c.Wait()

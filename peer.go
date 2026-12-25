@@ -19,7 +19,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,12 +31,8 @@ import (
 )
 
 const (
-	linkHome   = "home"
-	linkDirect = "direct"
-	linkRelay  = "relay"
-
 	lanDial      = 1500 * time.Millisecond
-	upgradeEvery = time.Minute // while relayed, how often to look for a shorter path
+	upgradeEvery = time.Minute // while not at home, how often to look for a better path
 )
 
 var (
@@ -45,13 +40,6 @@ var (
 	errPeerGone    = errors.New("that device isn't on this account")
 	errFork        = errors.New("that device has a different device list; one of the two was shown a false one")
 )
-
-// peerRoute is one way to a device.
-type peerRoute struct {
-	kind string
-	base string // https://host:port, or the relay's https://server/r/<id>
-	hc   *http.Client
-}
 
 type peerSession struct {
 	sid, key []byte
@@ -79,10 +67,17 @@ type peer struct {
 	dk    []byte
 	sess  *peerSession
 	route *peerRoute
-	since time.Time // when route was chosen
-	upgr  bool
+	since time.Time // when route was last compared with others
 	dead  bool
 	oldUp atomic.Bool // see upWire.old
+
+	// see ways.go
+	looking  bool
+	again    bool // look once more soon after
+	peeked   time.Time
+	measures map[string]*measure
+	trial    *peerRoute // route is only being tried, and this is the one before
+	tried    time.Time
 
 	even      sync.Mutex // one exchange of lists at a time; requests wait for it
 	theirs    int        // length of the other device's list when it differs from ours, else 0
@@ -108,10 +103,12 @@ func (p *peer) close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.dead, p.sess, p.dk = true, nil, nil
-	if p.route != nil {
-		p.route.hc.CloseIdleConnections()
-		p.route = nil
+	for _, rt := range []*peerRoute{p.route, p.trial} {
+		if rt != nil {
+			rt.hc.CloseIdleConnections()
+		}
 	}
+	p.route, p.trial = nil, nil
 }
 
 // afresh forgets the way to the device but not the keys.
@@ -127,11 +124,17 @@ func (p *peer) afresh() {
 func (p *peer) link() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.route == nil {
+	switch {
+	case p.trial != nil:
+		return p.trial.kind
+	case p.route == nil:
 		return ""
 	}
 	return p.route.kind
 }
+
+// near: it is reached without the server.
+func (p *peer) near() bool { l := p.link(); return l != "" && l != linkRelay }
 
 // pinned accepts exactly the certificates whose SHA-256 the device published in its
 // sealed note.
@@ -149,92 +152,13 @@ func pinned(pins []string) *tls.Config {
 
 func directClient(pins []string) *http.Client {
 	d := &net.Dialer{Timeout: lanDial, KeepAlive: 15 * time.Second}
-	return &http.Client{Transport: &http.Transport{DialContext: d.DialContext, TLSClientConfig: pinned(pins), TLSHandshakeTimeout: 3 * time.Second,
+	return &http.Client{Transport: &http.Transport{DialContext: openLines.dial(d), TLSClientConfig: pinned(pins), TLSHandshakeTimeout: 3 * time.Second,
 		MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10}}
-}
-
-// knock connects to every address at once and returns the first that shows the
-// device's own certificate. Nothing is sent, so trying a home address on someone
-// else's network gives nothing away.
-func knock(ctx context.Context, addrs, pins []string) string {
-	ctx, cancel := context.WithTimeout(ctx, lanDial)
-	defer cancel()
-	got := make(chan string, len(addrs))
-	n := 0
-	for _, a := range addrs {
-		u, err := url.Parse(a)
-		if err != nil || u.Scheme != "https" || u.Host == "" {
-			continue
-		}
-		host := u.Host
-		if u.Port() == "" {
-			host = net.JoinHostPort(u.Hostname(), "443")
-		}
-		n++
-		go func() {
-			d := tls.Dialer{Config: pinned(pins)}
-			conn, err := d.DialContext(ctx, "tcp", host)
-			if err != nil {
-				got <- ""
-				return
-			}
-			conn.Close()
-			got <- "https://" + host
-		}()
-	}
-	for range n {
-		if a := <-got; a != "" {
-			return a
-		}
-	}
-	return ""
-}
-
-// find picks a path. deviceless answers (nobody home, relay says offline) are errors.
-func (p *peer) find(ctx context.Context) (*peerRoute, error) {
-	c := p.c
-	c.mu.Lock()
-	d := c.devices[p.id]
-	var pr presence
-	known := d != nil
-	if known {
-		pr = d.P
-	}
-	online, serverUp := known && d.Online, c.online
-	c.mu.Unlock()
-	if len(pr.LAN) > 0 && len(pr.Pins) > 0 {
-		if base := knock(ctx, pr.LAN, pr.Pins); base != "" {
-			return &peerRoute{linkHome, base, directClient(pr.Pins)}, nil
-		}
-	}
-	if pr.Tether != "" && len(pr.Pins) > 0 {
-		if base := c.a.tether.forward(ctx, pr.Tether); base != "" {
-			if b := knock(ctx, []string{base}, pr.Pins); b != "" {
-				return &peerRoute{linkDirect, b, directClient(pr.Pins)}, nil
-			}
-		}
-	}
-	if serverUp && !online {
-		return nil, errPeerOffline
-	}
-	if !serverUp {
-		c.hurry()
-		return nil, errPeerOffline
-	}
-	srv := c.serverFor(nil)
-	if srv == "" {
-		return nil, errPeerGone
-	}
-	hc := relayClient
-	if c.tr != nil {
-		hc = &http.Client{CheckRedirect: relayClient.CheckRedirect, Transport: c.tr}
-	}
-	return &peerRoute{linkRelay, srv + "/r/" + p.id, hc}, nil
 }
 
 var relayClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, // one request per connection at a time: full speed, no shared window
+	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: openLines.dial(&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}), TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, // one request per connection at a time: full speed, no shared window
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute,
 		TLSHandshakeTimeout: 10 * time.Second, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10},
 }
@@ -253,7 +177,7 @@ func (p *peer) post(ctx context.Context, rt *peerRoute, path string, body io.Rea
 		}
 		me.SignRequest(req, nil, true)
 	}
-	return rt.hc.Do(req)
+	return p.send(rt, req)
 }
 
 func (p *peer) postBytes(ctx context.Context, rt *peerRoute) func(string, []byte) (int, []byte, error) {
@@ -268,6 +192,12 @@ func (p *peer) postBytes(ctx context.Context, rt *peerRoute) func(string, []byte
 	}
 }
 
+// lists: the device still says that it is reached there.
+func (p *peer) lists(rt *peerRoute) bool {
+	pr, _, _ := p.heard()
+	return rt.addr == "" || slices.Contains(pr.LAN, rt.addr)
+}
+
 // session returns a route and a session, making what is missing.
 func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 	p.setup.Lock()
@@ -277,6 +207,10 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 	p.mu.Unlock()
 	if dead {
 		return nil, nil, errPeerGone
+	}
+	if rt != nil && (rt.life.Err() != nil || !p.lists(rt)) {
+		p.cut(rt)
+		rt = nil
 	}
 	if rt != nil && s != nil && time.Now().Before(s.expires) {
 		p.maybeUpgrade(rt)
@@ -290,9 +224,12 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 			return nil, nil, err
 		}
 		p.mu.Lock()
-		p.route, p.since = rt, time.Now()
+		p.route, p.trial, p.since = rt, nil, looked(rt)
 		p.mu.Unlock()
 		defer p.c.changed()
+		if s != nil && time.Now().Before(s.expires) { // the session doesn't depend on the path
+			return rt, s, nil
+		}
 	}
 	for try := 0; ; try++ {
 		if dk == nil {
@@ -336,6 +273,14 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 	}
 }
 
+// offlineBy is errPeerOffline to people, and keeps the reason for the log.
+func offlineBy(why error) error { return &peerOffline{why} }
+
+type peerOffline struct{ why error }
+
+func (e *peerOffline) Error() string        { return errPeerOffline.Error() }
+func (e *peerOffline) Is(target error) bool { return target == errPeerOffline }
+
 func (p *peer) failed(err error, code int) error {
 	p.mu.Lock()
 	rt := p.route
@@ -348,7 +293,7 @@ func (p *peer) failed(err error, code int) error {
 func (p *peer) broke(rt *peerRoute, err error, code int) error {
 	p.mu.Lock()
 	if p.route == rt {
-		p.route, p.sess = nil, nil
+		p.route, p.trial, p.sess = nil, nil, nil
 	}
 	p.mu.Unlock()
 	p.c.changed()
@@ -356,7 +301,7 @@ func (p *peer) broke(rt *peerRoute, err error, code int) error {
 	case errors.Is(err, errChAuth):
 		return errors.New("what answered isn't that device, so nothing was sent")
 	case err != nil:
-		return errPeerOffline
+		return offlineBy(err)
 	case code == 401 || code == 403 || code == 404:
 		return errPeerGone
 	case code == 402:
@@ -364,7 +309,7 @@ func (p *peer) broke(rt *peerRoute, err error, code int) error {
 	case code == 429:
 		return errors.New("too many attempts; wait a few minutes")
 	case code >= 500:
-		return errPeerOffline
+		return offlineBy(fmt.Errorf("it answered %d", code))
 	}
 	return fmt.Errorf("that device answered with error %d", code)
 }
@@ -472,28 +417,6 @@ func (p *peer) evenOut(ctx context.Context) error {
 	return nil
 }
 
-// maybeUpgrade looks for a shorter path now and then while relayed.
-func (p *peer) maybeUpgrade(rt *peerRoute) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if rt.kind == linkHome || p.upgr || time.Since(p.since) < upgradeEvery {
-		return
-	}
-	p.upgr = true
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		better, err := p.find(ctx)
-		p.mu.Lock()
-		p.upgr, p.since = false, time.Now()
-		if err == nil && !p.dead && p.route == rt && better.kind != rt.kind {
-			p.route = better // the session goes on: it doesn't depend on the path
-		}
-		p.mu.Unlock()
-		p.c.changed()
-	}()
-}
-
 func hello(devID, dk []byte, post func(string, []byte) (int, []byte, error)) (*peerSession, peerInfo, int, error) {
 	var info peerInfo
 	s, code, err := channel.Hello(devID, dk, func(b []byte) (int, []byte, error) { return post("/api/d/hello", b) })
@@ -510,6 +433,7 @@ type peerResp struct {
 	Status int
 	Header map[string]string
 	Body   io.ReadCloser
+	rt     *peerRoute // the way it comes by
 }
 
 type errStatus struct {
@@ -591,7 +515,7 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 			resp.Body.Close()
 			return nil, p.broke(rt, err, 0)
 		}
-		return &peerResp{Status: status, Header: header, Body: readCloser{inner, resp.Body}}, nil
+		return &peerResp{Status: status, Header: header, Body: readCloser{inner, resp.Body}, rt: rt}, nil
 	}
 }
 

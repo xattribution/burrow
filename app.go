@@ -415,11 +415,13 @@ func (a *App) joinOnStart(ctx context.Context) error {
 // whether it is on someone else's or runs its own (connecthost.go).
 func (a *App) settingsFromEnv() error {
 	if v := env("BURROW_LAN_URL", ""); v != "" {
-		u, err := normalizeURL(v)
-		if err != nil {
+		us, err := parseHomeURLs(v)
+		if err != nil || len(us) == 0 || len(us) > homeMost {
 			return errors.New("BURROW_LAN_URL must look like https://192.168.1.20:47823")
 		}
-		a.st.set("lan_url", u)
+		if len(us) > 1 || a.st.get("lan_url") != us[0] { // else more may have been added in Settings
+			a.setHomeURLs(us)
+		}
 	}
 	if a.st.get("share_mounts") == "1" {
 		a.shareMounts() // folders mounted into the container since last time

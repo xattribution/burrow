@@ -10,7 +10,7 @@ import { aiScreen } from './ai.js';
 import { A, askButtons, onAsks } from './asks.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { activityScreen } from './activity.js';
-import { signIn, nextStep, goNext, againForm } from './signin.js';
+import { signIn, nextStep, goNext, againForm, mailedLink } from './signin.js';
 import { navEl, navState, drawTree, readFavorites, keepMarked, host } from './nav.js';
 import { sideEl, closeForms, formOpen } from './side.js';
 import { welcome, codeForm } from './welcome.js';
@@ -118,6 +118,10 @@ function arrivals() {
 function draw(fromState) {
   const s = S.state;
   if (S.locked && S.site) { if (mode !== 'signin') { mode = 'signin'; screen = null; signIn($('#app'), S.site, () => { mode = ''; refresh().then(listen); }); } return; }
+  if (s?.host && mailedLink()) { // someone is signed in here, but the link in their email goes first
+    if (mode !== 'signin') { mode = 'signin'; screen = null; api('/api/state').then(v => signIn($('#app'), v, () => { mode = ''; refresh(); })); }
+    return;
+  }
   const next = s?.host && nextStep();
   if (next && !leaving) {
     if (next.again) { mode = 'signin'; api('/api/state').then(v => signIn($('#app'), v, () => { mode = ''; draw(); })); leaving = true; return; }
@@ -183,7 +187,8 @@ addEventListener('hashchange', () => {
   returning = !!history.state?.n;
   if (returning) entry = history.state.n;
   else { entry = ++entries; store('entries', entries); history.replaceState({ n: entry }, ''); }
-  if (mode === 'app' || route().view === 'join') draw();
+  if (mailedLink()) mode = ''; // opened in this tab, at the door or not
+  if (mode === 'app' || route().view === 'join' || mailedLink()) draw();
 });
 onState(() => draw(true));
 onMoves(() => { if (mode === 'app') { navState(route().view); notices(); } });

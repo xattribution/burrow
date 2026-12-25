@@ -22,6 +22,7 @@ export function refresh() {
         if (e.status === 401) { S.site = await site(); S.locked = true; } else if (!e.status) S.down = true;
         else { S.down = !S.state; S.error = e.message; }
       }
+      if (again) tell(); // shown before it is read again: on a slow line the next answer can be far away
     } while (again);
     inflight = null;
     tell();
@@ -60,10 +61,27 @@ export const reachable = d => !!d && (d.this || (d.online && d.link !== 'offline
 // this one first, then computers and servers that are on, phones, and what is off
 export const inOrder = ds => { const at = d => (d.this ? 0 : !reachable(d) ? 3 : ['android', 'ios'].includes(d.kind) ? 2 : 1); return [...ds].sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name)); };
 
+// How this app reaches a device. In a browser everything comes through the server that shows
+// the app, so the longer of the two ways counts: the server may be next to the device and the
+// browser far from both.
+const WAYS = ['home', 'tailscale', 'vpn', 'direct', 'relay'];
+export function wayTo(d) {
+  const w = S.state?.host;
+  if (d.this || !WAYS.includes(d.link)) return { link: d.this ? w?.way : d.link, cloudflare: d.this && w?.cloudflare };
+  if (!w?.way) return d;
+  const at = WAYS[Math.max(WAYS.indexOf(w.way), WAYS.indexOf(d.link))];
+  return { link: at, cloudflare: w.way === 'relay' ? w.cloudflare : d.cloudflare };
+}
+// the app's own server goes by its name, any other one by its address
+export const through = () => `Through ${((S.state?.server?.own || S.state?.host) && S.state.server?.address) || CONNECT}`;
+export const wayWords = w => (w.link === 'relay' ? (w.cloudflare ? 'Cloudflare' : through()) : { home: 'Home network', tailscale: 'Tailscale', vpn: 'VPN', direct: 'Direct' }[w.link] || '');
+// the same where there is only room for a word
+export const wayShort = w => ({ home: 'Home', relay: w.cloudflare ? 'Cloudflare' : 'Via server' }[w.link] || wayWords(w));
+
 // linkWords says how a device is connected, in the words used everywhere.
 export function linkWords(d) {
   if (d.this || d.link === 'this') return S.state?.host ? 'This server' : 'This device';
-  if (reachable(d)) return { home: 'Same network', direct: 'Direct', relay: `Through ${CONNECT}` }[d.link] || 'On'; // "ready": reachable, nothing opened yet
+  if (reachable(d)) return wayWords(wayTo(d)) || 'On'; // "ready": reachable, the way there isn't known yet
   if (d.online) return 'On, but out of reach from here';
   return d.last_seen ? 'Offline since ' + when(d.last_seen) : 'Offline';
 }

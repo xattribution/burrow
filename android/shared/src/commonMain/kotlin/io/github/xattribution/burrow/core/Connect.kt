@@ -60,11 +60,11 @@ internal suspend fun askServer(http: ConnectHttp, server: String): List<String> 
     } catch (e: ConnectUntrustedException) {
         throw AccountException("The certificate of $name isn't trusted. The server needs one for this address from a public authority, such as Let's Encrypt.")
     } catch (e: ConnectDownException) {
-        throw AccountException("Can't reach $name. Check the address, and that the server is on.")
+        throw AccountException("No server found at $name. Check the address, and that the server is on.")
     }
     if (r.status == 429 || r.status >= 500) throw AccountException("$name has a problem right now (error ${r.status}). Check the server, then try again.")
     val c = if (r.status == 200) runCatching { json.decodeFromString(ConnectProof.serializer(), r.body.decodeToString()) }.getOrNull() else null
-    return c?.providers ?: throw AccountException("Something else answers at $name, not a Connect server. Check the address and the port.")
+    return c?.providers ?: throw AccountException("No Connect server found at $name, something else answers there. Check the address and the port.")
 }
 
 @Serializable
@@ -72,6 +72,8 @@ data class SignedIn(
     val account: String, val email: String = "", val provider: String = "", val devices: Int = 0,
     /** A page of a server that is a NAS itself, where the person can let this device in. */
     @SerialName("approve_at") val approveAt: String = "",
+    /** That NAS put this device on the list already. */
+    val added: Boolean = false,
 )
 
 @Serializable
@@ -81,7 +83,7 @@ data class Plan(val state: String = "", val until: Long = 0)
 data class RelayUse(val used: Long = 0, val limit: Long = 0)
 
 @Serializable
-data class AccountInfo(val account: String = "", val email: String = "", val provider: String = "", val plan: Plan = Plan(), val relay: RelayUse = RelayUse())
+data class AccountInfo(val account: String = "", val email: String = "", val provider: String = "", val plan: Plan = Plan(), val relay: RelayUse = RelayUse(), val cloudflare: Boolean = false)
 
 /** What a device tells the account's other devices about itself, sealed with the account key. */
 @Serializable
@@ -104,6 +106,8 @@ data class Presence(
 internal class DeviceRow(
     val id: String, val kind: String = "", val online: Boolean = false, @SerialName("last_seen") val lastSeen: Long = 0, val epoch: Int = 0,
     @Serializable(Bytes::class) val sealed: ByteArray? = null,
+    /** Its connection to the server leads through Cloudflare. */
+    val cloudflare: Boolean = false,
 )
 
 /** A device waiting to be approved. */
@@ -235,9 +239,9 @@ class ConnectApi(val server: String, private val http: ConnectHttp) {
         mapOf("Authorization" to me.authorization("POST", host, url.removePrefix(server), null))
 
     /** The page the browser signs in on. [provider] skips the page that asks which one; [redirect] is the app's own link it ends at. */
-    fun signinUrl(me: String, verifier: String, state: String, kind: String, provider: String?, redirect: String): String {
+    fun signinUrl(me: String, verifier: String, state: String, kind: String, provider: String?, redirect: String, add: Boolean = false): String {
         val challenge = b64url.encode(Crypto.sha256(verifier.encodeToByteArray())).trimEnd('=')
-        val q = listOf("device" to me, "challenge" to challenge, "redirect" to redirect, "state" to state, "kind" to kind)
+        val q = listOf("device" to me, "challenge" to challenge, "redirect" to redirect, "state" to state, "kind" to kind) + if (add) listOf("add" to "1") else emptyList()
         return "$server/signin" + (provider?.let { "/$it" } ?: "") + "?" + q.joinToString("&") { (k, v) -> "$k=${percentEncode(v)}" }
     }
 }

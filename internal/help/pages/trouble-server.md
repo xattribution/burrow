@@ -2,7 +2,7 @@
 title: Your own server
 about: Messages of your own Connect server and of apps that use it, with what to do about each.
 for: connect, computer, android
-words: connect server error, server won't start, settings need work, certificate failed, port 443 in use, redirect uri mismatch, can't reach server, let's encrypt error, docker logs
+words: connect server error, server won't start, settings need work, certificate failed, port 443 in use, redirect uri mismatch, can't reach server, let's encrypt error, docker logs, something else answers at, no server found
 related: own-connect, own-logins, own-connect-settings, trouble-reach
 ---
 
@@ -12,8 +12,8 @@ Start with `docker compose run --rm connect check` in `deploy/connect`, then `do
 
 | What you see | What to do |
 |---|---|
-| can't reach connect.example.com. Check the address, and that the server is running | Open `https://connect.example.com/v1/config` in a browser on the same device. If that fails too, it's the address, the DNS record, the firewall, or the server is down |
-| something else answers at connect.example.com, not a {connect} server. Check the address | A router, a proxy or another website answers. Check where port 443 leads |
+| no server found at connect.example.com. Check the address, and that the server is running | Open `https://connect.example.com/v1/config` in a browser on the same device. If that fails too, it's the address, the DNS record, the firewall, or the server is down |
+| no {app} server found at connect.example.com, something else answers there. Check the address | A router, a proxy or another website answers. Check where port 443 leads |
 | the certificate of connect.example.com isn't trusted on this computer. Give the server a trusted one, for example from Let's Encrypt | The certificate is self-made or for another name. Apps don't accept that |
 | http:// only works for a server on this computer. Use https:// instead | Leave `http://` out, and give the server a certificate |
 | type only the server's name, like connect.example.com | Leave out everything after the name |

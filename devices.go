@@ -26,6 +26,8 @@ import (
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
+
+	"burrow/internal/edge"
 )
 
 const deviceSchema = `
@@ -683,6 +685,9 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 		}
 		return 0, ""
 	}, func(w http.ResponseWriter, r *http.Request, s *devSession) {
+		if !viaConnect(r) && !viaTether(r) && !proxied(r) {
+			a.homeUsed("https://"+r.Host, false)
+		}
 		a.devMux.ServeHTTP(w, withAuth(r, authInfo{user: u, viaAPI: true, deviceID: s.deviceID}))
 	}, a.stillListed)
 }
@@ -775,6 +780,7 @@ func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSess
 	iw := &innerWriter{outer: w, key: chExpand(s.key, "burrow-v1 s2c "+msgNo), aad: head[:], header: http.Header{}}
 	serve(iw, ir, s)
 	iw.finish()
+	edge.Linger(w, r.Body)
 }
 
 // innerWriter is the http.ResponseWriter handlers see inside the tunnel. The

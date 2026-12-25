@@ -312,6 +312,14 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// withoutAdd is the address an app opens that can't be let in right away.
+func withoutAdd(u string) string {
+	at, q, _ := strings.Cut(u, "?")
+	v, _ := url.ParseQuery(q)
+	v.Del("add")
+	return at + "?" + v.Encode()
+}
+
 func (d *device) startSignin() string {
 	d.t.Helper()
 	var out struct{ URL string }
@@ -345,10 +353,11 @@ func (b *browser) until(base, what string, ok func(webState) bool) webState {
 	return s
 }
 
-// addBySignin signs d in and lets it in, all in the browser b.
+// addBySignin signs d in and lets it in with digits, all in the browser b, as an app does that
+// can't be let in right away.
 func (b *browser) addBySignin(base string, d *device) string {
 	b.h.t.Helper()
-	d.follow(b.allow(d.startSignin()))
+	d.follow(b.allow(withoutAdd(d.startSignin())))
 	j := b.until(base, "a request to join", func(s webState) bool { return len(s.Joins) == 1 }).Joins[0]
 	b.want(200, "POST", base+"/api/app/joins/"+j.ID+"/open", map[string]any{})
 	digits := d.until("the digits", func(s appState) bool { return s.Approve.Code != "" }).Approve.Code
@@ -356,6 +365,84 @@ func (b *browser) addBySignin(base string, d *device) string {
 	d.until("the question", func(s appState) bool { return s.Approve.Ask == "confirm" })
 	d.do("POST", "/api/app/approval", map[string]string{"answer": "yes"}, 200, nil)
 	return d.ready().Device.ID
+}
+
+// Signing in and one button on the page: nobody has to approve the device again.
+func TestAddThisDevice(t *testing.T) {
+	h := newHostEnv(t)
+	h.user("ann", true)
+	b := h.browser("203.0.113.5").login(netURL, "ann")
+	pc := h.pc("Study PC", false)
+	pc.follow(b.allow(pc.startSignin()))
+	pc.ready()
+	if s := b.until(netURL, "the PC in the list", func(s webState) bool { return len(s.Devices) == 2 }); len(s.Joins) != 0 {
+		t.Errorf("asked again: %+v", s.Joins)
+	}
+
+	// a browser that was signed in some day signs in again first, and goes on from there
+	_, _ = h.a.st.exec(`UPDATE sessions SET created=created-3600, expires=expires-3600`)
+	other := h.pc("Laptop", false)
+	u := other.startSignin()
+	g := b.want(303, "GET", u, nil)
+	if !strings.HasPrefix(g.to(), "/?next=") || !strings.Contains(g.to(), "again%3D1") {
+		t.Fatal("an old session is enough: ", g.to())
+	}
+	b.login(netURL, "ann")
+	other.follow(b.allow(u))
+	id := other.ready().Device.ID
+
+	// taken off again, it can't come back with the same key
+	b.want(200, "DELETE", netURL+"/api/app/devices/"+id, nil)
+	other.until("removed", func(s appState) bool { return s.Phase == phaseRemoved })
+}
+
+// A wrong address is said in the app; the browser stays closed.
+func TestNoServerNoBrowser(t *testing.T) {
+	h := newHostEnv(t)
+	pc := h.pc("PC", false)
+	c := pc.n.a.acct
+	none := rt(func(*http.Request) (*http.Response, error) { return nil, errors.New("no such host") })
+	c.tr.(*swap).f.Store(&none)
+	var out struct{ Error, URL string }
+	pc.do("POST", "/api/app/signin", map[string]string{"provider": "google"}, 400, &out)
+	if out.URL != "" || !strings.HasPrefix(out.Error, "No server found at net.test.") && !strings.HasPrefix(out.Error, "No server found at "+strings.TrimPrefix(netURL, "https://")) {
+		t.Error(out)
+	}
+	if s := pc.state(); s.Phase != phaseWelcome {
+		t.Error("it waits for a browser: ", s.Phase)
+	}
+}
+
+// The server's word that a device is on the list counts only for a server someone chose, and
+// only when a NAS on that list signed for it.
+func TestNotAdmitted(t *testing.T) {
+	nas, me, pc := account.NewIdentity(), account.NewIdentity(), account.NewIdentity()
+	list := func(kind string) *account.Roster {
+		r, _, err := account.Start("acct", nas, kind)
+		if err == nil {
+			r, _, err = r.Add(nas, me.Public, "windows", true)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	f := &signinFlow{me: me, srv: "https://nas.test", rd: redeemed{Added: true}}
+	if !f.admitted(list("nas")) {
+		t.Error("refused what its NAS added")
+	}
+	if f.admitted(list("windows")) {
+		t.Error("added by something that isn't a NAS")
+	}
+	for what, g := range map[string]*signinFlow{
+		"the app's own server": {me: me, srv: buildServer(), rd: redeemed{Added: true}},
+		"nothing said":         {me: me, srv: "https://nas.test"},
+		"another device":       {me: pc, srv: "https://nas.test", rd: redeemed{Added: true}},
+	} {
+		if g.admitted(list("nas")) {
+			t.Error("taken: ", what)
+		}
+	}
 }
 
 func (b *browser) addByCode(base string, d *device) string {
@@ -639,7 +726,7 @@ func TestHostedSignIn(t *testing.T) {
 	_, _ = h.a.st.exec(`UPDATE users SET totp_secret=?, totp_recovery=? WHERE id=?`, b32.EncodeToString(raw), `["`+sha("aaaaabbbbb")+`"]`, ben.ID)
 	step := uint64(time.Now().Unix() / 30)
 	d := h.pc("PC", false)
-	ask := d.startSignin()
+	ask := withoutAdd(d.startSignin())
 
 	b := h.browser("203.0.113.9")
 	g := b.want(303, "GET", ask, nil)
@@ -919,7 +1006,7 @@ func TestHostedUsersApart(t *testing.T) {
 
 	// a request to join shows to one person only, and nobody else can answer it
 	third := h.pc("Another PC", false)
-	third.follow(b.allow(third.startSignin()))
+	third.follow(b.allow(withoutAdd(third.startSignin())))
 	j := b.until(netURL, "a request", func(s webState) bool { return len(s.Joins) == 1 }).Joins[0].ID
 	if s := a.devices(netURL); len(s.Joins) != 0 {
 		t.Fatal("Anna sees Ben's request")
@@ -1016,7 +1103,7 @@ func TestHostedUserLifecycle(t *testing.T) {
 		var inv struct{ Code string }
 		a.want(200, "POST", netURL+"/api/app/invites", map[string]any{"hours": 1}).into(t, &inv)
 		waits := h.pc("A thief's PC", false)
-		waits.follow(a.allow(waits.startSignin()))
+		waits.follow(a.allow(withoutAdd(waits.startSignin())))
 		waits.until("waiting", func(s appState) bool { return s.Approve.Waiting == waitDevice })
 		reset()
 		d.until(what+": removed", func(s appState) bool { return s.Phase == phaseRemoved })
@@ -1224,8 +1311,12 @@ func testServerMoves(t *testing.T) {
 	page := web.want(200, "GET", shareURL+step.to(), nil)
 	m := csrfField.FindStringSubmatch(page.body)
 	old.follow(web.want(303, "POST", shareURL+step.to(), url.Values{"csrf": {html.UnescapeString(m[1])}}).to())
-	j := web.until(shareURL, "a request to join", func(s webState) bool { return len(s.Joins) == 1 }).Joins[0]
-	web.want(200, "DELETE", shareURL+"/api/app/joins/"+j.ID, nil)
+	web.want(200, "DELETE", shareURL+"/api/app/devices/"+old.ready().Device.ID, nil)
+	for _, p := range []string{"google", "apple", "password"} { // chosen in the app already
+		if g := x.send("GET", netURL+"/signin/"+p+"?device=a&state=b", nil); g.to() != shareURL+"/signin/"+p+"?device=a&state=b" {
+			t.Error(p, "leads to", g.code, g.to())
+		}
+	}
 
 	// a name it never had is no way in
 	req, _ := http.NewRequest("GET", shareURL+"/v1/config", nil)
@@ -1304,6 +1395,17 @@ func TestHostingFailsSoft(t *testing.T) {
 		h.a.st.set("public_url", shareURL)
 	}
 	h.stop()
+	// A request that was still running closes the database a moment later, and would write
+	// over the damage done to it below.
+	for i := 0; ; i++ {
+		if _, err := os.Stat(db + "-wal"); err != nil {
+			break
+		}
+		if i == 500 {
+			t.Fatal("the database is still open")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 
 	t.Setenv("BURROW_SERVE_CONNECT", "ftp://what is this")
 	check("bad address", "must look like")

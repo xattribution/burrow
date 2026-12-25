@@ -49,11 +49,13 @@ type ask struct {
 	Redirect  string // exact, checked
 	State     string
 	UserCode  string // set instead of Redirect for a screen without a browser
+	Add       bool   // the app can be put on the list by the server's own device (Config.People)
 }
 
 type flow struct {
 	ask
 	provider, nonce, verifier string
+	runs                      bool   // the person runs this server
 	browser                   string // the cookie of the browser that started
 	apple                     string // the same for Apple's cross-site POST
 	who                       *who   // set once the provider answered
@@ -66,6 +68,7 @@ type grant struct {
 	device    string
 	kind      string
 	challenge string
+	add       bool
 	expires   time.Time
 }
 
@@ -178,7 +181,7 @@ func (s *Server) parseAsk(q url.Values) (ask, error) {
 	if q.Get("device") == "" && q.Get("redirect") == "" {
 		return ask{}, nil // only the website
 	}
-	a := ask{Device: q.Get("device"), Kind: q.Get("kind"), Challenge: q.Get("challenge"), Redirect: q.Get("redirect"), State: q.Get("state")}
+	a := ask{Device: q.Get("device"), Kind: q.Get("kind"), Challenge: q.Get("challenge"), Redirect: q.Get("redirect"), State: q.Get("state"), Add: q.Get("add") == "1" && s.cfg.People != nil}
 	id, err := hex.DecodeString(a.Device)
 	ch, cerr := base64.RawURLEncoding.DecodeString(a.Challenge)
 	if err != nil || len(id) != account.IDLen || strings.ToLower(a.Device) != a.Device || cerr != nil || len(ch) != 32 ||
@@ -450,7 +453,7 @@ func (s *Server) consentPage(w http.ResponseWriter, r *http.Request) error {
 		again = withQuery("/signin", q.Encode())
 	}
 	return s.render(w, 200, "consent.html", site.Consent{
-		Site: s.cfg.Site, DeviceKind: f.Kind, Email: email, Again: again,
+		Site: s.cfg.Site, DeviceKind: f.Kind, Email: email, Again: again, Add: f.Add, Runs: f.runs,
 		CSRF:   s.mac("form", f.browser+id),
 		Action: "/consent?id=" + id, Cancel: template.URL("/consent/cancel?id=" + id),
 	})
@@ -484,7 +487,7 @@ func (s *Server) consentPost(w http.ResponseWriter, r *http.Request) error {
 	}
 	code := randToken(32)
 	s.flows.mu.Lock()
-	s.flows.grants[code] = &grant{who: f.who, device: f.Device, kind: f.Kind, challenge: f.Challenge, expires: now.Add(codeTTL)}
+	s.flows.grants[code] = &grant{who: f.who, device: f.Device, kind: f.Kind, challenge: f.Challenge, add: f.Add, expires: now.Add(codeTTL)}
 	s.flows.mu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", back(f.ask, url.Values{"code": {code}}))
@@ -611,7 +614,7 @@ func (s *Server) devicePoll(c *call) error {
 	if u.denied {
 		return fail(403, "denied", "Signing in was canceled.")
 	}
-	return s.bind(c, u.who, u.pub, u.kind)
+	return s.bind(c, u.who, u.pub, u.kind, false) // someone else could have asked for the code, so a device approves
 }
 
 // ---- binding the device to the account ----
@@ -639,10 +642,13 @@ func (s *Server) redeem(c *call) error {
 	if g.kind != "" && g.kind != in.Kind {
 		return fail(400, "bad_kind", "This isn't the kind of device that was approved.")
 	}
-	return s.bind(c, g.who, in.Device, in.Kind)
+	return s.bind(c, g.who, in.Device, in.Kind, g.add)
 }
 
-func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
+// bind; add: the person said on this server's page that the device is theirs, and the browser
+// went back to that same device. The program around this server is on the list and has
+// everything on it, so it lets the device in and nobody has to approve it once more.
+func (s *Server) bind(c *call, w *who, pub account.Public, kind string, add bool) error {
 	a, r, err := s.enroll(w, pub, kind)
 	if err != nil {
 		return err
@@ -658,6 +664,13 @@ func (s *Server) bind(c *call, w *who, pub account.Public, kind string) error {
 	out := map[string]any{"account": a.ID, "email": name, "provider": provider, "devices": n}
 	if n > 0 && s.cfg.ApproveAt != "" {
 		out["approve_at"] = s.cfg.ApproveAt
+	}
+	if add && n > 0 && w.Iss == issHost {
+		if err := s.cfg.People.Admit(c.r.Context(), w.Sub, pub, kind); err != nil {
+			s.cfg.Logf("a new device has to be approved by hand: %v", err)
+		} else {
+			out["added"] = true
+		}
 	}
 	return c.json(out)
 }

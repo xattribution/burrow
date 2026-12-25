@@ -216,15 +216,27 @@ func TestReceiveLimitCantBeTurnedOff(t *testing.T) {
 	if _, err := sendAll(t, c, things(t, 0, 2<<20, 2<<20, 2<<20, 2<<20)); !errors.As(err, &fa) {
 		t.Fatal(err)
 	}
-	var n int64
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if fi, err := d.Info(); err == nil && !d.IsDir() {
-			n += fi.Size()
+	if err := soon(func() error { // a refused one is there for a moment, under a hidden name
+		var n, hidden int64
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if fi, err := d.Info(); err == nil && !d.IsDir() {
+				if strings.HasPrefix(d.Name(), partPrefix) {
+					hidden += fi.Size()
+				} else {
+					n += fi.Size()
+				}
+			}
+			return nil
+		})
+		if n > 5<<20 {
+			t.Fatal(n, "bytes came in")
+		}
+		if n+hidden > 5<<20 {
+			return fmt.Errorf("%d bytes are left of what was refused", hidden)
 		}
 		return nil
-	})
-	if n > 5<<20 {
-		t.Fatal(n, "bytes came in")
+	}); err != nil {
+		t.Fatal(err)
 	}
 	// without a limit of its own there is still the disk, and nothing is written down
 	y := dialRaw(t, parse(t, make1(nil).Code))

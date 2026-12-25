@@ -2,6 +2,14 @@
 
 `.github/workflows/release.yml` runs on every push to main, on `v*` tags and on pull requests.
 
+## What runs on a pull request
+
+`ci/jobs.sh` picks the jobs whose part of the program changed since the last run that passed. So a fix in the phone app doesn't start Windows and Mac, and what a failed or canceled run left untested is made up for by the next one. When it can't tell, everything runs, and so it does on main and for tags.
+
+Put `[full]` in the first line of the commit message to run everything. Do that before an image goes into `deploy/netspline-image` and before an app is released: `preview` builds that image from the same commit.
+
+Artifacts are for trying things out and are deleted after a day or two. What people get is on the releases page and in the container registry.
+
 ## Where jobs run
 
 - **Pushes and tags** run on three self-hosted runners on Jared's desktop, in WSL Ubuntu (`kdesktop-1` to `kdesktop-3`, label `burrow`). The Android SDK, Rust, Go and Gradle caches stay on that machine, so a run skips most downloads. Three runners let the Go tests, the app tests and the emulator tests run at the same time.

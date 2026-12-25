@@ -226,11 +226,14 @@ func (a *App) linkedAs(u *User) (google, apple string) {
 		if as == "" {
 			as = "Linked"
 		}
+		to := &apple
 		if l.ID == "google" {
-			google = as
-		} else {
-			apple = as
+			to = &google
 		}
+		if *to != "" {
+			as = *to + ", " + as
+		}
+		*to = as
 	}
 	return
 }

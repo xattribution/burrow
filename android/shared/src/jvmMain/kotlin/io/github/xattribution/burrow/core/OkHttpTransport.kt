@@ -7,16 +7,21 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.internal.tls.OkHostnameVerifier
+import okio.Buffer
 import okio.BufferedSink
+import okio.ForwardingSource
+import okio.buffer
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
@@ -31,6 +36,11 @@ private val octets = "application/octet-stream".toMediaType()
 
 /** Posts channel messages with OkHttp. Bodies stream both ways. [headers] adds what an address needs. */
 class OkHttpTransport(private val client: OkHttpClient, private val headers: (String) -> Map<String, String> = { emptyMap() }) : Transport {
+    private val live = ConcurrentHashMap.newKeySet<Call>()
+
+    /** Ends what is under way: nothing gets through there any more. Whoever waits for it can try again. */
+    fun cancelAll() = live.forEach { it.cancel() }
+
     override suspend fun post(url: String, body: OutgoingBody): IncomingResponse {
         val rb = object : okhttp3.RequestBody() {
             override fun contentType() = octets
@@ -38,15 +48,29 @@ class OkHttpTransport(private val client: OkHttpClient, private val headers: (St
             override fun writeTo(sink: BufferedSink) = body.write(sink)
         }
         val call = client.newCall(Request.Builder().url(url).post(rb).header("Cache-Control", "no-store").apply { headers(url).forEach { (k, v) -> header(k, v) } }.build())
+        live += call
         val resp = suspendCancellableCoroutine<okhttp3.Response> { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(classify(e, url))
+                override fun onFailure(call: Call, e: IOException) {
+                    live -= call
+                    cont.resumeWithException(if (call.isCanceled()) broke(e) else classify(e, url))
+                }
+
                 override fun onResponse(call: Call, response: okhttp3.Response) = cont.resume(response)
             })
         }
-        return IncomingResponse(resp.code, resp.body.source()) { resp.close() }
+        val source = object : ForwardingSource(resp.body.source()) {
+            override fun read(sink: Buffer, byteCount: Long) = try {
+                super.read(sink, byteCount)
+            } catch (e: IOException) {
+                throw if (call.isCanceled()) broke(e) else e
+            }
+        }
+        return IncomingResponse(resp.code, source.buffer()) { live -= call; resp.close() }
     }
+
+    private fun broke(e: IOException) = SocketException("The connection broke off.").apply { initCause(e) }
 
     private fun classify(e: IOException, url: String): Exception {
         val connect = e is ConnectException || e is UnknownHostException || e is NoRouteToHostException ||

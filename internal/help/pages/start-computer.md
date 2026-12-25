@@ -23,7 +23,7 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 
    ![The first screen of the app, with a button for Google and one for Apple](first-signin)
 
-3. Your browser opens. Sign in there, check that the page names your device and your account, and choose **Sign in this device**. Then go back to {app}.
+3. Your browser opens. Sign in there, check that the page names your device and your account, and choose **Sign in this device**. On your own NAS it says **Add this device**. Then go back to {app}.
 
    ![The page in the browser that names the device and the account before you agree](first-browser)
 
@@ -39,7 +39,7 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 
    ![The recovery code, with buttons to copy it, print it and say that you saved it](first-code)
 
-If this isn't your first device, step 3 is followed by six digits. [Approve a new device](approve-device) has the steps, and you won't be asked for a recovery code, because your account already has one.
+If this isn't your first device, step 3 is followed by six digits, unless [your server is your NAS](burrow-devices). [Approve a new device](approve-device) has the steps, and you won't be asked for a recovery code, because your account already has one.
 
 ## What the recovery code is for
 

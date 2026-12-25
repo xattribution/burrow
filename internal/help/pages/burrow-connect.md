@@ -25,43 +25,51 @@ You need a name for it that's different from the one your share links have, such
    BURROW_SERVE_CONNECT: https://netspline.example.com
    ```
 
-3. At home, open `https://<address of the NAS>:47823` and choose **Settings**, **Addresses**. **For your devices and this app** shows the new address. Under **Address at home**, type the one you're on now, so that devices at home don't go through the proxy.
+3. At home, open `https://<address of the NAS>:47823` and choose **Settings**, **Addresses**. **For your devices and this app** shows the new address. Your devices are told the address you're on now, so at home they don't go through the proxy. If the NAS is in Tailscale too, open it once at that address, such as `https://100.101.102.103:47823`. What it learned that way is listed under **Found by itself**. Or write the addresses into **Addresses at home and in a VPN** yourself, one on each line.
 
-   ![Settings, Addresses: the address for devices, the one for links, and the address at home](web-connect)
+   ![Settings, Addresses: the address for devices, the one for links, and those at home](web-connect)
 
 4. Turn on [the second step](server-app#your-sign-in). This address takes sign-ins from the internet, and whoever has your password could add a device.
 
 Now open `https://netspline.example.com` and sign in with the username and password you have. You see [all your files](server-app). Next, [add a computer or a phone](burrow-devices).
 
+## The browser at home
+
+The apps find the short way by themselves. A browser at `https://netspline.example.com` goes where that name leads, so through Cloudflare or your router even from the next room. An address with numbers would be shorter, but no certificate fits it, and Google and Apple don't work there.
+
+If your proxy is at home and has a certificate for the name, let the name lead to it inside your network: add a DNS entry for `netspline.example.com` with the proxy's home address, such as `192.168.1.5`, in your router, Pi-hole or AdGuard Home. Outside nothing changes. With a Cloudflare tunnel alone there is no such proxy, so you'd need one first.
+
 ## Google and Apple for usernames
 
-An admin sets this up once, under **Settings**, **Signing in**, **Google and Apple on this server**:
+An admin sets this up once, under **Settings**, **Signing in**, **For everyone on this server**, **Google sign-in**:
 
 1. Open the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of the type **Web application**.
 2. Copy the redirect address from Settings into **Authorized redirect URIs**. It looks like `https://netspline.example.com/signin/google/callback`.
 3. Put the client ID and the client secret into Settings and choose **Save**. The secret is stored encrypted and never shown again.
+4. If people should be able to sign in [without a password](server-signin#without-a-password), also turn on **Session age claims** in the Google Auth Platform, under **Settings**, **Advanced settings**.
 
 For Apple you need a paid developer membership, a services ID with the redirect address, a team ID, a key ID and the key file. The lines `BURROW_CONNECT_GOOGLE_CLIENT_ID` and so on from the [separate server](own-connect-settings) work here too, in the container's settings. They come before what is in Settings.
 
 A Google or Apple account opens nothing by itself, whatever its email address is. There are two ways to give someone theirs:
 
-- **You have a username already:** sign in with your password, open **Settings**, **Signing in** and choose **Link** beside Google.
+- **You have a username already:** sign in with your password, open **Settings**, **Signing in** and choose [**Add a Google account**](server-signin#several-accounts).
 - **For a new user:** under **Settings**, **People**, choose **Add person** with **Invitation** and send them the link. It works once, for seven days. They have no password.
 
 With two-factor sign-in on, you're asked for the code after Google too. {server} can't see whether Google asked for a second step. You can turn on **… is enough without the code** under **Signing in**, which takes a code once.
 
 Adding a device still asks for your password when you came in with Google: a browser someone borrows is often signed in to Google as well. Without a password you enter the code from your authenticator app. Without that either, you sign in with Google again, and Google has to say that you did it a moment ago. It doesn't always say so. So turn on two-factor sign-in or set a password right after you took the invitation.
 
-A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) also unlinks Google and Apple. Unlinking signs you out in all other browsers. The last way to sign in can't be removed.
+A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) also unlinks Google and Apple. Removing an account signs you out in all other browsers. The last way to sign in can't be removed.
 
 | Message | What to do |
 |---|---|
 | Google needs both the client ID and the client secret | Fill in both |
+| Google doesn't accept that client ID with that secret. | Copy both again from the same client at Google |
 | Apple needs the services ID, the team ID, the key ID and the key | Fill in all four |
 | what was saved can't be read any more. Enter it again | The file `remotes.key` in the state folder is gone or another one. Enter the values again |
 | This comes from the container's settings. Change it there. | A `BURROW_CONNECT_` line sets it |
 | … has no other way to sign in than …. Set a password for them first. | Turning it off would lock that person out |
-| This is your only way to sign in. Set a password first. | Set one in Settings, then unlink |
+| This is your only way to sign in. Set a password first. | Set one in Settings, then remove the account |
 | … can sign in already. If they lost their way in, set a new password. | Invitations are only for people who haven't used theirs |
 | This way to sign in isn't set up on this server. | An admin has to set it up, as above |
 | … only works at …. Open that address first. | You're at the home address. Google sends people back to the other one |
@@ -147,5 +155,5 @@ If this part can't start, your files, links and phones work as before. **Setting
 |---|---|
 | The new address shows the page of the old server, or an error of the proxy | The proxy still leads to the old port. It has to be `https` and `47824` |
 | Devices connect and drop again and again | Turn on **Websockets Support** in the proxy and set `proxy_read_timeout 3600s` |
-| Files at home are slow | Set the home address as in step 3 |
+| Files at home are slow | In the apps, see that the addresses in step 3 are right. In a browser, see [The browser at home](#the-browser-at-home) |
 | It goes round between two pages when you sign in | Open the address anew in a fresh tab. Check that the proxy passes the name on unchanged |

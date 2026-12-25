@@ -77,6 +77,8 @@ data class AccountDevice(
     val online: Boolean, val lastSeen: Long, val presence: Presence, private val current: Boolean = false,
     /** Taking it off the account ends the recovery code. */
     val endsCode: Boolean = false,
+    /** What goes through the server between it and this phone passes Cloudflare. */
+    val cloudflare: Boolean = false,
 ) {
     /** Known to be off or away. While this phone has no connection itself, nothing is known. */
     val asleep: Boolean get() = !online && current
@@ -183,7 +185,7 @@ data class AccountState(
 }
 
 @Serializable
-private class SavedDevice(val online: Boolean = false, @SerialName("last_seen") val lastSeen: Long = 0, val presence: Presence = Presence())
+private class SavedDevice(val online: Boolean = false, @SerialName("last_seen") val lastSeen: Long = 0, val presence: Presence = Presence(), val cloudflare: Boolean = false)
 
 @Serializable
 private class SavedState(
@@ -246,7 +248,7 @@ private data class Inner(
     val server: String = "", val email: String = "", val provider: String = "", val name: String = "",
     val recovery: Boolean = false, val removed: Boolean = false,
     val busy: Boolean = false, val online: Boolean = false,
-    val plan: Plan = Plan(), val relay: RelayUse = RelayUse(),
+    val plan: Plan = Plan(), val relay: RelayUse = RelayUse(), val cloudflare: Boolean = false,
     val error: String? = null, val digits: String? = null, val alert: String? = null,
     val devices: Map<String, SavedDevice> = emptyMap(),
     val joins: List<JoinRequest> = emptyList(),
@@ -290,7 +292,7 @@ private data class Inner(
                 val d = devices[m.id] ?: SavedDevice()
                 val mine = m.id == myId
                 AccountDevice(m.id, m.kind, m.manager, mine, mine || (online && d.online), d.lastSeen, if (mine) d.presence.copy(name = name) else d.presence, online,
-                    endsCode = !mine && roster!!.hasCode && (roster.recoveryBy == m.id || roster.recoveryBy !in roster))
+                    endsCode = !mine && roster!!.hasCode && (roster.recoveryBy == m.id || roster.recoveryBy !in roster), cloudflare = cloudflare || d.cloudflare)
             }.sortedWith(compareBy({ !it.isThis }, { it.name.lowercase() }, { it.id })),
             joins = joins.map { PendingJoin(it.id, it.kind, it.created, it.ip) },
         )
@@ -394,7 +396,11 @@ class AccountClient(
 
     private inline fun change(crossinline f: (Inner) -> Inner) {
         s.update { f(it) }
-        // two changes at once: whoever publishes last has looked at the newest
+        show()
+    }
+
+    /** Two changes at once: whoever publishes last has looked at the newest. */
+    private fun show() {
         do {
             val n = s.value
             _state.value = n.view()
@@ -523,6 +529,7 @@ class AccountClient(
     suspend fun startSignin(provider: String?): String = alone {
         loaded()
         if (own() != null) throw AccountException("This phone is already on an account.")
+        askServer(http, s.value.home) // said here, not by an error page in the browser
         stopAsking()
         change { it.blank().copy(error = it.error, brokeOff = it.brokeOff) }
         save()
@@ -531,7 +538,7 @@ class AccountClient(
         val f = SavedSignin(randomWord(32), randomWord(24), nowSeconds() + SIGNIN_LIMIT)
         change { it.blank().copy(me = me, signin = f, brokeOff = it.brokeOff) }
         save() // the app may be closed while the browser is open
-        api().signinUrl(me.id, f.verifier, f.state, kind, provider, "$scheme://signin")
+        api().signinUrl(me.id, f.verifier, f.state, kind, provider, "$scheme://signin", add = s.value.home != defaultServer) // see admitted
     }
 
     /**
@@ -650,6 +657,10 @@ class AccountClient(
                     enter(c.roster, w.signed)
                     return
                 }
+                if (admitted(r, w)) {
+                    enter(r, w.signed)
+                    return
+                }
                 change { it.copy(nobody = !r.hasManager, error = if (r.hasManager) it.error else null) }
                 if (!r.hasManager) {
                     pause(8000)
@@ -671,6 +682,18 @@ class AccountClient(
                 pause(8000)
             }
         }
+    }
+
+    /**
+     * The server is a NAS on this account and let this device in. For a server the person
+     * chose its word is enough: it has the account's files anyway. For the app's own server
+     * another device has to say so.
+     */
+    private fun admitted(r: Roster, w: Waiting): Boolean {
+        if (!w.signed.added || s.value.server == defaultServer || w.me.id !in r) return false
+        if (r.devices[r.addedBy(w.me.id)]?.kind != "nas") return false
+        r.key(w.me)
+        return true
     }
 
     /** Whether [r] holds an entry this device signed itself, sent in a try whose answer got lost. If so, that try worked. */
@@ -997,8 +1020,8 @@ class AccountClient(
 
     /** Makes [n] the list in use and lets go of whoever is no longer on it. */
     private suspend fun adopt(n: Roster, me: Identity, mine: Boolean = false) {
-        change { i ->
-            if (i.me !== me) return@change i
+        s.update { i ->
+            if (i.me !== me) return@update i
             val gone = me.id !in n
             val before = i.roster?.recovery?.id
             val now = n.recovery?.id
@@ -1018,7 +1041,11 @@ class AccountClient(
                 joins = if (gone) emptyList() else i.joins.filter { it.device.id !in n },
             )
         }
-        save()
+        try {
+            save() // before it is shown: an app that is closed now must not come back as if nothing had happened
+        } finally {
+            show()
+        }
         if (s.value.removed) live?.cancel()
     }
 
@@ -1226,7 +1253,7 @@ class AccountClient(
                 publish()
                 tidy()
             }
-            if (what == "" || what == "plan") api(me).me(me).let { m -> change { if (it.me !== me) it else it.copy(plan = m.plan, relay = m.relay, email = m.email.ifEmpty { it.email }, provider = m.provider.ifEmpty { it.provider }) } }
+            if (what == "" || what == "plan") api(me).me(me).let { m -> change { if (it.me !== me) it else it.copy(plan = m.plan, relay = m.relay, cloudflare = m.cloudflare, email = m.email.ifEmpty { it.email }, provider = m.provider.ifEmpty { it.provider }) } }
             if (what == "" || what == "presence" || what == "roster") loadDevices()
             if (open && (what == "" || what == "joins") && r.devices[me.id]?.manager == true) api(me).joins(me).let { js -> change { if (it.me !== me) it else it.copy(joins = js) } }
         } catch (e: Exception) {
@@ -1263,7 +1290,7 @@ class AccountClient(
         change { i ->
             if (i.me !== me) return@change i
             // a device that hasn't written under the new key yet keeps what it last said
-            i.copy(devices = got.mapValues { (id, v) -> SavedDevice(v.first.online, v.first.lastSeen, v.second ?: i.devices[id]?.presence ?: Presence()) })
+            i.copy(devices = got.mapValues { (id, v) -> SavedDevice(v.first.online, v.first.lastSeen, v.second ?: i.devices[id]?.presence ?: Presence(), v.first.cloudflare) })
         }
         save()
     }

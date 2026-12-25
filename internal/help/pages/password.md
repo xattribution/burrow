@@ -30,7 +30,7 @@ An invitation works once, for 24 hours. If it's too late, ask for another one.
 
    ![The page in the browser with the username, the password and Sign in](login-signin)
 
-3. Check that the page names your device and your username, and choose **Sign in this device**.
+3. Check that the page names your device and your username, and choose **Sign in this device**. On your own NAS it says **Add this device**, and that is all.
 
 From here it's the same as with Google or Apple. The first device starts your account, and every other one has to be [approved on a device you have](approve-device).
 

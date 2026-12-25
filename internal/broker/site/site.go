@@ -97,6 +97,8 @@ type Consent struct {
 	Email      string
 	CSRF       string
 	Action     string
+	Add        bool         // it is on the person's list right after
+	Runs       bool         // the person runs this server
 	Again      string       // signs in as someone else first; "" leaves the link out
 	Cancel     template.URL // may open the app, so it must come from the server, not the visitor
 }

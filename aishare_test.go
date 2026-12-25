@@ -906,7 +906,7 @@ func (e *aiEnv) sh(dir, cmd string) (string, error) {
 		e.t.Skip("no curl")
 	}
 	host, port, _ := strings.Cut(addr, ":")
-	_ = os.WriteFile(filepath.Join(bin, "curl"), []byte("#!/bin/sh\nexec "+real+" -k --noproxy '*' --connect-to nas.test:443:"+host+":"+port+" \"$@\"\n"), 0o755)
+	_ = os.WriteFile(filepath.Join(bin, "curl"), []byte("#!/bin/sh\nexec '"+filepath.ToSlash(real)+"' -k --noproxy '*' --connect-to nas.test:443:"+host+":"+port+" \"$@\"\n"), 0o755)
 	x := exec.Command("sh", "-c", cmd)
 	x.Dir = dir
 	x.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))

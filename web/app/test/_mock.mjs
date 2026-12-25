@@ -114,7 +114,7 @@ export function serve(w, port = 0) {
   const kids = (d, dir) => [...d.tree.keys()].filter(p => (dir ? inside(p, dir) && !p.slice(dir.length + 1).includes('/') : !p.includes('/'))).map(p => entry(d, p)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
   const state = () => ({ version: w.version || '2.0.0', platform: 'windows', online: w.online, phase: w.phase, leaving: !!w.leaving, alerts: [w.alert && { about: w.about || (/recovery code/i.test(w.alert) ? 'recovery' : 'list'), text: w.alert }, w.links && { about: 'links', text: w.links }].filter(Boolean), device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
     account: { email: w.email, provider: w.provider || 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: w.server.address ? `https://${w.server.address}/account` : '' }, server: { ...w.server, help: w.server.address ? `https://${w.server.address}/help` : '' },
-    shell: !!w.shell, ...(w.host && { host: { ...w.host, favorites: w.favorites.length, link_hours: 168, ai: aiState(w), ways: ['google'], folders: w.folders }, moving: w.moving }), saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders, free, total }) => ({ id, name: me && !w.host ? w.name : name, ...(total && { free, total }), kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
+    shell: !!w.shell, ...(w.host && { host: { ...w.host, favorites: w.favorites.length, link_hours: 168, ai: aiState(w), ways: ['google'], folders: w.folders }, moving: w.moving }), saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, cloudflare, folders, free, total }) => ({ id, name: me && !w.host ? w.name : name, ...(total && { free, total }), kind, manager, this: me, online, last_seen, link, cloudflare, folders })) : [], joins: w.joins,
     folders: w.host ? undefined : w.folders || Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
   const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: w.host ? `https://netspline.example.com/s/${s.id}` : `https://connect.example/l#quiet-otter-41.links.example/${s.id}` });
@@ -147,7 +147,7 @@ export function serve(w, port = 0) {
       if (w.askDelay) await new Promise(ok => setTimeout(ok, w.askDelay));
       if (r.destroyed || q.socket.destroyed) { w.gaveUp = true; return; }
       if (!/^[a-z0-9.-]+(:\d+)?$/.test(body.address)) return err(400, 'Type only the server\u2019s name, like connect.example.com');
-      if (/off/.test(body.address)) return err(400, `Can\u2019t reach ${body.address}. Check the address, and that the server is running`);
+      if (/off/.test(body.address)) return err(400, `No server found at ${body.address}. Check the address, and that the server is running`);
       w.server = { ...w.server, address: body.address, own: true, providers: w.offers || ['google'], error: '' }; send(200, { ok: true }); return poke();
     }
     if (app === 'join' || app === 'recover') { if (!/^B[JR]-[A-Z0-9-]{8,}/.test(body.code)) return err(400, 'That code isn\u2019t right. Check it and try again.'); w.phase = app === 'recover' ? 'check' : 'ready'; send(200, { ok: true }); return poke(); }
@@ -250,6 +250,7 @@ export function serve(w, port = 0) {
     if (c === 'fs/delete') return send(200, body.paths.map(x => { if (!d.tree.has(x)) return { path: x, ok: false, error: 'not found', code: 404 }; const id = 't' + d.trash.size + Date.now(), f = d.tree.get(x), keep = [...d.tree].filter(([k]) => k === x || inside(k, x)); keep.forEach(([k]) => d.tree.delete(k)); d.trash.set(id, { id, path: x, name: x.split('/').pop(), dir: f.dir, size: f.size, deleted: now(), keep }); return { path: x, ok: true, trash_id: id }; }));
     if (c === 'trash') return send(200, [...d.trash.values()].map(({ keep, ...x }) => x));
     if (c.startsWith('trash/')) { const [, id, verb] = c.split('/'), x = d.trash.get(id); if (!x) return err(404, 'not in the trash'); if (verb === 'restore') x.keep.forEach(([k, f]) => d.tree.set(k, f)); d.trash.delete(id); return send(200, { path: x.path }); }
+    if (c === 'shares/people') return w.people ? send(200, w.people) : err(404, 'not found');
     if (c === 'shares' && m === 'GET') return send(200, d.shares.map(shareOut).filter(s => (!at || s.path === at) && (!u.searchParams.get('active') || s.state === 'active')));
     if (c === 'receives') return send(200, { receives: d.receives.map(receiveOut) });
     const rt = c.match(/^receives\/([^/]+)\/transfers\/([^/]+)$/);
@@ -261,7 +262,7 @@ export function serve(w, port = 0) {
       send(200, x); return poke();
     }
     if (c === 'shares' && body.mode === 'receive') { if (!d.tree.get(body.path)?.dir) return err(400, 'can\u2019t receive files there'); const { transfers, ...s } = receiveOut(receive(d, Math.random().toString(36).slice(2, 14), body.path, { created: now(), note: body.note || '', sort: body.sort || '', max_bytes: body.max_bytes || 0, ...(body.label && { label: body.label }), expires: body.expires_at ? body.expires_at : body.expires_hours < 0 ? 0 : now() + (body.expires_hours || 168) * 3600 })); return send(200, s); }
-    if (c === 'shares') { const f = d.tree.get(body.path); if (!f) return err(400, 'can\u2019t share that'); const s = { id: Math.random().toString(36).slice(2, 14), path: body.path, dir: f.dir, mode: body.mode || 'link', label: body.label || body.path.split('/').pop(), note: body.note || '', sort: body.sort, max_bytes: body.max_bytes, created: now(), expires: body.expires_at || (body.expires_hours < 0 ? 0 : now() + body.expires_hours * 3600), has_password: !!body.password, max_downloads: body.max_downloads, downloads: 0, revoked: false, last_access: 0, ev: [] }; d.shares.unshift(s); return send(200, shareOut(s)); }
+    if (c === 'shares') { const f = d.tree.get(body.path); if (!f) return err(400, 'can\u2019t share that'); const s = { id: Math.random().toString(36).slice(2, 14), path: body.path, dir: f.dir, mode: body.mode || 'link', label: body.label || body.path.split('/').pop(), note: body.note || '', sort: body.sort, max_bytes: body.max_bytes, created: now(), expires: body.expires_at || (body.expires_hours < 0 ? 0 : now() + body.expires_hours * 3600), has_password: !!body.password, ...(body.people && { limited: true, people: body.people }), mailed: body.mail_people, max_downloads: body.max_downloads, downloads: 0, revoked: false, last_access: 0, ev: [] }; d.shares.unshift(s); return send(200, shareOut(s)); }
     if (c.startsWith('shares/')) {
       const [, id, what] = c.split('/'), code = d.receives.find(x => x.id === id), s = code || d.shares.find(x => x.id === id); if (!s) return err(404, 'share not found');
       if (m === 'DELETE') { if (u.searchParams.get('purge')) w.purged = id; d.receives = d.receives.filter(x => x !== s); d.shares = d.shares.filter(x => x !== s); return send(200, { ok: true }); }
@@ -271,6 +272,8 @@ export function serve(w, port = 0) {
       if (body.expires_hours != null) s.expires = body.expires_hours < 0 ? 0 : now() + body.expires_hours * 3600;
       if (body.expires_at) s.expires = body.expires_at;
       for (const k of ['note', 'max_bytes', 'path']) if (body[k] != null) s[k] = body[k];
+      if (body.people) Object.assign(s, { limited: true, people: body.people });
+      if (body.anyone) { delete s.limited; delete s.people; }
       if (body.password != null) s.has_password = !!body.password;
       if (body.max_downloads != null) s.max_downloads = body.max_downloads;
       if (body.revoked != null) s.revoked = body.revoked;
@@ -292,7 +295,7 @@ export function serve(w, port = 0) {
   return new Promise(ok => srv.listen(port, '127.0.0.1', () => ok({ w, poke, port: srv.address().port, url: `http://127.0.0.1:${srv.address().port}/`, close: () => { w.subs.forEach(s => s.end()); srv.closeAllConnections(); srv.close(); } })));
 }
 // something with the look of a QR code; it doesn't scan
-function qr() {
+export function qr() {
   if (MEDIA && fs.existsSync(path.join(MEDIA, 'qr.png'))) return fs.readFileSync(path.join(MEDIA, 'qr.png'));
   return png(132, 132, 3);
 }

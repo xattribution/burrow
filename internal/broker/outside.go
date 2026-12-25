@@ -50,6 +50,13 @@ func (o *Outside) URL(redirect, state, nonce, verifier string, fresh bool) strin
 	return u + "&" + q.Encode()
 }
 
+// Refused asks the provider about a code that doesn't exist. True when it says that it
+// doesn't know the client or its secret. Any other answer, or none, leaves it open.
+func (o *Outside) Refused(ctx context.Context, redirect string) bool {
+	_, err := o.p.exchange(ctx, "check", redirect, "check", "check")
+	return errors.Is(err, errClient)
+}
+
 func (o *Outside) Exchange(ctx context.Context, code, redirect, verifier, nonce string) (*Identity, error) {
 	w, err := o.p.exchange(ctx, code, redirect, verifier, nonce)
 	if err != nil {

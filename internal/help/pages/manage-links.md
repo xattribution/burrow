@@ -17,7 +17,7 @@ A file with a link has a small link sign in its folder. **Share** above a file, 
 
 ## See who opened it
 
-Under **Visits** is each time someone **Opened** the page, **Downloaded** a file, took a folder **Downloaded as zip**, or typed a **Wrong password**, with the time and the internet address they came from. An address isn't a name. It says at most which provider or network it was.
+Under **Visits** is each time someone **Opened** the page, **Downloaded** a file, took a folder **Downloaded as zip**, or typed a **Wrong password**, with the time and the internet address they came from. An address isn't a name. It says at most which provider or network it was. On [a link for certain people](link-people) the email address is there too.
 
 What you look at yourself through the link counts too.
 

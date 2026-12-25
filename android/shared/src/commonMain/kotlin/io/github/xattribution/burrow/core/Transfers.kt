@@ -1,6 +1,7 @@
 package io.github.xattribution.burrow.core
 
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import okio.Buffer
 import okio.ByteString.Companion.toByteString
@@ -51,6 +52,7 @@ class Uploader(private val api: BurrowApi, private val chunkSize: Int = 8 shl 20
             saveId(id)
         }
         var attempt = 0
+        var broke = 0
         while (true) {
             val hasher = HashingSink.sha256(blackholeSink())
             val src = open().buffer()
@@ -86,13 +88,21 @@ class Uploader(private val api: BurrowApi, private val chunkSize: Int = 8 shl 20
                             break
                         }
                         throw e
+                    } catch (e: okio.IOException) {
+                        // the way there broke, and there may be another one: on from what has arrived
+                        if (++broke > 3) throw e
+                        delay(300L shl broke)
+                        offset = api.uploadOffset(id!!)
+                        resync = true
+                        break
                     }
+                    broke = 0
                     hasher.write(Buffer().write(chunk, 0, len), len.toLong())
                     offset = next
                     progress(offset)
                 }
                 if (resync) {
-                    if (++attempt > 3) throw IllegalStateException("The upload of $name kept losing its place.")
+                    if (broke == 0 && ++attempt > 3) throw IllegalStateException("The upload of $name kept losing its place.")
                     continue
                 }
                 if (!src.exhausted()) throw IllegalStateException("$name grew while it was being uploaded.")

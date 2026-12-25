@@ -77,7 +77,7 @@ func (f driveFS) at(p string) (*peer, string, error) {
 	}
 	pe, err := f.c.peer(id)
 	if err != nil {
-		return nil, "", drive.ErrOffline
+		return nil, "", drive.Offline(err)
 	}
 	return pe, rest, nil
 }
@@ -101,7 +101,7 @@ func driveErr(err error) error {
 		case 507:
 			return drive.ErrNoSpace
 		case 502, 503:
-			return drive.ErrOffline
+			return drive.Offline(fmt.Errorf("it answered %d %s", es.Status, es.Msg))
 		}
 		if es.Msg != "" {
 			return errors.New(es.Msg)
@@ -112,7 +112,11 @@ func driveErr(err error) error {
 	case errors.Is(err, errUploadGone), errors.Is(err, errDamaged), errors.Is(err, errKeepsBreaking), errors.Is(err, errCopyChanged), drive.SourceError(err):
 		return err // about the file or the line, not about whether the device is there
 	}
-	return drive.ErrOffline
+	var po *peerOffline
+	if errors.As(err, &po) {
+		err = po.why
+	}
+	return drive.Offline(err)
 }
 
 func infoOf(e Entry) drive.Info {
@@ -186,7 +190,7 @@ func (f driveFS) ReadAt(ctx context.Context, p string, v drive.Version, b []byte
 		return 0, io.EOF
 	}
 	n := min(int64(len(b)), v.Size-off)
-	resp, err := pe.do(ctx, "GET", "/api/raw?path="+url.QueryEscape(rest), map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", off, off+n-1)}, nil, 0)
+	resp, err := pe.get(ctx, "/api/raw?path="+url.QueryEscape(rest), map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", off, off+n-1)})
 	if err != nil {
 		return 0, driveErr(err)
 	}
@@ -427,7 +431,7 @@ func (f driveFS) Online(p string) (bool, time.Time) {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
 	d := f.c.devices[id]
-	if pe := f.c.peers[id]; pe != nil && pe.link() == linkHome {
+	if pe := f.c.peers[id]; pe != nil && pe.near() {
 		return true, time.Now()
 	}
 	if d == nil {

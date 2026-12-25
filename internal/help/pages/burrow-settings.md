@@ -12,7 +12,8 @@ Nearly everything is under **Settings** in the web UI. The first parts are for a
 
 - **Connect** shows the address your devices sign in at, or why that didn't start. It comes from [one line in the container's settings](burrow-connect#turn-it-on).
 - **Public address** is what share links and QR codes begin with.
-- **Home address for phones and computers** is where devices look for the NAS on your own network, such as `https://192.168.1.20:47823`. If it's empty, the address you last used at home counts.
+- **Home address for phones and computers** is where devices look for the NAS on your own network, such as `https://192.168.1.20:47823`. If it's empty, the addresses you used at home count, as long as {server} answers there.
+- In {app} the same field is **Addresses at home and in a VPN**, with room for eight, one on each line. Devices try all of them. So a NAS can have its home address and the one in Tailscale.
 
 ## The public port
 
@@ -58,7 +59,7 @@ These go under `environment:`. Start the container again after a change.
 | `BURROW_TRUSTED_PROXIES` | Addresses of your reverse proxy, separated by commas | only this machine |
 | `BURROW_SEND_PROGRAMS` | A folder with the sending programs, for the page behind [a code](transfers) | none |
 | `BURROW_NAME` | What other devices call this one | the name in **Devices**, or the machine's |
-| `BURROW_LAN_URL` | The home address, in place of the one in Settings | empty |
+| `BURROW_LAN_URL` | The home address, in place of the one in Settings. Several with a space in between | empty |
 | `BURROW_SCAN_HOURS` | Hours between two full scans | `6` |
 | `BURROW_WATCH` | `false` turns off noticing changes at once | on |
 | `BURROW_ADDR` | The port with everything | `:47823` |
@@ -80,6 +81,7 @@ Four more are for people who work on the program: `BURROW_TETHER_LOCAL` and `BUR
 | Message | What to do |
 |---|---|
 | public address: use the form https://share.example.com | Nothing after the name, except a port |
+| at most 8 addresses | Take some out of **Addresses at home and in a VPN**. Devices try no more |
 | BURROW_LAN_URL must look like https://192.168.1.20:47823 | Correct the line. The port belongs to it |
 | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings. | Set one of the two, then choose **Pair a phone** again |
 | give the device a name | Type one |

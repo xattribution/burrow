@@ -152,6 +152,7 @@ function page() {
       if (failed.length > 200) { const li = document.createElement('li'); li.textContent = `and ${failed.length - 200} more`; bad.append(li); }
     }
     pw.hidden = !s.trouble?.auth;
+    if ($('up-door')) $('up-door').hidden = !s.trouble?.door;
     button.disabled = !!reading && !busy;
     button.textContent = busy ? 'Pause' : s.state === 'paused' ? 'Resume' : s.state === 'failed' ? 'Retry' : 'Send';
     button.hidden = done || (!n && !s.dirs.length && !busy);

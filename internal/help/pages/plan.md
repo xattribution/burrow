@@ -25,7 +25,7 @@ Open **Settings**. Under **Account** are:
 
 ## What counts toward the limit
 
-Only data that the server passes along, for all your devices together. **Same network** and **Direct** [connections](devices#what-the-connection-means) don't count. Links that other people open do: they go through the server.
+Only data that the server passes along, for all your devices together. **Home network**, **Tailscale**, **VPN** and **Direct** [connections](devices#what-the-connection-means) don't count. Links that other people open do: they go through the server.
 
 With a plan it's 100 GB a month at full speed, unless the server's owner set something else. After that it says **Used up**, and everything keeps working at about 5 Mbit/s until the month is over. Nothing extra is charged.
 
