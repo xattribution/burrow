@@ -33,7 +33,7 @@ export function nas(w, dev, put, t, receive) {
   const share = (id, p, o) => atlas.shares.push({ id, path: p, dir: atlas.tree.get(p).dir, kind: /jpg$/.test(p) ? 'image' : 'doc', mode: 'link', label: p.split('/').pop(), note: '', created: t - 2 * DAY, expires: t + 5 * DAY, has_password: false, max_downloads: 0, downloads: 0, revoked: false, last_access: 0, ev: [], ...o });
   share('k3vQm8ZtR2pA', 'Photos/Canada 2026', { downloads: 3, has_password: true, ev: [ev('zip', 2, '84.210.14.9'), ev('view', 2.1, '84.210.14.9'), ev('view', 2.4, '84.210.14.9'), ev('password-fail', 26, '193.90.1.77'), ev('download', 27, '193.90.1.77', 'Red boat.jpg')] });
   share('Kit5tY7uW1Ze', 'House/Kitchen plan v3.pdf', { downloads: 1, expires: t + 26 * DAY, created: t - 4 * DAY, ev: [ev('view', 5, '51.174.2.8')] });
-  share('Col4aS9dG2Hj', 'Photos/Birthdays', { mode: 'collection', label: 'Lena turns six', created: t - 9 * DAY, expires: t + 21 * DAY, ev: [ev('view', 30, '84.210.14.9'), ev('view', 60, '51.174.2.8')] });
+  share('Col4aS9dG2Hj', 'Photos/Birthdays', { mode: 'collection', label: 'Lena turns six', items: 1, created: t - 9 * DAY, expires: t + 21 * DAY, ev: [ev('view', 30, '84.210.14.9'), ev('view', 60, '51.174.2.8')] });
   share('oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
 
   w.host = { user: 'mara', admin: true };

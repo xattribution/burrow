@@ -45,24 +45,34 @@ export function addTo(e) {
 // contents of a shared folder, on its link's detail
 export function contents(s) {
   const box = h('div', { class: 'contents' }), err = errorLine();
-  let add = s.allow_upload, timer;
+  let add = s.allow_upload;
+  // what others send, looked at again while it comes in; only this part is drawn again
+  const came = h('div', {});
+  const look = async () => {
+    const l = await api(`/api/shares/${s.id}/sends`).catch(() => []);
+    put(came, l.length > 0 && [h('h2', {}, 'Sent by others'), h('div', { class: 'section' }, l.map(sent))]);
+    if (l.some(x => x.state === 'sending')) setTimeout(() => (box.isConnected ? look() : 0), 3000); else if (coming) read();
+    coming = l.some(x => x.state === 'sending');
+  };
+  let coming = false;
   const sent = x => { const some = `${x.got_files.toLocaleString('en-US')} of ${plural(x.files, 'file')}, ${size(x.got_bytes)} of ${size(x.bytes)}`; return h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, x.state === 'done' ? `${plural(x.files, 'file')}, ${size(x.bytes)}` : x.state === 'sending' ? 'On the way' : 'Incomplete'), h('span', { class: 'note num' + (x.state === 'stopped' ? ' bad' : '') }, x.state === 'done' ? cap(when(x.updated)) : some), x.state === 'sending' && h('progress', { max: x.bytes || 1, value: x.got_bytes, 'aria-label': 'Files on the way' }))); };
   const call = async (path, opts) => { try { await api(`/api/shares/${s.id}${path && '/' + path}`, opts); read(); } catch (x) { fail(err, x); } };
   const line = (e, note, label, run) => h('div', { class: 'row' }, e.own ? h('span', { class: 'pic' }, icon(e.dir ? 'folder' : 'file')) : thumb(here().id, e), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.name), h('span', { class: 'note' + (e.missing ? ' bad' : '') }, note)), iconBtn('x', label, run, { cls: 'plain' }));
-  async function read() {
-    try {
-      const [v, sends] = await Promise.all([api(`/api/shares/${s.id}/items`), api(`/api/shares/${s.id}/sends`).catch(() => [])]);
-      clearTimeout(timer);
-      if (sends.some(x => x.state === 'sending')) timer = setTimeout(() => box.isConnected && read(), 3000);
-      const all = [...v.items.map(e => line(e, e.missing ? 'Gone, or no longer yours to share' : parent(e.path).replaceAll('/', ' / ') || nameOf(here().id), `Take ${e.name} out`, () => call('items?path=' + encodeURIComponent(e.path), { method: 'DELETE' }))),
-        ...v.uploads.map(e => line({ ...e, own: true }, e.dir ? 'Uploaded' : `Uploaded, ${size(e.size)}`, `Delete ${e.name}`, () => call('uploads?name=' + encodeURIComponent(e.name), { method: 'DELETE' })))];
-      put(box, h('h2', {}, 'Contents'), h('div', { class: 'section' }, all.length ? all : h('p', { class: 'none' }, 'Nothing in it yet')), err,
-        sends.length > 0 && [h('h2', {}, 'Sent by others'), h('div', { class: 'section' }, sends.map(sent))],
+  const show = all => put(box, h('h2', {}, 'Contents'), h('div', { class: 'section' }, all.length ? all : h('p', { class: 'none' }, 'Nothing in it yet')), err,
+        came,
         S.state.host?.admin && [h('div', { class: 'actions start' }, btn('Upload files', () => chooseFiles(here().id, base(s.path), false, into()), { ic: 'upload' }), btn('Upload folder', () => chooseFiles(here().id, base(s.path), true, into()), { ic: 'files' })),
           h('div', { class: 'row' }, h('span', { class: 'row-text' }, 'People can add files'), toggle(add, on => { add = on; call('', { method: 'PATCH', body: { allow_upload: on } }); }, { 'aria-label': 'People can add files' }))]);
+  async function read() {
+    try {
+      const v = await api(`/api/shares/${s.id}/items`);
+      const all = [...v.items.map(e => line(e, e.missing ? 'Gone, or no longer yours to share' : parent(e.path).replaceAll('/', ' / ') || nameOf(here().id), `Take ${e.name} out`, () => call('items?path=' + encodeURIComponent(e.path), { method: 'DELETE' }))),
+        ...v.uploads.map(e => line({ ...e, own: true }, e.dir ? 'Uploaded' : `Uploaded, ${size(e.size)}`, `Delete ${e.name}`, () => call('uploads?name=' + encodeURIComponent(e.name), { method: 'DELETE' })))];
+      show(all);
     } catch (x) { put(box, err); fail(err, x); }
   }
   const into = () => ({ name: s.label, url: a => `/api/shares/${s.id}/send/${a}`, after: read });
-  read();
+  // the room it needs is there before it is read
+  show(Array.from({ length: s.items || 1 }, () => h('div', { class: 'row', 'aria-hidden': 'true' }, h('span', { class: 'pic' }), h('span', { class: 'row-text' }, h('span', {}, '\u00a0'), h('span', { class: 'note' }, '\u00a0')))));
+  read(); look();
   return box;
 }

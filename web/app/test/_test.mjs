@@ -965,7 +965,7 @@ await test('server: a folder that can only be read says so where someone gets to
   await p.getByLabel('What Films is open for').waitFor(); assert.equal(await p.getByText('Mounted read-only').count(), 0);
   await p.getByLabel('What Films is open for').selectOption('write'); await p.getByText('Mounted read-only').waitFor();
 });
-for (const [n, size] of [['a desktop', [1440, 900]], ['a folded phone', [412, 915]]]) for (const at of ['#/files', '#/files/d-nas/House', '#/links/d-nas/Mom9xK2vT4Lq', '#/activity', '#/devices/d-desk', '#/ai', '#/ai/agent/desk-2p8x4v'])
+for (const [n, size] of [['a desktop', [1440, 900]], ['a folded phone', [412, 915]]]) for (const at of ['#/files', '#/files/d-nas/House', '#/links/d-nas/Mom9xK2vT4Lq', '#/links/d-nas/Col4aS9dG2Hj', '#/activity', '#/devices/d-desk', '#/ai', '#/ai/agent/desk-2p8x4v'])
   await test(`server: nothing moves while ${at} loads slowly on ${n}`, { scene: 'nas', size, hash: at, init: `window.moves = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) for (const x of e.sources) { const a = x.previousRect, b = x.currentRect; if (a.width && b.width && (Math.abs(a.x - b.x) >= 8 || Math.abs(a.y - b.y) >= 8)) moves.push((x.node?.outerHTML || x.node?.data || '').slice(0, 120)); } }).observe({ type: 'layout-shift', buffered: true });
     const ask = window.fetch; window.fetch = async (...a) => { await new Promise(ok => setTimeout(ok, 500)); return ask(...a); };` }, async ({ p }) => {
     await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(1800);
