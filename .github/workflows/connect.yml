@@ -26,7 +26,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
-        run: go test -race -timeout 20m -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' .
+        run: ONLY='Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' RACE=1 SHARDS=4 sh ci/test-shards.sh -test.timeout 15m
       - name: App
         run: |
           mkdir -p dist/linux

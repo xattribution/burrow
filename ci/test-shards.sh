@@ -6,7 +6,7 @@ N=${SHARDS:-4}
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
 go test -c ${RACE:+-race} -o "$D/t" .
-"$D/t" -test.list '.*' | grep '^Test' | grep -v "${SKIP:-^$}" > "$D/all"
+"$D/t" -test.list '.*' | grep '^Test' | grep -E "${ONLY:-.}" | grep -v "${SKIP:-^$}" > "$D/all"
 pids=
 i=0
 while [ $i -lt "$N" ]; do

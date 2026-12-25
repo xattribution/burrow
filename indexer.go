@@ -84,6 +84,7 @@ type Indexer struct {
 	wFull   bool
 
 	quietNew  atomic.Bool // on a server that shows the app: folders newly shown are no news
+	loadMu    sync.Mutex  // one reloadSettings at a time
 	refreshMu sync.Mutex  // one shallow rescan at a time
 }
 
@@ -95,6 +96,8 @@ func newIndexer(cfg Config, st *Store) *Indexer {
 
 // reloadSettings reads enabled roots and exclude patterns.
 func (ix *Indexer) reloadSettings() {
+	ix.loadMu.Lock() // reading and using it is one step, or a scan could bring back an older list
+	defer ix.loadMu.Unlock()
 	var roots []string
 	ix.st.getJSON("roots", &roots)
 	mapped := map[string]string{}
