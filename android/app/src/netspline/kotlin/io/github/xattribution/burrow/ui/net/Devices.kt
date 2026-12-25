@@ -68,6 +68,7 @@ import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
 import io.github.xattribution.burrow.work.Notices
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -78,6 +79,8 @@ fun linkOf(d: AccountDevice): String {
     val places by ctx.graph.places.list.collectAsState()
     val conn = (places.firstOrNull { it.id == Place.DEVICE + d.id } as? Place.Device)?.conn
     val l by remember(conn) { conn?.status ?: MutableStateFlow<Link>(Link.Unknown) }.collectAsState()
+    // while it is on screen, about each minute
+    if (conn != null && d.online) LaunchedEffect(conn, d.online) { while (true) { runCatching { conn.peek() }; delay(60_000) } }
     return linkWords(d, l, ctx)
 }
 

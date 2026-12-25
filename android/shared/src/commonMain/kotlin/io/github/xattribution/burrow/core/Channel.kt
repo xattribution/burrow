@@ -12,10 +12,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
+import okio.IOException
 import okio.buffer
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
@@ -24,7 +26,10 @@ import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
+import kotlin.time.TimeSource
 
 /** Moves bytes to and from Burrow over HTTPS; the platform supplies it (OkHttp). */
 interface Transport {
@@ -223,10 +228,33 @@ class BurrowChannel(
     suspend fun call(method: String, pathAndQuery: String, headers: Map<String, String> = emptyMap(), body: RequestBody? = null): Response =
         withContext(ioDispatcher) { callIO(method, pathAndQuery, headers, body) }
 
-    private suspend fun callIO(method: String, pathAndQuery: String, headers: Map<String, String>, body: RequestBody?): Response {
+    /** How long the smallest request takes over [b], which stays unused otherwise; null without an answer or a session. */
+    suspend fun ping(b: String, pathAndQuery: String): Duration? = withContext(ioDispatcher) {
+        val l = live?.takeIf { it.session.expiresAt - 120 > now() } ?: return@withContext null
+        try {
+            withTimeoutOrNull(5.seconds) {
+                (1..3).minOf { // the first one may have to connect
+                    val began = TimeSource.Monotonic.markNow()
+                    callIO("GET", pathAndQuery, emptyMap(), null, l) { transport.post(b.trimEnd('/') + "/api/d", it) }.use { r -> r.body.readByteArray() }
+                    began.elapsedNow()
+                }
+            }
+        } catch (e: IOException) {
+            null
+        } catch (e: UnreachableException) {
+            null
+        } catch (e: ChannelException) {
+            null
+        }
+    }
+
+    private suspend fun callIO(
+        method: String, pathAndQuery: String, headers: Map<String, String>, body: RequestBody?,
+        only: Live? = null, post: suspend (OutgoingBody) -> IncomingResponse = { postAnywhere("/api/d", it) },
+    ): Response {
         var renew = false
         while (true) {
-            val l = current(renew)
+            val l = only ?: current(renew)
             val s = l.session
             val n = l.counter.incrementAndFetch()
             val head = concat(byteArrayOf(Wire.VERSION), s.id, msgBytes(n))
@@ -242,7 +270,7 @@ class BurrowChannel(
                 body?.write?.invoke(w)
                 w.close()
             }
-            val resp = postAnywhere("/api/d", out)
+            val resp = post(out)
             when (resp.code) {
                 200 -> {
                     if (resp.body.readByte() != Wire.VERSION) {
@@ -263,7 +291,7 @@ class BurrowChannel(
                 }
                 401 -> {
                     val msg = resp.use { errorText(it.body.readByteArray(), "") }
-                    if (msg == "session" && !renew) {
+                    if (msg == "session" && !renew && only == null) {
                         renew = true // the server restarted or the session ran out: new handshake, same request
                         continue
                     }

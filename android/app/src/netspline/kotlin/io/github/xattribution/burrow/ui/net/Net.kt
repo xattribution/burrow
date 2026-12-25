@@ -11,6 +11,9 @@ import io.github.xattribution.burrow.core.Inbound
 import io.github.xattribution.burrow.core.Listing
 import io.github.xattribution.burrow.core.MoreTime
 import io.github.xattribution.burrow.core.Share
+import io.github.xattribution.burrow.core.Way
+import io.github.xattribution.burrow.core.serverName
+import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.ui.common.Load
@@ -137,8 +140,13 @@ fun kindWord(kind: String) = when (kind) { "windows" -> "Windows PC"; "mac" -> "
 /** How a device is connected. */
 fun linkWords(d: AccountDevice, l: Link, ctx: Context): String = when {
     d.isThis -> "This phone"
-    l is Link.Online && l.atHome -> "Same network"
-    l is Link.Online -> "Through Netspline Connect"
+    l is Link.Online -> when (l.way) {
+        Way.HOME -> "Home network"
+        Way.TAILSCALE -> "Tailscale"
+        Way.VPN -> "VPN"
+        Way.DIRECT -> "Direct"
+        Way.RELAY -> if (d.cloudflare) "Cloudflare" else ctx.graph.account.let { a -> "Through " + a.state.value.server.let { if (it.isEmpty() || it == a.defaultServer) "Netspline Connect" else serverName(it) } }
+    }
     d.online -> "On"
     d.lastSeen > 0 -> "Offline since ${whenAt(ctx, d.lastSeen)}"
     else -> "Offline"

@@ -264,7 +264,7 @@ class PairedPane : Pane("Burrow") {
         Form {
             Column(Modifier.outsetLines()) {
                 Lines(listOf(
-                    "Connection" to when (val l = link) { is Link.Online -> if (l.tethered) "From anywhere" else if (l.atHome) "Same network" else "From outside"; is Link.Offline -> "Out of reach"; is Link.Disabled -> "Turned off"; else -> "Not yet" },
+                    "Connection" to when (val l = link) { is Link.Online -> if (l.tethered) "From anywhere" else if (l.atHome) "Home network" else "From outside"; is Link.Offline -> "Out of reach"; is Link.Disabled -> "Turned off"; else -> "Not yet" },
                     "Signed in as" to p.info.user, "At home" to (p.home?.substringAfter("://") ?: "Not set"), "Away" to (p.away?.substringAfter("://") ?: "Not set"), "Name of this phone" to p.info.deviceName,
                 )) { (a, b) -> Fact(a, b) }
             }

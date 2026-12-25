@@ -81,7 +81,7 @@ data class Plan(val state: String = "", val until: Long = 0)
 data class RelayUse(val used: Long = 0, val limit: Long = 0)
 
 @Serializable
-data class AccountInfo(val account: String = "", val email: String = "", val provider: String = "", val plan: Plan = Plan(), val relay: RelayUse = RelayUse())
+data class AccountInfo(val account: String = "", val email: String = "", val provider: String = "", val plan: Plan = Plan(), val relay: RelayUse = RelayUse(), val cloudflare: Boolean = false)
 
 /** What a device tells the account's other devices about itself, sealed with the account key. */
 @Serializable
@@ -104,6 +104,8 @@ data class Presence(
 internal class DeviceRow(
     val id: String, val kind: String = "", val online: Boolean = false, @SerialName("last_seen") val lastSeen: Long = 0, val epoch: Int = 0,
     @Serializable(Bytes::class) val sealed: ByteArray? = null,
+    /** Its connection to the server leads through Cloudflare. */
+    val cloudflare: Boolean = false,
 )
 
 /** A device waiting to be approved. */

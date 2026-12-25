@@ -18,6 +18,7 @@ import io.github.xattribution.burrow.core.PairResult
 import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.core.Routes
 import io.github.xattribution.burrow.core.UnreachableException
+import io.github.xattribution.burrow.core.Way
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +32,7 @@ import kotlin.coroutines.cancellation.CancellationException
 sealed interface Link {
     data object Unknown : Link
     /** [tethered]: through Burrow's tethersys bridge rather than one of its addresses. */
-    data class Online(val atHome: Boolean, val base: String, val tethered: Boolean = false) : Link
+    data class Online(val atHome: Boolean, val base: String, val tethered: Boolean = false, val way: Way = if (atHome) Way.HOME else Way.RELAY) : Link
     data class Offline(val message: String) : Link
     data class Disabled(val message: String) : Link
     data object Removed : Link
