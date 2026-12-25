@@ -40,6 +40,7 @@ var (
 	copyPatience = uploadKeep  // as long as the part over there is kept
 
 	errCopyChanged = errors.New("it was changed while it was being copied")
+	errCopyUnread  = errors.New("the device can't read that file to its end")
 	errCopyPlace   = errors.New("choose a folder to copy into")
 	errCopyInside  = errors.New("a folder can't be copied into itself")
 )
@@ -248,7 +249,7 @@ func (c *acct) peerSide(id string) (*peerSide, error) {
 func lost(ctx context.Context, err error) bool {
 	var es *errStatus
 	var st stopCopy
-	return err != nil && ctx.Err() == nil && !errors.As(err, &es) && !errors.As(err, &st) && !errors.Is(err, errCopyChanged) && !errors.Is(err, errFork)
+	return err != nil && ctx.Err() == nil && !errors.As(err, &es) && !errors.As(err, &st) && !errors.Is(err, errCopyChanged) && !errors.Is(err, errCopyUnread) && !errors.Is(err, errFork)
 }
 
 // await returns when the device answers again. tries counts how often in a row that
@@ -394,6 +395,7 @@ type peerReader struct {
 	fi    fs.FileInfo
 	off   int64
 	tries int
+	short int // answers in a row that ended too early
 
 	body   io.ReadCloser
 	cancel context.CancelFunc
@@ -418,8 +420,15 @@ func (r *peerReader) Read(b []byte) (int, error) {
 			r.watch.Reset(copyStall)
 			if n > 0 {
 				r.off += int64(n)
-				r.tries = 0
+				r.tries, r.short = 0, 0
 				return n, nil
+			}
+			// A line that broke says so. This is the device having no more to give: its disk
+			// can't read on, or the file got shorter, which the next answer tells.
+			if err == io.EOF {
+				if r.short++; r.short > 2 {
+					err = errCopyUnread
+				}
 			}
 		}
 		if err == nil {

@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -393,6 +395,72 @@ func TestHostedCopyFillsAFolder(t *testing.T) {
 	if s := more(409, copyPlace{pc, "Docs/one"}, copyPlace{"", "Music/one"}, true); strings.Contains(s, "folder\":") {
 		t.Fatal(s)
 	}
+}
+
+// A file the disk over there can't read is named, and the rest arrives.
+func TestHostedCopyUnreadableFile(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	x := h.pc("Tower", false)
+	docs := filepath.Join(x.dir, "Docs")
+	x.write("Docs/Trip/a.txt", "a")
+	x.write("Docs/Trip/bad.txt", strings.Repeat("b", 1000))
+	bigFile(t, filepath.Join(docs, "Trip/bad.bin"), copyPiece+1000)
+	x.write("Docs/Trip/sub/c.txt", "c")
+	big := bigFile(t, filepath.Join(docs, "Trip/sub/good.bin"), copyPiece+2000)
+	x.write("Docs/Trip/z.txt", "z")
+	var mended atomic.Bool
+	inner := x.n.a.devMux
+	x.n.a.devMux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/raw") && strings.Contains(r.URL.Query().Get("path"), "/bad.") && !mended.Load() {
+			var from int
+			_, _ = fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from)
+			w = &halfRead{w, max(600-from, 0)}
+		}
+		inner.ServeHTTP(w, r)
+	})
+	pc := b.addByCode(netURL, x)
+	b.reaches(pc)
+	j := b.copied(b.copyTo(200, pc, "Docs/Trip", "", "Music/Trip"), "done")
+	if j.Files != 6 || j.FilesDone != 4 || j.Skipped != 2 || len(j.Problems) != 2 {
+		t.Fatalf("%+v", j)
+	}
+	for _, p := range j.Problems {
+		if !strings.HasPrefix(p.Path, "bad.") || !strings.Contains(p.Error, "can't read") {
+			t.Fatalf("%+v", p)
+		}
+	}
+	got := filepath.Join(h.cfg.DataDir, "Music/Trip")
+	sameFile(t, filepath.Join(got, "sub/good.bin"), big)
+	sameFile(t, filepath.Join(got, "z.txt"), []byte("z"))
+	for _, n := range []string{"bad.txt", "bad.bin"} {
+		if _, err := os.Stat(filepath.Join(got, n)); err == nil {
+			t.Fatal(n, "is there as if it had arrived")
+		}
+	}
+	nothingLeft(t, got)
+	mended.Store(true)
+	var o struct{ ID string }
+	b.want(200, "POST", netURL+"/api/app/copy", map[string]any{"from": copyPlace{pc, "Docs/Trip"}, "to": copyPlace{"", "Music/Trip"}, "more": true}).into(t, &o)
+	b.copied(o.ID, "done")
+	sameFile(t, filepath.Join(got, "bad.txt"), []byte(strings.Repeat("b", 1000)))
+}
+
+// halfRead is a file whose disk fails at one spot, once the answer has begun.
+type halfRead struct {
+	http.ResponseWriter
+	left int
+}
+
+func (w *halfRead) Write(p []byte) (int, error) {
+	n := min(len(p), w.left)
+	w.left -= n
+	if n < len(p) {
+		_, _ = w.ResponseWriter.Write(p[:n])
+		return n, errors.New("input/output error")
+	}
+	return w.ResponseWriter.Write(p)
 }
 
 func TestHostedCopyNeedsRoom(t *testing.T) {

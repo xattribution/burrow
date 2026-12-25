@@ -1013,6 +1013,7 @@ never: only an AI gets to see it, with what to do next | the copy was stopped
 trouble-server | the developer sign-in has no password, so it only runs with a public address on 127.0.0.1
 trouble-server | the developer sign-in has no password, so the server must listen on 127.0.0.1
 trouble-reach | the device answered with error …
+burrow-web | the device can't read that file to its end
 trouble-reach | the device didn't answer in time
 trouble-reach | the device is offline
 trouble-signin | the device list doesn't check out

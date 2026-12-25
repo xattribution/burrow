@@ -567,10 +567,13 @@ func TestTunnelFollowsTheProxy(t *testing.T) {
 	var mu sync.Mutex
 	var tried []string
 	passes := "all"
-	type mine struct{} // the app keeps opening tunnels of its own
+	type mine struct{}
 	d.goBy(roundTrip(func(r *http.Request) (*http.Response, error) {
 		up := r.Header.Get("Upgrade")
 		if r.Context().Value(mine{}) == nil {
+			if up != "" { // the app's own tunnels would end these, and learn a way of their own
+				return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+			}
 			return h.tr.RoundTrip(r)
 		}
 		mu.Lock()
