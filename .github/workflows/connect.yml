@@ -37,7 +37,12 @@ jobs:
       - name: Names, from desktop/main.go
         shell: bash
         run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
-      - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Packages
+        timeout-minutes: 8
+        run: | # a mirror that crawls took 22 minutes once: give up on it early and ask again
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99-impatient > /dev/null
+          get() { sudo timeout 150 apt-get update -q && sudo timeout 150 apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev; }
+          get || { sudo dpkg --configure -a; get; } || get
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
         run: ONLY='Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' RACE=1 SHARDS=4 sh ci/test-shards.sh -test.timeout 15m
