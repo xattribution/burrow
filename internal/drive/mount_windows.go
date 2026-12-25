@@ -52,6 +52,7 @@ type cloudAdapter struct {
 	quiet map[string]time.Time  // paths we change ourselves, until when
 	still map[string]time.Time  // folders a program is changing right now, until when
 	jobs  map[string]cloudJob
+	marks *marks // nil when Explorer shows none
 }
 
 // cloudEntry is what stands behind a local name.
@@ -175,8 +176,10 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 	if icon != "" && !strings.Contains(filepath.Base(icon), ",") {
 		icon += ",0"
 	}
-	r := cloudfiles.SyncRoot{ID: a.id, Path: path, DisplayName: product.Name, Icon: icon, Version: "1", AutoDehydrate: true}
+	r := cloudfiles.SyncRoot{ID: a.id, Path: path, DisplayName: product.Name, Icon: icon, Version: "1", AutoDehydrate: true, Mark: product.Name}
+	a.marks = newMarks(d, path)
 	if err := cloudfiles.Register(r); err != nil {
+		a.marks = nil
 		d.log("drive: Explorer didn't take the drive, so it is only a folder: %v", err)
 		if lerr := cloudfiles.RegisterLowLevel(r); lerr != nil {
 			return fmt.Errorf("Windows didn't take the drive: %w", errors.Join(err, lerr))
@@ -212,6 +215,13 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 		}
 	}()
 	go a.work()
+	if a.marks != nil {
+		a.wg.Add(1)
+		go func() {
+			defer a.wg.Done()
+			a.marks.run(a.ctx)
+		}()
+	}
 	a.job(jobScan, "", 0) // what changed while Burrow wasn't running
 	return nil
 }
@@ -240,6 +250,7 @@ func (a *cloudAdapter) detach(ctx context.Context, keep bool) error {
 	if len(stay) == 0 {
 		if err = os.Remove(a.root); err == nil || errors.Is(err, os.ErrNotExist) {
 			_ = os.Remove(a.marker())
+			a.marks.forget()
 			return nil
 		}
 		return fmt.Errorf("%w: %v", errLeftBehind, err)
@@ -424,6 +435,7 @@ func (a *cloudAdapter) FetchPlaceholders(ctx context.Context, req *cloudfiles.Re
 		a.remember(req.Path+`\`+w, cloudEntry{i.Name, i.Version()})
 		out = append(out, placeholder(w, i))
 	}
+	a.marks.folder(req.Path) // once Windows has them
 	return out, nil
 }
 
@@ -597,6 +609,9 @@ func (a *cloudAdapter) Renamed(req *cloudfiles.Request, source string, dir bool)
 		return
 	}
 	defer a.pause(req.Path, 0)
+	if dir {
+		a.marks.moved(source, req.Path)
+	}
 	name := filepath.Base(req.Path)
 	a.mu.Lock()
 	e := a.known[to]
@@ -845,6 +860,7 @@ func (a *cloudAdapter) newFolder(local, p string, fi os.FileInfo) {
 			return
 		}
 		a.remember(local, cloudEntry{real, i.Version()})
+		a.marks.one(local)
 		a.job(jobRefresh, p, 0)
 	}
 	// Files put in it before it was noticed.
@@ -925,6 +941,7 @@ func (a *cloudAdapter) refreshFolder(p string) {
 			continue
 		}
 		a.remember(q, cloudEntry{i.Name, i.Version()})
+		a.marks.one(q)
 	}
 	for _, h := range have {
 		if junkName(h.Name()) {
@@ -1033,5 +1050,6 @@ func (a *cloudAdapter) sent(o Outgoing, as string, i Info) {
 		a.d.log("drive: %v", err)
 	}
 	a.remember(local, cloudEntry{i.Name, i.Version()})
+	a.marks.one(local)
 	a.job(jobLook, local, time.Second) // it may have changed again just now
 }

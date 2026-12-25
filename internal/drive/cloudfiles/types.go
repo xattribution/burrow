@@ -228,6 +228,9 @@ type SyncRoot struct {
 	// 1903 and later): Storage Sense, and CfDehydratePlaceholder called by
 	// another process, which waited for ever without it (lab runs 3 and 4).
 	AutoDehydrate bool
+	// Mark is what Explorer calls the mark a Marker sets on files and folders.
+	// Without a name there is none.
+	Mark string
 }
 
 // RootID builds a sync root id. The platform requires the three parts
