@@ -254,7 +254,9 @@ func (ix *Indexer) Touch(rel string) {
 }
 
 func (ix *Indexer) run(ctx context.Context) {
+	ix.mu.Lock()
 	ix.ctx = ctx
+	ix.mu.Unlock()
 	if ix.cfg.Watch && watchTree != nil {
 		ix.mu.Lock()
 		ix.status.Watching = true
@@ -630,6 +632,9 @@ var missedRest = 5 * time.Minute // between scans because a watch couldn't keep 
 func (ix *Indexer) addTree(abs string) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
+	if ix.ctx == nil { // not running yet; the first scan comes by here again
+		return
+	}
 	for d := abs; ; d = filepath.Dir(d) {
 		if ix.trees[d] != nil {
 			return
