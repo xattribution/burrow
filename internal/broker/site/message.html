@@ -1,9 +1,9 @@
 {{template "head" dict "title" .Title}}
 </head>
 <body>
-<main id="main" class="small">
+<main id="main" class="sheet small">
 <h1>{{.Title}}</h1>
-<p class="body">{{.Body}}</p>
-{{with .Action}}<p class="act"><a class="btn main" href="{{.URL}}">{{.Label}}</a></p>{{end}}
+<p>{{.Body}}</p>
+{{with .Action}}<p><a class="btn main" href="{{.URL}}">{{.Label}}</a></p>{{end}}
 </main>
-{{template "foot" .}}
+{{template "end"}}

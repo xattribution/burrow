@@ -1,12 +1,12 @@
 {{template "head" dict "title" (print "New password: " .Name)}}
 </head>
 <body>
-<main id="main" class="small">
+<main id="main" class="sheet small">
 <h1>Set a new password</h1>
 {{if .Error}}{{template "error" .Error}}{{end}}
 <form method="post" action="/reset">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="box pad fields">
+<div class="fields">
 {{if .Username}}<input type="hidden" name="key" value="{{.Key}}">
 <label for="username">Username</label>
 <input id="username" name="username" type="text" value="{{.Username}}" readonly autocomplete="username">
@@ -20,4 +20,4 @@
 </form>
 <p class="fine">Other browsers are signed out when you save. Your devices stay connected.</p>
 </main>
-{{template "foot" .}}
+{{template "end"}}

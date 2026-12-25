@@ -1,14 +1,14 @@
 {{template "head" dict "title" (print "Enter a code: " .Name)}}
 </head>
 <body>
-<main id="main" class="small">
+<main id="main" class="sheet small">
 <h1><label for="code">Enter the code from your device</label></h1>
 {{if .Error}}<div id="code-error">{{template "error" .Error}}</div>{{end}}
-<form method="post" action="{{or .Action "/device"}}">
+<form class="stack" method="post" action="{{or .Action "/device"}}">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="box pad"><input id="code" class="code" name="user_code" value="{{.Code}}" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16"{{if .Error}} aria-invalid="true"{{end}} aria-describedby="{{if .Error}}code-error {{end}}code-note"></div>
-<p class="fine" id="code-note">Only type a code you can see on your own NAS or server. If someone sent you a code, close this page.</p>
-<p class="act"><button class="btn main" type="submit">Continue</button></p>
+<div><input id="code" type="text" class="typed" name="user_code" value="{{.Code}}" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16"{{if .Error}} aria-invalid="true"{{end}} aria-describedby="{{if .Error}}code-error {{end}}code-note"></div>
+<p id="code-note">Only type a code you can see on your own NAS or server. If someone sent you a code, close this page.</p>
+<p><button class="btn main big" type="submit">Continue</button></p>
 </form>
 </main>
-{{template "foot" .}}
+{{template "end"}}

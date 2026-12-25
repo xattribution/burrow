@@ -1,21 +1,22 @@
 {{template "head" dict "title" (print "Add a device to " .Name)}}
 </head>
 <body>
-<main id="main" class="small">
+<main id="main" class="sheet small">
+{{template "mark"}}
 <h1>Sign in this {{kind .DeviceKind}}?</h1>
-<div class="box">
+<div>
 <dl class="facts">
 <div><dt>Device</dt><dd>{{template "i-device" .DeviceKind}}{{kind .DeviceKind}}</dd></div>
 <div><dt>Account</dt><dd class="wrap">{{or .Email "The one you just signed in with"}}</dd></div>
 </dl>
 </div>
-<p class="fine">Continue only if you just started this yourself, on your own device. If someone sent you here or gave you a code, cancel.</p>
-{{if .Hosted}}<p class="fine">This server is a NAS. Whoever runs it can reach the folders you share on this device.</p>
-{{end}}<form method="post" action="{{.Action}}" class="act">
+<p>Continue only if you just started this yourself, on your own device. If someone sent you here or gave you a code, cancel.</p>
+{{if .Hosted}}<p>This server is a NAS. Whoever runs it can reach the folders you share on this device.</p>
+{{end}}<form method="post" action="{{.Action}}" class="acts">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn main" type="submit">Sign in this device</button>
 <a class="btn" href="{{.Cancel}}">Cancel</a>
 </form>
 {{if .Again}}<p class="act"><a href="{{.Again}}">Use another username</a></p>
 {{end}}</main>
-{{template "foot" .}}
+{{template "end"}}

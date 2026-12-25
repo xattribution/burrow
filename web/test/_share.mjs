@@ -68,7 +68,7 @@ export async function drop(p, sel, paths) {
 
 let browser;
 async function test(name, { link = {}, size = [1100, 900], ...opt } = {}, fn) {
-  if (!name.includes(pick)) return;
+  if (!name.includes(pick) || process.env.LOOK === 'app' && name.startsWith('web UI')) return;
   ran++;
   browser ||= await pw.chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } });
   const dir = path.join(tmp, 't' + ++nr), src = path.join(dir, 'src'), b = new Burrow(path.join(dir, 'b')), errors = [];

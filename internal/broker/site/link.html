@@ -3,12 +3,12 @@
 <script src="/site/link.js" defer></script>
 </head>
 <body>
-<main id="main" class="small" data-links-domain="{{.LinksDomain}}">
-<div role="status" aria-live="polite">
+<main id="main" class="sheet small" data-links-domain="{{.LinksDomain}}">
+<div class="stack" role="status" aria-live="polite">
 <h1 id="title">Opening the link</h1>
-<p class="body" id="body">Checking that the device with the file is on.</p>
+<p id="body">Checking that the device with the file is on.</p>
 </div>
-<noscript><p class="body">This page needs JavaScript. Turn it on for this site and reload the page.</p></noscript>
-<p class="act" id="again" hidden><button class="btn main" type="button">Try again</button></p>
+<noscript><p>This page needs JavaScript. Turn it on for this site and reload the page.</p></noscript>
+<p id="again" hidden><button class="btn main big" type="button">Try again</button></p>
 </main>
-{{template "foot" .}}
+{{template "end"}}

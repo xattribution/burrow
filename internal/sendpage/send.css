@@ -1,6 +1,7 @@
 
 /* The page behind a link for sending files, and the window of the sending program
    (desktop/send), over the components of internal/look. */
+#live { top: 0; }
 .sheet:empty { min-height: 420px; }
 .state { display: flex; gap: 8px; align-items: flex-start; } .state .i { margin-top: 1px; }
 .sheet > div:empty { display: none; }
