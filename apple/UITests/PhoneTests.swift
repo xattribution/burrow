@@ -23,6 +23,13 @@ import XCTest
 
     private func row(_ name: String) -> XCUIElement { app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
 
+    /// A list only has the rows near the screen.
+    private func find(_ name: String) -> XCUIElement {
+        _ = row("Documents").waitForExistence(timeout: 20)
+        for _ in 0..<6 where !row(name).isHittable { app.swipeUp(velocity: .slow) }
+        return see(row(name))
+    }
+
     func test1SignInAndBeApproved() async throws {
         let mara = Person(server: server)
         try await mara.call("POST", "/api/login", ["user": "mara", "password": password])
@@ -56,14 +63,14 @@ import XCTest
             _ = see(app.buttons["Yes, the same"])
             picture("3 the question")
             app.buttons["Yes, the same"].tap()
-            _ = see(row("Photos"))
+            _ = see(row("Documents"))
             picture("4 files")
         }
     }
 
     func test2OpenAFile() {
         app.launch()
-        see(row("Photos")).tap()
+        find("Photos").tap()
         see(row("Canada 2026")).tap()
         _ = see(row("Route.txt"))
         sleep(2)
@@ -75,14 +82,14 @@ import XCTest
         // of another device
         app.terminate()
         app.launch()
-        see(row("Drawings")).tap()
+        find("Drawings").tap()
         see(row("Red roof.txt")).tap()
         _ = see(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Red roof'")).firstMatch)
     }
 
     func test3SendAPhotoAndComeBack() {
         app.launch()
-        see(row("Family")).tap()
+        find("Family").tap()
         see(app.buttons["New"]).tap()
         see(app.buttons["Upload Photos"]).tap()
         let photo = see(app.scrollViews.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch, 30)
@@ -105,7 +112,7 @@ import XCTest
 
     func test4Places() {
         app.launch()
-        _ = see(row("Photos"))
+        _ = see(row("Documents"))
         app.buttons["Devices"].firstMatch.tap()
         _ = see(row("Atlas"))
         picture("10 devices")
