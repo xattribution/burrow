@@ -27,17 +27,17 @@ if (!process.env.BURROW_BIN) execSync(`go build -o ${bin} .`, { cwd: root, stdio
 const pick = process.argv[2] || '';
 let failed = 0, ran = 0, nr = 0;
 
-export const until = async (fn, what, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never happened: ' + what); };
+export const until = async (fn, what, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await fn()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('never happened: ' + (typeof what === 'function' ? what() : what)); };
 
 class Burrow {
-  constructor(dir) { this.dir = dir; this.port = 20000 + Math.floor(Math.random() * 30000); this.url = `https://127.0.0.1:${this.port}`; }
+  constructor(dir) { this.dir = dir; this.port = 10000 + 2 * Math.floor(Math.random() * 11000); /* below what the system gives to outgoing connections */ this.url = `https://127.0.0.1:${this.port}`; }
   async start() {
     for (const d of ['data/DOCS', 'drop', 'state']) fs.mkdirSync(path.join(this.dir, d), { recursive: true });
     const env = { ...process.env, BURROW_DATA: this.dir + '/data', BURROW_DROP: this.dir + '/drop', BURROW_STATE: this.dir + '/state', BURROW_ADDR: `127.0.0.1:${this.port}`, BURROW_PUBLIC_ADDR: `127.0.0.1:${this.port + 1}` };
     this.log = '';
     this.p = spawn(bin, [], { env });
     for (const s of [this.p.stdout, this.p.stderr]) s.on('data', b => { this.log += b; });
-    await until(() => fetch(this.url + '/healthz').then(r => r.ok, () => false), 'Burrow started: ' + this.log);
+    await until(() => fetch(this.url + '/healthz').then(r => r.ok, () => false), () => 'Burrow started: ' + this.log);
   }
   async setup() {
     const r = await this.api('POST', '/api/setup', { user: 'admin', password: 'longenough1', roots: ['DOCS'] });
