@@ -60,11 +60,11 @@ internal suspend fun askServer(http: ConnectHttp, server: String): List<String> 
     } catch (e: ConnectUntrustedException) {
         throw AccountException("The certificate of $name isn't trusted. The server needs one for this address from a public authority, such as Let's Encrypt.")
     } catch (e: ConnectDownException) {
-        throw AccountException("Can't reach $name. Check the address, and that the server is on.")
+        throw AccountException("No server found at $name. Check the address, and that the server is on.")
     }
     if (r.status == 429 || r.status >= 500) throw AccountException("$name has a problem right now (error ${r.status}). Check the server, then try again.")
     val c = if (r.status == 200) runCatching { json.decodeFromString(ConnectProof.serializer(), r.body.decodeToString()) }.getOrNull() else null
-    return c?.providers ?: throw AccountException("Something else answers at $name, not a Connect server. Check the address and the port.")
+    return c?.providers ?: throw AccountException("No Connect server found at $name, something else answers there. Check the address and the port.")
 }
 
 @Serializable

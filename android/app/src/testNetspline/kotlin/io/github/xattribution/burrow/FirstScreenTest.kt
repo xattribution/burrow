@@ -97,12 +97,18 @@ class FirstScreenTest {
             shots("pair")
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Continue with Google").performClick()
+            waitFor("No server found at 127.0.0.1:1.") // said here, and no browser opens for it
+            assertTrue(shadowOf(app).peekNextStartedActivity() == null)
+            app.chosen = says("\"google\",\"apple\"")
+            compose.onNodeWithText("Continue with Google").performClick()
             compose.waitUntil(10_000) { shadowOf(app).peekNextStartedActivity() != null }
             assertTrue(shadowOf(app).nextStartedActivity.dataString!!.startsWith("https://127.0.0.1:1/signin/google?device="))
             waitFor("Sign in in your browser")
             shots("browser")
         }
     }
+
+    private fun says(ways: String) = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
 
     private fun gone(text: String) = compose.waitUntil(20_000) { settle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
 
@@ -124,7 +130,7 @@ class FirstScreenTest {
             shots("server")
             compose.onNode(hasSetTextAction()).performTextInput("127.0.0.1:2")
             compose.onNodeWithText("Use this server").performClick()
-            waitFor("Can’t reach 127.0.0.1:2.")
+            waitFor("No server found at 127.0.0.1:2.")
             shots("server-error")
             compose.onNodeWithContentDescription("Back").performClick()
             gone("Server address")
@@ -207,7 +213,7 @@ class FirstScreenTest {
     fun theScreenFollowsTheServer() {
         RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
-        fun says(ways: String) = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
+        app.chosen = says("\"google\",\"apple\"")
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
             waitFor("Continue with Google")
             shadowOf(app).checkActivities(true) // no browser

@@ -1095,24 +1095,24 @@ class AccountE2ETest {
                 }
                 for (body in listOf("<html>hello</html>", "{}", "[]", "", """{"version":"1"}""", good.dropLast(1) + ",\"x\":\"" + "a".repeat(100_000) + "\"}")) {
                     answer = say(200, body)
-                    refused("http://$at", "not a Connect server")
+                    refused("http://$at", "No Connect server found")
                 }
                 answer = say(404, good)
-                refused("http://$at", "not a Connect server")
+                refused("http://$at", "No Connect server found")
                 answer = { x -> x.responseHeaders.add("Location", world.url + "/v1/config"); x.sendResponseHeaders(302, -1) }
-                refused("http://$at", "not a Connect server")
+                refused("http://$at", "No Connect server found")
                 answer = say(503, "")
                 refused("http://$at", "error 503")
-                refused("https://$at", "not a Connect server") // nothing there speaks https
-                refused("http://127.0.0.1:1", "Can't reach http://127.0.0.1:1")
+                refused("https://$at", "No Connect server found") // nothing there speaks https
+                refused("http://127.0.0.1:1", "No server found at http://127.0.0.1:1")
                 refused("https://127.0.0.1:${world.node("Own certificate").lanPort}", "isn't trusted")
                 // not for the web at all, and one that never says a word
                 java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { mail ->
                     val t = kotlin.concurrent.thread { runCatching { mail.accept().use { it.getOutputStream().write("* OK IMAP4 ready\r\n".encodeToByteArray()); it.getInputStream().read(); Thread.sleep(200) } } }
-                    refused("http://127.0.0.1:${mail.localPort}", "not a Connect server")
+                    refused("http://127.0.0.1:${mail.localPort}", "No Connect server found")
                     t.join()
                     val began = System.currentTimeMillis()
-                    refused("http://127.0.0.1:${mail.localPort}", "Can't reach")
+                    refused("http://127.0.0.1:${mail.localPort}", "No server found")
                     assertTrue(System.currentTimeMillis() - began < 15_000)
                 }
                 refused("http://connect.example.com", "starts with https")
@@ -1121,7 +1121,7 @@ class AccountE2ETest {
                 // a drip feed doesn't keep anyone waiting
                 answer = { x -> x.sendResponseHeaders(200, 0); while (true) { x.responseBody.write(32); x.responseBody.flush(); Thread.sleep(200) } }
                 val t = System.currentTimeMillis()
-                refused("http://$at", "Can't reach")
+                refused("http://$at", "No server found")
                 assertTrue(System.currentTimeMillis() - t < 15_000)
 
                 heads.clear()
