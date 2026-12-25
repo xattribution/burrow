@@ -1,5 +1,5 @@
 // Looking at one file in place, with the ones beside it one key, tap or swipe away.
-import { h, put, iconBtn, btn, peerURL, loading, size, when, say, icon, keepToast } from './util.js';
+import { h, put, iconBtn, btn, peerURL, loading, size, when, say, icon, keepToast, shown } from './util.js';
 import { go, nameOf } from './state.js';
 import { download, remove, fileMenu } from './actions.js';
 import { shareSheet } from './share.js';
@@ -56,7 +56,7 @@ export function openViewer(items, i, { canWrite, at, out, gone }) {
     const { dev, e } = cur(), kind = previewKind(e), src = peerURL(dev, 'raw', { path: e.path });
     ctl?.abort();
     ctl = new AbortController();
-    name.textContent = e.name;
+    name.textContent = shown(e.name);
     meta.textContent = `${items.length > 1 ? `${(i + 1).toLocaleString('en-US')} of ${items.length.toLocaleString('en-US')}, ` : ''}${size(e.size)}`;
     prev.disabled = i === 0; next.disabled = i === items.length - 1;
     say(`${e.name}, ${i + 1} of ${items.length}`);

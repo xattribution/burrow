@@ -21,8 +21,11 @@ export function h(tag, attrs, ...kids) {
   return el;
 }
 function add(el, kids) {
-  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : String(c));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c.nodeType ? c : shown(String(c)));
 }
+// shown: a name from anywhere can hold signs that turn what follows around, so that an .exe
+// reads as .jpg. They show as what the server makes of them in a stranger's upload.
+export const shown = s => s.replace(/[\u202a-\u202e\u2066-\u2069]/g, '_');
 export function put(el, ...kids) { el.replaceChildren(); add(el, kids); return el; }
 
 const SVGNS = 'http://www.w3.org/2000/svg';

@@ -342,6 +342,14 @@ await test('files: 12,000 pictures draw only what is on screen', { hash: '#/file
   await p.getByRole('link', { name: 'IMG_11998.jpg' }).dblclick(); await p.locator('.viewer').waitFor(); await p.keyboard.press('Escape');
   await until(async () => Math.abs(await p.evaluate(() => scrollY) - y) < 100, 'the place in the list is kept');
 });
+await test('files: a name can\u2019t turn itself around, or run', { hash: '#/files/d-desk/Documents', before: w => { for (const n of ['photo\u202egpj.exe', '<img src=x onerror=boom()>.txt']) w.ds[0].tree.set('Documents/' + n, { ...w.ds[0].tree.get('Documents/Budget.xlsx') }); } }, async ({ p, names }) => {
+  await p.getByRole('link', { name: 'Budget.xlsx' }).waitFor();
+  const all = await names();
+  assert.ok(all.includes('photo_gpj.exe'), all.join()); assert.ok(all.includes('<img src=x onerror=boom()>.txt'), all.join());
+  await p.locator('.file', { hasText: 'photo_gpj' }).click();
+  await p.getByRole('heading', { name: 'photo_gpj.exe' }).waitFor();
+  assert.equal(await p.locator('main img[src="x"]').count(), 0);
+});
 await test('files: sort, keyboard selection, delete and undo', { hash: '#/files/d-desk/Documents' }, async ({ p, w, btn, names }) => {
   await p.getByRole('link', { name: 'Budget.xlsx' }).waitFor();
   await p.getByRole('button', { name: /^Sort by size/ }).click();

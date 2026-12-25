@@ -100,6 +100,7 @@ function page() {
   let raf = 0;
   function draw() { raf ||= setTimeout(() => { raf = 0; paint(); }, 120); }
   const text = (el, s, cls) => { if (el.textContent !== s) el.textContent = s; el.hidden = !s; if (cls != null) el.className = cls; };
+  const plain = s => s.replace(/[\u202a-\u202e\u2066-\u2069]/g, '_'); // signs that turn the text after them around
   const items = new Map(); // one line per dropped folder or file
   function paint() {
     const s = send, tops = new Map(), n = s.items.length, busy = s.running;
@@ -136,11 +137,11 @@ function page() {
     bar.hidden = done || !(busy || sent) || !n; bar.max = bytes || 1; bar.value = sent;
     const left = s.left;
     text(line, s.trouble ? s.trouble.text : s.state === 'listing' ? 'Comparing with what is there already' : busy ? (s.rate ? `${size(s.rate)} a second${left ? `, ${time(left)} left` : ''}` : 'Sending') : s.fail ? s.fail : s.state === 'failed' ? `${s.arrived.toLocaleString('en-US')} of ${count(n + s.lost.length, 'file')} arrived and were checked.` : s.state === 'paused' ? 'Paused' : said, s.trouble || s.fail ? 'err' : 'muted');
-    const there = s.items.filter(i => i.skipped).length, changed = s.items.filter(i => i.changed), renamed = s.items.filter(i => i.state === 'done' && i.saved);
-    const names = l => l.slice(0, 5).map(i => i.path).join(', ') + (l.length > 5 ? ` and ${l.length - 5} more` : '');
+    const there = s.items.filter(i => i.skipped).length, changed = s.items.filter(i => i.changed), renamed = s.items.filter(i => i.state === 'done' && i.saved && i.saved !== plain(i.path));
+    const names = l => l.slice(0, 5).map(i => plain(i.path)).join(', ') + (l.length > 5 ? ` and ${l.length - 5} more` : '');
     text(more, [there && `${count(there, 'file')} ${there === 1 ? 'was' : 'were'} there already.`,
       changed.length && `Changed since sending began, so sent from the start: ${names(changed)}.`,
-      renamed.length && `Saved under another name, because theirs was taken: ${names(renamed.map(i => ({ path: `${i.path} as ${i.saved}` })))}.`,
+      renamed.length && `Saved under another name${short ? '' : ', because theirs was taken'}: ${names(renamed.map(i => ({ path: `${i.path} as ${i.saved}` })))}.`,
       s.retries && `${count(s.retries, 'request')} had to be repeated${s.waited > 30 ? `, ${time(s.waited)} spent waiting` : ''}. Last reason: ${s.problem}.`,
       busy && (short ? 'Keep this page open. If it closes, choose the same files again and only the rest is sent.' : 'Keep this page open and in front: browsers slow down pages in the background. If it closes, choose the same files or folders again, and only what is missing is sent.')].filter(Boolean).join(' '), short ? 'fine' : 'muted');
     zone.classList.toggle('small', n > 0); zone.hidden = short && done;

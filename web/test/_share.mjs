@@ -139,6 +139,13 @@ await test('a folder arrives whole: subfolders, an empty folder, empty and hidde
   const ev = await (await b.api('GET', `/api/shares/${s.id}/events`)).json();
   assert.equal(ev.filter(e => e.kind === 'upload').length, 7);
 });
+await test('a name that turns the text around says what it is', {}, async ({ p, put, src, btn, ...t }) => {
+  put('photo\u202egpj.exe', 'x'); put('b.txt', 'b'); put('F/a:b\u202ec', 'c');
+  await drop(p, '.zone', [src + '/photo\u202egpj.exe', src + '/b.txt', src + '/F']);
+  await btn('Send').click(); await sentAll(p);
+  assert.match(await p.locator('#drop').innerText(), /another name(, because theirs was taken)?: F\/a:b_c as F\/a_b.c\./);
+  if (process.env.LOOK === 'app') assert.ok(tree(t.in)['photo_gpj.exe']);
+});
 await test('a file that can\u2019t be read doesn\u2019t stop the rest, is named, and can be retried', {}, async ({ p, put, src, btn, s, b, ...t }) => {
   for (let i = 0; i < 5; i++) put(`F/${i}.txt`, 'x' + i);
   put('F/gone.txt', 'gone'); put('F/gone.bin', rnd(2 * M));
