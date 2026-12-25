@@ -1467,7 +1467,9 @@ start-computer | /signin/{provider}/callback
 own-connect | /{$}
 
 == route: addresses the app and the self-hosted server answer
+ai-share | /api/ai
 ai-share | /api/ai/requests
+ai-share | /api/ai/shares
 ai-share | /api/ai/shares/{id}
 api | /api/peer/{device}/api/{rest...}
 api | /mcp
