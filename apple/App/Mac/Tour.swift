@@ -123,6 +123,15 @@
             }
             if m.state?.phase == .welcome {
                 try await both("01-start")
+                let x = window(Welcome(state: m.state!, asking: .server).environment(\.model, m), 900, 600)
+                await wait()
+                for c in "127.0.0.1:1" { key(x, String(c), 0) }
+                try await both("01-server", x)
+                key(x, "\r", 36)
+                await wait(2)
+                try await both("01-no-server", x)
+                x.close()
+                check(m.state?.phase == .welcome, "a wrong address opens no browser")
                 try await n.useServer(env["NETSPLINE_SERVER"]!)
                 await wait()
                 try await both("02-sign-in")

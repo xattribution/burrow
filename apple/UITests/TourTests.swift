@@ -1,7 +1,7 @@
 import XCTest
 
 /// Goes to every screen and takes a picture of each, for looking at them. tour.sh runs it
-/// on a simulator where test1SignInAndBeApproved has signed in, against the scene.
+/// on a simulator where test1SignIn has signed in, against the scene.
 /// TOUR is put before the names of the pictures, HINGE is the angle of an iPhone Duo.
 @MainActor final class TourTests: XCTestCase {
     private let app = XCUIApplication()

@@ -31,20 +31,31 @@ import XCTest
         return one.exists ? one : see(row(name))
     }
 
-    func test1SignInAndBeApproved() async throws {
-        let mara = Person(server: server)
-        try await mara.call("POST", "/api/login", ["user": "mara", "password": password])
-        do {
-            app.launch()
-            picture("1 sign in")
-            see(app.buttons["Use my own server"].firstMatch).tap()
-            let f = see(app.alerts.textFields.firstMatch)
-            f.typeText("localhost:48824")
-            app.alerts.buttons["Continue"].tap()
-            see(app.buttons["Sign in with a password"]).tap()
-            see(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"]).tap()
-            let web = see(app.webViews.firstMatch, 120) // long on a simulator that was just started
-            if !web.buttons["Sign in this device"].waitForExistence(timeout: 8) { // else the page still knows her
+    /// Every tap of a person who adds this device to a server of their own.
+    private var taps = 0
+    private func tap(_ e: XCUIElement, _ seconds: Double = 20) {
+        see(e, seconds).tap()
+        taps += 1
+    }
+
+    func test1SignIn() {
+        app.launch()
+        picture("1 sign in")
+        tap(app.buttons["Use my own server"].firstMatch)
+        let f = see(app.textFields["Server address"])
+        f.typeText("127.0.0.1:1\n") // nobody there
+        _ = see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No server found at 127.0.0.1:1.'")).firstMatch, 10)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        picture("1 no server")
+        f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11) + "localhost:48824")
+        tap(app.buttons["Use This Server"])
+        _ = see(app.buttons["Continue with Google"])
+        picture("1 ways in")
+        tap(app.buttons["Sign in with a password"])
+        tap(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"])
+        let web = see(app.webViews.firstMatch, 120), add = web.buttons["Add this device"] // long on a simulator that was just started
+        if !add.waitForExistence(timeout: 8) { // else the page still knows her
             _ = see(web.textFields.firstMatch, 40)
             sleep(1) // the page puts the cursor there
             web.textFields.firstMatch.typeText("mara")
@@ -52,26 +63,20 @@ import XCTest
             sleep(1)
             app.typeText(password + "\n")
             if app.buttons["Not Now"].waitForExistence(timeout: 5) { app.buttons["Not Now"].tap() } // the system offers to save the password
-            }
-            picture("2 the server's page")
-            see(web.buttons["Sign in this device"]).tap()
-            if ProcessInfo.processInfo.environment["DIGITS"] == nil { _ = see(app.staticTexts["Approve this device on another one"]) }
         }
-        if let f = ProcessInfo.processInfo.environment["DIGITS"] { // MoreTests.testApprove on another simulator does it
-            let t = see(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")).firstMatch, 60)
-            picture("2 digits")
-            try t.label.replacingOccurrences(of: " ", with: "").write(toFile: f, atomically: true, encoding: .utf8)
-        } else { try await mara.approve { @MainActor [app] in
-            let t = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")).firstMatch
-            return t.exists ? t.label.replacingOccurrences(of: " ", with: "") : nil
-        } }
-        do {
-            _ = see(app.buttons["Yes, the same"])
-            picture("3 the question")
-            app.buttons["Yes, the same"].tap()
-            _ = see(app.collectionViews.cells.firstMatch)
-            picture("4 files")
+        _ = see(add)
+        picture("2 the server's page")
+        tap(add)
+        // no digits, no question, nobody to approve it: the next thing is the files
+        let files = app.collectionViews.cells.firstMatch, asks = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'digits' OR label CONTAINS[c] 'approve this'")).firstMatch
+        for _ in 0..<60 where !files.exists {
+            XCTAssertFalse(asks.exists, "it asks for more")
+            usleep(300_000)
         }
+        _ = see(files)
+        picture("4 files")
+        print("TAPS", taps)
+        XCTAssertEqual(taps, 5)
     }
 
     func test2OpenAFile() {
@@ -120,12 +125,39 @@ import XCTest
         app.launch()
         _ = see(app.collectionViews.cells.firstMatch)
         app.buttons["Devices"].firstMatch.tap()
-        _ = see(row("Atlas"))
+        let atlas = see(row("Atlas"))
+        for w in ["Direct", "Home network", "Tailscale", "VPN", "Through localhost:48824"] where atlas.label.contains(w) { print("WAY", w) }
+        XCTAssertFalse(atlas.label.hasSuffix("On"), "how it is connected isn't said: \(atlas.label)")
         picture("10 devices")
         app.buttons["Transfers"].firstMatch.tap()
         picture("11 transfers")
         XCTAssertFalse(app.buttons["More"].exists, "too many places for the bar")
     }
 
-    func test5Start() { measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)]) { app.launch() } }
+    func test5LinkForCertainPeople() {
+        app.launch()
+        find("Documents").tap()
+        see(row("Budget 2027.txt")).press(forDuration: 1.2)
+        see(app.buttons["Share Link"].firstMatch).tap()
+        see(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Who Can Open It'")).firstMatch).tap()
+        see(app.buttons["Only these people"].firstMatch).tap()
+        let make = app.buttons["Make Link"].firstMatch, f = see(app.textFields["Email address"])
+        XCTAssertFalse(make.isEnabled)
+        f.typeText("mom\n")
+        _ = see(app.staticTexts["“mom” isn’t an email address."])
+        f.typeText("@gmail.com\nsam@example.com")
+        picture("12 for certain people")
+        see(make).tap()
+        _ = see(app.staticTexts["sam@example.com"])
+        see(app.buttons["Remove sam@example.com"]).tap()
+        XCTAssertTrue(app.staticTexts["sam@example.com"].waitForNonExistence(timeout: 5))
+        sleep(1)
+        picture("13 the link")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Links"].firstMatch.tap()
+        XCTAssertTrue(see(row("Budget 2027.txt")).label.contains("For 1 person"))
+        picture("14 links")
+    }
+
+    func test6Start() { measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)]) { app.launch() } }
 }

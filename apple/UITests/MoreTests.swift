@@ -154,7 +154,7 @@ import XCTest
         XCTAssertGreaterThan(arrived(), before)
     }
 
-    /// Another simulator asks to join and leaves its digits in DIGITS.
+    /// knock.sh asks to join and leaves its digits in DIGITS.
     func testApprove() throws {
         app.launch()
         let r = see(app.cells.containing(NSPredicate(format: "label CONTAINS 'wants to join'")).firstMatch, 120)

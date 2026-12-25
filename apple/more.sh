@@ -1,7 +1,7 @@
 #!/bin/sh
 # Photo backup, sharing from the Photos app, and approving another device: MoreTests on a
-# simulator where tour.sh has signed in. The other device is a second simulator.
-#   apple/more.sh "iPhone 18 Pro" [photos] [share] [approve "iPad Pro 11-inch (M5)"]
+# simulator where tour.sh has signed in. The other device is that of knock.sh.
+#   apple/more.sh "iPhone 18 Pro" [photos] [share] [approve]
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PHONE=$1; shift
@@ -27,14 +27,9 @@ while [ $# -gt 0 ]; do
     notes) test_ "$PHONE" MoreTests/testNotifications || true ;;
     share) test_ "$PHONE" MoreTests/testShareFromPhotos TEST_RUNNER_PHOTOS="$HERE/build/server/data/Family" || true ;;
     approve)
-      shift; F="$HERE/build/digits"; rm -f "$F"
-      xcrun simctl bootstatus "$1" -b > /dev/null; xcrun simctl uninstall "$1" com.netspline.app || true
-      xcrun simctl keychain "$1" add-root-cert "$HERE/build/server/cert.pem"
-      S=https://localhost:48824; web() { curl -sk -b "$HERE/build/server/cookies" "$S$1" ${2:+"$2" "$3"} -H "Origin: $S" -H 'X-Burrow: 1'; }
-      for J in $(web /api/app/state | python3 -c 'import json,sys; print(*[j["id"] for j in json.load(sys.stdin)["joins"]])'); do web "/api/app/joins/$J" -X DELETE > /dev/null; done # of a run that broke off
-      test_ "$PHONE" MoreTests/testApprove TEST_RUNNER_DIGITS="$F" &
-      test_ "$1" PhoneTests/test1SignInAndBeApproved TEST_RUNNER_DIGITS="$F" && touch "$HERE/build/tour/$1/in" || true
-      wait || true ;;
+      "$HERE/knock.sh" > /dev/null & K=$!
+      test_ "$PHONE" MoreTests/testApprove TEST_RUNNER_DIGITS="$HERE/build/digits" || true
+      kill $K; wait $K || true ;;
   esac
   shift
 done

@@ -24,7 +24,7 @@ run() { # test, more settings
 if [ ! -f "$D/in" ]; then
   xcrun simctl uninstall "$PHONE" com.netspline.app || true
   xcrun simctl keychain "$PHONE" add-root-cert "$HERE/build/server/cert.pem"
-  run PhoneTests/test1SignInAndBeApproved
+  run PhoneTests/test1SignIn
   grep -q "TEST EXECUTE SUCCEEDED" "$D/log" || exit 1
   touch "$D/in"
 fi

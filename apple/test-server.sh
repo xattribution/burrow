@@ -25,7 +25,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_p
 (cd "$HERE/.." && go build -o "$HERE/build/burrow" .)
 BURROW_ADDR=127.0.0.1:48823 BURROW_PUBLIC_ADDR=127.0.0.1:48824 BURROW_DATA="$D/data" BURROW_DROP="$D/drop" BURROW_STATE="$D/state" \
   BURROW_TLS_CERT="$D/cert.pem" BURROW_TLS_KEY="$D/key.pem" BURROW_SERVE_CONNECT=https://localhost:48824 BURROW_NAME=Atlas \
-  BURROW_CONNECT_STUN_ADDR=127.0.0.1:0 nohup "$HERE/build/burrow" > "$D/log" 2>&1 &
+  BURROW_CONNECT_GOOGLE_CLIENT_ID=nobody BURROW_CONNECT_GOOGLE_CLIENT_SECRET=nothing BURROW_CONNECT_STUN_ADDR=127.0.0.1:0 nohup "$HERE/build/burrow" > "$D/log" 2>&1 &
 echo $! > "$D/pid"
 for i in 1 2 3 4 5 6 7 8 9 10; do
   curl -sfk https://127.0.0.1:48823/healthz > /dev/null && break
@@ -61,6 +61,7 @@ api POST /api/rescan > /dev/null; sleep 4
 api POST /api/favorites '{"path":"Photos/Canada 2026"}' > /dev/null
 api POST /api/favorites '{"path":"Documents/Kitchen plan v3.pdf"}' > /dev/null
 L=$(api POST /api/shares '{"path":"Photos/Canada 2026","mode":"link","expires_hours":168}' | field id)
+api POST /api/shares '{"path":"Documents/Insurance/Household policy.pdf","mode":"link","people":["mom@gmail.com","sam.okafor@example.com"]}' > /dev/null
 api POST /api/shares '{"path":"Documents/Kitchen plan v3.pdf","mode":"link","expires_hours":-1,"password":"red boat"}' > /dev/null
 api POST /api/shares '{"path":"Family/Christmas","mode":"receive","label":"Photos from Mom","sort":"day","expires_hours":-1}' > /dev/null
 O=$(api POST /api/shares '{"path":"Documents/Budget 2027.txt","mode":"link"}' | field id)
