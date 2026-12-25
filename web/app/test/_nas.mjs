@@ -36,7 +36,7 @@ export function nas(w, dev, put, t, receive) {
   share('Col4aS9dG2Hj', 'Photos/Birthdays', { mode: 'collection', label: 'Lena turns six', items: 1, created: t - 9 * DAY, expires: t + 21 * DAY, ev: [ev('view', 30, '84.210.14.9'), ev('view', 60, '51.174.2.8')] });
   share('oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
 
-  w.host = { user: 'mara', admin: true, way: 'relay', cloudflare: true };
+  w.host = { user: 'mara', admin: true, tailscale: true, way: 'relay', cloudflare: true };
   w.joins = [{ id: 'j1', kind: 'mac', created: t - 95, ip: '192.168.1.44' }];
   w.favorites = [['Photos', 'Canada 2026'], ['Documents'], ['Family'], ['House']].map(p => ({ path: p.join('/'), name: p.at(-1), dir: true }));
   const gift = (id, who, o) => ({ id, who, state: 'done', files: 0, files_done: 0, bytes: 0, bytes_done: 0, failed: 0, speed: 0, left: 0, link: '', started: t - 3000, updated: t, saved: [], ...o });

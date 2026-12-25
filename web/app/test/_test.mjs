@@ -971,7 +971,7 @@ await test('server: at its Tailscale address, turning that off asks first', { sc
   await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Cancel' }).click(); assert.equal(w.settings.tailscale.state, 'on');
   await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click(); await btn('Turn on').waitFor();
 });
-await test('server: without Tailscale in it, there is no page for it', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { delete w.settings.tailscale; } }, async ({ p }) => {
+await test('server: without Tailscale in it, there is no page for it', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { delete w.settings.tailscale; w.host.tailscale = false; } }, async ({ p }) => {
   await p.locator('.set-index').getByText('Direct connections').waitFor(); assert.equal(await p.locator('.set-index').getByText('Tailscale', { exact: true }).count(), 0);
 });
 await test('server: a link that opens only in the Tailscale network says so', { scene: 'nas', size: [1440, 900], hash: '#/links/d-nas/k3vQm8ZtR2pA', before: w => { for (const s of w.ds[0].shares) s.tailnet = true; } }, async ({ p }) => {

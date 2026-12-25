@@ -6,6 +6,9 @@ const SETTLED = ['off', 'on', 'lost'];
 const day = t => new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 const page = (v, label, main) => h('a', { class: 'btn' + (main ? ' primary' : ''), href: v.page, target: '_blank', rel: 'noopener' }, label);
 
+const OPEN = 'You have this server open at its Tailscale address. That stops working.';
+const leaving = what => (what === 'off' ? confirm({ title: 'Turn off Tailscale?', text: OPEN, action: 'Turn off' }) : confirm({ title: 'Remove from Tailscale?', text: OPEN, action: 'Remove' }));
+
 // tailValue is the line under its name in the list of settings
 export const tailValue = v => ({ off: 'Off', on: v.address?.slice(8), signin: 'Waiting for you to sign in', approve: 'Waiting for approval', https: 'On for your devices', lost: 'No longer connected' }[v.state] || 'Connecting');
 
@@ -22,7 +25,7 @@ export function tailPage(v, tell) {
   const read = () => box.isConnected && api(AT).then(show, () => { timer = setTimeout(read, 5000); });
   const act = (what, label, attrs) => btn(label, e => busy(e.currentTarget, async () => {
     put(err);
-    if (v.here && what !== 'connect' && !await confirm({ title: what === 'off' ? 'Turn off Tailscale?' : 'Remove from Tailscale?', text: 'You have this server open at its Tailscale address. That stops working.', action: label })) return;
+    if (v.here && what !== 'connect' && !await leaving(what)) return;
     try {
       show(await post(AT, { do: what }));
       if (what === 'connect' && v.state === 'signin') window.open(v.page, '_blank', 'noopener');

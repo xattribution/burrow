@@ -61,6 +61,7 @@ ai-share | New group
 server-app | New password for …
 lost-devices | No other device?
 transfers | Receive files
+tailscale | Remove from Tailscale?
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
@@ -73,6 +74,7 @@ transfers | Share … with your devices?
 server-app | Shared folder
 ai-share | Sign … out?
 share-folder | Stop sharing …?
+tailscale | Turn off Tailscale?
 server-app | Turn off the second step of …?
 ai-access | Turn off …?
 approve-device | Use a join code

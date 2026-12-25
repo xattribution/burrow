@@ -43,7 +43,7 @@ const PAGES = [
 
 export function serverSettings(main) {
   const admin = S.state.host.admin;
-  const pages = PAGES.map(([t, ps]) => [t, ps.filter(p => admin || !p[5])]).filter(([, ps]) => ps.length);
+  const pages = PAGES.map(([t, ps]) => [t, ps.filter(p => (admin || !p[5]) && (p[0] !== 'tailscale' || S.state.host.tailscale))]).filter(([, ps]) => ps.length);
   const flat = pages.flatMap(([, ps]) => ps);
   const warn = h('div', {}), index = h('div', { class: 'set-index' }), pane = h('div', { class: 'set-page' });
   const find = h('input', { type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', autocomplete: 'off', oninput: () => { if (at && main.clientWidth < 720 && find.value) go(href('settings'), true); else draw(); } });
@@ -51,7 +51,6 @@ export function serverSettings(main) {
   // the field at the top searches what is on screen: here the settings
   const bar = document.querySelector('.bar'), files = bar?.firstChild;
   if (bar) bar.replaceChildren(h('label', { class: 'search' }, icon('search'), find, h('kbd', { 'aria-hidden': 'true' }, '/')));
-  const has = p => p[0] !== 'tailscale' || !!c?.st.tailscale; // only some servers can
   let c = null, at = '', page = null, dead = false;
 
   async function read() {
@@ -63,7 +62,7 @@ export function serverSettings(main) {
     const q = find.value.trim().toLowerCase();
     main.classList.toggle('on-page', !!at);
     const item = ([id, title, ic, value]) => h('a', { class: 'row', href: id === 'ai' ? href('ai') : href('settings', [id]), 'aria-current': id === at ? 'true' : null }, icon(ic, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, title), h('span', { class: 'note' }, c ? value(c) : '\u00a0')), icon('chevron', 'go'));
-    const got = pages.map(([t, ps]) => [t, ps.filter(has).filter(([, title, , value, words]) => !q || `${title} ${c ? value(c) : ''} ${words}`.toLowerCase().includes(q))]).filter(([, ps]) => ps.length);
+    const got = pages.map(([t, ps]) => [t, ps.filter(([, title, , value, words]) => !q || `${title} ${c ? value(c) : ''} ${words}`.toLowerCase().includes(q))]).filter(([, ps]) => ps.length);
     const pr = c && !q && !at && c.st.unnamed_proxies, line = pr && btn('Copy line', () => copy(pr.line, line), { cls: 'copy' });
     put(warn, pr && h('div', { class: 'notice in' }, icon('warn'), h('p', {}, h('b', {}, `A proxy at ${pr.addresses.join(', ')} isn\u2019t named.`), ' Everyone who comes through it counts as one visitor. Add this line to the container\u2019s settings: ', h('code', {}, pr.line)), line));
     put(index, got.length ? got.map(([t, ps]) => h('section', { class: 'group' }, h('h2', {}, t), h('div', { class: 'section' }, ps.map(item)))) : h('p', { class: 'none' }, `Nothing in Settings is called \u201c${find.value.trim()}\u201d`));

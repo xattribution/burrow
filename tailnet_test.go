@@ -278,9 +278,14 @@ func TestTailnet(t *testing.T) {
 	}
 	x.want(401, "GET", at+"/api/app/state", nil) // being in the network is no sign-in
 	x.login(at, "ann")
-	var st struct{ Host struct{ Way string } }
+	var st struct {
+		Host struct {
+			Way       string
+			Tailscale bool
+		}
+	}
 	x.want(200, "GET", at+"/api/app/state", nil).into(t, &st)
-	if st.Host.Way != linkTailscale {
+	if st.Host.Way != linkTailscale || !st.Host.Tailscale {
 		t.Fatal("the page says it came", st.Host.Way)
 	}
 	var ip string

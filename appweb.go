@@ -111,6 +111,9 @@ func (s *appServer) hostState(u *User, out map[string]any, devices []map[string]
 		ai["asks"], ai["agents"] = a.ai.requests(u.ID), a.ai.waiting(u)
 		host["ai"] = ai
 	}
+	if a.tail != nil && u.Admin {
+		host["tailscale"] = true // there is a page for it
+	}
 	out["host"] = host
 	out["moving"] = s.moving(u)
 }

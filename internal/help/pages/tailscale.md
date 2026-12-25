@@ -68,7 +68,7 @@ The server connects when it starts. It needs the key once, so take the line out 
 
 ## Turn it off
 
-**Turn off** stops it and keeps the key, so **Turn on** is enough later. **Remove from Tailscale** takes the machine off your list there and deletes the key. If you have the page open at the Tailscale address, it asks first, since that address stops working.
+**Turn off** stops it and keeps the key, so **Turn on** is enough later. **Remove from Tailscale** takes the machine off your list there and deletes the key. If you have the page open at the Tailscale address, it asks first (**Turn off Tailscale?**, **Remove from Tailscale?**), since that address stops working.
 
 ## What happens behind it
 
