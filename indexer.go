@@ -81,6 +81,9 @@ type Indexer struct {
 
 	w       *fsnotify.Watcher
 	watched map[string]bool
+	trees   map[string]context.CancelFunc // where one watch covers all below a folder
+	ctx     context.Context
+	soon    chan struct{} // something is in dirty
 	wFull   bool
 
 	quietNew  atomic.Bool // on a server that shows the app: folders newly shown are no news
@@ -89,7 +92,7 @@ type Indexer struct {
 }
 
 func newIndexer(cfg Config, st *Store) *Indexer {
-	ix := &Indexer{cfg: cfg, st: st, kick: make(chan struct{}, 1), dirty: map[string]bool{}, watched: map[string]bool{}}
+	ix := &Indexer{cfg: cfg, st: st, kick: make(chan struct{}, 1), soon: make(chan struct{}, 1), dirty: map[string]bool{}, watched: map[string]bool{}, trees: map[string]context.CancelFunc{}}
 	ix.reloadSettings()
 	return ix
 }
@@ -238,14 +241,22 @@ func (ix *Indexer) Refresh(rels ...string) {
 }
 
 // Touch marks a directory for a quick shallow rescan (used when someone browses it).
-func (ix *Indexer) Touch(rel string) {
+func (ix *Indexer) Touch(rel string) { ix.touch(rel, false) }
+
+func (ix *Indexer) touch(rel string, deep bool) {
 	ix.dirtyMu.Lock()
-	ix.dirty[rel] = true
+	ix.dirty[rel] = ix.dirty[rel] || deep
 	ix.dirtyMu.Unlock()
+	poke(ix.soon)
 }
 
 func (ix *Indexer) run(ctx context.Context) {
-	if ix.cfg.Watch {
+	ix.ctx = ctx
+	if ix.cfg.Watch && watchTree != nil {
+		ix.mu.Lock()
+		ix.status.Watching = true
+		ix.mu.Unlock()
+	} else if ix.cfg.Watch {
 		w, err := fsnotify.NewWatcher()
 		if err != nil {
 			ix.setWatchNote("live updates unavailable: " + err.Error())
@@ -308,6 +319,7 @@ func (ix *Indexer) fullScan() {
 	if rows != nil {
 		rows.Close()
 	}
+	ix.dropTrees()
 	enabled := ix.enabledRoots()
 	on := map[string]bool{}
 	for _, r := range enabled {
@@ -555,7 +567,61 @@ func (b *batch) flush() {
 
 // ---- live updates ----
 
+// addTree watches a folder and everything below it, unless one above it is watched.
+func (ix *Indexer) addTree(abs string) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for d := abs; ; d = filepath.Dir(d) {
+		if ix.trees[d] != nil {
+			return
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	ctx, cancel := context.WithCancel(ix.ctx)
+	ix.trees[abs], ix.watched[abs] = cancel, true
+	go func() {
+		defer cancel()
+		err := watchTree(ctx, abs, func(p string) {
+			if p == abs { // too much changed at once to say what
+				if rel, ok := ix.relFromAbs(abs); ok {
+					ix.touch(rel, true)
+				}
+			} else if rel, ok := ix.relFromAbs(filepath.Dir(p)); ok {
+				ix.Touch(rel)
+			}
+		})
+		if ctx.Err() == nil {
+			log.Printf("watch: %v", err) // the next scan tries again
+		}
+		ix.mu.Lock()
+		delete(ix.trees, abs)
+		delete(ix.watched, abs)
+		ix.mu.Unlock()
+	}()
+}
+
+// dropTrees ends the watches on folders that aren't shared any more.
+func (ix *Indexer) dropTrees() {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for abs, cancel := range ix.trees {
+		ix.mu.Unlock()
+		rel, ok := ix.relFromAbs(abs)
+		on := ok && ix.allowed(rel)
+		ix.mu.Lock()
+		if !on {
+			cancel()
+		}
+	}
+}
+
 func (ix *Indexer) addWatch(abs string) {
+	if ix.cfg.Watch && watchTree != nil {
+		ix.addTree(abs)
+		return
+	}
 	if ix.w == nil {
 		return
 	}
@@ -631,18 +697,27 @@ func (ix *Indexer) watchLoop(ctx context.Context) {
 }
 
 func (ix *Indexer) dirtyLoop(ctx context.Context) {
-	t := time.NewTicker(2 * time.Second)
-	defer t.Stop()
+	const settle, countEvery = 2 * time.Second, 30 * time.Second // counting reads the whole table
+	var counted time.Time
+	var count <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-count:
+			count, counted = nil, time.Now()
+			ix.refreshCounts()
+			continue
+		case <-ix.soon:
+		}
+		if !sleep(ctx, settle) { // more is likely to follow
+			return
 		}
 		ix.mu.Lock()
 		busy := ix.status.Scanning
 		ix.mu.Unlock()
 		if busy {
+			poke(ix.soon)
 			continue // a full scan is reconciling everything; keep the queue for after
 		}
 		ix.dirtyMu.Lock()
@@ -650,20 +725,19 @@ func (ix *Indexer) dirtyLoop(ctx context.Context) {
 			ix.dirtyMu.Unlock()
 			continue
 		}
-		list := make([]string, 0, len(ix.dirty))
-		for d := range ix.dirty {
-			list = append(list, d)
-		}
+		list := ix.dirty
 		ix.dirty = map[string]bool{}
 		ix.dirtyMu.Unlock()
 		if ix.st.get("initial_scan_done") != "1" {
 			continue // the first full scan will pick these up
 		}
 		ix.refreshMu.Lock()
-		for _, d := range list {
-			_ = ix.scanDir(d, false, true)
+		for d, deep := range list {
+			_ = ix.scanDir(d, deep, true)
 		}
 		ix.refreshMu.Unlock()
-		ix.refreshCounts()
+		if count == nil {
+			count = time.After(max(0, countEvery-time.Since(counted)))
+		}
 	}
 }

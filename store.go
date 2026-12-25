@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -87,13 +88,18 @@ type Store struct {
 	wmu sync.Mutex // SQLite has one writer; serialize in Go instead of retrying on SQLITE_BUSY
 }
 
-func openStore(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=cache_size(-65536)"
+func openStore(path string) (*Store, error) { return openStoreWith(path, 64<<10) }
+
+// openStoreWith takes how many KB each of the connections may keep in memory. A NAS has
+// that to spare; on someone's own computer it belongs to other programs.
+func openStoreWith(path string, cacheKB int) (*Store, error) {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=cache_size(-%d)", path, cacheKB)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(8)
+	db.SetConnMaxIdleTime(5 * time.Minute)
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
