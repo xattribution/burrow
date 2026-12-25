@@ -18,6 +18,7 @@ lost-devices
 sign-out
 
 server-app
+server-signin
 
 # Files and folders
 share-folder

@@ -1,0 +1,31 @@
+{
+ "scene": "nas",
+ "open": "#/settings/email",
+ "size": [
+  1100,
+  900
+ ],
+ "crop": ".set-page .content",
+ "pad": [
+  24,
+  72,
+  24,
+  24
+ ],
+ "marks": [
+  {
+   "target": "role=textbox[name=\"Mail server\"]",
+   "n": 2
+  },
+  {
+   "target": "role=button[name=\"Save\"]",
+   "n": 3
+  },
+  {
+   "target": "role=button[name=\"Send a test\"]",
+   "n": 4
+  }
+ ],
+ "narrow": false,
+ "css": "#status, .newsbox { display: none !important }"
+}

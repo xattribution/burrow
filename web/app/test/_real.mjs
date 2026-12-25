@@ -296,6 +296,36 @@ await test('what arrived is moved from Transfers', async () => {
   await p.at('/#/transfers'); await p.locator('.over', { hasText: 'From Ola' }).hover(); await p.locator('.over', { hasText: 'From Ola' }).getByRole('button', { name: /^Actions for/ }).click(); await p.getByRole('menuitem', { name: 'Move Ola' }).click();
   await p.btn('Up one folder').click(); await p.locator('.pick-list').getByText('Trip').click(); await p.btn('Move here').click(); await until(() => fs.existsSync(at('data/Family/Trip/Ola/two.bin')), 'moved');
 });
+// an authenticator app, and a mail server as one runs at home
+const codeFor = secret => { let bits = ''; for (const c of secret) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'); const key = Buffer.from(bits.match(/.{8}/g).map(b => parseInt(b, 2))), at = Buffer.alloc(8); at.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000))); const m = crypto.createHmac('sha1', key).update(at).digest(), o = m[19] & 15; return String((m.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0'); };
+const mails = [], smtp = net.createServer(c => {
+  let buf = '', body = null; c.write('220 here\r\n'); c.on('error', () => {});
+  c.on('data', d => { buf += d; for (let i; (i = buf.indexOf('\r\n')) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 2); if (body !== null) { if (l === '.') { mails.push(body.replace(/=\r\n/g, '').replace(/=([0-9A-F]{2})/g, (_, x) => String.fromCharCode(parseInt(x, 16)))); body = null; c.write('250 ok\r\n'); } else body += l + '\r\n'; } else if (/^EHLO/.test(l)) c.write('250-here\r\n250 AUTH PLAIN\r\n'); else if (l === 'DATA') { body = ''; c.write('354 go on\r\n'); } else if (l === 'QUIT') c.end('221 bye\r\n'); else c.write((/^AUTH/.test(l) ? '235' : '250') + ' ok\r\n'); } });
+}).listen(0, '127.0.0.1');
+await test('email is set up, a recovery address confirmed, and a forgotten password set again', async () => {
+  await p.at('/#/settings/email'); await p.getByLabel('Mail server').fill('127.0.0.1'); await p.getByRole('radio', { name: 'None, at home only' }).check({ force: true }); await p.getByLabel('Port').fill('1'); await p.getByLabel('Mails come from').fill('nas@example.com');
+  await p.btn('Save').click(); await p.getByText("The mail server didn't answer.").waitFor(); await p.getByLabel('Port').fill(String(smtp.address().port)); await p.btn('Save').click();
+  await p.getByLabel('Test goes to').fill('mara@example.com'); await p.btn('Send a test').click(); await until(() => mails.length === 1, 'the test arrives');
+  await p.at('/#/settings/sign-in'); await p.btn('Add a recovery email').click(); await p.locator('.panel').getByLabel('Email').fill('mara@example.com'); await p.btn('Send code').click(); await p.getByLabel('Code sent to mara@example.com').fill(/^(\d{6})\r$/m.exec(mails[1] || (await until(() => mails[1], 'the code'), mails[1]))[1]); await p.btn('Save').click(); await p.locator('.set-page').getByText('mara@example.com').waitFor();
+  const q = await person([412, 900]); await q.goto(CONNECT); await q.btn('Forgot password?').click(); await q.getByLabel('Username').fill('mara'); await q.btn('Send link').click(); await q.getByRole('heading', { name: 'Check your email' }).waitFor(); await until(() => mails.length === 3, 'the link arrives');
+  await q.goto(/https:\S+#reset=\S+/.exec(mails[2])[0]); await q.getByLabel('New password').fill(PASS); await q.btn('Set password').click(); await q.getByRole('heading', { name: 'Files', level: 1 }).waitFor(); await q.context().close();
+  await p.reload(); await p.getByRole('heading', { name: 'Sign in' }).waitFor(); await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill(PASS); await p.btn('Sign in').click(); await p.getByRole('heading', { name: 'Signing in' }).waitFor();
+});
+await test('an authenticator app for everyone: the next one to sign in sets it up at the door', async () => {
+  await p.at('/#/settings/sign-in'); const all = p.getByRole('radiogroup', { name: 'Authenticator app for everyone' });
+  await all.getByLabel('Required').check({ force: true }); await p.getByText('Set up your own authenticator app first.').waitFor();
+  await p.btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill(codeFor(await p.locator('.panel .join-code').innerText())); await p.locator('.panel').getByLabel('Password').fill(PASS); await p.btn('Turn on').click(); await p.btn('I saved them').click();
+  await all.getByLabel('Required').check({ force: true }); await until(async () => (await p.api('/api/signin')).rules.required, 'it is on');
+  const { id } = (await p.api('/api/users')).find(u => u.username === 'lena'); await p.api('/api/users/' + id, { method: 'PATCH', body: '{"disabled":false}' });
+  const l = await person([412, 900], { hasTouch: true, isMobile: true });
+  await l.goto(CONNECT); await l.getByLabel('Username').fill('lena'); await l.getByLabel('Password').fill(PASS); await l.btn('Sign in').click(); await l.getByRole('heading', { name: 'Set up an authenticator app' }).waitFor();
+  assert.equal(await l.evaluate(() => fetch('/api/ls?path=Photos').then(r => r.status)), 401, 'nothing opens before that'); if (SHOTS) await l.screenshot({ path: path.join(SHOTS, 'enroll.png') });
+  await l.getByLabel('Code from the app').fill(codeFor(await l.locator('.join-code').innerText())); await l.btn('Turn on').click(); await l.btn('I saved them').click(); await l.locator('main').getByRole('link', { name: 'Photos' }).waitFor(); await l.context().close();
+  await all.getByLabel('Optional').check({ force: true }); await until(async () => !(await p.api('/api/signin')).rules.required, 'and off'); await p.btn('Turn off the authenticator app').waitFor();
+  await p.btn('Turn off the authenticator app').click();
+  await p.locator('.panel').getByLabel('Password').fill(PASS); const f = p.getByLabel('Code from the app, or a recovery code'); await f.fill('000000'); await p.locator('.panel').getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Password or code is wrong').waitFor(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
+  smtp.close();
+});
 await test('a computer that is off says so, and can be removed', async () => {
   await stopped(running.pc); await p.at(`/#/files/${tower}`);
   await until(async () => (await p.api('/api/app/state')).devices.find(d => d.id === tower).online === false, 'it is off', 600);

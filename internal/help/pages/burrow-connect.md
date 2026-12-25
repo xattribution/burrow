@@ -35,24 +35,25 @@ Now open `https://netspline.example.com` and sign in with the username and passw
 
 ## Google and Apple for usernames
 
-An admin sets this up once, under **Settings**, **Signing in**, **Google and Apple on this server**:
+An admin sets this up once, under **Settings**, **Signing in**, **For everyone on this server**, **Google sign-in**:
 
 1. Open the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of the type **Web application**.
 2. Copy the redirect address from Settings into **Authorized redirect URIs**. It looks like `https://netspline.example.com/signin/google/callback`.
 3. Put the client ID and the client secret into Settings and choose **Save**. The secret is stored encrypted and never shown again.
+4. If people should be able to sign in [without a password](server-signin#without-a-password), also turn on **Session age claims** in the Google Auth Platform, under **Settings**, **Advanced settings**.
 
 For Apple you need a paid developer membership, a services ID with the redirect address, a team ID, a key ID and the key file. The lines `BURROW_CONNECT_GOOGLE_CLIENT_ID` and so on from the [separate server](own-connect-settings) work here too, in the container's settings. They come before what is in Settings.
 
 A Google or Apple account opens nothing by itself, whatever its email address is. There are two ways to give someone theirs:
 
-- **You have a username already:** sign in with your password, open **Settings**, **Signing in** and choose **Link** beside Google.
+- **You have a username already:** sign in with your password, open **Settings**, **Signing in** and choose [**Add a Google account**](server-signin#several-accounts).
 - **For a new user:** under **Settings**, **People**, choose **Add person** with **Invitation** and send them the link. It works once, for seven days. They have no password.
 
 With two-factor sign-in on, you're asked for the code after Google too. {server} can't see whether Google asked for a second step. You can turn on **… is enough without the code** under **Signing in**, which takes a code once.
 
 Adding a device still asks for your password when you came in with Google: a browser someone borrows is often signed in to Google as well. Without a password you enter the code from your authenticator app. Without that either, you sign in with Google again, and Google has to say that you did it a moment ago. It doesn't always say so. So turn on two-factor sign-in or set a password right after you took the invitation.
 
-A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) also unlinks Google and Apple. Unlinking signs you out in all other browsers. The last way to sign in can't be removed.
+A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) also unlinks Google and Apple. Removing an account signs you out in all other browsers. The last way to sign in can't be removed.
 
 | Message | What to do |
 |---|---|
@@ -61,7 +62,7 @@ A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) a
 | what was saved can't be read any more. Enter it again | The file `remotes.key` in the state folder is gone or another one. Enter the values again |
 | This comes from the container's settings. Change it there. | A `BURROW_CONNECT_` line sets it |
 | … has no other way to sign in than …. Set a password for them first. | Turning it off would lock that person out |
-| This is your only way to sign in. Set a password first. | Set one in Settings, then unlink |
+| This is your only way to sign in. Set a password first. | Set one in Settings, then remove the account |
 | … can sign in already. If they lost their way in, set a new password. | Invitations are only for people who haven't used theirs |
 | This way to sign in isn't set up on this server. | An admin has to set it up, as above |
 | … only works at …. Open that address first. | You're at the home address. Google sends people back to the other one |

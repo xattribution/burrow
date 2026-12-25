@@ -221,31 +221,26 @@ func TestAuthenticatorForEveryone(t *testing.T) {
 
 	// someone else who knows the password waits for ann to set it up
 	thief := e.browser("198.51.100.1").login(netURL, "ann")
-	for _, x := range []struct {
-		b    *browser
-		base string
-	}{{home, homeURL}} {
-		x.b.login(x.base, "ann")
-		if in, s := x.b.door(x.base); in || s.SetupFor != "ann" {
-			t.Fatalf("%+v", s)
-		}
-		shut(x.b, x.base)
-		codes := x.b.enroll(x.base)
-		x.b.want(200, "GET", x.base+"/api/ls?path=Music", nil)
-		if len(codes) != 10 {
-			t.Fatal(codes)
-		}
-		if in, _ := thief.door(netURL); in || thief.send("GET", netURL+"/api/ls?path=Music", nil).code != 401 {
-			t.Fatal("the other session is in without a code")
-		}
-		if g := ann.try(netURL, "ann", goodPass, ""); g.code != 401 || !strings.Contains(g.body, "need_code") {
-			t.Fatal(g.code, g.body)
-		}
-		if g := ann.try(netURL, "ann", goodPass, codes[0]); g.code != 200 {
-			t.Fatal(g.code, g.body)
-		}
-		ann.isIn("ann")
+	home.login(homeURL, "ann")
+	if in, s := home.door(homeURL); in || s.SetupFor != "ann" {
+		t.Fatalf("%+v", s)
 	}
+	shut(home, homeURL)
+	codes := home.enroll(homeURL)
+	home.want(200, "GET", homeURL+"/api/ls?path=Music", nil)
+	if len(codes) != 10 {
+		t.Fatal(codes)
+	}
+	if in, _ := thief.door(netURL); in || thief.send("GET", netURL+"/api/ls?path=Music", nil).code != 401 {
+		t.Fatal("the other session is in without a code")
+	}
+	if g := ann.try(netURL, "ann", goodPass, ""); g.code != 401 || !strings.Contains(g.body, "need_code") {
+		t.Fatal(g.code, g.body)
+	}
+	if g := ann.try(netURL, "ann", goodPass, codes[0]); g.code != 200 {
+		t.Fatal(g.code, g.body)
+	}
+	ann.isIn("ann")
 
 	// Google doesn't count, trusted or not
 	key := ann.linkedKey("ann-g@example.test")
