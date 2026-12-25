@@ -92,6 +92,7 @@ struct Moving: Identifiable {
 
 struct MovingRow: View {
     let x: Moving
+    @Environment(\.model) private var model
 
     var body: some View {
         HStack(spacing: 12) {
@@ -101,7 +102,7 @@ struct MovingRow: View {
                 Text(x.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 if x.live { ProgressView(value: Double(min(x.done, x.total)), total: Double(max(x.total, 1))).accessibilityLabel(x.name) }
                 Text(x.note).font(.subheadline.monospacedDigit()).foregroundStyle(x.state == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                if x.live, x.relay { Text("Through Netspline Connect").font(.footnote).foregroundStyle(.secondary) }
+                if x.live, x.relay, let s = model.state { Text(s.through).font(.footnote).foregroundStyle(.secondary) }
                 if let again = x.again { Button("Try Again", action: again).buttonStyle(.bordered).padding(.top, 4) }
             }
             if x.live, !x.fixed {

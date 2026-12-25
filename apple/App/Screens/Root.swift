@@ -120,18 +120,18 @@ struct SheetView: View {
 extension Device {
     var symbol: String { kindSymbol(kind.rawValue) }
     var word: String { kindWord(kind.rawValue) }
-    /// How it is reached, or since when it isn't.
-    var standing: String {
-        switch link {
-        case .this: return "This device"
-        case .home: return "On this network"
-        case .direct: return "Direct"
-        case .relay: return "Through Netspline Connect"
-        case .ready: return "On"
-        case .offline:
-            guard let t = lastSeen, t.timeIntervalSince1970 > 0 else { return "Offline" }
+}
+
+extension Model {
+    /// How a device is reached, or since when it isn't.
+    func standing(_ d: Device) -> String {
+        if d.link == .this { return "This device" }
+        guard d.online, d.link != .offline else {
+            guard let t = d.lastSeen, t.timeIntervalSince1970 > 0 else { return "Offline" }
             return "Offline since \(t.plain)"
         }
+        let w = state?.way(d) ?? ""
+        return w.isEmpty ? "On" : w
     }
 }
 

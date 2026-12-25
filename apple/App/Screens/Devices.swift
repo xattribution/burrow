@@ -14,7 +14,7 @@ struct DevicesPlace: View {
             }
             Section {
                 ForEach(model.devices) { d in
-                    Lead(Stop.device(d.id)) { Row(d.symbol, d.name, d.standing, gray: !d.online) }
+                    Lead(Stop.device(d.id)) { Row(d.symbol, d.name, model.standing(d), gray: !d.online) }
                 }
             }
         }
@@ -38,7 +38,7 @@ struct DevicePage: View {
             if let d = model.device(id) {
                 Section {
                     LabeledContent("Kind", value: d.word)
-                    LabeledContent("Connection", value: d.standing)
+                    LabeledContent("Connection", value: model.standing(d))
                     if let f = d.free, let t = d.total { LabeledContent("Space", value: "\(f.bytes) free of \(t.bytes)") }
                     LabeledContent("Can Add Devices", value: d.manager ? "Yes" : "No")
                     if d.this { Button("Rename") { (named, naming) = (d.name, true) } }
@@ -130,7 +130,7 @@ struct AddDeviceSheet: View {
                 Section {
                     if let s = model.state?.server, s.own { LabeledContent("Server", value: s.address) }
                     if let e = model.state?.account.email, !e.isEmpty { LabeledContent("Account", value: e) }
-                } header: { Text("Sign in on the new device") } footer: { Text("Then approve it here.") }
+                } header: { Text("Sign in on the new device") } footer: { Text(model.state?.server.own == true ? "Choose Use my own server there. If this device asks about it, approve it here." : "Then approve it here.") }
                 Section {
                     if let made {
                         Code(png: Data(base64Encoded: String(made.qr.split(separator: ",").last ?? ""))).frame(maxWidth: .infinity).listRowSeparator(.hidden)

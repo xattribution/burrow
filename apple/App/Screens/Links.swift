@@ -42,6 +42,7 @@ struct LinksPlace: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(x.share.name).lineLimit(2).truncationMode(.middle)
                     let from = x.share.from(model.name(x.device))
+                    if !x.share.only.isEmpty { Text(x.share.only).font(.subheadline).foregroundStyle(.secondary) }
                     if width != .compact { Text(from).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) } else {
                         Text(x.share.takes && x.share.on && x.share.received == 0 ? from : standing(x)).font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -114,6 +115,8 @@ extension Share {
         let s = Spot(device: "", path: path)
         return takes ? (outside ? "Uploads of \(on)" : "Into \(s.name) on \(on)") : "From \(s.above.path.isEmpty ? s.name : s.above.name) on \(on)"
     }
+    /// Whom it is for, where that isn't whoever has it.
+    var only: String { !limited ? "" : people.isEmpty ? "Nobody can open it yet" : "For \(people.count) \(people.count == 1 ? "person" : "people")" }
     var standing: String {
         switch state {
         case "active": "On"
@@ -160,7 +163,7 @@ struct LinkPage: View {
                 Section(s.takes ? "" : "Visits") {
                     if !s.takes || visits?.isEmpty == false {
                         ForEach(Array((visits ?? []).prefix(50).enumerated()), id: \.offset) { _, v in
-                            Row(v.symbol, v.word, [v.ip.isEmpty ? "" : "From \(v.ip)", v.detail].filter { !$0.isEmpty }.joined(separator: ", ") + "\n" + v.ts.plain.capped)
+                            Row(v.symbol, v.word, [v.by, v.ts.plain.capped].filter { !$0.isEmpty }.joined(separator: "\n"))
                         }
                         if visits?.isEmpty == true { Text("Nobody has opened it yet").foregroundStyle(.secondary) }
                     }
@@ -215,6 +218,8 @@ struct LinkPage: View {
 }
 
 extension LinkEvent {
+    /// Who it was and from where.
+    var by: String { [who, ip.isEmpty ? "" : "\(who.isEmpty ? "From" : "from") \(ip)", detail].filter { !$0.isEmpty }.joined(separator: ", ") }
     var word: String {
         switch kind {
         case "view": "Opened"
@@ -223,6 +228,9 @@ extension LinkEvent {
         case "upload": "Added files"
         case "incomplete": "Files arrived incomplete"
         case "password-fail": "Wrong password"
+        case "refused": "Not on the list"
+        case "mailed": "Link emailed"
+        case "mail-failed": "Email not sent"
         default: kind.prefix(1).uppercased() + kind.dropFirst()
         }
     }
@@ -230,7 +238,8 @@ extension LinkEvent {
         switch kind {
         case "view": "eye"
         case "download", "zip": "arrow.down.circle"
-        case "password-fail": "lock"
+        case "password-fail", "refused": "lock"
+        case "mailed", "mail-failed": "envelope"
         default: "tray.and.arrow.down"
         }
     }

@@ -18,20 +18,30 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
     let server = URL(string: env["NETSPLINE_SERVER"] ?? "https://localhost")!
     let tmp = FileManager.default.temporaryDirectory.appending(path: "netspline-" + UUID().uuidString)
 
+    /// Signing in and saying on the page that the device is one's own is all: no digits, and
+    /// nothing to answer.
     func getOn(_ n: Netspline) async throws {
+        let e = await #expect(throws: NetsplineError.self) { try await n.useServer("127.0.0.1:1") }
+        #expect(e?.message.hasPrefix("No server found at 127.0.0.1:1.") == true)
         try await n.useServer(server.absoluteString)
         #expect(try await n.state().server.providers?.contains("password") == true)
         let p = Person(server: server)
         try await p.call("POST", "/api/login", ["user": "mara", "password": env["NETSPLINE_PASSWORD"]!])
         let back = try await p.allow(try await n.signIn(with: "password"))
         if back.scheme == "netspline" { try await n.signedIn(back) } else { _ = try await URLSession.shared.data(from: back) }
-        try await p.approve { let c = try await n.state().approve.code; return c.isEmpty ? nil : c }
-        _ = try await until("the question") { try await n.state().approve.ask == "confirm" ? true : nil }
-        try await n.answer(.yes)
-        _ = try await until("being on the account") { () -> Bool? in
+        let s = try await until("being on the account") { () -> AppState? in
             let s = try await n.state()
-            return s.phase == .ready && s.online && s.devices.contains { $0.kind == .nas && $0.online } ? true : nil
+            #expect(s.approve.code.isEmpty && s.approve.ask.isEmpty && s.approve.waiting != "device")
+            return s.phase == .ready && s.online && s.devices.contains { $0.kind == .nas && $0.online } ? s : nil
         }
+        #expect((try await p.call("GET", "/api/app/state") as? [String: Any])?["joins"].map { ($0 as? [Any])?.isEmpty != false } == true, "nobody is asked again")
+        let nas = try #require(s.devices.first { $0.kind == .nas }).id
+        _ = try await n.list(nas)
+        let on = try await until("the way there") { () -> AppState? in
+            let s = try await n.state()
+            return s.devices.first { $0.id == nas }.map { !s.way($0).isEmpty } == true ? s : nil
+        }
+        print("the NAS is reached by:", on.way(on.devices.first { $0.id == nas }!))
     }
 
     func tryFiles(_ n: Netspline) async throws {
@@ -70,6 +80,17 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
         #expect(link.url.hasPrefix("https://") && link.state == "active")
         #expect(try await n.qrCode(nas, link.id).starts(with: [0x89, 0x50]))
         try await n.deleteLink(nas, link.id)
+
+        // for certain people
+        #expect(await n.linkPeople(nas)?.providers.map(\.id) == ["google"])
+        var c = ShareChange()
+        c.people = ["mom@gmail.com"]
+        let only = try await n.makeLink(nas, "Photos/Red boat.png", c)
+        #expect(only.limited && only.people == ["mom@gmail.com"])
+        #expect(try await n.shares(nas).first { $0.id == only.id }?.people == ["mom@gmail.com"])
+        (c.people, c.anyone) = (nil, true)
+        #expect(try await n.change(nas, only.id, c).limited == false)
+        try await n.deleteLink(nas, only.id)
         #expect(try await n.search("boat").results.contains { $0.entry.name == "Red boat.png" })
     }
 
@@ -103,6 +124,21 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
         try await again.signOut()
         #expect(keys.key == nil)
         second.stop()
+    }
+
+    /// The app's own server is nobody's NAS as far as the app can know, so there another
+    /// device has to say so.
+    @Test(.timeLimit(.minutes(2))) func digitsOnTheAppsOwnServer() async throws {
+        let inside = try Inside(.init(state: tmp.appending(path: "own"), outbox: tmp.appending(path: "own-out"), name: "Other phone", server: server.absoluteString, version: "test"), keys: Pocket())
+        defer { inside.stop() }
+        let n = Netspline(inside), p = Person(server: server)
+        try await p.call("POST", "/api/login", ["user": "mara", "password": env["NETSPLINE_PASSWORD"]!])
+        try await n.signedIn(try await p.allow(try await n.signIn(with: "password")))
+        try await p.approve { let c = try await n.state().approve.code; return c.isEmpty ? nil : c }
+        _ = try await until("the question") { try await n.state().approve.ask == "confirm" ? true : nil }
+        try await n.answer(.yes)
+        _ = try await until("being on the account") { try await n.state().phase == .ready ? true : nil }
+        try await n.signOut()
     }
 
     @Test(.timeLimit(.minutes(3)), .enabled(if: env["NETSPLINE_NODE"] != nil)) func nextToTheApp() async throws {

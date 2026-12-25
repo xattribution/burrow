@@ -15,6 +15,9 @@ public struct Share: Codable, Hashable, Identifiable, Sendable {
     public var ends: Date? { expires.timeIntervalSince1970 > 0 ? expires : nil }
     public var takes: Bool { mode == "receive" || mode == "drop" }
     public var on: Bool { state == "active" }
+    /// Only for these people, or for nobody yet.
+    @Or public var limited: Bool
+    @Many public var people: [String]
     @Or public var hasPassword: Bool
     @Or public var maxDownloads: Int64
     @Or public var downloads: Int64
@@ -68,6 +71,12 @@ public struct ShareChange: Codable, Sendable {
     /// -1 for a link that doesn't end.
     public var expiresHours: Double?
     public var password: String?
+    /// The email addresses of those who can open it. Without them it is whoever has the link.
+    public var people: [String]?
+    /// Whoever has the link can open it again.
+    public var anyone: Bool?
+    /// Sends them the link, where the server has mail.
+    public var mailPeople: Bool?
     public var maxDownloads: Int64?
     public var maxBytes: Int64?
     public var sort: String?
@@ -79,6 +88,24 @@ public struct ShareChange: Codable, Sendable {
     public init() {}
 }
 
+/// What a device can do about links for certain people.
+public struct LinkPeople: Codable, Equatable, Sendable {
+    public struct Provider: Codable, Equatable, Sendable { public var id: String }
+    /// google, apple: what people prove their address with. None, and links can't be limited.
+    @Many public var providers: [Provider]
+    @Or public var mail: Bool
+
+    /// The list with what was typed or pasted: one address or several.
+    public static func adding(_ typed: String, to list: [String]) throws(NetsplineError) -> [String] {
+        var out = list
+        for a in typed.split(whereSeparator: { $0.isWhitespace || ",;<>".contains($0) }) {
+            guard a.wholeMatch(of: /[^@"()]+@[^@"()]+\.[^@"()]+/) != nil else { throw NetsplineError("“\(a)” isn’t an email address") }
+            if !out.contains(a.lowercased()) { out.append(a.lowercased()) }
+        }
+        return out
+    }
+}
+
 public struct Receives: Codable, Sendable {
     @Many public var receives: [Share]
     @Many public var missing: [String]
@@ -86,8 +113,10 @@ public struct Receives: Codable, Sendable {
 
 public struct LinkEvent: Codable, Hashable, Sendable {
     public var ts: Date
-    /// view, download, zip, upload, password-fail
+    /// view, download, zip, upload, incomplete, password-fail, refused, mailed, mail-failed
     public var kind: String
+    /// The address someone proved.
+    @Or public var who: String
     @Or public var ip: String
     @Or public var detail: String
 }
@@ -104,8 +133,13 @@ extension Netspline {
     /// A link through which others send files into the folder at path.
     public func receive(_ device: String, into path: String, _ how: ShareChange) async throws -> Share {
         var x = how
-        (x.path, x.mode) = (path, x.password == nil ? "receive" : "drop")
+        (x.path, x.mode) = (path, x.password == nil && x.people == nil ? "receive" : "drop")
         return try await call("POST", on(device, "shares"), body: x)
+    }
+    /// Nil where links are for whoever has them: no Google or Apple sign-in there, or an older version.
+    public func linkPeople(_ device: String) async -> LinkPeople? {
+        let p = try? await call("GET", on(device, "shares/people"), as: LinkPeople.self)
+        return p?.providers.isEmpty == false ? p : nil
     }
     public func change(_ device: String, _ share: String, _ how: ShareChange) async throws -> Share { try await call("PATCH", on(device, "shares/\(share)"), body: how) }
     /// uploads: also what was sent to it, where that has a folder of its own.

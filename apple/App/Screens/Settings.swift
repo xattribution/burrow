@@ -24,7 +24,7 @@ struct SettingsPage: View {
                     Row("person.crop.circle", a.email.isEmpty ? "Signed in" : a.email, a.way)
                     if s.server.own { LabeledContent("Server", value: s.server.address) }
                     if let p = a.plan, let w = p.line { LabeledContent("Plan", value: w) }
-                    if let r = a.relay, r.used > 0 || r.limit > 0 { LabeledContent("Through Netspline Connect", value: r.line) }
+                    if let r = a.relay, r.used > 0 || r.limit > 0 { LabeledContent(s.through, value: r.line) }
                     NavigationLink(value: Stop.recovery) { LabeledContent("Recovery Code", value: a.code) }
                     if let u = URL(string: a.url) { Button("Account Page") { open(u) } }
                 }

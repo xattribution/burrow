@@ -26,6 +26,8 @@ import SwiftUI
     private(set) var silent: [String: String] = [:]
     private(set) var latest: [Found]? = UserDefaults.standard.data(forKey: "latest").flatMap { try? JSONDecoder().decode([Found].self, from: $0) }
     private(set) var favorites: [Found] = []
+    /// The devices whose links can be for certain people.
+    private(set) var limits: [String: LinkPeople] = [:]
     /// Folders seen before are there at once.
     @ObservationIgnored var seen: [Spot: Listing] = [:]
     @ObservationIgnored private var heard: [String: Device] = [:]
@@ -103,7 +105,7 @@ import SwiftUI
                 if c != copies { copies = c }
                 await readAsks()
             } else if s.phase != .check {
-                (copies, receives, asks, seen, tops, latest, favorites, heard) = ([], [], [], [:], [:], nil, [], [:])
+                (copies, receives, asks, seen, tops, latest, favorites, heard, limits) = ([], [], [], [:], [:], nil, [], [:], [:])
                 writing?.cancel()
                 Memory.drop()
             }
@@ -138,6 +140,7 @@ import SwiftUI
         let on = others.filter(\.online), calls = calls
         await withTaskGroup(of: Void.self) { g in
             for d in on { g.addTask { await self.readTop(d.id) } }
+            for d in on where d.kind == .nas { g.addTask { await self.readLimits(d.id) } }
             g.addTask {
                 var all: [Found] = [], heard = false
                 for d in on {
@@ -169,6 +172,11 @@ import SwiftUI
             }
             silent[id] = nil
         } catch is CancellationError {} catch { silent[id] = error.localizedDescription }
+    }
+
+    func readLimits(_ id: String) async {
+        let p = await calls.linkPeople(id)
+        if p != limits[id], !Task.isCancelled { limits[id] = p }
     }
 
     private func keep(latest: [Found]) {
@@ -295,6 +303,9 @@ nonisolated extension Date {
     var day: String { formatted(Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? .dateTime.month(.abbreviated).day() : .dateTime.year().month(.abbreviated).day()) }
 }
 
-nonisolated extension String { var capped: String { prefix(1).uppercased() + dropFirst() } }
+nonisolated extension String {
+    var capped: String { prefix(1).uppercased() + dropFirst() }
+    var nilled: String? { isEmpty ? nil : self }
+}
 
 func count(_ n: Int, _ one: String) -> String { "\(n.formatted()) \(n == 1 ? one : one + "s")" }

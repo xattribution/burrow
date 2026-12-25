@@ -97,6 +97,7 @@
                         } label: {
                             Label(d.name, systemImage: d.symbol).foregroundStyle(d.online ? .primary : .secondary)
                         }
+                        .badge(d.online ? model.state?.shortWay(d).nilled.map { Text($0) } : nil)
                         .tag(Trail.Side.tab(.device(d.id)))
                     }
                 }

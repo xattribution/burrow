@@ -4,6 +4,11 @@ import SwiftUI
 /// What can be set about a link.
 struct LinkOptions: Equatable {
     enum Ends: Hashable { case hours(Int), date, never }
+    /// Only for these people.
+    var only = false
+    var people: [String] = []
+    var address = ""
+    var mail = false
     var ends = Ends.hours(168)
     var date = Date(timeIntervalSinceNow: 7 * 86400)
     var password = false
@@ -21,6 +26,7 @@ struct LinkOptions: Equatable {
             let h = Int((e.timeIntervalSince(s.created) / 3600).rounded())
             (ends, date) = ([24, 168, 720].contains(h) ? .hours(h) : .date, e)
         } else { ends = .never }
+        (only, people) = (s.limited, s.people)
         password = s.hasPassword
         let n = s.takes ? s.maxBytes >> 30 : s.maxDownloads
         (limited, limit) = (n > 0, n > 0 ? String(n) : "")
@@ -29,6 +35,7 @@ struct LinkOptions: Equatable {
 
     func fill(_ c: inout ShareChange, takes: Bool) {
         end(&c)
+        if only { (c.people, c.mailPeople) = (everyone, mail ? true : nil) }
         if password, !word.isEmpty { c.password = word }
         if limited, let n = Int64(limit), n > 0 { if takes { c.maxBytes = n << 30 } else { c.maxDownloads = n } }
         if said, !note.isEmpty { c.note = note }
@@ -43,7 +50,9 @@ struct LinkOptions: Equatable {
         }
     }
 
-    var complete: Bool { (!password || !word.isEmpty) && (!limited || Int64(limit) ?? 0 > 0) && (!own || slug.count >= 6) }
+    /// With the address that is typed and not added yet.
+    var everyone: [String]? { try? LinkPeople.adding(address, to: people) }
+    var complete: Bool { (!only || everyone?.isEmpty == false) && (!password || !word.isEmpty) && (!limited || Int64(limit) ?? 0 > 0) && (!own || slug.count >= 6) }
 }
 
 /// The lines of a form for them. With `save` each change counts at once.
@@ -54,11 +63,15 @@ struct LinkFields: View {
     var code = false
     var new = false
     var had = false
+    /// What the device can do about links for certain people.
+    var can: LinkPeople?
     var save: ((ShareChange) -> Void)?
+    @State private var wrong = ""
     @FocusState private var on: Field?
-    private enum Field { case word, limit, note, slug }
+    private enum Field { case address, word, limit, note, slug }
 
     var body: some View {
+        if !code, can != nil || o.only { who }
         Section {
             Picker("Ends After", selection: $o.ends) {
                 Text("1 day").tag(LinkOptions.Ends.hours(24))
@@ -94,10 +107,58 @@ struct LinkFields: View {
             }
         }
         .onChange(of: on) { was, _ in // a number pad and a message have no return key
+            if was == .address, save != nil { add() }
             if was == .limit { limit() }
             if was == .note { send { $0.note = o.note } }
             if was == .word, !o.word.isEmpty { send { $0.password = o.word } }
         }
+    }
+
+    private var who: some View {
+        Section {
+            Picker("Who Can Open It", selection: Binding { o.only } set: { v in
+                withAnimation { o.only = v }
+                if v { on = .address }
+                send { if v { $0.people = o.people } else { $0.anyone = true } }
+            }) {
+                Text("Anyone with the link").tag(false)
+                Text("Only these people").tag(true)
+            }
+            if o.only {
+                ForEach(o.people, id: \.self) { a in
+                    HStack {
+                        Text(a).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Remove \(a)", systemImage: "xmark") { keep(o.people.filter { $0 != a }) }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+                    }
+                }
+                Blank("mom@gmail.com", text: $o.address).plainText().focused($on, equals: .address).accessibilityLabel("Email address")
+                #if os(iOS)
+                    .keyboardType(.emailAddress).textContentType(.emailAddress).submitLabel(.done)
+                #endif
+                    .onSubmit { if add() { on = .address } }
+                    .onChange(of: o.address) { if o.address.dropFirst().contains(where: { $0.isWhitespace || ",;".contains($0) }) { add() } else { wrong = "" } }
+                if new, can?.mail == true { Toggle("Email Them the Link", isOn: $o.mail) }
+            }
+        } footer: { if !wrong.isEmpty { Text(wrong).foregroundStyle(.red) } }
+        .onDisappear { if save != nil, !o.address.isEmpty { add() } }
+    }
+
+    @discardableResult private func add() -> Bool {
+        do {
+            let all = try LinkPeople.adding(o.address, to: o.people)
+            (wrong, o.address) = ("", "")
+            if all != o.people { keep(all) }
+            return true
+        } catch {
+            wrong = error.message
+            return false
+        }
+    }
+
+    private func keep(_ all: [String]) {
+        withAnimation { o.people = all }
+        send { $0.people = all }
     }
 
     private func toggle(_ t: String, _ b: Binding<Bool>, _ f: Field, off: @escaping (inout ShareChange) -> Void) -> some View {
@@ -149,7 +210,7 @@ struct ShareSheet: View {
                         }
                     }
                 } footer: { if !why.isEmpty { Text(why).foregroundStyle(.red) } }
-                if let link { LinkSections(device: device, link: $link, share: link) { self.link = nil } } else { LinkFields(o: $o, takes: false, new: true) }
+                if let link { LinkSections(device: device, link: $link, share: link) { self.link = nil } } else { LinkFields(o: $o, takes: false, new: true, can: model.limits[device]) }
             }
             .formStyle(.grouped)
             .sheetTitle("Share Link")
@@ -165,7 +226,9 @@ struct ShareSheet: View {
         }
         .presentationDetents([.large])
         .task {
+            async let limits: Void = model.readLimits(device)
             link = try? await model.calls.shares(device, of: entry.path).first { $0.mode == "link" && $0.on }
+            await limits
             looked = true
         }
     }
@@ -207,7 +270,7 @@ struct ReceiveSheet: View {
                             Text("By day").tag("day")
                         }
                     } header: { Text("Save In") } footer: { if !why.isEmpty { Text(why).foregroundStyle(.red) } }
-                    LinkFields(o: $o, takes: true)
+                    LinkFields(o: $o, takes: true, new: true, can: to.flatMap { model.limits[$0.device] })
                 }
             }
             .formStyle(.grouped)
@@ -220,11 +283,13 @@ struct ReceiveSheet: View {
                 } else { Closing(done: true) }
             }
         }
+        .task(id: to?.device) { if let to { await model.readLimits(to.device) } }
         .onAppear { if to == nil { to = start ?? Used.all().first { model.device($0.device)?.online == true } } }
     }
 
     private func make() {
         guard let to else { return }
+        if o.only, model.limits[to.device] == nil { return why = "Links on that device can’t be for certain people. Choose Anyone with the link, or another device." }
         (busy, why) = (true, "")
         Task {
             var c = ShareChange()
@@ -251,6 +316,7 @@ struct LinkSections: View {
     @State private var o = LinkOptions()
     @State private var png: Data?
     @State private var why = ""
+    @State private var turn: Task<Void, Never>?
 
     var body: some View {
         Section {
@@ -263,7 +329,12 @@ struct LinkSections: View {
         } footer: {
             if !why.isEmpty { Text(why).foregroundStyle(.red) } else if let r = reach { Text(r) }
         }
-        LinkFields(o: $o, takes: share.takes, code: share.mode == "receive", had: share.hasPassword) { c in Task { await save(c) } }
+        LinkFields(o: $o, takes: share.takes, code: share.mode == "receive", had: share.hasPassword, can: model.limits[device]) { c in
+            turn = Task { [turn] in // one after the other, each has all of the list
+                await turn?.value
+                if await !save(c), c.people != nil || c.anyone != nil, let link { (o.only, o.people) = (link.limited, link.people) }
+            }
+        }
         Section { Code(png: png).frame(maxWidth: .infinity) }
             .listRowBackground(Color.clear)
             .task(id: share.id) {
@@ -292,6 +363,7 @@ struct LinkSections: View {
         guard let h = URL(string: share.url)?.host() else { return nil }
         if h == "localhost" || h == "::1" || h.hasPrefix("127.") { return "This link only opens on \(on) itself. It has no address other people can reach right now." }
         if h.hasPrefix("10.") || h.hasPrefix("192.168.") || h.contains(/^172\.(1[6-9]|2\d|3[01])\./) || h.contains(/^f[cde]/) && h.contains(":") { return "This link only opens on your own network." }
+        if share.limited, share.people.isEmpty { return "Nobody can open it yet." }
         return model.device(device)?.kind == .nas ? nil : "\(share.takes ? "Takes files" : "Opens") while \(on) is on."
     }
 

@@ -102,8 +102,9 @@ public struct Device: Codable, Hashable, Identifiable, Sendable {
         public var hasFiles: Bool { ![.android, .ios, .web].contains(self) }
     }
     public enum Link: String, Codable, Sendable {
-        case this, home, direct, relay, ready, offline
-        public init(from d: any Decoder) throws { self = Self(rawValue: try d.singleValueContainer().decode(String.self)) ?? .offline }
+        /// ready: it is on, and the way there isn't known yet.
+        case this, home, tailscale, vpn, direct, relay, ready, offline
+        public init(from d: any Decoder) throws { self = Self(rawValue: try d.singleValueContainer().decode(String.self)) ?? .ready }
     }
 
     public var id: String
@@ -113,10 +114,34 @@ public struct Device: Codable, Hashable, Identifiable, Sendable {
     @Or public var this: Bool
     @Or public var online: Bool
     public var link: Link
+    /// The server it is reached through is behind Cloudflare.
+    @Or public var cloudflare: Bool
     public var lastSeen: Date?
     @Or public var folders: Int
     public var free: Int64?
     public var total: Int64?
+}
+
+extension AppState {
+    /// The app's own server goes by its name, any other one by its address.
+    public var through: String { "Through \(server.own && !server.address.isEmpty ? server.address : "Netspline Connect")" }
+
+    /// How a device is connected, nothing while that isn't known.
+    public func way(_ d: Device) -> String {
+        switch d.link {
+        case .home: "Home network"
+        case .tailscale: "Tailscale"
+        case .vpn: "VPN"
+        case .direct: "Direct"
+        case .relay: d.cloudflare ? "Cloudflare" : through
+        case .this, .ready, .offline: ""
+        }
+    }
+
+    /// The same where there is only room for a word.
+    public func shortWay(_ d: Device) -> String {
+        d.link == .home ? "Home" : d.link == .relay && !d.cloudflare ? "Via server" : way(d)
+    }
 }
 
 /// A folder of this computer that the other devices see.

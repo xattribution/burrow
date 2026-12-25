@@ -15,6 +15,7 @@ struct ActivityPage: View {
         var link: Share?
         var did: [String] = []
         var from = ""
+        var who: [String] = []
         var detail = ""
     }
     enum Only: String, CaseIterable { case all = "All", files = "Files", links = "Links" }
@@ -75,11 +76,11 @@ struct ActivityPage: View {
     private func line(_ x: One) -> some View {
         HStack(alignment: .top, spacing: 12) {
             if let s = x.link {
-                Image(systemName: x.did == ["password-fail"] ? "lock" : s.takes ? "tray.and.arrow.down" : "link").font(.title3).foregroundStyle(.secondary).frame(width: side, height: side).accessibilityHidden(true)
+                Image(systemName: x.did == ["password-fail"] || x.did == ["refused"] ? "lock" : s.takes ? "tray.and.arrow.down" : "link").font(.title3).foregroundStyle(.secondary).frame(width: side, height: side).accessibilityHidden(true)
             } else { Picture(device: x.device, entry: x.entries.count > 1 ? Entry(path: x.folder, dir: true, mtime: x.at) : x.kind == "deleted" ? gone(x.entries[0]) : x.entries[0]) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(what(x)).lineLimit(type.isAccessibilitySize ? nil : 3)
-                Text(x.link == nil ? place(x) : [x.from.isEmpty ? "Link" : "Link, from \(x.from)", x.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+                Text(x.link == nil ? place(x) : by(x)).font(.subheadline).foregroundStyle(.secondary)
                 if type.isAccessibilitySize { time(x) }
                 let pics = x.entries.count > 1 && x.kind != "deleted" ? x.entries.filter { $0.kind == "image" }.prefix(4) : []
                 if pics.count > 1 { HStack(spacing: 8) { ForEach(pics) { Picture(device: x.device, entry: $0) } }.padding(.top, 6) }
@@ -93,10 +94,19 @@ struct ActivityPage: View {
     private func time(_ x: One) -> some View { Text(x.at, format: .dateTime.hour().minute()).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
 
     private func what(_ x: One) -> String {
-        if let s = x.link { return x.did == ["password-fail"] ? "Wrong password for \(s.name)" : "\(s.name) \(x.did.map(did).formatted(.list(type: .and)))" }
+        if let s = x.link { return about(x.did[0], s.name) ?? "\(s.name) \(x.did.map(did).formatted(.list(type: .and)))" }
         return x.entries.count == 1 ? "\(x.entries[0].name) \(verb(x.kind))" : "\(count(x.entries.count, "file")) \(verb(x.kind))"
     }
 
+    /// What is never one line with a visit.
+    private func about(_ k: String, _ name: String) -> String? {
+        ["password-fail": "Wrong password for \(name)", "refused": "Someone not on the list tried \(name)", "mailed": "Emailed \(name)", "mail-failed": "Couldn’t email \(name)"][k]
+    }
+    private func by(_ x: One) -> String {
+        let to = x.who.prefix(3).joined(separator: ", ") + (x.who.count > 3 ? " and \(x.who.count - 3) more" : "")
+        let who = to.isEmpty ? x.from.isEmpty ? "Link" : "" : x.did == ["mailed"] ? "To " + to : to
+        return [who, x.from.isEmpty ? "" : "\(who.isEmpty ? "Link, from" : "from") \(x.from)", x.detail].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
     private func gone(_ e: Entry) -> Entry { .guess(e.path + ".", dir: false, at: e.mtime) }
     private func place(_ x: One) -> String { "In \(x.folder.isEmpty ? "" : x.folder.replacing("/", with: " / ") + " on ")\(model.name(x.device))" }
     private func verb(_ k: String) -> String { k == "modified" ? "changed" : k }
@@ -124,10 +134,11 @@ struct ActivityPage: View {
             for s in ss where s.lastAccess ?? .distantPast > since || s.takes && s.received > 0 {
                 var visits: [One] = []
                 for e in ((try? await model.calls.events(d.id, s.id)) ?? []).filter({ $0.ts > since }).sorted(by: { $0.ts > $1.ts }) {
-                    if let i = visits.firstIndex(where: { $0.from == e.ip && ($0.did == ["password-fail"]) == (e.kind == "password-fail") && $0.last.timeIntervalSince(e.ts) < 5400 }) {
+                    if let i = visits.firstIndex(where: { $0.from == e.ip && ($0.who == [e.who].filter { !$0.isEmpty } || e.kind == "mailed") && ($0.did == [e.kind] || about($0.did[0], "") == nil && about(e.kind, "") == nil) && $0.last.timeIntervalSince(e.ts) < 5400 }) {
+                        if !e.who.isEmpty, !visits[i].who.contains(e.who) { visits[i].who.append(e.who) }
                         if !visits[i].did.contains(e.kind) { visits[i].did.insert(e.kind, at: 0) }
                         visits[i].last = e.ts
-                    } else { visits.append(One(id: "\(d.id) \(s.id) \(e.ts.timeIntervalSince1970) \(e.kind)", at: e.ts, last: e.ts, device: d.id, link: s, did: [e.kind], from: e.ip, detail: e.detail)) }
+                    } else { visits.append(One(id: "\(d.id) \(s.id) \(e.ts.timeIntervalSince1970) \(e.kind)", at: e.ts, last: e.ts, device: d.id, link: s, did: [e.kind], from: e.ip, who: [e.who].filter { !$0.isEmpty }, detail: e.detail)) }
                 }
                 got += visits
             }

@@ -18,7 +18,7 @@ struct FilesPlace: View {
                     HStack {
                         Label(d.name, systemImage: d.symbol)
                         Spacer()
-                        Text(d.online ? d.free.map { "\($0.bytes) free" } ?? "" : d.standing).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.trailing)
+                        Text(d.online ? d.free.map { "\($0.bytes) free" } ?? "" : model.standing(d)).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.trailing)
                     }
                 }
             }
@@ -224,7 +224,7 @@ struct DeviceFolders: View {
                     .contextMenu { menu(e, l) }
             } }
         } else if !device.online {
-            if !said { Text(device.standing).foregroundStyle(.secondary) }
+            if !said { Text(model.standing(device)).foregroundStyle(.secondary) }
         } else if let why = model.silent[device.id] {
             Text(why).foregroundStyle(.secondary)
         } else {

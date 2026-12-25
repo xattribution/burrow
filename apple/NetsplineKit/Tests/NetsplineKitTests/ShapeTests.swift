@@ -23,7 +23,50 @@ final class Canned: Wire, @unchecked Sendable {
         let s = try await Netspline(w).state()
         #expect(s.phase == .ready && s.account.lastManager && s.joins.isEmpty && s.alerts.isEmpty)
         #expect(s.server.providers == nil)
-        #expect(s.devices[0].kind == .other && s.devices[0].link == .offline)
+        #expect(s.devices[0].kind == .other && s.devices[0].link == .ready && s.way(s.devices[0]) == "")
+    }
+
+    @Test(arguments: [
+        ("home", false, "Home network", "Home"), ("tailscale", false, "Tailscale", "Tailscale"), ("vpn", false, "VPN", "VPN"), ("direct", false, "Direct", "Direct"),
+        ("relay", true, "Cloudflare", "Cloudflare"), ("relay", false, "Through nas.example", "Via server"), ("ready", false, "", ""), ("offline", false, "", ""),
+    ]) func waysHaveWords(_ link: String, _ cloudflare: Bool, _ long: String, _ short: String) async throws {
+        func state(own: Bool) async throws -> AppState {
+            try await Netspline(Canned([(200, #"{"phase":"ready","device":{},"server":{"address":"nas.example","own":\#(own)},"approve":{},"account":{},"devices":[{"id":"b","kind":"nas","online":true,"link":"\#(link)","cloudflare":\#(cloudflare)}]}"#)])).state()
+        }
+        let s = try await state(own: true)
+        #expect(s.way(s.devices[0]) == long && s.shortWay(s.devices[0]) == short)
+        #expect(try await state(own: false).through == "Through Netspline Connect")
+    }
+
+    @Test func anotherNetworkIsHeardOfOnce() {
+        let m = Moves {}, wifi = Moves.Place(on: true, ways: ["en0"], gateways: ["192.168.1.1:0"])
+        var other = wifi
+        other.gateways = ["10.0.0.1:0"] // the same card, and maybe the same address, elsewhere
+        let vpn = Moves.Place(on: true, ways: ["utun4", "en0"], gateways: ["10.0.0.1:0"])
+        let heard = [wifi, wifi, other, other, vpn, Moves.Place(on: false, ways: [], gateways: []), vpn].map(m.other)
+        #expect(heard.suffix(5) == [true, false, true, true, true]) // the first ones race with where this Mac is
+    }
+
+    @Test func linksForCertainPeople() async throws {
+        let link = #"{"id":"s1","mode":"link","created":1766600000,"expires":0,"limited":true,"people":["mom@gmail.com"]}"#
+        let w = Canned([(200, #"{"providers":[{"id":"google","name":"Google"}],"mail":true}"#), (200, #"{"providers":[],"mail":false}"#), (404, #"{"error":"not found"}"#), (200, link), (200, link), (200, #"{"id":"s1","mode":"link","created":1766600000,"expires":0}"#)])
+        let n = Netspline(w)
+        #expect(await n.linkPeople("d1")?.mail == true && w.asked[0].path == "/api/peer/d1/api/shares/people")
+        #expect(await n.linkPeople("d1") == nil)
+        #expect(await n.linkPeople("d1") == nil)
+        var c = ShareChange()
+        (c.people, c.mailPeople) = (try LinkPeople.adding(" Mom@Gmail.com, <dad@example.com>", to: ["mom@gmail.com"]), true)
+        #expect(c.people == ["mom@gmail.com", "dad@example.com"])
+        let s = try await n.makeLink("d1", "Photos", c)
+        #expect(s.limited && s.people == ["mom@gmail.com"])
+        let sent = String(decoding: w.asked[3].body!, as: UTF8.self)
+        #expect(sent.contains(#""mail_people":true"#) && sent.contains(#""people":["mom@gmail.com","dad@example.com"]"#) && !sent.contains("anyone"))
+        _ = try await n.receive("d1", into: "Photos", c)
+        #expect(String(decoding: w.asked[4].body!, as: UTF8.self).contains(#""mode":"drop""#), "a code to send with works for whoever has it")
+        var open = ShareChange()
+        open.anyone = true
+        #expect(try await !n.change("d1", "s1", open).limited)
+        #expect(throws: NetsplineError("“mom” isn’t an email address")) { try LinkPeople.adding("mom", to: []) }
     }
 
     @Test func pathsAreEscaped() async throws {
