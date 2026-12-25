@@ -51,6 +51,37 @@ final class Person: NSObject, URLSessionDelegate, URLSessionTaskDelegate, @unche
         return (try? JSONSerialization.jsonObject(with: d)) ?? [:]
     }
 
+    /// What a page answers, and the same after sending it a form.
+    func look(_ u: URL, _ form: [String: String]? = nil) async throws -> (code: Int, page: String) {
+        var r = URLRequest(url: u)
+        if let form {
+            var c = URLComponents()
+            c.queryItems = form.map { URLQueryItem(name: $0, value: $1) }
+            (r.httpMethod, r.httpBody) = ("POST", Data((c.percentEncodedQuery ?? "").replacing("+", with: "%2B").utf8))
+        }
+        let (d, x) = try await web.data(for: r)
+        return ((x as! HTTPURLResponse).statusCode, String(decoding: d, as: UTF8.self))
+    }
+
+    /// Proves an address on a link's page with the code that comes by mail. mail is where
+    /// mail.py keeps it. False when none comes.
+    func prove(_ email: String, at link: URL, mail: URL) async throws -> Bool {
+        let box = mail.appending(path: email), before = (try? Data(contentsOf: box).count) ?? 0
+        let door = URL(string: link.absoluteString + "/code")!
+        let asked = try await look(door, ["email": email])
+        guard asked.code == 200, asked.page.contains("name=\"code\"") else { throw Missed("No code is asked for: \(asked)") }
+        for _ in 0..<30 {
+            if let got = try? Data(contentsOf: box), got.count > before {
+                let body = String(decoding: got.dropFirst(before), as: UTF8.self).replacing("\r", with: "").split(separator: "\n\n", maxSplits: 1).last ?? ""
+                guard let code = body.firstMatch(of: /\b\d{6}\b/) else { throw Missed("No code in \(body)") }
+                _ = try await look(door, ["email": email, "code": String(code.output)])
+                return true
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
     /// Follows a device's sign-in to its end and gives the link it came back with.
     func allow(_ page: URL) async throws -> URL {
         let (d, x) = try await web.data(from: page)

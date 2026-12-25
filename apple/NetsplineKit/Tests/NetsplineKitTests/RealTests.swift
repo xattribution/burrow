@@ -126,6 +126,102 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
         second.stop()
     }
 
+    /// A link for two people, and who else comes by.
+    @Test(.timeLimit(.minutes(2))) func linkForTwoPeople() async throws {
+        let inside = try Inside(.init(state: tmp.appending(path: "two"), outbox: tmp.appending(path: "two-out"), name: "Phone", version: "test"), keys: Pocket())
+        defer { inside.stop() }
+        let n = Netspline(inside), mail = URL(filePath: env["NS_DIR"]!).appending(path: "mail")
+        try await getOn(n)
+        let nas = try #require(try await n.state().devices.first { $0.kind == .nas }).id
+        #expect(await n.linkPeople(nas)?.mail == true)
+        var c = ShareChange()
+        (c.people, c.mailPeople) = (["mom@example.com", "sam@example.com"], true)
+        let l = try await n.makeLink(nas, "Documents/Budget 2027.txt", c), link = URL(string: l.url)!, file = URL(string: l.url + "/dl")!
+        for w in c.people! { _ = try await until("a mail to \(w)") { (try? String(contentsOf: mail.appending(path: w), encoding: .utf8))?.contains(l.url) } }
+
+        func outside(_ p: Person) async throws {
+            for u in [link, file, URL(string: l.url + "/zip")!, URL(string: l.url + "/raw")!] {
+                let x = try await p.look(u)
+                #expect(x.code == 401 && !x.page.contains("Budget") && !x.page.contains("rent 9") && !x.page.contains("mom@") && !x.page.contains("mara"), "\(u.path()): \(x)")
+            }
+        }
+        let mom = Person(server: server), sam = Person(server: server), eve = Person(server: server)
+        try await outside(eve)
+        #expect(try await !eve.prove("eve@example.com", at: link, mail: mail), "a stranger gets a code")
+        try await outside(eve)
+        // someone with a username of the same server isn't on the list either
+        try await eve.call("POST", "/api/login", ["user": "mara", "password": env["NETSPLINE_PASSWORD"]!])
+        try await outside(eve)
+
+        #expect(try await mom.prove("mom@example.com", at: link, mail: mail))
+        #expect(try await mom.look(link).page.contains("Budget 2027.txt"))
+        #expect(try await mom.look(file).page.contains("rent 9"))
+        #expect(try await sam.prove("Sam@Example.com".lowercased(), at: link, mail: mail))
+        #expect(try await sam.look(file).code == 200)
+        #expect(try await n.events(nas, l.id).contains { $0.kind == "download" && $0.who == "mom@example.com" })
+
+        // off the list is out at once
+        (c.people, c.mailPeople) = (["mom@example.com"], nil)
+        _ = try await n.change(nas, l.id, c)
+        #expect(try await sam.look(file).code == 403)
+        #expect(try await mom.look(file).code == 200)
+        try await n.deleteLink(nas, l.id)
+        #expect(try await mom.look(file).code >= 400)
+        try await n.signOut()
+    }
+
+    /// Who tries to get a device in, or into someone else's.
+    @Test(.timeLimit(.minutes(2)), .enabled(if: env["NETSPLINE_NODE"] != nil)) func nobodyElseGetsIn() async throws {
+        let one = try Inside(.init(state: tmp.appending(path: "A"), outbox: tmp.appending(path: "A-out"), name: "A", version: "test"), keys: Pocket())
+        let two = Program(URL(filePath: env["NETSPLINE_NODE"]!), environment: ["BURROW_STATE": tmp.appending(path: "B").path, "BURROW_ADDR": "127.0.0.1:0"]) { _, _ in false }
+        defer { one.stop(); two.stop() }
+        let a = Netspline(one), b = Netspline(two), mara = Person(server: server), eve = Person(server: server)
+        try await mara.call("POST", "/api/login", ["user": "mara", "password": env["NETSPLINE_PASSWORD"]!])
+        let user = try #require(try await mara.call("POST", "/api/users", ["username": "eve", "password": "a long enough word"]) as? [String: Any])
+        for n in [a, b] { try await n.useServer(server.absoluteString) }
+
+        // a browser that was left signed in
+        let sql = Process()
+        (sql.executableURL, sql.arguments) = (URL(filePath: "/usr/bin/sqlite3"), [env["NS_DIR"]! + "/state/burrow.db", ".timeout 5000", "UPDATE sessions SET created=created-3600, expires=expires-3600"])
+        try sql.run()
+        sql.waitUntilExit()
+        var page = try await a.signIn(with: "password")
+        await #expect(throws: Missed.self, "an old session is enough") { try await mara.allow(page) }
+        #expect(try await a.state().phase == .signin)
+
+        // an answer that is for another device, before and after it was used
+        try await mara.call("POST", "/api/login", ["user": "mara", "password": env["NETSPLINE_PASSWORD"]!])
+        page = try await a.signIn(with: "password")
+        let waits = URLComponents(url: try await b.signIn(with: "password"), resolvingAgainstBaseURL: true)!.queryItems!.first { $0.name == "redirect" }!.value!
+        let back = try await mara.allow(page), stolen = URL(string: waits + "?" + back.query(percentEncoded: true)!)!
+        func steal() async throws {
+            let (_, x) = try await URLSession.shared.data(from: stolen)
+            #expect((x as! HTTPURLResponse).statusCode == 404, "B takes what was for A")
+            #expect(try await b.state().phase == .signin)
+        }
+        try await steal()
+        try await a.signedIn(back)
+        let s = try await until("A being on the account") { () -> AppState? in let s = try await a.state(); return s.phase == .ready && s.devices.contains { $0.kind == .nas && $0.online } ? s : nil }
+        try await steal()
+
+        // another person gets a device into an account of their own, with nothing in it
+        try await eve.call("POST", "/api/login", ["user": "eve", "password": "a long enough word"])
+        _ = try await URLSession.shared.data(from: try await eve.allow(try await b.signIn(with: "password")))
+        let hers = try await until("B being on Eve’s account") { () -> AppState? in let s = try await b.state(); return s.phase == .ready && s.devices.contains { $0.kind == .nas && $0.online } ? s : nil }
+        let nas = s.devices.first { $0.kind == .nas }!.id, own = hers.devices.first { $0.kind == .nas }!.id
+        #expect(nas != own && !hers.devices.contains { d in s.devices.contains { $0.id == d.id } })
+        await #expect(throws: NetsplineError.self) { try await b.list(nas) }
+        #expect((try? await b.list(own).entries.isEmpty) != false, "Eve sees folders nobody gave her")
+        #expect(try await a.state().devices.count == s.devices.count)
+
+        // taken off the list, a device is out
+        try await mara.call("DELETE", "/api/app/devices/\(s.devices.first { $0.this }!.id)")
+        _ = try await until("A being removed") { try await a.state().phase == .removed ? true : nil }
+        await #expect(throws: NetsplineError.self) { try await a.list(nas) }
+        try await b.signOut()
+        try await mara.call("DELETE", "/api/users/\(user["id"]!)")
+    }
+
     /// The app's own server is nobody's NAS as far as the app can know, so there another
     /// device has to say so.
     @Test(.timeLimit(.minutes(2))) func digitsOnTheAppsOwnServer() async throws {
