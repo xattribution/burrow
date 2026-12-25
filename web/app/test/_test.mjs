@@ -1045,7 +1045,7 @@ await test('server: who came by Google types the password before an authenticato
   await p.getByLabel('Password').fill('correct horse'); await btn('Turn on').click(); await p.getByText('aaaaa-bbbbb').waitFor();
 });
 await test('server: the password is turned off by way of Google, and set again', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn }) => {
-  await p.getByRole('radiogroup', { name: 'Sign in with', exact: true }).getByLabel('Only Google').check({ force: true }); await until(() => w.started?.for === 'no-password' && w.started.provider === 'google', 'Google is asked'); await p.waitForURL(/#\/files/);
+  await p.getByRole('radiogroup', { name: 'Sign in with', exact: true }).getByLabel('Only Google').click({ force: true, noWaitAfter: true }); await until(() => w.started?.for === 'no-password' && w.started.provider === 'google', 'Google is asked'); await p.waitForURL(/#\/files/);
   w.nopass = true; await p.goto(p.url().split('#')[0] + '#/settings/sign-in');
   const g = p.getByRole('radiogroup', { name: 'Sign in with', exact: true }); assert.ok(await g.getByLabel('Only Google').isChecked()); assert.equal(await btn('Change password').count(), 0);
   await g.getByLabel('Password too').check({ force: true }); await p.locator('.panel').getByRole('button', { name: 'Close' }).click(); await until(() => g.getByLabel('Only Google').isChecked(), 'nothing was set, nothing changed');
@@ -1060,7 +1060,7 @@ await test('server: what everyone needs to sign in', { scene: 'nas', size: [1440
   await g.getByLabel('Required').check({ force: true }); await p.getByText('Set up your own authenticator app first.').waitFor(); assert.ok(await g.getByLabel('Optional').isChecked());
   w.settings.two_factor = true; await p.reload(); await g.getByLabel('Required').check({ force: true }); await p.getByLabel('Google and Apple sign-ins count').check(); await until(() => w.rules.required && w.rules.counts, 'kept');
   assert.equal(await btn('Turn off the authenticator app').count(), 0);
-  await p.getByRole('radiogroup', { name: 'Everyone signs in with' }).getByLabel('Only Google').check({ force: true }); await until(() => w.started?.for === 'no-passwords', 'Google is asked');
+  await p.getByRole('radiogroup', { name: 'Everyone signs in with' }).getByLabel('Only Google').click({ force: true, noWaitAfter: true }); await until(() => w.started?.for === 'no-passwords', 'Google is asked');
 });
 await test('server: the mail server is tried before it is kept, and a test is sent', { scene: 'nas', size: [1440, 900], hash: '#/settings/email', before: w => { w.mail = { on: false }; } }, async ({ p, w, btn }) => {
   await p.getByLabel('Mail server').fill('smtp.example.com'); await p.getByRole('radio', { name: 'STARTTLS' }).check({ force: true }); assert.equal(await p.getByLabel('Port').inputValue(), '587');
