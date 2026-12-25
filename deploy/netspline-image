@@ -1,4 +1,4 @@
 # The image people get as ghcr.io/xattribution/burrow:netspline, by its digest. Change it only
 # to one whose checks have passed: whoever has that name in their container's settings with
 # pull_policy: always gets it at the next start. Going back is putting the earlier one here.
-sha256:f8fa27a1751cfd0a1076658f965c4a5a480af7fee269167e67b5a60640c24264
+sha256:467b45717e9da7a152ae4d517821afaec1512b219c31ad802139c7d8047d82a0
