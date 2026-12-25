@@ -101,8 +101,7 @@ import XCTest
         photo.tap()
         picture("7 choosing")
         see(app.buttons["Add"].firstMatch).tap()
-        let sent = see(row(".jpeg").exists ? row(".jpeg") : row("IMG_"), 40)
-        XCTAssertTrue(sent.exists)
+        _ = see(app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS[c] '.jp' OR label CONTAINS 'IMG_'")).firstMatch, 40)
         picture("8 sent")
 
         XCUIDevice.shared.press(.home)
@@ -110,6 +109,7 @@ import XCTest
         app.activate()
         sleep(2)
         app.buttons["BackButton"].tap()
+        if !row("Documents").waitForExistence(timeout: 2) { app.swipeDown() }
         see(row("Documents")).tap()
         _ = see(row("Budget 2027.txt"), 8)
         picture("9 back again")

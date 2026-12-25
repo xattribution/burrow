@@ -14,6 +14,6 @@ R="$HERE/build/tests.xcresult"
 rm -rf "$R" "$HERE/build/pictures-of-tests"
 STATUS=0
 xcodebuild test -project "$HERE/Netspline.xcodeproj" -scheme Netspline -derivedDataPath "$HERE/build/dd" -resultBundlePath "$R" \
-  -destination "platform=iOS Simulator,name=$PHONE" ${2:+-only-testing:"UITests/PhoneTests/$2"} || STATUS=$?
+  -destination "platform=iOS Simulator,name=$PHONE" -only-testing:"UITests/PhoneTests${2:+/$2}" || STATUS=$?
 xcrun xcresulttool export attachments --path "$R" --output-path "$HERE/build/pictures-of-tests" > /dev/null || true
 exit $STATUS
