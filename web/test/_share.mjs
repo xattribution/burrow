@@ -3,6 +3,7 @@
 //
 //   node web/test/_share.mjs [name part]
 //
+// LOOK=app takes a server that shows the app, whose visitors see web/visit.html.
 // Builds Burrow with go, or uses the program in BURROW_BIN. Needs Playwright with Chromium.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,7 +34,7 @@ class Burrow {
   constructor(dir) { this.dir = dir; this.port = 10000 + 2 * Math.floor(Math.random() * 11000); /* below what the system gives to outgoing connections */ this.url = `https://127.0.0.1:${this.port}`; }
   async start() {
     for (const d of ['data/DOCS', 'drop', 'state']) fs.mkdirSync(path.join(this.dir, d), { recursive: true });
-    const env = { ...process.env, BURROW_DATA: this.dir + '/data', BURROW_DROP: this.dir + '/drop', BURROW_STATE: this.dir + '/state', BURROW_ADDR: `127.0.0.1:${this.port}`, BURROW_PUBLIC_ADDR: `127.0.0.1:${this.port + 1}` };
+    const env = { ...process.env, BURROW_DATA: this.dir + '/data', BURROW_DROP: this.dir + '/drop', BURROW_STATE: this.dir + '/state', BURROW_ADDR: `127.0.0.1:${this.port}`, BURROW_PUBLIC_ADDR: `127.0.0.1:${this.port + 1}`, ...(process.env.LOOK === 'app' ? { BURROW_SERVE_CONNECT: `https://localhost:${this.port + 1}` } : {}) };
     this.log = '';
     this.p = spawn(bin, [], { env });
     for (const s of [this.p.stdout, this.p.stderr]) s.on('data', b => { this.log += b; });

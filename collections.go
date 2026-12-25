@@ -324,25 +324,22 @@ func (a *App) handleCollection(w http.ResponseWriter, r *http.Request, s Share, 
 		pg.Crumbs = append(pg.Crumbs, crumb{Name: seg, Sub: acc})
 	}
 	if info.IsDir() {
-		des, _ := os.ReadDir(abs)
-		for _, d := range des {
-			if a.idx.excluded(d.Name()) || d.Type()&os.ModeSymlink != 0 {
-				continue
-			}
-			if lib != "" && !owner.canReach(lib+"/"+d.Name(), permShare) {
-				continue
-			}
-			fi, err := d.Info()
-			if err != nil || (!fi.IsDir() && !fi.Mode().IsRegular()) {
-				continue
-			}
-			pg.Entries = append(pg.Entries, entryFromInfo(sub+"/"+d.Name(), fi))
-		}
+		pg.Entries = a.entriesFor(owner, abs, lib, sub)
 		sortEntries(pg.Entries)
 	} else {
 		e := entryFromInfo(sub, info)
 		pg.File = &e
 		pg.Preview = previewKind(e)
+		if dir := cleanRel(path.Dir(sub)); !a.netspline() {
+		} else if dir == "" {
+			var all []Entry
+			for _, c := range a.sources(s, owner) {
+				all = append(all, entryFromInfo(c.Name, c.Info))
+			}
+			pg.beside(all)
+		} else {
+			pg.beside(a.entriesFor(owner, filepath.Dir(abs), cleanRel(path.Dir(lib)), dir))
+		}
 	}
 	a.renderShare(w, 200, pg)
 }

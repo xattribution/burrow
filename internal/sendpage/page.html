@@ -11,8 +11,8 @@
 <script src="/send/page/page.js" defer></script>
 </head>
 <body>
-<main id="main" data-name="{{.Name}}" data-base="{{.Base}}"{{if .Here}} data-here{{end}}>
-<noscript><h1>Send files</h1><p class="lead">This page needs JavaScript. Turn it on for this site and reload the page.</p></noscript>
+<main id="main" class="sheet" data-name="{{.Name}}" data-base="{{.Base}}"{{if .Here}} data-here{{end}}>
+<noscript><h1>Send files</h1><p>This page needs JavaScript. Turn it on for this site and reload the page.</p></noscript>
 {{range .Programs}}<data hidden value="{{.File}}" data-system="{{.System}}" data-size="{{.Size}}"></data>
 {{end}}</main>
 <div id="live" class="sr" role="status" aria-live="polite"></div>

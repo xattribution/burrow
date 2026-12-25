@@ -2,51 +2,37 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
 <title>{{if eq .State "open"}}{{.Share.Title}}{{else}}Shared files{{end}}</title>
 <link rel="icon" href="/assets/netspline.svg">
-<link rel="stylesheet" href="/assets/base.css">
-<link rel="stylesheet" href="/assets/share.css">
-<style>
-:root { --accent: #0066d6; --on-accent: #ffffff; --ok: #1c7c36; --bad: #c9261d; } /* as [data-connect] in app.css */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #2f8fff; --on-accent: #00112b; --ok: #3ccb5d; --bad: #ff5c52; } }
-.pw .btn { justify-content: center; }
-.share .msg { white-space: pre-line; overflow-wrap: anywhere; }
-.share .all { margin-block-start: 14px; }
-</style>
+<link rel="stylesheet" href="/assets/page.css">
 </head>
 <body>
-<main class="share">
-{{if eq .State "open"}}
-  <h1>{{.Share.Title}}</h1>
-  {{if .Share.Note}}<p class="msg">{{.Share.Note}}</p>{{end}}
-  <table class="list">
-    <thead><tr><th>Name</th><th class="r">Size</th><th></th></tr></thead>
-    <tbody>
-    {{$link := .Share.Link}}{{range .Share.Files}}<tr><td class="name">{{.Name}}</td><td class="r num muted">{{size .Size}}</td><td class="r"><a class="btn" href="/x/{{$link}}/{{.N}}">Download</a></td></tr>
-    {{end}}</tbody>
-  </table>
-  {{if gt (len .Share.Files) 1}}<p class="all"><a class="btn primary" href="/x/{{$link}}/all.zip">Download all</a></p>{{end}}
-  <p class="foot muted all">Available until {{when .Share.Ends}}</p>
-{{else if eq .State "ended"}}
-  <h1>This share has ended</h1>
-  <p>Ask whoever sent it for a new one.</p>
-{{else if eq .State "none"}}
-  <h1>There is nothing here</h1>
-  <p>The link may have been typed wrong. Ask whoever sent it.</p>
-{{else if eq .State "wait"}}
-  <h1>Too many tries</h1>
-  <p>Wait 15 minutes, then open the link again.</p>
-{{else}}
-  <h1>Someone shared files with you</h1>
-  <form method="post" class="pw">
-    <label for="secret">Enter the secret that came with this link.</label>
-    <input id="secret" name="secret" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
-    {{if eq .State "wrong"}}<p class="err" role="alert">That secret is wrong.</p>{{end}}
-    <button class="btn primary" type="submit">Open</button>
-  </form>
-{{end}}
+{{if eq .State "open"}}{{$link := .Share.Link}}<main class="sheet">
+<h1>{{.Share.Title}}</h1>
+<p class="muted">Available until {{when .Share.Ends}}</p>
+{{if .Share.Note}}<p class="said">{{.Share.Note}}</p>{{end}}
+<ul class="files plain">
+{{range .Share.Files}}<li><span class="pic">{{icon .Name}}</span><a href="/x/{{$link}}/{{.N}}" aria-label="Download {{.Name}}">{{.Name}}</a><span>{{size .Size}}</span><span class="get">{{icon "download"}}</span></li>
+{{end}}</ul>
+{{if gt (len .Share.Files) 1}}<a class="btn main big" href="/x/{{$link}}/all.zip">Download all</a>{{end}}
 </main>
-</body>
+{{else}}<main class="sheet small">
+{{if eq .State "ended"}}<h1>This share has ended</h1>
+<p>Ask the person who sent it for a new one.</p>
+{{else if eq .State "none"}}<h1>This link doesn't work</h1>
+<p>It may be incomplete. Ask the person who sent it.</p>
+{{else if eq .State "wait"}}<h1>Too many tries</h1>
+<p>Wait 15 minutes, then open the link again.</p>
+{{else}}<h1>Someone shared files with you</h1>
+<form method="post" class="stack">
+<div class="field"><label class="name" for="secret">Secret</label>
+<input id="secret" name="secret" class="mono" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus{{if eq .State "wrong"}} aria-invalid="true" aria-describedby="wrong"{{end}}>
+{{if eq .State "wrong"}}<p class="err" id="wrong" role="alert">That secret is wrong.</p>{{end}}</div>
+<button class="btn main big" type="submit">Open</button>
+</form>
+{{end}}</main>
+{{end}}</body>
 </html>

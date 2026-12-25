@@ -314,7 +314,12 @@ func aiHTML(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-var aiLinkPage = template.Must(template.New("ailink.html").Funcs(template.FuncMap{"size": humanSize, "when": aiWhen}).ParseFS(webFS, "web/ailink.html"))
+var aiLinkPage = template.Must(template.New("ailink.html").Funcs(template.FuncMap{"size": humanSize, "when": aiWhen, "icon": func(name string) template.HTML {
+	if name != "download" {
+		name = extKind[extOf(name)]
+	}
+	return visitIcon(name)
+}}).ParseFS(webFS, "web/ailink.html"))
 
 func aiMinute(t int64) string { return time.Unix(t, 0).UTC().Format("2006-01-02 15:04 UTC") }
 

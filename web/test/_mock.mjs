@@ -99,6 +99,8 @@ export function serve(w, port = 0) {
     if (p === '/back') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('back at the program'); }
     if (p === '/') return file('index.html', TYPE.html, { 'Content-Security-Policy': CSP });
     if (p === '/favicon.svg') return file('favicon.svg', TYPE.svg);
+    if (p === '/assets/page.css') { res.writeHead(200, { 'Content-Type': TYPE.css }); return res.end(Buffer.concat(['app/tokens.css', '../internal/look/page.css'].map(f => fs.readFileSync(path.join(WEB, f))))); }
+    if (p.endsWith('.woff2') && base(p).startsWith('nunito')) return file('app/' + base(p), 'font/woff2');
     if (p.startsWith('/assets/')) return file(base(p), TYPE[p.split('.').pop()] || 'application/octet-stream');
     if (p === '/signin' || p === '/device') { res.writeHead(200, { 'Content-Type': TYPE.html }); return res.end(`<title>consent</title><p id="consent">${u.search.replace(/[<>&]/g, '')}</p>`); }
     if (!p.startsWith('/api/')) { res.writeHead(404); return res.end(); }

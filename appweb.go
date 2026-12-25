@@ -183,6 +183,15 @@ func (a *App) dropViews(r *http.Request) ([]receiveView, error) {
 			v.ReceivedBytes += x.GotBytes
 			v.Transfers = append(v.Transfers, t)
 		}
+		ts, err := a.transfersOf(s.ID) // with the sending program
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range ts {
+			v.Received += t.FilesDone
+			v.ReceivedBytes += t.BytesDone
+		}
+		v.Transfers = append(v.Transfers, ts...)
 		out = append(out, v)
 	}
 	return out, nil
@@ -467,6 +476,10 @@ func (a *App) redirectDrop(u *User, s Share, rel, abs string, move bool) error {
 	if _, err := a.st.exec(`UPDATE shares SET path=?, in_library=1 WHERE id=?`, rel, s.ID); err != nil {
 		return err
 	}
+	removeRxParts(old, s.ID, func(string, time.Time) bool { return true }) // the sending program starts those again
+	_, _ = a.st.exec(`DELETE FROM receive_units WHERE file IN (SELECT id FROM receive_files WHERE share_id=? AND done=0)`, s.ID)
+	_, _ = a.st.exec(`DELETE FROM receive_tops WHERE share_id=?`, s.ID)
+	_, _ = a.st.exec(`UPDATE receive_files SET dir=? WHERE share_id=? AND done=1 AND dir=''`, s.Path, s.ID)
 	was := s.Path
 	if !s.InLibrary {
 		was = old

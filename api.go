@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"burrow/internal/edge"
+	"burrow/internal/look"
 )
 
 type App struct {
@@ -456,6 +458,7 @@ func (a *App) publicRoutes() http.Handler {
 
 // publicAssets are the files share pages load; the admin UI's code isn't among them.
 var publicAssets = map[string]bool{
+	"page.css": true, "nunito-sans-latin-wght-normal.woff2": true, "nunito-sans-latin-ext-wght-normal.woff2": true,
 	"base.css": true, "share.css": true, "share.js": true, "send.js": true, "favicon.svg": true,
 	"atkinson-hyperlegible-latin-400-normal.woff2": true, "atkinson-hyperlegible-latin-700-normal.woff2": true,
 }
@@ -526,7 +529,21 @@ var startTime = time.Now()
 func (a *App) handleAsset(w http.ResponseWriter, r *http.Request) {
 	name := path.Base(r.PathValue("file"))
 	file := "web/" + name
-	if a.cfg.App && name == "favicon.svg" {
+	switch {
+	case name == "page.css":
+		b, _ := webFS.ReadFile("web/app/tokens.css")
+		b = append(b, look.CSS...)
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeContent(w, r, name, startTime, bytes.NewReader(b))
+		return
+	case look.Font(w, name):
+		return
+	}
+	if a.netspline() && name == "favicon.svg" {
 		file = "web/app/icon.svg" // the consumer edition's own, on share pages too
 	}
 	b, err := fs.ReadFile(webFS, file)
@@ -1301,7 +1318,7 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.Mode == "receive" {
+	if s.Mode == "receive" || s.Mode == "drop" {
 		a.dropReceive(s)
 	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
