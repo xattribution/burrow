@@ -190,7 +190,7 @@ func (f driveFS) ReadAt(ctx context.Context, p string, v drive.Version, b []byte
 		return 0, io.EOF
 	}
 	n := min(int64(len(b)), v.Size-off)
-	resp, err := pe.do(ctx, "GET", "/api/raw?path="+url.QueryEscape(rest), map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", off, off+n-1)}, nil, 0)
+	resp, err := pe.get(ctx, "/api/raw?path="+url.QueryEscape(rest), map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", off, off+n-1)})
 	if err != nil {
 		return 0, driveErr(err)
 	}
@@ -431,7 +431,7 @@ func (f driveFS) Online(p string) (bool, time.Time) {
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
 	d := f.c.devices[id]
-	if pe := f.c.peers[id]; pe != nil && pe.link() == linkHome {
+	if pe := f.c.peers[id]; pe != nil && pe.near() {
 		return true, time.Now()
 	}
 	if d == nil {

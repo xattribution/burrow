@@ -17,8 +17,12 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
+import okio.ForwardingSink
+import okio.ForwardingSource
+import okio.buffer
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ProtocolException
 import java.net.Socket
 import java.net.URI
@@ -26,6 +30,8 @@ import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -33,6 +39,9 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** The Connect server over OkHttp: public certificates only, no redirects, bounded waits. */
 class OkHttpConnect(base: OkHttpClient = OkHttpClient()) : ConnectHttp {
@@ -131,7 +140,68 @@ class DeviceTransport(
     private val relayPrefix: String,
     relayHeaders: (String) -> Map<String, String>,
     base: OkHttpClient = OkHttpClient(),
+    /** The rate of what is under way at an address, about each second once it is enough to go by. */
+    private val rate: (String, Double) -> Unit = { _, _ -> },
 ) : Transport {
+    /** Requests straight to the device that are under way, and when one of them last moved. */
+    @Volatile var moved = 0L
+        private set
+    private val busy = AtomicInteger()
+    private val busyAll = AtomicInteger()
+    @Volatile private var movedAny = 0L
+    // one that nobody closed must not keep the phone awake for good
+    val busyThere: Boolean get() = busy.get() > 0 && System.currentTimeMillis() - moved < BUSY_MS
+    val busyAnywhere: Boolean get() = busyAll.get() > 0 && System.currentTimeMillis() - movedAny < BUSY_MS
+
+    /** Gives up what goes straight to the device: nothing gets through there any more. */
+    fun cut() = direct.cancelAll()
+
+    private suspend fun counted(url: String, body: OutgoingBody, by: OkHttpTransport): IncomingResponse {
+        val near = by === direct
+        val at = url.substringBefore("/api/")
+        val flow = Flow { rate(at, it) }
+        fun saw(n: Long, since: TimeMark) {
+            movedAny = System.currentTimeMillis()
+            if (near) moved = movedAny
+            synchronized(flow) { flow.add(n, since.elapsedNow()) }
+        }
+        val over = AtomicBoolean()
+        fun end() {
+            if (!over.compareAndSet(false, true)) return
+            busyAll.decrementAndGet()
+            if (near) busy.decrementAndGet()
+        }
+        busyAll.incrementAndGet()
+        movedAny = System.currentTimeMillis()
+        if (near) {
+            moved = movedAny
+            busy.incrementAndGet()
+        }
+        try {
+            val r = by.post(url, OutgoingBody(body.length) { sink ->
+                val counting = object : ForwardingSink(sink) {
+                    override fun write(source: Buffer, byteCount: Long) {
+                        val began = TimeSource.Monotonic.markNow()
+                        super.write(source, byteCount)
+                        saw(byteCount, began)
+                    }
+                }.buffer()
+                body.write(counting)
+                counting.emit()
+            })
+            val source = object : ForwardingSource(r.body) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    val began = TimeSource.Monotonic.markNow()
+                    return super.read(sink, byteCount).also { if (it > 0) saw(it, began) }
+                }
+            }
+            return IncomingResponse(r.code, source.buffer()) { end(); r.close() }
+        } catch (e: Throwable) {
+            end()
+            throw e
+        }
+    }
+
     private val direct = OkHttpTransport(directClient(pins, base))
     private val relay = OkHttpTransport(
         // one request per connection at a time: full speed, no shared window
@@ -141,8 +211,8 @@ class DeviceTransport(
     )
 
     override suspend fun post(url: String, body: OutgoingBody): IncomingResponse {
-        if (!url.startsWith(relayPrefix)) return direct.post(url, body)
-        val r = relay.post(url, body)
+        if (!url.startsWith(relayPrefix)) return counted(url, body, direct)
+        val r = counted(url, body, relay)
         if (r.code == 200) return r
         val bytes = r.use { withContext(Dispatchers.IO) { it.body.readAtMost(64L shl 10) } }
         // the device's own answers have no "code"; the server's always do
@@ -159,6 +229,7 @@ class DeviceTransport(
 
     companion object {
         private const val KNOCK_MS = 1500L
+        private const val BUSY_MS = 180_000L // longer than any answer takes to begin
 
         /** Accepts exactly the certificates in [pins], whoever signed them and whatever name they carry. */
         private fun pinnedOnly(pins: () -> Set<String>) = object : X509TrustManager {
@@ -178,44 +249,38 @@ class DeviceTransport(
         }
 
         /**
-         * Connects to every address at once and returns the first that shows the device's
-         * own certificate, or null. Nothing is sent, so trying a home address on someone
-         * else's network gives nothing away.
+         * The best of the addresses that show the device's own certificate, or null. Nothing
+         * is sent, so trying a home address on someone else's network gives nothing away.
          */
-        suspend fun knock(addresses: List<String>, pins: Set<String>): String? = coroutineScope {
-            if (addresses.isEmpty() || pins.isEmpty()) return@coroutineScope null
-            val found = Channel<String?>(addresses.size)
+        suspend fun knock(addresses: List<String>, pins: Set<String>): Answer? {
+            if (addresses.isEmpty() || pins.isEmpty()) return null
             val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(pinnedOnly { pins }), SecureRandom()) }
-            val tries = addresses.map { a -> launch(Dispatchers.IO) { found.trySend(if (answers(a, ctx)) a.trimEnd('/') else null) } }
-            val winner = withTimeoutOrNull(KNOCK_MS + 500) {
-                repeat(addresses.size) { found.receive()?.let { return@withTimeoutOrNull it } }
-                null
-            }
-            tries.forEach { it.cancel() }
-            winner
+            return Ways.best(addresses, (KNOCK_MS + 500).milliseconds) { a -> withContext(Dispatchers.IO) { answers(a, ctx) } }
         }
 
-        private suspend fun answers(address: String, ctx: SSLContext): Boolean {
-            val u = runCatching { URI(address) }.getOrNull() ?: return false
-            if (u.scheme != "https" || u.host == null) return false
+        private suspend fun answers(address: String, ctx: SSLContext): Way? {
+            val u = runCatching { URI(address) }.getOrNull() ?: return null
+            if (u.scheme != "https" || u.host == null) return null
             val raw = Socket()
             return suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { runCatching { raw.close() } }
                 val ok = try {
                     raw.connect(InetSocketAddress(u.host.trim('[', ']'), if (u.port > 0) u.port else 443), KNOCK_MS.toInt())
                     raw.soTimeout = KNOCK_MS.toInt()
-                    (ctx.socketFactory.createSocket(raw, u.host, raw.port, true) as SSLSocket).use { it.startHandshake() }
-                    true
+                    (ctx.socketFactory.createSocket(raw, u.host, raw.port, true) as SSLSocket).use { it.startHandshake(); wayOf(it) }
                 } catch (e: IOException) {
-                    false
+                    null
                 } catch (e: RuntimeException) {
-                    false
+                    null
                 } finally {
                     runCatching { raw.close() }
                 }
                 if (cont.isActive) cont.resume(ok)
             }
         }
+
+        private fun wayOf(s: Socket): Way = Ways.of(s.inetAddress.hostAddress.orEmpty(), s.localAddress.hostAddress.orEmpty(),
+            runCatching { NetworkInterface.getByInetAddress(s.localAddress)?.let { it.isPointToPoint && !it.isLoopback } }.getOrNull() ?: false)
     }
 }
 

@@ -34,7 +34,7 @@ const PAGES = [
     ['storage', 'Storage and index', 'chart', c => { const sum = k => c.stats.by_root.reduce((n, r) => n + r[k], 0); return `${size(sum('bytes'))} in ${plural(sum('files'), 'file')}`; }, 'overview size scan rescan types'],
     ['links', 'New links', 'link', c => (!c.st.default_expiry_hours ? 'No end' : `End after ${EXPIRY.find(e => +e[0] === c.st.default_expiry_hours)?.[1] || `${c.st.default_expiry_hours} hours`}`), 'default expiry size limit upload', true]]],
   ['Reaching it', [
-    ['address', 'Addresses', 'globe', c => c.st.public_url.replace(/^https:\/\//, '') || 'Not set', 'public home url name proxy lan', true],
+    ['address', 'Addresses', 'globe', c => c.st.public_url.replace(/^https:\/\//, '') || 'Not set', 'public home url name proxy lan tailscale vpn', true],
     ['direct', 'Direct connections', 'swap', c => ({ own: 'On, own port', helper: 'On, with a helper', off: 'Off' }[c.st.stun]), 'stun udp relay phones tether away', true],
     ['about', 'About', 'server', () => S.state.version, 'version help name']]],
 ];
@@ -85,7 +85,7 @@ export function serverSettings(main) {
     storage,
     links: () => [h('div', { class: 'field' }, h('span', {}, 'New links end after', saved()), segmented('New links end after', EXPIRY, String(c.st.default_expiry_hours), v => set({ default_expiry_hours: +v }, pane.querySelector('.seg')))),
       line('Largest file people can send, in MB', 'max_upload_mb', { type: 'number', min: 0, placeholder: 'No limit', value: c.st.max_upload_mb || '' })],
-    address: () => [section('', row('For your devices and this app', h('span', { class: 'value' }, S.state.account.url.replace(/^https:\/\/|\/account$/g, '')))), line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), line('Address at home', 'lan_url', { placeholder: 'https://192.168.1.10:47823', inputmode: 'url' }),
+    address: () => [section('', row('For your devices and this app', h('span', { class: 'value' }, S.state.account.url.replace(/^https:\/\/|\/account$/g, '')))), line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), homes(),
       section('Also open from outside', onoff('This app under every address', 'public_ui'), onoff('AI keys', 'public_mcp'))],
     direct: () => [h('div', { class: 'field' }, h('span', {}, 'Finding a direct way between devices', saved()), segmented('Finding a direct way', [['own', 'Own port'], ['helper', 'With a helper'], ['off', 'Off']], c.st.stun, async v => { if (await set({ stun: v }, pane.querySelector('.seg'))) show(); })),
       c.st.stun === 'helper' && line('Helper', 'stun_helper', { placeholder: 'stun.example.com:3478', class: 'mono' }),
@@ -93,6 +93,9 @@ export function serverSettings(main) {
       section('', onoff('Paired phones without a port forward', 'tether'), c.st.tether && tether())],
     about: () => section('', row('Name of this server', h('span', { class: 'value' }, here().name, admin && btn('Rename', () => renameThis().then(show)))), row('Version', h('span', { class: 'value num' }, S.state.version)), helpURL() && h('a', { class: 'row', href: helpURL(), target: '_blank', rel: 'noopener' }, h('span', { class: 'row-text' }, 'Help'), icon('open', 'go'))),
   };
+
+  // what it found out by itself shows until something is written over it
+  const homes = () => { const f = h('textarea', { rows: 3, class: 'mono', spellcheck: 'false', autocomplete: 'off', placeholder: (c.st.lan_found?.length ? c.st.lan_found : ['https://192.168.1.10:47823', 'https://100.101.102.103:47823']).join('\n'), onchange: () => set({ lan_urls: f.value }, f) }, c.st.lan_urls ?? c.st.lan_url); return h('label', { class: 'field' }, h('span', {}, 'Addresses at home and in a VPN, one on each line', saved()), f); };
 
   function signing() { const box = h('div', {}); signingPage(box, c.st, admin, () => read().then(draw, () => {})); return box; }
   const tether = () => { const v = h('span', { class: 'value' }, ''); api('/api/tether').then(t => put(v, !t.available ? t.error : !t.running ? t.error || 'Starting' : t.online ? `Reachable, ${plural(t.devices, 'phone')}` : 'Looking for a relay'), x => put(v, x.message)); return row('Now', v); };

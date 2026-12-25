@@ -169,7 +169,7 @@ class OneContainerTest {
         assertTrue(nas.web("GET", "/api/shares").contains("\"revoked\":true"))
 
         s.tab("Devices")
-        s.waitFor("Same network")
+        s.waitFor("Home network")
         s.shots("devices")
         s.press("Atlas")
         s.waitFor("Can add devices")

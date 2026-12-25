@@ -3,7 +3,7 @@
 import { h, put, icon, api, btn, iconBtn, menu, kindOf, store, parent, $, $$ } from './util.js';
 import { kindIcon } from './list.js';
 import { newShared } from './shared.js';
-import { S, devices, reachable, href, fileHref, route, helpURL, offWords, inOrder } from './state.js';
+import { S, devices, reachable, href, fileHref, route, helpURL, offWords, inOrder, wayTo, wayShort, wayWords } from './state.js';
 import { cache, load, onChange } from './cache.js';
 import { chooseFiles } from './uploads.js';
 import { newFolder } from './actions.js';
@@ -93,17 +93,18 @@ export function drawTree() {
   const me = ds.find(d => d.this)?.id, r = route();
   if (r.view === 'files' && r.parts[0]) open[r.parts[0]] ??= true;
   const twig = (dev, path, name) => h('a', { class: 'leaf', href: fileHref(dev, path), 'data-dev': dev, 'data-drop': path }, icon('folder'), h('span', {}, name));
-  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, d.folders, topFolders(d).map(e => e.name)]), open, favorites().map(f => f.path), favoritesComing()]);
+  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.cloudflare, wayShort(wayTo(d)), d.online, d.last_seen, d.folders, topFolders(d).map(e => e.name)]), open, favorites().map(f => f.path), favoritesComing()]);
   if (key === drawn && box.firstChild) return;
   drawn = key;
   const room = n => Array.from({ length: n }, () => h('span', { class: 'leaf ghost', 'aria-hidden': 'true' }));
   put(box,
     favs?.length || favoritesComing() ? h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), room(favoritesComing()), favorites().map(f => (f.dir ? twig(me, f.path, f.name) : h('a', { class: 'leaf', href: fileHref(me, parent(f.path), { open: f.name }) }, icon(kindIcon(f)), h('span', {}, f.name))))) : null,
     ds.map(d => {
-      const on = reachable(d), out = on && open[d.id], list = topFolders(d);
+      const on = reachable(d), way = on && wayTo(d), out = on && open[d.id], list = topFolders(d);
       if (on && !cache.get(d.id, '')) load(d.id, '').then(drawTree, () => {});
       return h('div', { class: 'branch-of' + (on ? '' : ' off') },
         h('div', { class: 'stem' }, h('a', { href: fileHref(d.id) }, icon(kindOf(d.kind).icon), h('span', {}, d.name)),
+          way && wayShort(way) && h('span', { class: 'note way' }, h('span', { 'aria-hidden': 'true' }, wayShort(way)), h('span', { class: 'sr' }, wayWords(way))),
           on ? iconBtn('chevron', out ? `Hide the folders of ${d.name}` : `Show the folders of ${d.name}`, () => { open[d.id] = !out; store('tree', open); drawTree(); }, { cls: 'plain fold', 'aria-expanded': String(!!out) })
             : h('span', { class: 'note' }, offWords(d))),
         out && (list.length || cache.get(d.id, '') ? list.map(e => twig(d.id, e.path, e.name)) : room(d.folders || 0)));

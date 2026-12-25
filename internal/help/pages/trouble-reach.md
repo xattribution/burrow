@@ -34,7 +34,7 @@ The words are "On, but out of reach from here", and in the folder "can't be reac
 
 Look under [Devices](devices) at the connection.
 
-- **Through {connect}** is slower than the others. If both are at home, put them in the same network. For a NAS, [set its home address](add-nas#make-it-faster-at-home).
+- **Through {connect}** and **Cloudflare** are slower than the others. If both are at home, put them in the same network. For a NAS, [give it its home address](add-nas#make-it-faster-at-home). A VPN such as Tailscale on both devices is a direct way when you're out.
 - Away from home, the upload speed of the place where the file is sets the pace. Many home connections send much slower than they receive.
 - If it says **Used up** in Settings, this month's [data limit](plan#what-counts-toward-the-limit) is reached.
 

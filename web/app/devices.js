@@ -1,6 +1,6 @@
 // Devices: who is on the account and how each one is connected right now.
 import { APP, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, digitsOut, size, iconBtn } from './util.js';
-import { S, devices, device, here, reachable, linkWords, href, fileHref, go, refresh, onState } from './state.js';
+import { S, devices, device, here, reachable, linkWords, wayTo, wayWords, href, fileHref, go, refresh, onState } from './state.js';
 import { split } from './split.js';
 import { recoveryCode } from './settings.js';
 import { panel } from './side.js';
@@ -22,7 +22,7 @@ export function devicesScreen(main) {
   function draw() {
     const me = here(), others = devices().filter(d => !d.this).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const joins = S.state.joins || [];
-    const key = JSON.stringify([devices(), joins, manager(), phones]);
+    const key = JSON.stringify([devices(), S.state.host?.way, S.state.host?.cloudflare, joins, manager(), phones]);
     if (key !== drawn) {
       drawn = key;
       put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: joins.length ? '' : 'primary' }));
@@ -38,12 +38,12 @@ export function devicesScreen(main) {
     }
     pick();
   }
-  const rank = d => ({ home: 0, direct: 1, ready: 2, relay: 3 }[reachable(d) ? d.link : ''] ?? 4);
+  const rank = d => ({ home: 0, tailscale: 1, vpn: 1, direct: 1, ready: 2, relay: 3 }[reachable(d) ? d.link : ''] ?? 4);
   function pick() {
     const d = device(sel);
     sp.mark(d?.id);
     if (!d) { seen = ''; sp.detail(sel ? empty('That device isn\u2019t on your account any more') : null, 'Devices'); return; }
-    const key = JSON.stringify([d, manager()]);
+    const key = JSON.stringify([d, wayTo(d), manager()]);
     if (key === seen && sp.has()) return;
     seen = key;
     sp.detail(detail(d), 'Devices');
@@ -57,7 +57,8 @@ export function devicesScreen(main) {
     return h('div', { class: 'device' },
       h('header', {}, h('span', { class: 'dev-ic' }, icon(k.icon)), h('h2', { class: 'd-title', tabindex: -1 }, d.name), iconBtn('x', 'Close', () => go(href('devices')), { cls: 'plain only-wide' })),
       h('div', { class: 'section' }, fact('Kind', k.word),
-        !d.this && fact('Connection', on ? linkWords(d) : d.online ? 'Out of reach' : 'Offline'),
+        d.this ? S.state.host?.way && fact('Connection', wayWords(wayTo(d))) : fact('Connection', on ? linkWords(d) : d.online ? 'Out of reach' : 'Offline'),
+        !d.this && on && S.state.host && wayWords(d) && fact(`From ${here().name}`, wayWords(d)),
         !d.this && !on && fact('Last seen', d.last_seen ? cap(when(d.last_seen)) : 'Not yet'),
         d.total > 0 && fact('Space', `${size(d.free)} free of ${size(d.total)}`),
         fact('Can add devices', d.manager ? 'Yes' : 'No')),

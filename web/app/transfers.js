@@ -1,7 +1,7 @@
 // Transfers: what is on its way right now, on any device, what waits for files to arrive,
 // and what is done. What this page itself uploads is in the frame's own place as well.
-import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, date, ago, empty, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
-import { nameOf, here, go, href, fileHref } from './state.js';
+import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, date, ago, empty, toast, cap, errorLine, fail, field, store } from './util.js';
+import { nameOf, here, go, href, fileHref, through } from './state.js';
 import { skeleton } from './list.js';
 import { M, read, watch, onMoves, labelOf, sawIt, news, mineIs, timeLeft } from './moves.js';
 import { host } from './nav.js';
@@ -44,7 +44,7 @@ function pace(x) {
   if (!x.bytes) return x.state === 'sending' && x.files ? `${x.files_done} of ${plural(x.files, 'file')}` : 'Looking at the files';
   return [there, x.speed > 0 && `${size(x.speed)}/s`, x.speed > 0 && timeLeft(x.left || (x.bytes - x.done) / x.speed)].filter(Boolean).join(', ');
 }
-const way = x => (x.link === 'relay' ? `Through ${CONNECT}, no direct way was found` : '');
+const way = x => (x.link === 'relay' ? `${through()}, no direct way was found` : '');
 const pic = x => h('span', { class: `pic k-${x.dir ? 'folder' : 'file'}` }, icon(x.dir ? 'folder' : 'file'));
 
 // Rows keep their elements while the numbers change, so no button is pulled from under a finger.

@@ -37,6 +37,7 @@ import (
 
 	"burrow/internal/account"
 	"burrow/internal/drive"
+	"burrow/internal/edge"
 	"burrow/internal/product"
 )
 
@@ -368,6 +369,7 @@ func packed(at string) (b, small []byte, err error) {
 
 func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	c := s.c
+	c.glance()
 	c.mu.Lock()
 	roster, me, listed := c.roster, c.me, c.onLocked()
 	out := map[string]any{"version": version, "platform": c.kind, "online": c.online, "phase": c.phase, "alert": "", "alert_about": "", "leaving": c.leavingLocked(), "server": c.serverStateLocked()}
@@ -418,9 +420,12 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 			if id == me.ID() {
 				d["name"], d["online"], d["link"], d["last_seen"] = c.s.Name, true, "this", now()
 			} else if p := c.peers[id]; p != nil {
-				if l := p.link(); l != "" {
+				if l := p.link(); l == linkRelay && d["online"] == true || l != "" && l != linkRelay {
 					d["online"], d["link"] = true, l
 				}
+			}
+			if x := c.devices[id]; d["link"] == linkRelay && x != nil && (x.Cloudflare || c.me2.Cloudflare) {
+				d["cloudflare"] = true
 			}
 			if d["name"] == "" {
 				d["name"] = kindName(m.Kind)
@@ -435,6 +440,9 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 	c.mu.Unlock()
 	if u := userOf(r); u != nil {
 		s.hostState(u, out, devices)
+		if h, ok := out["host"].(map[string]any); ok {
+			h["way"], h["cloudflare"] = s.a.browserWay(r), edge.Behind(r)
+		}
 	}
 	sort.Slice(devices, func(i, j int) bool {
 		a, b := devices[i], devices[j]
@@ -1029,7 +1037,12 @@ func (s *appServer) peerProxy(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
 		body = r.Body
 	}
-	resp, err := p.do(r.Context(), r.Method, uri, hdr, body, r.ContentLength)
+	var resp *peerResp
+	if r.Method == http.MethodGet && body == nil {
+		resp, err = p.get(r.Context(), uri, hdr)
+	} else {
+		resp, err = p.do(r.Context(), r.Method, uri, hdr, body, r.ContentLength)
+	}
 	if err != nil {
 		if r.Context().Err() == nil {
 			s.reply(w, err)

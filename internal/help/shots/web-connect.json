@@ -12,7 +12,7 @@
  "marks": [],
  "do": [
   {
-   "wait": "text=\"Address at home\""
+   "wait": "text=\"Addresses at home and in a VPN, one on each line\""
   }
  ]
 }

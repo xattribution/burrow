@@ -18,11 +18,12 @@ That has three consequences:
 
 ## The way between two devices
 
-Your devices try three ways, the best first:
+Your devices know each other's addresses and take the best way that works:
 
-1. **The same network.** Both are at home. Nothing leaves your house.
-2. **Direct.** Over the internet, from one device to the other.
-3. **Through {connect}.** If routers or firewalls are in the way, the server passes the data along.
+1. **The home network.** Nothing leaves your house.
+2. **A VPN** such as Tailscale, if both devices are in it.
+3. **Direct.** Over the internet, from one device to the other.
+4. **Through {connect}.** If routers or firewalls are in the way, the server passes the data along.
 
 You see which one is used under [Devices](devices). Whichever it is, one device locks the data and the other one opens it, with keys that only the two have. The server handles something it can't read, like a mail carrier with a sealed box.
 

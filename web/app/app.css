@@ -131,7 +131,7 @@ legend { padding: 0; margin: 0 0 6px; font-size: var(--t-s); font-weight: 650; }
 .places h3 { padding: 0 12px; margin-bottom: 4px; color: var(--ink-2); }
 .branch-of { margin-bottom: 2px; } .branch-of:has(.leaf) { margin-bottom: 14px; } .bin { margin-top: 2px; }
 .stem { display: flex; align-items: center; } .stem a { flex: 1; min-width: 0; } .stem a .icon { width: 20px; height: 20px; color: var(--ink-2); }
-.stem .note { padding-right: 12px; } .branch-of.off a:not([aria-current]) { color: var(--ink-2); }
+.stem .note { padding-right: 12px; } .stem .way { padding-right: 4px; } .branch-of.off a:not([aria-current]) { color: var(--ink-2); }
 .places a span, .leaf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav .leaf { min-height: 32px; font-weight: 450; padding-left: 26px; gap: 10px; } .leaf .icon { width: 20px; height: 20px; } .branch-of > h3 ~ .leaf { padding-left: 12px; }
 .nav .bin { min-height: 38px; padding-left: 12px; font-weight: 550; } .bin .icon { color: var(--ink-2); }

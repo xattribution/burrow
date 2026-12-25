@@ -52,7 +52,7 @@ No. Your devices connect outward, over HTTPS on port 443. There's no port forwar
 
 ## Does it work with a VPN or Tailscale?
 
-Yes. If two devices reach each other through one, {app} uses that way and shows it as **Same network**. If a VPN blocks devices in your home from each other, they take [another way](devices#what-the-connection-means).
+Yes. If two devices reach each other through one, {app} uses that way and shows it as **Tailscale** or **VPN**. At home it takes the home network all the same, and if the VPN is slower than {connect}, it takes that. If a VPN blocks devices in your home from each other, they take [another way](devices#what-the-connection-means).
 
 ## Is there two-factor sign-in (2FA)?
 
