@@ -236,8 +236,8 @@ import XCTest
             f.tap()
             f.typeText("blue")
             sleep(2)
-            shot("50 search")
-        }
+        } else { XCTFail("no field to search in") }
+        shot("50 search")
         if !quick {
             app.terminate()
             app.launch()

@@ -3,7 +3,7 @@
 # large type, without transparency. They come to build/tour/<name of the simulator>.
 #   apple/tour.sh "iPhone 18 Pro" light dark large solid
 #   apple/tour.sh "iPhone Duo" folded open
-#   apple/tour.sh "iPhone 18 Pro" many audit away     # LookTests
+#   apple/tour.sh "iPhone 18 Pro" many pictures audit away     # LookTests
 # The server of the scene is started when none runs: test-server.sh stop ends it.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -31,6 +31,7 @@ fi
 for M in "$@"; do
   case $M in
     many) run LookTests/testMany; grep -E '^TOOK|error:' "$D/log" | sort -u; continue ;;
+    pictures) run LookTests/testPictures; continue ;;
     audit) run LookTests/testAudit; grep '^AUDIT' "$D/log" | sort | uniq -c; continue ;;
     away) # stops the server's processes without ending them, as a line that went dead
       F="$HERE/build/away"; rm -f "$F"

@@ -14,9 +14,12 @@ struct SearchPlace: View {
     @State private var text = ""
     @State private var kind = Kind.all
     @State private var got: SearchResults?
+    @State private var typing = false
+    private let pad = UIDevice.current.userInterfaceIdiom == .pad
 
     var body: some View {
         List {
+            if text.isEmpty { Latest() }
             ForEach(model.others) { d in
                 let mine = got?.results.filter { $0.device == d.id } ?? []
                 if !mine.isEmpty {
@@ -36,7 +39,9 @@ struct SearchPlace: View {
         }
         .overlay { if let got, got.results.isEmpty, text.count > 1 { ContentUnavailableView.search(text: text) } }
         .navigationTitle("Search")
-        .searchable(text: $text, prompt: "All devices")
+        .searchable(text: $text, isPresented: $typing, placement: pad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "All devices")
+        .searchPresentationToolbarBehavior(.avoidHidingContent) // the way to the other places stays there
+        .onAppear { if pad, text.isEmpty { typing = true } } // an iPhone's bar becomes the field by itself
         .searchScopes($kind) { ForEach(Kind.allCases, id: \.self) { Text($0.word).tag($0) } }
         .task(id: text + kind.rawValue) {
             guard text.count > 1 else { return got = nil }

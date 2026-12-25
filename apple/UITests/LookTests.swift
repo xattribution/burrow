@@ -104,6 +104,28 @@ import XCTest
         }
     }
 
+    /// Quick Look: how a picture opens, and that the next ones are there.
+    func testPictures() {
+        app.launch()
+        let p = app.collectionViews.buttons["Photos"].firstMatch
+        if p.waitForExistence(timeout: 3) { p.tap() } else { find("Photos").tap() }
+        _ = row("Winter 2025").waitForExistence(timeout: 10)
+        row("Winter 2025").tap()
+        _ = row("iMac Blue").waitForExistence(timeout: 10)
+        row("iMac Blue").tap()
+        sleep(3)
+        shot("75 a picture")
+        for i in 1...4 {
+            app.swipeLeft()
+            sleep(1)
+            shot("76 after \(i)")
+        }
+        app.navigationBars.buttons.matching(NSPredicate(format: "label IN[c] {'Close', 'Done'}")).firstMatch.tap()
+        XCTAssertTrue(row("iMac Blue").waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertTrue(row("iMac Blue").isHittable, "it is closed")
+    }
+
     /// The devices went away while the app was used, and it starts again without them. AWAY
     /// is a file that tells the script to take them away.
     func testAway() throws {

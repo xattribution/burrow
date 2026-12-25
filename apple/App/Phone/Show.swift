@@ -33,14 +33,18 @@
             watch = c.observe(\.currentPreviewItemIndex, options: [.initial, .new]) { [weak self] c, _ in
                 MainActor.assumeIsolated { self?.around(c) }
             }
-            top?.present(c, animated: true)
+            // by itself it opens a picture without its bars, and nobody sees how to leave
+            let n = UINavigationController(rootViewController: c)
+            n.modalPresentationStyle = .fullScreen
+            c.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self, weak n] _ in n?.dismiss(animated: true) { self?.end() } })
+            top?.present(n, animated: true)
         }
 
         private func around(_ c: QLPreviewController) {
             let i = c.currentPreviewItemIndex
             guard files.indices.contains(i) else { return } // it has none before it is on screen
             if early.contains(i), Opened.here(device, files[i]) != nil { again(c, i) }
-            for n in [i, i + 1, i - 1] where files.indices.contains(n) && Opened.here(device, files[n]) == nil && coming[n] == nil && (n == i || files[n].size < 40 << 20) {
+            for n in [i, i + 1, i - 1, i + 2, i - 2, i + 3] where files.indices.contains(n) && Opened.here(device, files[n]) == nil && coming[n] == nil && (n == i || files[n].size < 40 << 20) {
                 let e = files[n], d = device
                 coming[n] = Task { [weak self, weak c] in
                     guard let calls = self?.model?.calls else { return }
@@ -52,8 +56,11 @@
         }
 
         private func again(_ c: QLPreviewController, _ i: Int) {
-            early.remove(i)
-            DispatchQueue.main.async { c.refreshCurrentPreviewItem() } // not while it is still turning the page
+            // while it is still turning the page it doesn't listen
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard c.currentPreviewItemIndex == i, self?.early.remove(i) != nil else { return }
+                c.refreshCurrentPreviewItem()
+            }
         }
 
         func numberOfPreviewItems(in _: QLPreviewController) -> Int { files.count }
@@ -62,7 +69,9 @@
             return Item(Opened.file(device, files[i]), files[i].name)
         }
         func previewController(_: QLPreviewController, editingModeFor _: any QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }
-        func previewControllerDidDismiss(_: QLPreviewController) {
+        func previewControllerDidDismiss(_: QLPreviewController) { end() }
+
+        private func end() {
             coming.values.forEach { $0.cancel() }
             (watch, coming, early) = (nil, [:], [])
         }
