@@ -83,7 +83,7 @@ import XCTest
         picture("91 its controls")
     }
 
-    /// Films needs "The long film.bin" of a few GB.
+    /// more.sh puts "The long film.bin" of a few GB into Films.
     func testTransfer() {
         app.launch()
         _ = see(app.collectionViews.cells.firstMatch)

@@ -153,6 +153,7 @@ import XCTest
         shot("84 started, a while later")
         app.swipeUp()
         shot("85 further down")
+        app.swipeDown() // the bar got small
         app.buttons["Devices"].firstMatch.tap()
         shot("86 devices")
         app.buttons["Links"].firstMatch.tap()

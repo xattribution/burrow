@@ -1,7 +1,7 @@
 #!/bin/sh
 # Photo backup, sharing from the Photos app, and approving another device: MoreTests on a
 # simulator where tour.sh has signed in. The other device is that of knock.sh.
-#   apple/more.sh "iPhone 18 Pro" [photos] [share] [approve]
+#   apple/more.sh "iPhone 18 Pro" [photos] [share] [approve] [film] [copy] [ai] [notes]
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PHONE=$1; shift
@@ -22,7 +22,10 @@ while [ $# -gt 0 ]; do
   case $1 in
     photos) xcrun simctl privacy "$PHONE" reset photos com.netspline.app; test_ "$PHONE" MoreTests/testPhotoBackup TEST_RUNNER_PHOTOS="$HERE/build/server/data/Family" || true ;;
     film) test_ "$PHONE" MoreTests/testFilmAndMusic || true ;;
-    copy) test_ "$PHONE" MoreTests/testTransfer || true ;;
+    copy) # of something that takes a while
+      F="$HERE/build/server/data/Films/The long film.bin"; mkfile -n 8g "$F"
+      test_ "$PHONE" MoreTests/testTransfer || true
+      rm -f "$F" "$HERE/build/server/data2/Video editing/"* ;;
     ai) test_ "$PHONE" MoreTests/testAnswerAnAI || true ;;
     notes) test_ "$PHONE" MoreTests/testNotifications || true ;;
     share) test_ "$PHONE" MoreTests/testShareFromPhotos TEST_RUNNER_PHOTOS="$HERE/build/server/data/Family" || true ;;
