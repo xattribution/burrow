@@ -3,9 +3,10 @@ package main
 // Signing in with Google or Apple, when this Burrow is its own Connect server. It works
 // under that server's name only, because the providers send people back to one address.
 //
-// A Google or Apple identity belongs to one user. The person links it while signed in, or
-// takes an admin's invitation with it. An email address never decides anything: it can
-// change hands, and it isn't always checked. Someone unknown gets no account.
+// A Google or Apple identity belongs to one user, who can have several. The person links it
+// while signed in, or takes an admin's invitation with it. An email address never decides
+// anything: it can change hands, and it isn't always checked. Someone unknown gets no
+// account.
 //
 // What a provider says counts like the password alone. A user with two-factor sign-in is
 // still asked for the code, unless they chose otherwise, and what outlives a session still
@@ -23,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,8 +36,7 @@ import (
 // pw and trusted tie a row to the password and the two-factor secret of the time it was
 // written. An older version, which doesn't know this table, can change both: a reset there
 // has to end these ways in too.
-const signinSchema = `
-CREATE TABLE IF NOT EXISTS identities (
+const identityColumns = ` (
   iss TEXT NOT NULL,
   sub TEXT NOT NULL,
   user_id INTEGER NOT NULL,
@@ -45,9 +46,13 @@ CREATE TABLE IF NOT EXISTS identities (
   trusted TEXT NOT NULL DEFAULT '',
   created INTEGER NOT NULL,
   used INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY(iss, sub),
-  UNIQUE(user_id, provider)
+  PRIMARY KEY(iss, sub)
 );
+`
+
+const signinSchema = `
+CREATE TABLE IF NOT EXISTS identities` + identityColumns + `
+CREATE INDEX IF NOT EXISTS identities_user ON identities(user_id);
 CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE, expires INTEGER NOT NULL);
 `
 
@@ -55,6 +60,7 @@ const (
 	flowTTL   = 10 * time.Minute
 	inviteTTL = 7 * 24 * time.Hour
 	flowsMax  = 5000
+	linksMax  = 20 // of one user
 )
 
 var (
@@ -90,12 +96,17 @@ type providerWay struct {
 }
 
 type signinFlowWith struct {
-	what                           string // login, link, confirm, invite
+	what                           string // login, link, confirm, invite, no-password, no-passwords; or done has it
 	way                            *providerWay
 	nonce, verifier, browser, next string
 	uid                            int64
 	session, invite                string // hashes
 	expires                        time.Time
+
+	// for a flow that isn't about a user: who came back, or why nobody did ("" when they
+	// changed their mind)
+	done func(http.ResponseWriter, *http.Request, *broker.Identity)
+	stop func(http.ResponseWriter, *http.Request, string)
 }
 
 // halted is a sign-in that stopped on the way: at the authenticator code, or for good.
@@ -109,8 +120,15 @@ type halted struct {
 }
 
 func (a *App) startSigninWith() error {
-	if _, err := a.st.db.Exec(signinSchema); err != nil {
+	if err := manyIdentities(a.st); err != nil {
 		return err
+	}
+	if _, err := a.st.db.Exec(signinSchema + recoverySchema); err != nil {
+		return err
+	}
+	_, _ = a.st.exec(`ALTER TABLE sessions ADD COLUMN way TEXT NOT NULL DEFAULT ''`) // "duplicate column" means already applied
+	for _, t := range []string{"recovery_emails", "resets"} {
+		_, _ = a.st.exec(`DELETE FROM ` + t + ` WHERE user_id NOT IN (SELECT id FROM users)`)
 	}
 	// those of users an older version deleted, so the identity can be linked again
 	_, _ = a.st.exec(`DELETE FROM identities WHERE user_id NOT IN (SELECT id FROM users)`)
@@ -123,8 +141,27 @@ func (a *App) startSigninWith() error {
 		}
 		s.ways[id] = w
 	}
-	a.with = s
+	a.with, a.mail = s, newMailer(a)
 	return nil
+}
+
+// manyIdentities rebuilds the table of a version that allowed one account of each kind for
+// a user. That version goes on working with the new one.
+func manyIdentities(st *Store) error {
+	var made string
+	if err := st.db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='identities'`).Scan(&made); err != nil || !strings.Contains(made, "UNIQUE(user_id, provider)") {
+		return nil
+	}
+	return st.tx(func(tx *sql.Tx) error {
+		const columns = `iss,sub,user_id,provider,email,pw,trusted,created,used`
+		for _, q := range []string{`CREATE TABLE identities_new` + identityColumns, `INSERT INTO identities_new(` + columns + `) SELECT ` + columns + ` FROM identities`,
+			`DROP TABLE identities`, `ALTER TABLE identities_new RENAME TO identities`} {
+			if _, err := tx.Exec(q); err != nil {
+				return fmt.Errorf("the linked accounts: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // ---- the providers ----
@@ -340,11 +377,14 @@ func (a *App) apiSetProvider(w http.ResponseWriter, r *http.Request) {
 
 type linked struct {
 	providerRef
+	Key     string `json:"key"` // which one of them, for the calls about it
 	Email   string `json:"email"`
 	Created int64  `json:"created"`
 	Used    int64  `json:"used"`
 	Trusted bool   `json:"trusted"` // it counts for the authenticator code too
 	On      bool   `json:"on"`      // the provider is set up
+
+	iss, sub string
 }
 
 func (u *User) trustMark() string { return sha("trusted|" + u.totp) }
@@ -354,7 +394,7 @@ func (a *App) linksOf(u *User) []linked {
 	if a.with == nil {
 		return out
 	}
-	rows, err := a.st.db.Query(`SELECT provider,email,created,used,trusted FROM identities WHERE user_id=? AND pw=? ORDER BY provider DESC`, u.ID, sha(u.pwHash))
+	rows, err := a.st.db.Query(`SELECT provider,email,created,used,trusted,iss,sub FROM identities WHERE user_id=? AND pw=? ORDER BY provider DESC,created,sub`, u.ID, sha(u.pwHash))
 	if err != nil {
 		return out
 	}
@@ -362,8 +402,9 @@ func (a *App) linksOf(u *User) []linked {
 	for rows.Next() {
 		var l linked
 		var t string
-		if rows.Scan(&l.ID, &l.Email, &l.Created, &l.Used, &t) == nil {
-			l.Name, l.Trusted, l.On = providerName[l.ID], u.TwoFA && t == u.trustMark(), a.with.way(l.ID) != nil
+		if rows.Scan(&l.ID, &l.Email, &l.Created, &l.Used, &t, &l.iss, &l.sub) == nil {
+			l.Key = sha(l.iss + "\x00" + l.sub)[:16]
+			l.Name, l.Trusted, l.On = providerName[l.ID], a.trusts(u, t), a.with.way(l.ID) != nil
 			out = append(out, l)
 		}
 	}
@@ -380,21 +421,42 @@ func (a *App) linkedTo(iss, sub string) (u *User, trusted bool) {
 	if u = a.activeUser(uid); u == nil || pw != sha(u.pwHash) {
 		return nil, false
 	}
-	return u, u.TwoFA && t == u.trustMark()
+	return u, a.trusts(u, t)
 }
 
-// waysIn: what u can sign in with now, not counting the provider but.
+// linkOf is u's linked account that id means: its key, or the provider when u has one of
+// those, which is what a page from before several were possible asks for.
+func (a *App) linkOf(u *User, id string) (one linked, ok bool) {
+	for _, l := range a.linksOf(u) {
+		if l.Key == id {
+			return l, true
+		}
+		if l.ID == id {
+			if ok {
+				return linked{}, false
+			}
+			one, ok = l, true
+		}
+	}
+	return
+}
+
+// waysIn: what u can sign in with now, not counting but, a provider or one linked account.
 func (a *App) waysIn(u *User, but string) []string {
 	out := []string{}
 	if u.pwHash != "" {
 		out = append(out, "password")
 	}
+	return append(out, a.linkedWays(u, but)...)
+}
+
+func (a *App) linkedWays(u *User, but string) (out []string) {
 	for _, l := range a.linksOf(u) {
-		if l.On && l.ID != but {
+		if l.On && l.ID != but && l.Key != but && !slices.Contains(out, l.ID) {
 			out = append(out, l.ID)
 		}
 	}
-	return out
+	return
 }
 
 // onlyWith names an active user who couldn't sign in any more without a provider.
@@ -429,6 +491,8 @@ func (a *App) lastAdmin(u *User) bool {
 func (a *App) dropLinks(uid int64) {
 	_, _ = a.st.exec(`DELETE FROM identities WHERE user_id=?`, uid)
 	_, _ = a.st.exec(`DELETE FROM invitations WHERE user_id=?`, uid)
+	_, _ = a.st.exec(`DELETE FROM recovery_emails WHERE user_id=?`, uid)
+	_, _ = a.st.exec(`DELETE FROM resets WHERE user_id=?`, uid)
 }
 
 // keepLinks carries a user's links over to a password they changed themselves.
@@ -438,12 +502,13 @@ func (a *App) keepLinks(uid int64, was string) {
 	}
 	if u, err := a.loadUser(uid); err == nil {
 		_, _ = a.st.exec(`UPDATE identities SET pw=? WHERE user_id=? AND pw=?`, sha(u.pwHash), uid, sha(was))
+		_, _ = a.st.exec(`UPDATE recovery_emails SET pw=? WHERE user_id=? AND pw=?`, sha(u.pwHash), uid, sha(was))
 	}
 }
 
 var (
 	errTaken   = errors.New("taken")
-	errHasOne  = errors.New("has one")
+	errTooMany = errors.New("too many")
 	errTooLate = errors.New("too late")
 )
 
@@ -476,14 +541,22 @@ func (a *App) link(uid int64, id *broker.Identity, provider string, allowed func
 		return err
 	case owner != uid && pw == sha(now0):
 		return errTaken
+	case owner == uid: // again: only the address can be another one
+		if _, err := tx.Exec(`UPDATE identities SET email=? WHERE iss=? AND sub=?`, trunc(id.Email, 254), id.Issuer, id.Subject); err != nil {
+			return err
+		}
+		return tx.Commit()
 	default:
 		if _, err := tx.Exec(`DELETE FROM identities WHERE iss=? AND sub=?`, id.Issuer, id.Subject); err != nil {
 			return err
 		}
 	}
-	var one int
-	if tx.QueryRow(`SELECT 1 FROM identities WHERE user_id=? AND provider=?`, uid, provider).Scan(&one) == nil {
-		return errHasOne
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM identities WHERE user_id=?`, uid).Scan(&n); err != nil {
+		return err
+	}
+	if n >= linksMax {
+		return errTooMany
 	}
 	if _, err := tx.Exec(`INSERT INTO identities(iss,sub,user_id,provider,email,pw,created) VALUES(?,?,?,?,?,?,?)`, id.Issuer, id.Subject, uid, provider, trunc(id.Email, 254), sha(u.pwHash), now()); err != nil {
 		return err
@@ -558,10 +631,11 @@ func (a *App) begin(w http.ResponseWriter, r *http.Request, f *signinFlowWith) s
 		mode = http.SameSiteNoneMode
 	}
 	setShort(w, flowCookie(f.way.id), f.browser, mode)
-	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier, f.what == "confirm")
+	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier, f.what == "confirm" || strings.HasPrefix(f.what, "no-"))
 }
 
-// apiSigninStart: {provider, for: login|link|confirm|invite, next, invite} gives {url}.
+// apiSigninStart: {provider, for: login|link|confirm|invite|no-password|no-passwords, next,
+// invite} gives {url}.
 func (a *App) apiSigninStart(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Provider, For, Next, Invite string }
 	if readJSON(r, &in) != nil {
@@ -589,7 +663,7 @@ func (a *App) apiSigninStart(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 410, inviteOver)
 			return
 		}
-	case "link", "confirm":
+	case "link", "confirm", "no-password", "no-passwords":
 		u := a.sessionUser(r)
 		if u == nil {
 			httpErr(w, 401, "sign in required")
@@ -598,8 +672,22 @@ func (a *App) apiSigninStart(w http.ResponseWriter, r *http.Request) {
 		r = withAuth(r, authInfo{user: u})
 		c, _ := r.Cookie(loginCookie(r))
 		f.uid, f.session = u.ID, sha(c.Value)
-		if in.For == "link" {
+		if in.For != "confirm" {
 			f.next = settingsPage
+			if in.For == "no-passwords" && !u.Admin {
+				httpErr(w, 403, "admins only")
+				return
+			}
+			if in.For != "link" && !slices.Contains(a.linkedWays(u, ""), way.id) {
+				httpErr(w, 409, "Add your "+providerName[way.id]+" account first.")
+				return
+			}
+			if in.For == "no-passwords" {
+				if why := a.blocked(a.withPassword()); why != "" {
+					httpErr(w, 409, why)
+					return
+				}
+			}
 			if !a.passwordAgain(w, r, "") {
 				return
 			}
@@ -715,6 +803,9 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stop := func(note string) { a.halt(w, r, &halted{note: note, next: f.next}) }
+	if f.stop != nil {
+		stop = func(note string) { f.stop(w, r, note) }
+	}
 	if f.what == "confirm" {
 		stop = func(note string) { a.halt(w, r, &halted{note: note, next: settingsPage}) }
 	}
@@ -729,7 +820,13 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 		stop("Signing in with " + name + " didn't work. Try again. If it keeps failing, tell whoever runs this server.")
 		return
 	}
+	if f.done != nil {
+		f.done(w, r, id)
+		return
+	}
 	switch f.what {
+	case "no-password", "no-passwords":
+		a.offWith(w, r, f, id)
 	case "login":
 		a.loginWith(w, r, f, id)
 	case "confirm":
@@ -771,7 +868,7 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("connect: %s took the invitation with %s", u.Name, name)
-		a.newSession(w, r, u.ID)
+		a.setSessionWay(a.newSession(w, r, u.ID), way.id)
 		a.rememberBrowser(w, r, u.ID)
 		http.Redirect(w, r, f.next, http.StatusSeeOther)
 	}
@@ -781,8 +878,8 @@ func linkNote(err error, name, late string) string {
 	switch err {
 	case errTaken:
 		return "That " + name + " account belongs to another username here."
-	case errHasOne:
-		return "You have a " + name + " account linked already. Unlink it first."
+	case errTooMany:
+		return "You have too many accounts linked. Remove one first."
 	case errTooLate:
 		return late
 	}
@@ -816,7 +913,8 @@ func provedAt(id *broker.Identity) int64 {
 // enterWith signs u in. proved is when they last showed who they are; passwordAgain counts
 // from there.
 func (a *App) enterWith(w http.ResponseWriter, r *http.Request, u *User, id *broker.Identity, proved int64) {
-	a.newSessionFrom(w, r, u.ID, http.SameSiteLaxMode, proved)
+	sid := a.newSessionFrom(w, r, u.ID, http.SameSiteLaxMode, proved)
+	_, _ = a.st.exec(`UPDATE sessions SET way=coalesce((SELECT provider FROM identities WHERE iss=? AND sub=?),'') WHERE id=?`, id.Issuer, id.Subject, sid)
 	a.rememberBrowser(w, r, u.ID)
 	_, _ = a.st.exec(`UPDATE identities SET used=? WHERE iss=? AND sub=?`, now(), id.Issuer, id.Subject)
 	if id.Email != "" {
@@ -880,15 +978,28 @@ func (a *App) apiSigninCode(w http.ResponseWriter, r *http.Request) {
 
 // signinState is what the sign-in page needs, nil when there is nothing but passwords.
 func (a *App) signinState(r *http.Request) map[string]any {
-	if a.with == nil || !onConnectName(r) {
+	if a.with == nil {
 		return nil
 	}
-	on := a.with.on()
-	_, h := a.haltedAt(r)
-	if len(on) == 0 && h == nil {
+	out := map[string]any{}
+	if a.mail.on() {
+		out["forgot"] = true
+	}
+	if u := a.enrolling(r); u != nil {
+		out["setup_for"] = u.Name
+	} else if u, lacks := a.sessionOf(r); u != nil && lacks {
+		out["note"] = "This server now asks for an authenticator app. Sign in to set it up."
+	}
+	var h *halted
+	if onConnectName(r) {
+		on := a.with.on()
+		if _, h = a.haltedAt(r); len(on) > 0 || h != nil || len(out) > 0 {
+			out["providers"] = refs(on)
+		}
+	}
+	if len(out) == 0 {
 		return nil
 	}
-	out := map[string]any{"providers": refs(on)}
 	if h != nil {
 		if h.note != "" {
 			out["note"] = h.note
@@ -902,7 +1013,7 @@ func (a *App) signinState(r *http.Request) map[string]any {
 
 func (a *App) apiSignin(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
-	out := map[string]any{"providers": refs(a.with.on()), "linked": a.linksOf(u), "password": u.pwHash != "", "two_factor": u.TwoFA, "here": onConnectName(r), "url": a.host.url, "note": ""}
+	out := map[string]any{"providers": refs(a.with.on()), "linked": a.linksOf(u), "password": u.pwHash != "", "two_factor": u.TwoFA, "here": onConnectName(r), "url": a.host.url, "note": "", "rules": a.rules(), "mail": a.mail.on(), "recovery": a.recoveryOf(u)}
 	if _, h := a.haltedAt(r); h != nil {
 		out["note"] = h.note
 	}
@@ -914,14 +1025,27 @@ func (a *App) apiUnlink(w http.ResponseWriter, r *http.Request) {
 	a.adminMu.Lock()
 	defer a.adminMu.Unlock()
 	u := a.activeUser(userOf(r).ID)
-	if u == nil || len(a.waysIn(u, id)) == 0 {
-		httpErr(w, 409, "This is your only way to sign in. Set a password first.")
+	if u == nil {
+		httpErr(w, 401, "sign in required")
+		return
+	}
+	l, ok := a.linkOf(u, id)
+	if ok && len(a.waysIn(u, l.Key)) == 0 {
+		if a.passwordsOff() {
+			httpErr(w, 409, "This is your only way to sign in. Add another account first.")
+		} else {
+			httpErr(w, 409, "This is your only way to sign in. Set a password first.")
+		}
 		return
 	}
 	if !a.sure(w, r) {
 		return
 	}
-	res, err := a.st.exec(`DELETE FROM identities WHERE user_id=? AND provider=?`, u.ID, id)
+	if !ok {
+		httpErr(w, 404, "That isn't linked.")
+		return
+	}
+	res, err := a.st.exec(`DELETE FROM identities WHERE user_id=? AND iss=? AND sub=?`, u.ID, l.iss, l.sub)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -945,8 +1069,17 @@ func (a *App) apiTrust(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "bad request")
 		return
 	}
+	l, ok := a.linkOf(u, r.PathValue("id"))
+	if !ok {
+		httpErr(w, 404, "That isn't linked.")
+		return
+	}
 	mark := ""
 	if in.Trusted {
+		if a.stepRequired() && !a.providersCount() {
+			httpErr(w, 409, "This server asks for the code after Google and Apple too.")
+			return
+		}
 		if !u.TwoFA {
 			httpErr(w, 400, "Two-factor sign-in is off.")
 			return
@@ -956,7 +1089,7 @@ func (a *App) apiTrust(w http.ResponseWriter, r *http.Request) {
 		}
 		mark = u.trustMark()
 	}
-	res, err := a.st.exec(`UPDATE identities SET trusted=? WHERE user_id=? AND provider=? AND pw=?`, mark, u.ID, r.PathValue("id"), sha(u.pwHash))
+	res, err := a.st.exec(`UPDATE identities SET trusted=? WHERE user_id=? AND iss=? AND sub=? AND pw=?`, mark, u.ID, l.iss, l.sub, sha(u.pwHash))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -1005,6 +1138,21 @@ func (a *App) apiInvite(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case u == nil:
 		httpErr(w, 404, "user not found")
+	case id == userOf(r).ID:
+		httpErr(w, 409, "Add another account for yourself under Signing in.")
+	case a.passwordsOff() && len(a.linksOf(u)) > 0: // they lost their way in, and no password can replace it
+		if len(a.with.on()) == 0 {
+			httpErr(w, 400, noProvider)
+		} else if a.sure(w, r) {
+			a.endEverything(id)
+			inv, err := a.invite(id)
+			if err != nil {
+				httpErr(w, 500, err.Error())
+				return
+			}
+			a.host.follow(r.Context(), id)
+			writeJSON(w, inv)
+		}
 	case u.pwHash != "" || len(a.linksOf(u)) > 0:
 		httpErr(w, 409, u.Name+" can sign in already. If they lost their way in, set a new password.")
 	case len(a.with.on()) == 0:
@@ -1049,6 +1197,16 @@ func (a *App) signinRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/signin", a.requireSession(a.apiSignin))
 	m.HandleFunc("DELETE /api/signin/linked/{id}", a.requireSession(a.apiUnlink))
 	m.HandleFunc("PATCH /api/signin/linked/{id}", a.requireSession(a.apiTrust))
+	m.HandleFunc("PUT /api/signin/recovery", a.requireSession(a.apiSetRecovery))
+	m.HandleFunc("DELETE /api/signin/recovery", a.requireSession(a.apiSetRecovery))
+	m.HandleFunc("POST /api/signin/recovery/code", a.requireSession(a.apiRecoveryCode))
+	m.HandleFunc("POST /api/signin/forgot", sameSite(a.apiForgot))
+	m.HandleFunc("POST /api/signin/reset", sameSite(a.apiReset))
+	m.HandleFunc("PUT /api/signin/rules", a.requireAdminSession(a.apiSetRules))
+	m.HandleFunc("GET /api/mail", a.requireAdminSession(a.apiMail))
+	m.HandleFunc("PUT /api/mail", a.requireAdminSession(a.apiSetMail))
+	m.HandleFunc("DELETE /api/mail", a.requireAdminSession(a.apiSetMail))
+	m.HandleFunc("POST /api/mail/test", a.requireAdminSession(a.apiTestMail))
 	m.HandleFunc("GET /api/signin/providers", a.requireAdminSession(a.apiProviders))
 	m.HandleFunc("PUT /api/signin/providers/{id}", a.requireAdminSession(a.apiSetProvider))
 	m.HandleFunc("DELETE /api/signin/providers/{id}", a.requireAdminSession(a.apiSetProvider))

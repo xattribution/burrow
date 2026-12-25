@@ -195,8 +195,8 @@ func limitIP(ip string) string {
 // goes back to first-launch setup instead of locking everyone out.
 func (a *App) setupDone() bool { return a.st.get("setup_done") == "1" && a.userCount() > 0 }
 
-func (a *App) newSession(w http.ResponseWriter, r *http.Request, uid int64) {
-	a.newSessionMode(w, r, uid, http.SameSiteLaxMode)
+func (a *App) newSession(w http.ResponseWriter, r *http.Request, uid int64) (id string) {
+	return a.newSessionFrom(w, r, uid, http.SameSiteLaxMode, now())
 }
 
 func (a *App) newSessionMode(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite) {
@@ -204,12 +204,13 @@ func (a *App) newSessionMode(w http.ResponseWriter, r *http.Request, uid int64, 
 }
 
 // newSessionFrom takes when the person last proved who they are, which passwordAgain asks.
-func (a *App) newSessionFrom(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite, created int64) {
+func (a *App) newSessionFrom(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite, created int64) (id string) {
 	tok := randToken(32)
 	exp := time.Now().Add(sessionTTL)
 	_, _ = a.st.exec(`INSERT INTO sessions(id,created,expires,ip,ua,user_id) VALUES(?,?,?,?,?,?)`, sha(tok), created, exp.Unix(), a.clientIP(r), trunc(r.UserAgent(), 200), uid)
 	_, _ = a.st.exec(`DELETE FROM sessions WHERE expires < ?`, now())
 	http.SetCookie(w, &http.Cookie{Name: loginCookie(r), Value: tok, Path: "/", Expires: exp, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: mode})
+	return sha(tok)
 }
 
 func (a *App) endSession(w http.ResponseWriter, r *http.Request) {
@@ -220,15 +221,10 @@ func (a *App) endSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) sessionUser(r *http.Request) *User {
-	c, err := r.Cookie(loginCookie(r))
-	if err != nil || c.Value == "" {
+	u, lacks := a.sessionOf(r)
+	if lacks {
 		return nil
 	}
-	var exp, uid int64
-	if err := a.st.db.QueryRow(`SELECT expires,user_id FROM sessions WHERE id=?`, sha(c.Value)).Scan(&exp, &uid); err != nil || exp <= now() {
-		return nil
-	}
-	u := a.activeUser(uid)
 	if u != nil && u.Admin {
 		a.noteLAN(r)
 	}
@@ -372,6 +368,8 @@ func (a *App) passwordAgain(w http.ResponseWriter, r *http.Request, pass string)
 		} else if ways := a.waysIn(u, ""); len(ways) > 0 {
 			need, pass = ways[0], ""
 			ask = "Sign in with " + providerName[need] + " again to go on. You signed in a while ago."
+		} else {
+			ask = "Sign out and in again to go on. You signed in a while ago."
 		}
 	}
 	refuse := func(msg string) bool {

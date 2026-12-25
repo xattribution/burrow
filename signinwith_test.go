@@ -343,13 +343,13 @@ func TestHostedGoogleAttacks(t *testing.T) {
 		t.Fatal(g.code)
 	}
 
-	// one identity, one user; one of a kind per user
+	// one identity, one user; several of a kind per user
 	g := e.through(eve, "google", "link", "ben-g", nil)
 	if m := eve.mine(); len(m.Linked) != 0 || !strings.Contains(m.Note, "another username") {
 		t.Fatalf("%s %+v", g.to(), m)
 	}
-	e.through(ben, "google", "link", "ben-other", nil)
-	if m := ben.mine(); len(m.Linked) != 1 || !strings.Contains(m.Note, "Unlink it first") {
+	e.link(ben, "google", "ben-other")
+	if m := ben.mine(); len(m.Linked) != 2 {
 		t.Fatalf("%+v", m)
 	}
 

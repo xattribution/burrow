@@ -502,6 +502,14 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, noProvider)
 		return
 	}
+	if a.with != nil {
+		a.adminMu.Lock() // with turning passwords off
+		defer a.adminMu.Unlock()
+		if !in.Invite && a.passwordsOff() {
+			httpErr(w, 409, errNoPasswords)
+			return
+		}
+	}
 	if !a.sure(w, r) {
 		return
 	}
@@ -590,21 +598,19 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "Change your own password and two-factor sign-in under Settings.") // which asks for the current ones
 		return
 	}
+	if in.Password != nil && a.passwordsOff() {
+		httpErr(w, 409, "Passwords are off on this server. Make a new invitation for them.")
+		return
+	}
 	if !a.sure(w, r) {
 		return
 	}
 	if in.Password != nil {
-		// an admin reset is account recovery: end every session and API token
 		if err := a.setPassword(id, *in.Password); err != nil {
 			httpErr(w, 500, err.Error())
 			return
 		}
-		a.dropSessions(id)
-		a.dropLinks(id)
-		_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
-		a.dropAIConns(id)
-		a.revokeDevices(id)
-		a.markExpel(id)
+		a.endEverything(id)
 	}
 	if in.Admin != nil {
 		_, _ = a.st.exec(`UPDATE users SET admin=? WHERE id=?`, *in.Admin, id)
@@ -631,6 +637,17 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u, _ = a.loadUser(id)
 	writeJSON(w, u)
+}
+
+// endEverything is what an admin's reset does besides the new way in: it is account recovery,
+// so every session, token, link and device ends.
+func (a *App) endEverything(id int64) {
+	a.dropSessions(id)
+	a.dropLinks(id)
+	_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
+	a.dropAIConns(id)
+	a.revokeDevices(id)
+	a.markExpel(id)
 }
 
 func (a *App) apiDeleteUser(w http.ResponseWriter, r *http.Request) {

@@ -61,7 +61,9 @@ type App struct {
 	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
 	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
 	with      *signinWith  // Google and Apple, nil unless hosting (signinwith.go)
-	ai        *aiServer    // the servers AIs sign in to, nil unless hosting (aishare.go)
+	mail      *mailer      // nil like with (mail.go)
+	mailed    mailCodes
+	ai        *aiServer // the servers AIs sign in to, nil unless hosting (aishare.go)
 
 	hashing, hashStrangers chan struct{} // see hashTurn
 
@@ -185,8 +187,8 @@ func (a *App) routes() http.Handler {
 	adm := a.requireAdmin           // admins, by session or token
 	ses := a.requireSession         // account changes need a browser session, not a token
 	admSes := a.requireAdminSession // server settings and user management
-	mux.HandleFunc("POST /api/2fa/start", ses(a.api2FAStart))
-	mux.HandleFunc("POST /api/2fa/enable", ses(a.api2FAEnable))
+	mux.HandleFunc("POST /api/2fa/start", a.requireEnrolling(a.api2FAStart))
+	mux.HandleFunc("POST /api/2fa/enable", a.requireEnrolling(a.api2FAEnable))
 	mux.HandleFunc("POST /api/2fa/disable", ses(a.api2FADisable))
 	mux.HandleFunc("GET /api/ls", us(a.apiLs))
 	mux.HandleFunc("GET /api/search", us(a.apiSearch))
@@ -1189,13 +1191,22 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "new "+err.Error())
 		return
 	}
+	way := a.sessionWay(a.sessionID(r))
+	if a.with != nil {
+		a.adminMu.Lock() // with turning passwords off
+		defer a.adminMu.Unlock()
+		if a.passwordsOff() {
+			httpErr(w, 409, errNoPasswords)
+			return
+		}
+	}
 	if err := a.setPassword(u.ID, in.New); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
 	a.keepLinks(u.ID, u.pwHash)
 	a.dropSessions(u.ID) // sign out everywhere else
-	a.newSession(w, r, u.ID)
+	a.setSessionWay(a.newSession(w, r, u.ID), way)
 	a.rememberBrowser(w, r, u.ID)
 	out := map[string]any{"ok": true}
 	if a.hosted != nil {
