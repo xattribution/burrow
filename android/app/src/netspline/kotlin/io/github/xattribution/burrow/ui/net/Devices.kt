@@ -216,7 +216,11 @@ class JoinPane(private val j: PendingJoin) : Pane("Let this ${kindWord(j.kind)} 
         val s by g.account.state.collectAsState()
         val run = rememberRun()
         val no = rememberRun()
-        LaunchedEffect(Unit) { if (!opened && done == null) run.go { g.account.openJoin(j.id); opened = true } }
+        LaunchedEffect(Unit) { if (!opened && done == null) run.go {
+            // a request can be opened once; whoever comes back to it later goes on with the same digits
+            if (g.net.opened.add(j.id)) try { g.account.openJoin(j.id) } catch (e: Exception) { g.net.opened -= j.id; throw e }
+            opened = true
+        } }
         LaunchedEffect(s.joins) { if (s.online && done == null && !run.busy && digits.isEmpty() && s.joins.none { it.id == j.id }) { shell.close(this@JoinPane); shell.say("That device stopped asking") } }
         val code = done
         if (code != null) {

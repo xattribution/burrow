@@ -40,8 +40,14 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
 
     override fun close() { scenario?.close() }
 
-    // Compose passes on state changes from a coroutine that dies with the first test's main looper
-    fun settle() = androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+    // Compose passes on state changes from a coroutine that dies with the first test's main looper,
+    // and what waits on the main thread needs its clock moved on
+    fun settle() {
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+    }
+
+    fun until(ms: Long = 20_000, ok: () -> Boolean) = compose.waitUntil(ms) { settle(); ok() }
 
     fun launch(intent: Intent = Intent(app, MainActivity::class.java), q: String = COVER) {
         RuntimeEnvironment.setQualifiers(q)

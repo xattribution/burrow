@@ -46,6 +46,9 @@ class Net private constructor(val g: AppGraph) {
     /** Devices that were off or didn't answer when [inbound] was read. */
     val missing = MutableStateFlow<List<String>>(emptyList())
     val roots = MutableStateFlow<Map<String, Load<Listing>>>(emptyMap())
+    /** Requests to join whose digits are up on the new device. */
+    val opened: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
     /** What was read last, so that coming back to Files shows it at once. */
     var favorites: List<Pair<String, Entry>> = emptyList()
     var latest: List<Pair<String, FileChange>>? = null

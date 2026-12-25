@@ -5,7 +5,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -55,6 +57,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AccountUiTest {
     companion object {
+        const val DIGITS = "Type the six digits it shows"
         lateinit var world: ConnectWorld
 
         /**
@@ -79,154 +82,51 @@ class AccountUiTest {
     val compose = createEmptyComposeRule()
 
     private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
-    private var scenario: ActivityScenario<MainActivity>? = null
 
     @After
     fun close() {
         app.failing = null
-        scenario?.close()
+        s.close()
         world.close()
         next()
     }
 
-    private fun shot(name: String) {
-        compose.waitForIdle()
-        captureScreenRoboImage("$SHOTS/account-$name.png")
-        compose.places("$SHOTS/account-$name.json")
-    }
-
-    /** The same screen at the sizes and in the colors people have. */
-    private fun shots(name: String) {
-        for ((size, q) in listOf("phone" to PHONE, "cover" to COVER, "open" to OPEN)) for (dark in listOf(false, true)) {
-            RuntimeEnvironment.setQualifiers(if (dark) q.replace("-x", "-night-x") else q)
-            shot("$name-$size${if (dark) "-dark" else ""}")
-        }
-        RuntimeEnvironment.setQualifiers(COVER)
-    }
-
-    /** For the wiki, in light and dark. One size: another one can put the app in a different layout and close a sheet. */
-    private fun wiki(name: String) {
-        shot("$name-cover")
-        RuntimeEnvironment.setQualifiers(COVER.replace("-x", "-night-x"))
-        shot("$name-cover-dark")
-        RuntimeEnvironment.setQualifiers(COVER)
-    }
-
-    private fun texts(): List<String> = runCatching {
-        fun all(n: androidx.compose.ui.semantics.SemanticsNode): List<String> = n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }.orEmpty().map { it.text } + n.children.flatMap(::all)
-        compose.onAllNodes(isRoot()).fetchSemanticsNodes().flatMap(::all)
-    }.getOrDefault(emptyList())
-
-    private fun waitFor(text: String, ms: Long = 30_000) {
-        try {
-            compose.waitUntil(ms) { settle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
-        } catch (e: Throwable) {
-            runCatching { shot("fail") }
-            throw AssertionError("waiting for \"$text\"; on screen: ${texts()}\n${app.graph.account.state.value}\nserver: ${runBlocking { runCatching { app.graph.account.config() } }}", e)
-        }
-    }
-
-    /** The back gesture, for the sheet or dialog on top. */
-    /** Presses without a finger: right after the window had other sizes a touch can still miss. */
-    private fun press(text: String) = press(androidx.compose.ui.test.hasText(text))
-    private fun press(m: androidx.compose.ui.test.SemanticsMatcher) {
-        val what = m and androidx.compose.ui.test.hasClickAction()
-        compose.waitUntil(20_000) { settle(); compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(what)[0].fetchSemanticsNode().let { n -> scenario!!.onActivity { n.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!() } }
-        compose.waitForIdle()
-    }
-
-    private fun back() {
-        compose.runOnUiThread { org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed() }
-    }
-
-    private fun gone(text: String) = compose.waitUntil(20_000) { settle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
-
-    // Compose passes on state changes from a coroutine that dies with the first test's main looper
-    private fun settle() = androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+    private val s by lazy { Screens(compose, "account") }
+    private fun shots(name: String) = s.shots(name)
+    private fun texts() = s.texts()
+    private fun waitFor(text: String) = s.waitFor(text)
+    private fun gone(text: String) = s.gone(text)
+    private fun press(text: String, nth: Int = 0) = s.press(text, nth)
+    private fun tab(name: String) = s.tab(name)
 
     private fun until(what: String, ok: (AccountState) -> Boolean): AccountState {
-        compose.waitUntil(what, 30_000) { ok(app.graph.account.state.value) }
+        s.until(30_000) { ok(app.graph.account.state.value) }
         return app.graph.account.state.value
     }
 
-    private fun tab(name: String) = compose.onNode(androidx.compose.ui.test.hasText(name) and androidx.compose.ui.test.isSelectable()).performClick()
-
-    private fun wifi() {
-        val cm = app.getSystemService(ConnectivityManager::class.java)
-        val caps = ShadowNetworkCapabilities.newInstance()
-        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-        shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, caps)
-    }
-
-    private fun launch(q: String = COVER) {
-        RuntimeEnvironment.setQualifiers(q)
-        wifi()
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-    }
-
-    private fun open(link: String) = scenario!!.onActivity { a ->
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse(link))
-        ReflectionHelpers.callInstanceMethod<Unit>(a, "onNewIntent", ReflectionHelpers.ClassParameter.from(Intent::class.java, i))
-    }
-
-    /** On a NAS that runs the account: approved in a browser there, and the NAS can't be taken off. */
-    @Test
-    fun aNasThatRunsTheAccount() = NasWorld().use { nas ->
-        app.real = OkHttpConnect(NasWorld.trusting())
-        launch()
-        waitFor("Files go straight from device to device")
-        compose.onNodeWithText("Use my own server").performScrollTo().performClick()
-        waitFor("Server address")
-        compose.onNode(hasSetTextAction()).performTextInput(nas.url)
-        compose.onNodeWithText("Use this server").performClick()
-        waitFor("Sign in with a password")
-        compose.onNodeWithText("Sign in with a password").performScrollTo().performClick()
-        var page: Intent? = null
-        compose.waitUntil(20_000) { shadowOf(app).nextStartedActivity?.also { page = it } != null }
-        open(nas.signIn(page!!.dataString!!, "ann"))
-
-        waitFor("Approve this phone")
-        waitFor("Open ${nas.url.substringAfter("://")} in a browser on another device")
-        assertTrue(texts().none { "any of my devices" in it }) // starting over is refused there
-        shots("nas-waiting")
-        compose.waitUntil(20_000) { nas.joins().isNotEmpty() }
-        val id = nas.joins()[0]
-        nas.web("POST", "/api/app/joins/$id/open")
-        val d = until("digits") { it.digits != null }.digits!!
-        waitFor("Type these digits where you approve this phone")
-        shots("nas-digits")
-        nas.web("POST", "/api/app/joins/$id/approve", """{"code":"$d"}""")
-        waitFor("Does the device or browser you used say “Approved” with these same digits?")
-        shots("nas-confirm")
-        compose.onNodeWithText("Yes, the same digits").performClick()
-
-        until("ready") { it.phase == AccountPhase.READY && it.devices.size == 2 }
-        tab("Devices")
-        waitFor("1 folder")
-        press("1 folder")
-        waitFor("Your account runs on it.")
-        waitFor("Open its folders")
-        assertTrue(texts().none { "Remove" in it })
-        shots("nas-device")
-        back()
-        gone("Your account runs on it.")
-        tab("Settings")
-        waitFor("ann")
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("approve it on another device, or at ${nas.url.substringAfter("://")} in a browser")
-        shots("nas-leaving")
-    }
+    private fun launch(q: String = COVER) = s.launch(q = q)
+    private fun open(link: String) = s.open(link)
 
     /** Taps [button], plays the browser it opens and comes back the way the browser does. */
     private fun signIn(email: String, button: String = "Sign in") {
-        compose.onNodeWithText(button).performScrollTo().performClick()
-        var page: Intent? = null
-        compose.waitUntil(20_000) { shadowOf(app).nextStartedActivity?.also { page = it } != null }
-        assertEquals(Intent.ACTION_VIEW, page!!.action)
-        val url = page!!.dataString!!
+        // the test server has neither Google nor Apple
+        gone("Continue with Google")
+        s.press(hasText(button) and hasClickAction())
+        val url = s.page()
         assertTrue(url, url.startsWith(world.url + "/signin"))
         open(world.signIn(url, email))
+    }
+
+    /** Lets the one device that asks in, with the digits it shows. */
+    private fun approve(kind: String, digits: () -> String?) {
+        waitFor("A new $kind wants to join.")
+        press("A new $kind wants to join.")
+        waitFor("Let this $kind join?")
+        s.until { digits() != null }
+        s.type(digits()!!, DIGITS)
+        press("Approve")
+        waitFor("Now tap Yes on the new device")
+        press("Done")
     }
 
     @Test
@@ -242,10 +142,8 @@ class AccountUiTest {
         attic.share("Media")
 
         launch()
-        waitFor("Files go straight from device to device")
-        waitFor("Sign in") // the test server has neither Google nor Apple
         signIn("ann@example.test")
-        waitFor("Let this phone in from another device")
+        waitFor("Open Netspline on a device that is already signed in.")
         shots("waiting")
         pc.until("a request") { pc.joins().size == 1 }
         pc.api("POST", "/api/app/joins/${pc.joins()[0]}/open")
@@ -257,174 +155,144 @@ class AccountUiTest {
         waitFor(d.take(3) + " " + d.drop(3))
         shots("confirm")
         assertEquals(AccountPhase.APPROVE, app.graph.account.state.value.phase)
-        compose.onNodeWithText("Yes, the same digits").performClick()
+        press("Yes, the same digits")
 
         // every device that shares folders is there without any setting up
         waitFor("Study PC")
         waitFor("Attic NAS")
-        waitFor("2 folders")
-        shots("files")
-        compose.onNodeWithText("Study PC").performClick()
         waitFor("Photos")
-        compose.onNodeWithText("Photos").performClick()
+        waitFor("Media")
+        shots("files")
+        press("Photos")
         waitFor("notes.txt")
-        compose.onNodeWithText("notes.txt").performClick()
+        press("notes.txt")
         waitFor("hello from the PC")
         val pcPlace = app.graph.places.list.value.first { it.name == "Study PC" } as Place.Device
         assertEquals(Link.Online(true, ""), pcPlace.conn.status.value)
-        wiki("file")
+        shots("file")
 
         // a link served by the PC, made and listed on the phone
         pc.linksAt("https://quiet-otter-41.links.example")
         attic.linksAt("https://calm-heron-12.links.example")
         press("Share link")
-        waitFor("Create link")
-        wiki("new-link")
-        press("Create link")
-        waitFor("Link ready")
-        wiki("link-ready")
-        press("Done")
-        gone("Link ready")
+        press("Make link")
+        waitFor("quiet-otter-41.links.example/s/")
+        waitFor("works while Study PC is on")
+        shots("link-ready")
         tab("Links")
-        waitFor("notes.txt")
-        waitFor("Study PC")
-        wiki("links")
-        press(androidx.compose.ui.test.hasContentDescription("Show QR code"))
-        waitFor("+1 day")
-        wiki("link-more")
-        back()
-        gone("+1 day")
+        waitFor("From Photos on Study PC")
+        shots("links")
 
         // how each is reached
         tab("Devices")
-        waitFor("Connected on this network")
-        waitFor("Connected over the internet")
+        waitFor("Same network")
+        waitFor("Through Netspline Connect")
         shots("devices")
-        press("Add a device")
-        waitFor("Copy")
+        press("Add device")
+        waitFor("Sign in as ann@example.test")
+        assertTrue("a code is made only when asked", app.graph.account.membership()!!.first.invites.isEmpty())
+        press("Show QR code")
+        waitFor("Copy code")
         shots("add")
         assertTrue(app.graph.account.membership()!!.first.invites.isNotEmpty())
-        back()
-        gone("Or sign in there")
+        s.more("Settings")
         press("Recovery code")
-        waitFor("Show a new code")
-        press("Show a new code")
+        press("Make recovery code")
         waitFor("I saved it")
         shots("recovery")
-        back() // a new code can't be lost to a stray gesture
-        compose.waitForIdle()
+        s.back() // a new code can't be lost to a stray gesture
         waitFor("I saved it")
         press("I saved it")
         gone("I saved it")
         waitFor("Saved")
-
-        tab("Sync")
-        waitFor("Nothing syncs yet")
-        shots("sync")
-        shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.ACCESS_MEDIA_LOCATION)
-        press("Add a folder")
-        waitFor("What on this phone?")
-        wiki("sync-what")
-        press("Photos and videos")
-        waitFor("Where to?")
-        press("Study PC")
-        waitFor("Photos")
-        press("Photos")
-        waitFor("Here: Photos")
-        wiki("sync-where")
-        press("Use this folder")
-        waitFor("Almost done")
-        wiki("sync-done")
-        repeat(3) { back(); compose.waitForIdle() }
-        waitFor("Nothing syncs yet")
-
-        // the settings of someone who only has an account
-        tab("Settings")
         waitFor("ann@example.test")
         shots("settings")
+
+        s.more("Backup")
+        waitFor("Nothing is backed up yet")
+        shots("backup-empty")
+        shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+        press("Add folder")
+        press("A folder")
+        press("Both ways")
+        waitFor("What is deleted on one side is deleted on the other.")
+        shots("backup-add")
+        press("Photos and videos")
+        press("Start")
+        waitFor("Choose where it goes first.")
+        press("Choose a folder")
+        press("Study PC")
+        press("Photos")
+        press("Save in Photos")
+        waitFor("Study PC")
+        press("Start")
+        waitFor("Run now")
+        shots("backup")
+        assertEquals("Photos" to pcPlace.id, app.graph.db.pairQueries.all().executeAsList().single().let { it.remote to it.place })
+        press("Remove")
+        press("Stop")
+        waitFor("Nothing is backed up yet")
+
         // what other apps hand over
         val text = Intent(Intent.ACTION_SEND).setClass(app, io.github.xattribution.burrow.ui.ShareActivity::class.java).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Tent, stove, map, good shoes").putExtra(Intent.EXTRA_SUBJECT, "Packing list")
         ActivityScenario.launch<io.github.xattribution.burrow.ui.ShareActivity>(text).use {
             waitFor("Add to folder")
-            wiki("share")
+            shots("share")
             press("QR code")
             waitFor("+1 day")
-            wiki("share-qr")
+            shots("share-qr")
         }
 
-        // asleep: still listed, and said plainly
+        // off: still listed, and said plainly
         attic.stop()
-        until("asleep") { s -> s.devices.any { it.name == "Attic NAS" && it.asleep } }
+        until("asleep") { x -> x.devices.any { it.name == "Attic NAS" && it.asleep } }
         tab("Files")
-        waitFor("notes.txt") // where it was left
-        while (compose.onAllNodesWithText("All devices").fetchSemanticsNodes().isEmpty()) {
-            scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            compose.waitForIdle()
-        }
-        waitFor("Asleep, last seen")
-        shot("asleep-list")
-        compose.onNodeWithText("Attic NAS").performClick()
-        waitFor("is asleep or off")
-        shots("asleep")
+        tab("Files") // again: back to where it starts
+        waitFor("Offline since")
+        shots("offline-list")
+        press("Attic NAS")
+        waitFor("Attic NAS is offline")
+        shots("offline")
 
         // the PC takes the phone off: its folders are gone from here at once
         val me = app.graph.account.state.value.id
         pc.api("DELETE", "/api/app/devices/$me")
         waitFor("This phone was taken off the account")
-        shot("removed")
+        shots("removed")
         assertTrue(app.graph.places.list.value.none { it is Place.Device })
     }
 
     @Test
     fun thePhoneLetsOthersIn() {
         launch(PHONE)
-        waitFor("Files go straight from device to device")
-        waitFor("Sign in")
         signIn("bo@example.test")
-        waitFor("No shared folders yet")
+        waitFor("No computers yet")
         shots("empty")
         val pc = world.node("Bo's PC")
         pc.file("Work/plan.txt", "plan")
         pc.signIn("bo@example.test")
-        waitFor("Let a new Linux computer in?")
-        shots("ask")
-        compose.onNodeWithText("It's mine").performClick()
-        waitFor("Type the digits the new Linux computer shows")
-        var digits = ""
-        pc.until("digits") { s -> Regex("\"code\":\"(\\d{6})\"").find(s)?.let { digits = it.groupValues[1] } != null }
-        compose.onNode(hasSetTextAction()).performTextInput(if (digits == "000000") "111111" else "000000")
-        compose.onNodeWithText("Let it in").performClick()
-        waitFor("don't match")
-        shots("wrong")
-        compose.onNode(hasSetTextAction()).performTextInput(digits)
-        gone("don't match")
-        shots("type")
-        compose.onNodeWithText("Let it in").performClick()
-        waitFor("Approved. Now tap Yes on the new device if it shows the same digits.")
-        waitFor(digits.take(3) + " " + digits.drop(3))
-        shots("approved")
-        back() // the digits aren't lost to a stray gesture
-        compose.waitForIdle()
-        waitFor(digits.take(3) + " " + digits.drop(3))
-        compose.onNodeWithText("Done").performClick()
+        approve("Linux computer") { Regex("\"code\":\"(\\d{6})\"").find(pc.api("GET", "/api/app/state"))?.let { it.groupValues[1] } }
         pc.until("the question") { "\"ask\":\"confirm\"" in it }
         pc.api("POST", "/api/app/approval", """{"answer":"yes"}""")
         pc.until("ready") { "\"phase\":\"ready\"" in it && "\"online\":true" in it }
         pc.share("Work")
         waitFor("Bo's PC")
-        waitFor("1 folder")
+        waitFor("Work")
 
         // signing out forgets everything
-        tab("Settings")
-        waitFor("bo@example.test")
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("Sign out of ${BuildConfig.APP_NAME}?")
+        s.more("Settings")
+        press("Signing in")
+        press("Sign out")
+        waitFor("Sign out of Netspline?")
         waitFor("approve it on another device")
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("Files go straight from device to device")
+        press("Sign out", nth = last("Sign out"))
+        waitFor("Use my own server")
         assertTrue(File(app.noBackupFilesDir, "account").list().orEmpty().isEmpty())
         pc.until("the phone gone") { Regex("\"kind\":\"android\"").findAll(it).none() }
     }
+
+    /** The last button of that name: the one in the dialog on top. */
+    private fun last(text: String) = compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().size - 1
 
     /** Another phone or a NAS, run by the same code as the app's own account. */
     private fun other(name: String, kind: String, email: String) = io.github.xattribution.burrow.core.AccountClient(
@@ -443,74 +311,64 @@ class AccountUiTest {
     @Test
     fun leavingANasBehindAndComingBack() {
         launch()
-        waitFor("Files go straight from device to device")
-        waitFor("Sign in")
         signIn("dee@example.test")
-        waitFor("No shared folders yet")
+        waitFor("No computers yet")
         val nas = other("Shelf", "nas", "dee@example.test")
-        waitFor("Let a new NAS in?")
-        compose.onNodeWithText("It's mine").performClick()
-        waitFor("Type the digits the new NAS shows")
-        compose.waitUntil(20_000) { nas.state.value.digits != null }
-        compose.onNode(hasSetTextAction()).performTextInput(nas.state.value.digits!!)
-        compose.onNodeWithText("Let it in").performClick()
-        waitFor("Approved.")
-        compose.onNodeWithText("Done").performClick()
-        compose.waitUntil(20_000) { nas.state.value.confirm }
+        approve("NAS") { nas.state.value.digits }
+        s.until { nas.state.value.confirm }
         runBlocking { nas.confirmApproval() }
 
-        tab("Settings")
+        s.more("Settings")
         waitFor("dee@example.test")
         until("last manager") { it.lastManager }
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("a recovery code is the only way back")
+        press("Signing in")
+        press("Sign out")
+        waitFor("You’d have no way back into this account.")
         shots("leaving")
-        compose.onNodeWithText("Make a recovery code").performClick()
-        waitFor("Show a new code")
-        compose.onNodeWithText("Show a new code").performClick()
+        press("Make recovery code")
+        press("Make recovery code")
         waitFor("I saved it")
         val code = texts().first { it.startsWith("BR-") }.replace('\n', '-')
-        compose.onNodeWithText("I saved it").performClick()
+        press("I saved it")
+        press("Sign out")
         waitFor("Make sure you have it")
         shots("leaving-with-code")
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("Files go straight from device to device")
+        press("Sign out", nth = last("Sign out"))
+        waitFor("Use my own server")
         waitFor("Sign in")
 
         signIn("dee@example.test")
         waitFor("None of your devices can let this phone in")
         shots("nobody")
-        compose.onNodeWithText("Use my recovery code").performScrollTo().performClick()
-        waitFor("Join code or recovery code")
-        compose.onNode(hasSetTextAction()).performTextInput(code)
-        compose.onNodeWithText("Continue").performClick()
+        press("Use my recovery code")
+        s.type(code)
+        press("Continue")
         waitFor("Is this device still yours?")
         waitFor("Shelf")
         shots("check")
         assertTrue(app.graph.account.membership() == null)
-        compose.onNodeWithText("Remove").performClick()
+        press("Remove")
         waitFor("Remove Shelf?")
-        compose.onNodeWithText("Cancel").performClick()
+        press("Cancel")
         gone("Remove Shelf?")
-        compose.onNodeWithText("Yes, it's mine").performScrollTo().performClick()
-        // the code was used: a new one is offered right away, and later under Devices
-        waitFor("A new code replaces it")
+        press("Yes, it’s mine")
+        // the code was used: a line says that a new one is due until it is made
+        waitFor("You need a new recovery code.")
         shots("offer")
-        back()
-        gone("A new code replaces it")
-        tab("Devices")
-        waitFor("Make one")
-        shots("replace")
+        press("You need a new recovery code.")
+        press("Replace the code")
+        press("I saved it")
+        gone("You need a new recovery code.")
     }
 
     /** Lets [b] in from [a], both run by [other]. */
     private fun letIn(a: AccountClient, b: AccountClient) {
-        compose.waitUntil(20_000) { a.state.value.joins.isNotEmpty() }
+        s.until { a.state.value.joins.isNotEmpty() }
         val id = a.state.value.joins[0].id
         runBlocking { a.openJoin(id) }
-        compose.waitUntil(20_000) { b.state.value.digits != null }
+        s.until { b.state.value.digits != null }
         runBlocking { a.approve(id, b.state.value.digits!!) }
-        compose.waitUntil(20_000) { b.state.value.confirm }
+        s.until { b.state.value.confirm }
         runBlocking { b.confirmApproval() }
     }
 
@@ -518,27 +376,25 @@ class AccountUiTest {
     @Test
     fun leavingBeforeTheListWasLookedAt() {
         val maker = other("Old laptop", "mac", "zed@example.test")
-        compose.waitUntil(20_000) { maker.state.value.online }
+        s.until { maker.state.value.online }
         letIn(maker, other("Shelf", "nas", "zed@example.test"))
         val code = runBlocking { maker.newRecoveryCode() }
         launch()
-        waitFor("Files go straight from device to device")
-        waitFor("Sign in")
         signIn("zed@example.test")
         until("asking") { it.phase == AccountPhase.APPROVE }
         runBlocking { app.graph.account.recover(code) }
         waitFor("Are these devices all still yours?")
         waitFor("Old laptop")
-        compose.onAllNodesWithText("Remove")[app.graph.account.state.value.devices.filter { !it.isThis }.indexOfFirst { it.kind == "mac" }].performClick()
+        press("Remove", nth = app.graph.account.state.value.devices.filter { !it.isThis }.indexOfFirst { it.kind == "mac" })
         waitFor("Remove Old laptop?")
         waitFor("Your recovery code stops working too.")
         shots("check-remove")
-        compose.onAllNodesWithText("Remove").onLast().performClick()
+        press("Remove device")
         waitFor("Is this device still yours?")
         waitFor("Your recovery code no longer works.")
         shots("check-no-code")
-        compose.onNodeWithText("Sign out").performScrollTo().performClick()
-        waitFor("no recovery code works any more")
+        press("Sign out")
+        waitFor("You’d have no way back into this account.")
         waitFor("Sign out anyway")
         assertTrue(texts().none { "only way back" in it })
         shots("check-leaving")
@@ -548,10 +404,8 @@ class AccountUiTest {
     @Test
     fun signingOutOnAnOldList() {
         launch()
-        waitFor("Files go straight from device to device")
-        waitFor("Sign in")
         signIn("gus@example.test")
-        waitFor("No shared folders yet")
+        waitFor("No computers yet")
         val me = app.graph.account
         val laptop = other("Laptop", "mac", "gus@example.test")
         letIn(me, laptop)
@@ -564,72 +418,68 @@ class AccountUiTest {
         until("offline") { !it.online }
         me.setActive(true)
         runBlocking { laptop.signOut() }
-        tab("Settings")
+        s.more("Settings")
         waitFor("gus@example.test")
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
+        press("Signing in")
+        press("Sign out")
         waitFor("approve it on another device")
-        compose.onAllNodesWithText("Sign out").onLast().performClick()
-        waitFor("a recovery code is the only way back")
+        press("Sign out", nth = last("Sign out"))
+        waitFor("You’d have no way back into this account.")
         assertEquals(AccountPhase.READY, me.state.value.phase)
-        waitFor("Make a recovery code")
-        compose.onNodeWithText("Sign out anyway").performClick()
-        waitFor("Files go straight from device to device")
-        gone("Sign out of ${BuildConfig.APP_NAME}?")
+        waitFor("Make recovery code")
+        press("Sign out anyway")
+        waitFor("Use my own server")
+        gone("Sign out of Netspline?")
     }
 
     /** An error on the way keeps the digits field: the entry may have arrived, and trying again finds out. */
     @Test
     fun approvingThroughAnError() {
         launch()
-        waitFor("Files go straight from device to device")
-        waitFor("Sign in")
         signIn("hol@example.test")
-        waitFor("No shared folders yet")
+        waitFor("No computers yet")
         val pc = other("New PC", "windows", "hol@example.test")
-        waitFor("Let a new PC in?")
-        compose.onNodeWithText("It's mine").performClick()
-        waitFor("Type the digits the new PC shows")
-        compose.waitUntil(20_000) { pc.state.value.digits != null }
+        press("A new Windows PC wants to join.")
+        waitFor("Let this Windows PC join?")
+        s.until { pc.state.value.digits != null }
         val d = pc.state.value.digits!!
-        compose.onNode(hasSetTextAction()).performTextInput(d)
+        s.type(d, DIGITS)
         var stored = false
         app.failing = { c -> stored = stored || c == "POST /v1/roster"; stored }
-        compose.onNodeWithText("Let it in").performClick()
+        press("Approve")
         waitFor("answered with error 502")
-        waitFor("Type the digits the new PC shows")
+        waitFor(d) // still there to be sent again
         shots("approve-error")
         app.failing = null
-        compose.onNodeWithText("Let it in").performClick()
-        waitFor("Approved.")
+        press("Approve")
+        waitFor("Now tap Yes on the new device")
         waitFor(d.take(3) + " " + d.drop(3))
-        compose.onNodeWithText("Done").performClick()
+        press("Done")
     }
 
     /** An attempt that broke off after the digits sends the person to the other device first. */
     @Test
     fun anAttemptThatBrokeOff() {
         launch()
-        waitFor("Files go straight from device to device")
         val first = other("Eli's phone", "android", "eli@example.test")
-        compose.waitUntil(20_000) { first.state.value.online }
-        waitFor("Sign in")
+        s.until { first.state.value.online }
         signIn("eli@example.test")
-        waitFor("Let this phone in from another device")
-        compose.waitUntil(20_000) { first.state.value.joins.isNotEmpty() }
+        waitFor("Open Netspline on a device that is already signed in.")
+        s.until { first.state.value.joins.isNotEmpty() }
         runBlocking { first.openJoin(first.state.value.joins[0].id) }
         until("digits") { it.digits != null }
         runBlocking { first.deny(first.state.value.joins.firstOrNull()?.id ?: "") }
-        waitFor("This phone wasn't let in")
+        waitFor("This phone wasn’t let in")
         waitFor("If this phone is listed there, remove it.")
         shots("broke-off")
         signIn("eli@example.test")
-        waitFor("Let this phone in from another device")
+        waitFor("Open Netspline on a device that is already signed in.")
         // calling it off with the digits up is no different: the other device may have approved them just then
-        compose.waitUntil(20_000) { first.state.value.joins.isNotEmpty() }
+        s.until { first.state.value.joins.isNotEmpty() }
         runBlocking { first.openJoin(first.state.value.joins[0].id) }
         until("new digits") { it.digits != null }
         waitFor("Type these digits on your other device")
-        compose.onNodeWithText("Cancel").performScrollTo().performClick()
+        press("Cancel")
         waitFor("If this phone is listed there, remove it.")
     }
 
@@ -639,23 +489,22 @@ class AccountUiTest {
         pc.first("cy@example.test", "Docs")
         val code = pc.invite()
         launch()
-        waitFor("Files go straight from device to device")
         // a page that opens the sign-in address does nothing
         open("${BuildConfig.SCHEME}://signin?code=abc&state=def")
         compose.waitForIdle()
         assertEquals(AccountPhase.WELCOME, app.graph.account.state.value.phase)
 
-        compose.onNodeWithText("Use a join code or recovery code").performScrollTo().performClick()
+        press("Type a code")
         waitFor("Join code or recovery code")
-        compose.onNode(hasSetTextAction()).performTextInput("BJ-12345")
-        compose.onNodeWithText("Continue").performClick()
-        waitFor("isn't complete or has a typo")
+        s.type("BJ-12345")
+        press("Continue")
+        waitFor("isn’t complete or has a typo")
         shots("code")
         // a join link opened from another app waits for a tap
         open("${BuildConfig.SCHEME}://join?code=" + Uri.encode(code))
         waitFor(code.take(12))
         assertEquals(AccountPhase.WELCOME, app.graph.account.state.value.phase)
-        compose.onNodeWithText("Continue").performClick()
+        press("Continue")
         waitFor("Cy's PC")
         until("ready") { it.phase == AccountPhase.READY }
     }

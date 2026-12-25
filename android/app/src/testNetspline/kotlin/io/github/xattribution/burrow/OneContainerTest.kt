@@ -89,7 +89,7 @@ class OneContainerTest {
         s.waitFor("Approve this phone")
         assertTrue(s.texts().none { "any of my devices" in it }) // starting over is refused there
         if (pictures) s.shots("sign-in-waiting")
-        compose.waitUntil(20_000) { nas.joins().isNotEmpty() }
+        s.until { nas.joins().isNotEmpty() }
         val id = nas.joins()[0]
         nas.web("POST", "/api/app/joins/$id/open")
         s.waitFor("Type these digits where you approve this phone")
@@ -98,7 +98,7 @@ class OneContainerTest {
         s.waitFor("say “Approved” with these same digits?")
         if (pictures) s.shots("sign-in-confirm")
         s.press("Yes, the same digits")
-        compose.waitUntil(30_000) { g.account.state.value.let { it.phase == AccountPhase.READY && it.devices.size == 2 } }
+        s.until(30_000) { g.account.state.value.let { it.phase == AccountPhase.READY && it.devices.size == 2 } }
     }
 
     private fun worker() = runBlocking { TestListenableWorkerBuilder<TransferWorker>(s.app).build().doWork() }
@@ -144,10 +144,10 @@ class OneContainerTest {
         // deleting can be undone, so it isn't asked about
         s.press("Delete")
         s.waitFor("Deleted 2 items")
-        compose.waitUntil(20_000) { !File(nas.files, "Canada 2026/Cliffs.jpg").exists() }
+        s.until { !File(nas.files, "Canada 2026/Cliffs.jpg").exists() }
         s.shots("deleted")
         s.press("Undo")
-        compose.waitUntil(20_000) { File(nas.files, "Canada 2026/Cliffs.jpg").exists() }
+        s.until { File(nas.files, "Canada 2026/Cliffs.jpg").exists() }
 
         // search over all devices
         s.type("canada", "Search all devices")
@@ -237,7 +237,7 @@ class OneContainerTest {
         s.press("Christmas")
         s.press("Save in Christmas")
         s.waitFor("Atlas / Family")
-        runCatching { compose.waitUntil(20_000) { "\"path\":\"Family/Christmas\"" in nas.web("GET", "/api/receives") } }.onFailure { throw AssertionError("${s.texts()} ${nas.web("GET", "/api/receives")}") }
+        runCatching { s.until { "\"path\":\"Family/Christmas\"" in nas.web("GET", "/api/receives") } }.onFailure { throw AssertionError("${s.texts()} ${nas.web("GET", "/api/receives")}") }
 
         // someone sends files: here straight to its record, the way a sender leaves it
         val id = Regex("\"id\":\"([^\"]+)\"").find(nas.web("GET", "/api/receives"))!!.groupValues[1]
@@ -281,7 +281,7 @@ class OneContainerTest {
         assertEquals(listOf("Allow", "No"), n.actions.map { it.title.toString() })
         val no = shadowOf(n.actions[1].actionIntent).savedIntent
         io.github.xattribution.burrow.work.AnswerReceiver().let { r -> runCatching { r.onReceive(s.app, no) } }
-        compose.waitUntil(20_000) { "\"requests\":[]" in nas.web("GET", "/api/ai/requests").replace(" ", "") }
+        s.until { "\"requests\":[]" in nas.web("GET", "/api/ai/requests").replace(" ", "") }
     }
 
     /** A new device is let in with the digits it shows; the phone says so at home and on Devices, never over what one is doing. */
@@ -302,7 +302,7 @@ class OneContainerTest {
         s.shots("devices-asks")
         s.press("Review")
         s.waitFor("Let this Mac join?")
-        compose.waitUntil(20_000) { mac.state.value.digits != null }
+        s.until { mac.state.value.digits != null }
         val d = mac.state.value.digits!!
         s.shots("join")
         s.type(if (d == "000000") "111111" else "000000", "Type the six digits it shows")
@@ -316,7 +316,7 @@ class OneContainerTest {
         s.back() // the digits aren't lost to a stray gesture
         s.waitFor("Now tap Yes on the new device")
         s.press("Done")
-        compose.waitUntil(20_000) { mac.state.value.confirm }
+        s.until { mac.state.value.confirm }
         runBlocking { mac.confirmApproval() }
         s.waitFor("Mara’s MacBook")
     }

@@ -97,7 +97,7 @@ private fun ofQueue(g: AppGraph, t: Transfer, speed: Long): Move {
     val sending = t.direction == "up" || t.direction == "put"
     val kept = sending && (t.direction == "put" || t.local_uri.startsWith("file:"))
     val line = when (t.direction) {
-        "down" -> "From $there to $SAVED_IN"
+        "down" -> "From $there to this phone"
         "copy", "move" -> unplace(t.local_uri).let { (p, path) -> "From ${if (path.contains('/')) placeOf(g, p, path.parent()) else g.places.nameOf(p)} to $there" }
         else -> "From this phone to $there"
     }

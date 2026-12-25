@@ -140,6 +140,17 @@ class Shell : ViewModel() {
         dest = Dest.FILES
     }
 
+    /** Someone signed out: whoever comes next starts at the beginning. */
+    fun reset() {
+        stacks.clear()
+        dest = Dest.FILES
+        place = null
+        wanted = null
+        said = null
+        query = ""
+        picking = null
+    }
+
     fun say(text: String, action: String? = null, act: () -> Unit = {}) { said = Said(text, action, act) }
 }
 
