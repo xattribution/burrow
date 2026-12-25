@@ -43,17 +43,21 @@ later:server-app | Add person
 later:server-app | Add to shared folder
 later:server-app | Authenticator app
 later:server-app | Change key
+later:ai-share | Change …
 drive-changes | Changes from the drive
 later:server-app | Confirm
 later:server-app | Connect a NAS
-later:server-app | Delete the link …?
 recently-deleted | Delete … for good?
+later:ai-share | Disconnect …?
+later:ai-share | End …?
+later:ai-share | Group
 later:server-app | Invitation for …
 approve-device | Let this … join?
 ai-access | Make a key
 recovery-code | Make a new recovery code?
 later:server-app | Missing from …
 change-files | New folder
+later:ai-share | New group
 later:server-app | New password for …
 lost-devices | No other device?
 transfers | Receive files
@@ -67,6 +71,7 @@ transfers | Send files
 make-link | Share link
 transfers | Share … with your devices?
 later:server-app | Shared folder
+later:ai-share | Sign … out?
 share-folder | Stop sharing …?
 later:server-app | Turn off the second step of …?
 ai-access | Turn off …?
@@ -85,7 +90,9 @@ change-files | Delete
 open-files | Details
 open-files | Download
 later:server-app | Help
+later:server-app | Make a link to …
 change-files | Move
+later:server-app | Move …
 later:server-app | New folder
 open-files | Open
 later:server-app | Receive files
@@ -96,14 +103,21 @@ make-link | Share link
 later:server-app | Shared folder
 open-files | Show in folder
 later:server-app | Take off favorites
+later:server-app | Take off the list
 later:server-app | Upload files
 later:server-app | Upload folder
 
 == setting: rows and sections
 settings | Account
+later:ai-share | Addresses for Claude, ChatGPT and other AIs
+later:ai-share | Agents
+later:ai-share | Agents of other people
+later:ai-share | Allowed
 later:server-app | Also open from outside
 later:server-app | Apple
 later:server-app | Authenticator app
+later:ai-share | Belongs to
+later:ai-share | Can open your files
 later:server-app | Can sign in
 ai-access | Change files
 later:server-app | Changes made by other programs
@@ -114,19 +128,27 @@ ai-access | Ends
 later:server-app | Folders
 share-folder | Folders on this device
 later:server-app | For your devices and this app
+later:ai-share | From
 later:server-app | Google
 later:server-app | Google and Apple on this server
+later:ai-share | Got
+later:ai-share | Groups
 settings | Help
 later:server-app | Helper answers
+later:ai-share | ID
 later:server-app | Index
 later:server-app | Invitation
 later:server-app | Kinds of files
 later:server-app | Last scan
+later:ai-share | Last used
 sign-out | Leave
+later:ai-share | Link
 ai-access | Make links
 remove-device | Name of this device
 later:server-app | Name of this server
 later:server-app | Now
+later:ai-share | On
+later:ai-share | On its way between agents
 make-link | Password
 plan | Plan
 later:server-app | Reached from outside
@@ -135,16 +157,21 @@ later:server-app | Scanning now
 later:server-app | Scripts can use it too
 later:server-app | Second step
 own-connect | Server
+later:ai-share | Shared
 later:server-app | Shown to people and devices
 later:server-app | Sign in with
 sign-out | Sign out
 settings | Signed in
+later:ai-share | Signed in from
 start-computer | Start with the computer
 settings | This app
 plan | Through {connect} this month
+later:ai-share | To
+later:ai-share | Transfers that end or stand still, and questions from AIs
 later:server-app | Username
 settings | Version
-later:server-app | When a transfer ends or stands still
+later:ai-share | Waiting for an admin
+later:ai-share | Waiting for you
 drive | {app} drive
 later:server-app | … is enough without the code
 
@@ -154,6 +181,7 @@ join-code | Add device
 share-folder | Add folder
 later:server-app | Add person
 lost-devices | All of these are mine
+later:ai-share | Allow …
 never: an everyday word that says what it does | Back
 never: an everyday word that says what it does | Cancel
 later:server-app | Change
@@ -167,15 +195,21 @@ never: an everyday word that says what it does | Copy
 ai-access | Copy address
 trouble-signin | Copy code
 later:server-app | Copy codes
+later:ai-share | Copy configuration
 join-code | Copy join code
 ai-access | Copy key
 later:server-app | Copy line
 make-link | Copy link
 add-nas | Copy setup file
 never: an everyday word that says what it does | Delete
+later:ai-share | Delete group
+later:server-app | Delete link and uploads
+later:server-app | Delete link, keep uploads
+later:ai-share | Disconnect
 approve-device | Don't allow
 never: an everyday word that says what it does | Done
 open-files | Download
+later:ai-share | End now
 later:server-app | Find shared folders
 lost-devices | I have no code
 lost-devices | I have no other device
@@ -222,6 +256,7 @@ start-computer | Show QR code
 open-files | Show all files
 open-files | Show files
 transfers | Show in folder
+later:ai-share | Show older
 never: an everyday word that says what it does | Show …
 later:server-app | Sign in
 sign-out | Sign out
@@ -241,6 +276,8 @@ recovery-code | Use a recovery code
 own-connect | Use my own server
 approve-device | Use recovery code
 own-connect | Use {app}
+later:ai-share | … and end …
+later:ai-share | …, leave …
 
 == message: messages, notices and empty screens
 later:server-app | .
@@ -248,9 +285,12 @@ join-code | A join code starts with BJ-. Copy all of it, including the part afte
 change-files | A name can't contain / or \.
 approve-device | A new … wants to join.
 recovery-code | A recovery code starts with BR-.
+later:ai-share | Address copied
+later:ai-share | Allowed
 trouble-links | Check your links.
 recovery-code | Check your recovery code.
 later:server-app | Choose the folder first.
+later:ai-share | Command copied
 later:server-app | Copying … to …
 change-files | Deleted …
 share-folder | Folder added
@@ -264,6 +304,7 @@ later:server-app | New files go to …
 ai-access | No AI can read your files
 open-files | No folders are shared on …
 manage-links | No links are on
+later:ai-share | Not allowed
 search | Nothing found for "…"
 later:server-app | Nothing happened in this time
 recently-deleted | Nothing here
@@ -318,14 +359,17 @@ manage-links | … didn't answer. The link is still on.
 later:server-app | … has a folder … already
 later:server-app | … has an older version that can't change the folder. Update it first.
 recently-deleted | … is back
+later:ai-share | … is disconnected
 later:server-app | … is in …
 share-folder | … is no longer shared
 ai-access | … is off
 later:server-app | … is on
 later:server-app | … is paired
+later:ai-share | … is removed
 open-files | … isn't in this folder any more
 join-code | … was added
 remove-device | … was removed
+later:ai-share | ….
 
 == tool: what an AI can call
 ai-tools | add_to_shared_folder
