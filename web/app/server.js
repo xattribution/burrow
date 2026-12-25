@@ -21,7 +21,7 @@ const n = (c, one, many) => (c ? plural(c, one, many) : 'None');
 // id, title, icon, what it is set to, words it is also found by, admins only
 const PAGES = [
   ['You', [
-    ['sign-in', 'Signing in', 'lock', c => [c.st.user, c.st.google && 'Google', c.st.apple && 'Apple', c.st.two_factor && 'two-factor'].filter(Boolean).join(', '), 'password google apple two-factor authenticator code username sign out'],
+    ['sign-in', 'Signing in', 'lock', c => [c.st.user, c.st.google && 'Google', c.st.apple && 'Apple', c.st.two_factor && 'two-factor'].filter(Boolean).join(', '), 'password google apple two-factor authenticator code username sign out recovery email required everyone'],
     ['look', 'Appearance', 'look', () => LOOK.find(l => l[0] === theme())[1], 'theme dark light'],
     ...(canNotify() ? [['notices', 'Notifications', 'bell', () => (notifies() ? 'On in this browser' : 'Off'), 'alerts messages transfers']] : [])]],
   ['People and access', [
@@ -35,6 +35,7 @@ const PAGES = [
     ['links', 'New links', 'link', c => (!c.st.default_expiry_hours ? 'No end' : `End after ${EXPIRY.find(e => +e[0] === c.st.default_expiry_hours)?.[1] || `${c.st.default_expiry_hours} hours`}`), 'default expiry size limit upload', true]]],
   ['Reaching it', [
     ['address', 'Addresses', 'globe', c => c.st.public_url.replace(/^https:\/\//, '') || 'Not set', 'public home url name proxy lan tailscale vpn', true],
+    ['email', 'Email', 'mail', c => (c.mail.error ? 'Needs a look' : c.mail.on ? c.mail.from : 'Not set up'), 'mail smtp server recovery forgot password send test', true],
     ['direct', 'Direct connections', 'swap', c => ({ own: 'On, own port', helper: 'On, with a helper', off: 'Off' }[c.st.stun]), 'stun udp relay phones tether away', true],
     ['about', 'About', 'server', () => S.state.version, 'version help name']]],
 ];
@@ -53,8 +54,8 @@ export function serverSettings(main) {
 
   async function read() {
     const get = (p, or) => api(p).catch(() => or);
-    const [st, users, tokens, remotes, stats] = await Promise.all([api('/api/settings'), admin ? get('/api/users', []) : [], get('/api/tokens', []), admin ? get('/api/remotes', []) : [], get('/api/stats', { status: {}, by_root: [], by_kind: [] })]);
-    c = { st, users, tokens, remotes, stats };
+    const [st, users, tokens, remotes, stats, mail] = await Promise.all([api('/api/settings'), admin ? get('/api/users', []) : [], get('/api/tokens', []), admin ? get('/api/remotes', []) : [], get('/api/stats', { status: {}, by_root: [], by_kind: [] }), admin ? get('/api/mail', {}) : {}]);
+    c = { st, users, tokens, remotes, stats, mail };
   }
   function draw() {
     const q = find.value.trim().toLowerCase();
@@ -85,8 +86,9 @@ export function serverSettings(main) {
     storage,
     links: () => [h('div', { class: 'field' }, h('span', {}, 'New links end after', saved()), segmented('New links end after', EXPIRY, String(c.st.default_expiry_hours), v => set({ default_expiry_hours: +v }, pane.querySelector('.seg')))),
       line('Largest file people can send, in MB', 'max_upload_mb', { type: 'number', min: 0, placeholder: 'No limit', value: c.st.max_upload_mb || '' })],
-    address: () => [section('', row('For your devices and this app', h('span', { class: 'value' }, S.state.account.url.replace(/^https:\/\/|\/account$/g, '')))), line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), homes(),
+    address: () => [section('', row('For your devices and this app', h('span', { class: 'value' }, S.state.account.url.replace(/^https:\/\/|\/account$/g, '')))), line('Address for links and for everyone outside', 'public_url', { placeholder: 'https://files.example.com', inputmode: 'url' }), homes(), found(),
       section('Also open from outside', onoff('This app under every address', 'public_ui'), onoff('AI keys', 'public_mcp'))],
+    email,
     direct: () => [h('div', { class: 'field' }, h('span', {}, 'Finding a direct way between devices', saved()), segmented('Finding a direct way', [['own', 'Own port'], ['helper', 'With a helper'], ['off', 'Off']], c.st.stun, async v => { if (await set({ stun: v }, pane.querySelector('.seg'))) show(); })),
       c.st.stun === 'helper' && line('Helper', 'stun_helper', { placeholder: 'stun.example.com:3478', class: 'mono' }),
       c.st.stun !== 'off' && row(c.st.stun === 'own' ? 'Reached from outside' : 'Helper answers', [h('span', { class: 'value' }, c.st.stun_ok ? 'Yes' : c.st.stun === 'own' ? 'Not yet' : 'No'), btn('Check', e => busy(e.currentTarget, async () => { try { Object.assign(c.st, { stun_note: '' }, await post('/api/app/stun')); show(); } catch (x) { toast(x.message); } }))], { note: c.st.stun_note || (c.st.stun === 'own' ? 'Port 3478, UDP' : 'It sees only the public addresses of the two sides') }),
@@ -94,10 +96,25 @@ export function serverSettings(main) {
     about: () => section('', row('Name of this server', h('span', { class: 'value' }, here().name, admin && btn('Rename', () => renameThis().then(show)))), row('Version', h('span', { class: 'value num' }, S.state.version)), helpURL() && h('a', { class: 'row', href: helpURL(), target: '_blank', rel: 'noopener' }, h('span', { class: 'row-text' }, 'Help'), icon('open', 'go'))),
   };
 
-  // what it found out by itself shows until something is written over it
-  const homes = () => { const f = h('textarea', { rows: 3, class: 'mono', spellcheck: 'false', autocomplete: 'off', placeholder: (c.st.lan_found?.length ? c.st.lan_found : ['https://192.168.1.10:47823', 'https://100.101.102.103:47823']).join('\n'), onchange: () => set({ lan_urls: f.value }, f) }, c.st.lan_urls ?? c.st.lan_url); return h('label', { class: 'field' }, h('span', {}, 'Addresses at home and in a VPN, one on each line', saved()), f); };
+  const homes = () => { const f = h('textarea', { rows: 3, class: 'mono', spellcheck: 'false', autocomplete: 'off', placeholder: 'https://192.168.1.10:47823\nhttps://100.101.102.103:47823', onchange: () => set({ lan_urls: f.value }, f) }, c.st.lan_urls ?? c.st.lan_url); return h('label', { class: 'field' }, h('span', {}, 'Addresses at home and in a VPN, one on each line', saved()), f); };
+  const found = () => c.st.lan_found?.length > 0 && section('Found by itself', c.st.lan_found.map(u => row(u.replace(/^https:\/\//, ''))));
 
   function signing() { const box = h('div', {}); signingPage(box, c.st, admin, () => read().then(draw, () => {})); return box; }
+  // email signs in to the mail server before anything is kept
+  function email() {
+    const m = c.mail, f = {}, err = errorLine(), e2 = errorLine(), ports = { tls: 465, starttls: 587, none: 25 };
+    let how = m.security || 'tls';
+    const inp = (k, label, v, a = {}) => field(label, f[k] = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', value: v || '', ...a }));
+    const ok = h('button', { type: 'submit', class: 'btn primary' }, h('span', {}, 'Save'));
+    const form = h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { put(err); try { c.mail = await api('/api/mail', { method: 'PUT', body: { host: f.host.value, port: +f.port.value || 0, security: how, user: f.user.value, password: f.password.value, from: f.from.value } }); toast('Email is on'); draw(); show(); } catch (x) { fail(err, x); } }); } },
+      inp('host', 'Mail server', m.host, { required: true, placeholder: 'smtp.example.com', inputmode: 'url' }),
+      h('div', { class: 'field' }, h('span', {}, 'Encryption'), segmented('Encryption', [['tls', 'TLS'], ['starttls', 'STARTTLS'], ['none', 'None, at home only']], how, v => { if (+f.port.value === ports[how]) f.port.value = ports[v]; how = v; })),
+      inp('port', 'Port', m.port || ports[how], { inputmode: 'numeric', required: true }), inp('user', 'Username', m.user), inp('password', 'Password', '', { type: 'password', autocomplete: 'new-password', placeholder: m.has_secret ? 'Saved' : '' }), inp('from', 'Mails come from', m.from, { required: true, placeholder: 'nas@example.com' }), err,
+      h('div', { class: 'actions start' }, ok, m.on && btn('Turn off', async () => { put(err); try { c.mail = await api('/api/mail', { method: 'DELETE' }); draw(); show(); } catch (x) { fail(err, x); } }, { cls: 'danger' })));
+    if (m.error) fail(err, new Error(m.error));
+    const to = h('input', { type: 'email', autocomplete: 'email', required: true, value: m.to || '', placeholder: 'mara@example.com' }), send = h('button', { type: 'submit', class: 'btn' }, h('span', {}, 'Send a test'));
+    return [form, m.on && h('form', { class: 'group', onsubmit: e => { e.preventDefault(); busy(send, async () => { put(e2); try { toast(`Sent to ${(await post('/api/mail/test', { to: to.value })).sent}`); } catch (x) { fail(e2, x); } }); } }, field('Test goes to', to), e2, h('div', { class: 'actions start' }, send))];
+  }
   const tether = () => { const v = h('span', { class: 'value' }, ''); api('/api/tether').then(t => put(v, !t.available ? t.error : !t.running ? t.error || 'Starting' : t.online ? `Reachable, ${plural(t.devices, 'phone')}` : 'Looking for a relay'), x => put(v, x.message)); return row('Now', v); };
   function nas() {
     const add = () => panel('Connect a NAS', close => {

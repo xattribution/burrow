@@ -276,6 +276,11 @@ GET, PUT /api/settings          also "google", "apple" (the address linked or ""
 GET  /api/users                 also "google", "apple"
 ```
 
+**Links for certain people.** `GET shares/people` gives `{"providers": [{id, name}], "mail": bool}`, or 404 where links can't be limited
+(older versions, computers). `POST shares` takes `people` (1 to 50 addresses, left out for anyone) and `mail_people: true`;
+`PATCH shares/{id}` takes `people` (an empty list: nobody) or `anyone: true`. A limited link has `limited: true` and `people`, its events `who`.
+More kinds of events: `refused`, `mailed`, `mail-failed`. An older version takes `people` and ignores it, so ask first.
+
 **Links that take files.** `POST shares` with `"mode": "receive"` and `path`, `label`, `note`, `sort` (`""`, `"sender"`, `"day"`),
 `max_bytes`, `expires_hours` or `expires_at`. A code is its own password, so with a password it is
 `"mode": "drop"` with a `path`: the page under `/s/`, for browsers, into that folder (sorted by day at most). A drop without `path`

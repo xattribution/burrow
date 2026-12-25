@@ -31,29 +31,31 @@ import (
 )
 
 type Share struct {
-	ID         string `json:"id"`
-	Path       string `json:"path"`
-	IsDir      bool   `json:"dir"`
-	Mode       string `json:"mode"` // link | drop | collection | receive
-	Label      string `json:"label"`
-	Note       string `json:"note"`
-	Created    int64  `json:"created"`
-	Expires    int64  `json:"expires"`
-	HasPW      bool   `json:"has_password"`
-	MaxDL      int64  `json:"max_downloads"`
-	DL         int64  `json:"downloads"`
-	Revoked    bool   `json:"revoked"`
-	LastAccess int64  `json:"last_access"`
-	AllowUp    bool   `json:"allow_upload"`      // collection: recipients may add files
-	InLibrary  bool   `json:"-"`                 // where files go is a folder of the library, not one below /drop
-	Outside    bool   `json:"outside,omitempty"` // the opposite, said only where the app is shown
-	Sort       string `json:"sort,omitempty"`    // of a link that takes files: "", sender or day
-	Quick      bool   `json:"quick"`             // made from the phone's share menu; see quick.go
-	Items      int    `json:"items,omitempty"`
-	State      string `json:"state"` // active | expired | revoked | used-up | missing | unavailable
-	URL        string `json:"url"`
-	OwnerID    int64  `json:"owner_id"`
-	Owner      string `json:"owner,omitempty"` // filled in for admins, who see everyone's links
+	ID         string   `json:"id"`
+	Path       string   `json:"path"`
+	IsDir      bool     `json:"dir"`
+	Mode       string   `json:"mode"` // link | drop | collection | receive
+	Label      string   `json:"label"`
+	Note       string   `json:"note"`
+	Created    int64    `json:"created"`
+	Expires    int64    `json:"expires"`
+	HasPW      bool     `json:"has_password"`
+	MaxDL      int64    `json:"max_downloads"`
+	DL         int64    `json:"downloads"`
+	Revoked    bool     `json:"revoked"`
+	LastAccess int64    `json:"last_access"`
+	AllowUp    bool     `json:"allow_upload"`      // collection: recipients may add files
+	InLibrary  bool     `json:"-"`                 // where files go is a folder of the library, not one below /drop
+	Outside    bool     `json:"outside,omitempty"` // the opposite, said only where the app is shown
+	Sort       string   `json:"sort,omitempty"`    // of a link that takes files: "", sender or day
+	Quick      bool     `json:"quick"`             // made from the phone's share menu; see quick.go
+	Items      int      `json:"items,omitempty"`
+	State      string   `json:"state"` // active | expired | revoked | used-up | missing | unavailable
+	URL        string   `json:"url"`
+	OwnerID    int64    `json:"owner_id"`
+	Owner      string   `json:"owner,omitempty"`   // filled in for admins, who see everyone's links
+	Limited    bool     `json:"limited,omitempty"` // only for People, see sharepeople.go
+	People     []string `json:"people,omitempty"`
 	pwHash     string
 	maxDrop    int64 // a file drop's limit for all of it
 	receiveStats
@@ -65,6 +67,7 @@ const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expire
 func scanShare(sc interface{ Scan(...any) error }, extra ...any) (Share, error) {
 	var s Share
 	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID, &s.Quick, &s.InLibrary, &s.Sort, &s.maxDrop}, extra...)...)
+	s.pwHash, s.Limited = strings.CutPrefix(s.pwHash, peopleMark)
 	s.HasPW = s.pwHash != ""
 	if s.Mode == "drop" {
 		s.MaxBytes = s.maxDrop
@@ -223,6 +226,9 @@ func (a *App) sharesOf(r *http.Request, u *User, pathFilter string, activeOnly b
 		if s.Mode == "receive" {
 			a.fillReceive(&s, base)
 		}
+		if s.Limited {
+			s.People = a.people(s.ID)
+		}
 		if s.Mode == "collection" {
 			_ = a.st.db.QueryRow(`SELECT count(*) FROM share_items WHERE share_id=?`, s.ID).Scan(&s.Items)
 		}
@@ -242,10 +248,12 @@ type ShareInput struct {
 	MaxDownloads int64    `json:"max_downloads"`
 	Slug         string   `json:"slug"`
 	AllowUpload  bool     `json:"allow_upload"`
-	MaxBytes     int64    `json:"max_bytes"` // receive
-	Sort         string   `json:"sort"`      // receive, drop: folders by sender or by day
-	Items        []string `json:"items"`     // collection: library paths to include
-	Quick        bool     `json:"quick"`     // a temporary shared folder for files sent from the phone
+	MaxBytes     int64    `json:"max_bytes"`   // receive
+	Sort         string   `json:"sort"`        // receive, drop: folders by sender or by day
+	Items        []string `json:"items"`       // collection: library paths to include
+	Quick        bool     `json:"quick"`       // a temporary shared folder for files sent from the phone
+	People       []string `json:"people"`      // email addresses; left out, whoever has the link can open it
+	MailPeople   bool     `json:"mail_people"` // send them the link
 }
 
 var slugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
@@ -270,6 +278,9 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			in.Label = "Shared files"
 		}
 		in.ExpiresAt = quickExpiry(in.ExpiresAt, in.ExpiresHours)
+	}
+	if err := a.newPeople(&in); err != nil {
+		return Share{}, err
 	}
 	// held from choosing an upload folder name until the row exists, so two new
 	// shared folders can't claim the same folder
@@ -384,6 +395,15 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 		pw = string(h)
 	}
+	if in.People != nil {
+		if in.MailPeople && !a.mayMail(u, len(in.People)) {
+			return Share{}, errPeople{errPeopleMails}
+		}
+		if err := a.tx(func(tx *sql.Tx) error { return setPeople(tx, id, in.People) }); err != nil {
+			return Share{}, err
+		}
+		pw = peopleMark + pw
+	}
 	label := strings.TrimSpace(in.Label)
 	if label == "" && (in.Mode == "link" || in.Mode == "receive" || inLibrary) {
 		label = path.Base(rel)
@@ -407,25 +427,30 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 	}
 	s, err := a.getShare(id)
-	s.State = a.shareState(&s)
+	s.State, s.People = a.shareState(&s), in.People
 	a.address(r, &s)
+	if err == nil && in.MailPeople {
+		a.mailLink(u, s, in.People)
+	}
 	return s, err
 }
 
 type SharePatch struct {
-	Label        *string  `json:"label"`
-	Note         *string  `json:"note"`
-	ExpiresAt    *int64   `json:"expires_at"`
-	ExpiresHours *float64 `json:"expires_hours"`
-	Password     *string  `json:"password"` // "" removes it
-	MaxDownloads *int64   `json:"max_downloads"`
-	Revoked      *bool    `json:"revoked"`
-	AllowUpload  *bool    `json:"allow_upload"`
-	MaxBytes     *int64   `json:"max_bytes"`
-	ResetCount   bool     `json:"reset_count"`
-	Path         *string  `json:"path"` // receive, drop: what comes from now on goes to this folder of the library
-	Move         bool     `json:"move"` // and what has arrived goes there too
-	Sort         *string  `json:"sort"`
+	Label        *string   `json:"label"`
+	Note         *string   `json:"note"`
+	ExpiresAt    *int64    `json:"expires_at"`
+	ExpiresHours *float64  `json:"expires_hours"`
+	Password     *string   `json:"password"` // "" removes it
+	MaxDownloads *int64    `json:"max_downloads"`
+	Revoked      *bool     `json:"revoked"`
+	AllowUpload  *bool     `json:"allow_upload"`
+	MaxBytes     *int64    `json:"max_bytes"`
+	ResetCount   bool      `json:"reset_count"`
+	Path         *string   `json:"path"` // receive, drop: what comes from now on goes to this folder of the library
+	Move         bool      `json:"move"` // and what has arrived goes there too
+	Sort         *string   `json:"sort"`
+	People       *[]string `json:"people"` // only these can open it from now on, or nobody if it is empty
+	Anyone       bool      `json:"anyone"` // whoever has the link can open it again
 }
 
 // patchShare changes a link u may manage (see ownedShare).
@@ -436,6 +461,26 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	}
 	if p.AllowUpload != nil && *p.AllowUpload && !u.Admin {
 		return errAdminsOnly
+	}
+	if p.Anyone || p.People != nil {
+		list := []string{}
+		if p.People != nil {
+			if list, err = cleanPeople(*p.People); err != nil {
+				return err
+			}
+		}
+		switch {
+		case p.Anyone && p.People != nil:
+			return errPeople{errors.New("choose either anyone or a list of people")}
+		case p.Anyone || s.Limited:
+		case s.Mode == "receive":
+			return errPeople{errNoReceivePeople}
+		case len(a.linkWays()) == 0:
+			return errPeople{errNoPeople}
+		}
+		if err := a.limitShare(s, list, p.Anyone); err != nil {
+			return err
+		}
 	}
 	if s.Quick {
 		// always ends, so its files are always cleaned up
@@ -502,7 +547,7 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 			}
 			h = string(b)
 		}
-		set("pw_hash", h)
+		_, _ = a.st.exec(`UPDATE shares SET pw_hash=CASE WHEN pw_hash LIKE '`+peopleMark+`%' THEN '`+peopleMark+`' ELSE '' END||? WHERE id=?`, h, id)
 	}
 	if p.MaxDownloads != nil {
 		set("max_dl", max64(*p.MaxDownloads, 0))
@@ -527,7 +572,11 @@ func max64(a, b int64) int64 {
 }
 
 func (a *App) logShare(r *http.Request, id, kind, detail string) {
-	_, _ = a.st.exec(`INSERT INTO share_events(share_id,ts,kind,ip,ua,detail) VALUES(?,?,?,?,?,?)`, id, now(), kind, a.clientIP(r), trunc(r.UserAgent(), 200), trunc(detail, 500))
+	cols, args := `share_id,ts,kind,ip,ua,detail`, []any{id, now(), kind, a.clientIP(r), trunc(r.UserAgent(), 200), trunc(detail, 500)}
+	if who := visitor(r); who != "" { // the column is only there where links can be for certain people
+		cols, args = cols+`,who`, append(args, who)
+	}
+	_, _ = a.st.exec(`INSERT INTO share_events(`+cols+`) VALUES(?`+strings.Repeat(`,?`, len(args)-1)+`)`, args...)
 	_, _ = a.st.exec(`UPDATE shares SET last_access=? WHERE id=?`, now(), id)
 }
 
@@ -538,6 +587,7 @@ type ShareEvent struct {
 	UA     string `json:"ua"`
 	Detail string `json:"detail"`
 	Share  string `json:"share,omitempty"`
+	Who    string `json:"who,omitempty"` // the address someone proved, on a link for certain people
 }
 
 // shareEvents lists link activity: one link's if id is set, otherwise all of u's links
@@ -546,7 +596,11 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 	if limit <= 0 || limit > 2000 {
 		limit = 200
 	}
-	q := `SELECT ts,kind,ip,ua,detail,share_id FROM share_events WHERE 1`
+	who := `''`
+	if a.with != nil {
+		who = `who`
+	}
+	q := `SELECT ts,kind,ip,ua,detail,share_id,` + who + ` FROM share_events WHERE 1`
 	var args []any
 	if id != "" {
 		if _, err := a.ownedShare(u, id); err != nil {
@@ -574,7 +628,7 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 	out := []ShareEvent{}
 	for rows.Next() {
 		var e ShareEvent
-		_ = rows.Scan(&e.TS, &e.Kind, &e.IP, &e.UA, &e.Detail, &e.Share)
+		_ = rows.Scan(&e.TS, &e.Kind, &e.IP, &e.UA, &e.Detail, &e.Share, &e.Who)
 		out = append(out, e)
 	}
 	return out, nil
@@ -656,6 +710,7 @@ type sharePage struct {
 	MaxUpload int64
 
 	Prev, Next string // the files beside this one
+	Door       *doorPage
 }
 
 // At is the address of a file or folder in the link, or of what to do with it.
@@ -815,6 +870,14 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.limiter.refund(enumKey) // only misses count
+	if s.Limited {
+		if r = a.peopleGate(w, r, s, action); r == nil {
+			return
+		}
+	} else if a.with != nil && doorAction(action) { // the page in front is still open somewhere
+		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
+		return
+	}
 	owner := a.shareOwner(s)
 	s.State = a.shareStateFor(&s, owner)
 	// A browser that was already counted for a file may keep fetching it after the
@@ -1092,6 +1155,11 @@ func (a *App) programLink(w http.ResponseWriter, r *http.Request, s Share) {
 	}
 	a.shareMu.Lock()
 	defer a.shareMu.Unlock()
+	s, err := a.getShare(s.ID) // a limit may have come in the meantime
+	if err != nil || s.Limited || s.maxDrop > 0 {
+		http.NotFound(w, r)
+		return
+	}
 	c := receive.Code{Server: server}
 	get := func() error {
 		return a.st.db.QueryRow(`SELECT secret FROM receives WHERE share_id=?`, s.ID).Scan(&c.Secret)

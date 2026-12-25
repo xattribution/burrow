@@ -58,7 +58,7 @@ export function devicesScreen(main) {
       h('header', {}, h('span', { class: 'dev-ic' }, icon(k.icon)), h('h2', { class: 'd-title', tabindex: -1 }, d.name), iconBtn('x', 'Close', () => go(href('devices')), { cls: 'plain only-wide' })),
       h('div', { class: 'section' }, fact('Kind', k.word),
         d.this ? S.state.host?.way && fact('Connection', wayWords(wayTo(d))) : fact('Connection', on ? linkWords(d) : d.online ? 'Out of reach' : 'Offline'),
-        !d.this && on && S.state.host && wayWords(d) && fact(`From ${here().name}`, wayWords(d)),
+        !d.this && on && S.state.host && wayWords(d) && wayWords(d) !== linkWords(d) && fact(`From ${here().name}`, wayWords(d)),
         !d.this && !on && fact('Last seen', d.last_seen ? cap(when(d.last_seen)) : 'Not yet'),
         d.total > 0 && fact('Space', `${size(d.free)} free of ${size(d.total)}`),
         fact('Can add devices', d.manager ? 'Yes' : 'No')),

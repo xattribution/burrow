@@ -106,4 +106,5 @@ func (a *App) forgetShare(id string) {
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, id)
 	_, _ = a.st.exec(`DELETE FROM uploads WHERE dir=?`, quickPrefix+id)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, id)
+	a.forgetPeople(id)
 }

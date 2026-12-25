@@ -2,14 +2,14 @@
 import { h, put, icon, api, peerURL, empty, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm, dialog } from './util.js';
 import { S, devices, device, here, reachable, nameOf, go, href, fileHref } from './state.js';
 import { contents } from './shared.js';
-import { linkView, visits, ends } from './share.js';
+import { linkView, visits, ends, limits } from './share.js';
 import { split } from './split.js';
 import { thumb, skeleton } from './list.js';
 import { receive } from './receive.js';
 import { M, onMoves, watch } from './moves.js';
 import { giftList } from './transfers.js';
 
-const KINDS = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded as zip', upload: 'Added a file', incomplete: 'Files arrived incomplete', 'password-fail': 'Wrong password' };
+const KINDS = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded as zip', upload: 'Added a file', incomplete: 'Files arrived incomplete', 'password-fail': 'Wrong password', refused: 'Not on the list', mailed: 'Link emailed', 'mail-failed': 'Email not sent' };
 const STATES = { expired: 'Ended', revoked: 'Turned off', 'used-up': 'Download limit reached', missing: 'The file is gone', unavailable: 'Not available' };
 let all = null; // [{dev, s, ev}] kept so coming back is instant
 
@@ -27,7 +27,7 @@ export function linksScreen(main) {
     const got = await Promise.all(up.map(async d => {
       try {
         // links that take files have a list of their own, which a device with an older version lacks
-        const [ss, rs] = await Promise.all([api(peerURL(d.id, 'shares')), api(peerURL(d.id, 'receives')).then(v => v.receives.map(({ transfers, ...s }) => s), x => { if (x.away) throw x; return []; })]);
+        const [ss, rs] = await Promise.all([api(peerURL(d.id, 'shares')), api(peerURL(d.id, 'receives')).then(v => v.receives.map(({ transfers, ...s }) => s), x => { if (x.away) throw x; return []; }), limits(d.id)]);
         return [...ss, ...rs].sort((a, b) => b.created - a.created).map(s => ({ dev: d.id, s }));
       } catch (x) { if (x.away) away.push(d); else failed.push(d); return (all || []).filter(r => r.dev === d.id); }
     }));
@@ -100,7 +100,7 @@ export function linksScreen(main) {
       gifts?.el,
       s.mode === 'collection' && r.dev === here().id && contents(s),
       h('h2', {}, 'Visits'),
-      h('div', { class: 'section' }, r.ev?.length ? r.ev.slice(0, 50).map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, KINDS[e.kind] || cap(e.kind)), h('span', { class: 'note' }, [e.ip && `From ${e.ip}`, e.detail].filter(Boolean).join(', '))), h('span', { class: 'num note' }, when(e.ts))))
+      h('div', { class: 'section' }, r.ev?.length ? r.ev.slice(0, 50).map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, KINDS[e.kind] || cap(e.kind)), h('span', { class: 'note' }, [e.who, e.ip && `${e.who ? 'from' : 'From'} ${e.ip}`, e.detail].filter(Boolean).join(', '))), h('span', { class: 'num note' }, when(e.ts))))
         : h('div', { class: 'row' }, h('span', { class: 'note' }, r.ev === null ? 'The visits couldn\u2019t be read.' : r.ev ? 'Nobody has opened it yet.' : 'Loading'))));
   }
   addEventListener('links-changed', read);

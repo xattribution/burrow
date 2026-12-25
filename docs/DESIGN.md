@@ -41,6 +41,9 @@ sends.go         whole folders from a browser: list, checked blocks, bundles
 shares.go        share links, file drops, public share pages, zip streaming, download counting
 collections.go   "shared folders": one link with editable contents
 totp.go          two-factor sign-in (TOTP + recovery codes)
+signinrules.go   what a server asks of everyone: an authenticator app, no passwords
+recovery.go      the recovery address and the link for a forgotten password
+mail.go          sending mail through the admin's SMTP server
 thumbs.go        image thumbnails with EXIF orientation and cache
 mcp.go           Model Context Protocol endpoint (JSON-RPC over HTTP)
 tls.go           TLS 1.3 on every port, certificates, plain-HTTP handling

@@ -29,7 +29,7 @@ The list of folders on the left has the same in a word: **Home**, **Tailscale**,
 
 ## In the browser
 
-A browser that shows {app} from your server gets everything from there, so it says how the browser reaches the server. With **Cloudflare**, all you open passes Cloudflare, also when the device with the file is in the next room. The details of a device have one more line, like **From Attic NAS**, with the way from the server to it.
+A browser that shows {app} from your server gets everything from there, so it says how the browser reaches the server. With **Cloudflare**, all you open passes Cloudflare, also when the device with the file is in the next room. If the server itself reaches a device another way, its details have one more line, like **From Attic NAS**, with that way.
 
 The apps can move to a better way and a browser can't: it stays at the address you typed. [At home you can shorten that](burrow-connect#the-browser-at-home).
 

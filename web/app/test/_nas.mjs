@@ -1,6 +1,8 @@
 // The scene "nas" for _mock.mjs: a server with many folders that shows the app in the
 // browser, two computers and a phone, and what a household does with them. Pictures come
 // from MOCK_MEDIA/<number>.jpg when they are there (see _shots.mjs).
+import { qr } from './_mock.mjs';
+
 const DAY = 86400, GB = 2 ** 30;
 
 export function nas(w, dev, put, t, receive) {
@@ -58,6 +60,10 @@ export function nas(w, dev, put, t, receive) {
   w.settings = { admin: true, user: 'mara', google: 'mara.lindqvist@example.com', apple: '', two_factor: true, recovery_left: 8, public_url: 'https://netspline.example.com', lan_url: 'https://192.168.1.10:47823', lan_urls: '', lan_found: ['https://192.168.1.10:47823', 'https://100.101.102.103:47823'], public_ui: false, public_mcp: false, tether: false, stun: 'own', stun_ok: false, admin_cidrs: '', default_expiry_hours: 168, max_upload_mb: 0, excludes: '.DS_Store\nThumbs.db\n@eaDir\n*.tmp', roots: [...atlas.tree.keys()].filter(p => !p.includes('/')).sort().map(name => ({ name, enabled: name !== 'Backups' })) };
   w.remotes = [{ id: 1, name: 'Office', config: { kind: 'smb', host: '192.168.1.20', share: 'Media' }, error: '' }];
   w.stats = { status: { files: 184203, dirs: 11214, bytes: 13.4e12, last_end: t - 2 * 3600, watching: true }, by_root: [['Films', 6.1e12, 1204], ['Backups', 3.4e12, 88], ['Photos', 2.2e12, 121880], ['Projects', 9.1e11, 20411], ['Archive', 5.2e11, 31020], ['Documents', 4.1e10, 9600]].map(([name, bytes, files]) => ({ name, bytes, files })), by_kind: [['video', 7.6e12, 6210], ['archive', 3.6e12, 402], ['image', 2.0e12, 133900], ['other', 1.4e11, 30200], ['doc', 6.1e10, 13491]].map(([name, bytes, files]) => ({ name, bytes, files })) };
+  w.linked = [{ id: 'google', name: 'Google', key: 'g1', email: 'mara.lindqvist@example.com', on: true, trusted: false, used: t - 300 }];
+  w.rules = { required: false, counts: false, passwords: true }; w.recoveryEmail = 'mara@lindqvist.example';
+  w.mail = { on: true, host: 'smtp.example.com', port: 465, security: 'tls', user: 'nas@example.com', from: 'nas@example.com', has_secret: true, to: 'mara@lindqvist.example' };
+  w.people = { providers: [{ id: 'google', name: 'Google' }], mail: true };
   w.google = [{ id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true }, { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '' }];
   const H = 3600, agent = (id, name, o) => ({ id, name, state: 'on', created: t - 9 * DAY, last_used: t - H, last_ip: '84.210.14.9', sent: 0, got: 0, held: 0, connected: true, ...o });
   const claude = { id: 'claude-7k3m9q', name: 'Claude' }, desk = { id: 'desk-2p8x4v', name: 'Claude Code on Studio PC' }, gpt = { id: 'chatgpt-5r1n8c', name: 'ChatGPT' };
@@ -83,8 +89,8 @@ export function nas(w, dev, put, t, receive) {
 // what the server answers besides the app's own calls
 export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   const tick = (x, k) => { const at = Date.now(); if (x.speed > 0) x[k] = Math.min(x[k === 'done' ? 'total' : 'bytes'], x[k] + x.speed * (at - (x.at || at)) / 1000); x.at = at; };
-  if (w.out && !/^\/api\/(login|state|setup|roots\/available|signin\/(start|code|invited))$/.test(p)) return err(401, 'sign in first');
-  if (p === '/api/state') return send(200, { version: '2.0.0', setup_done: !w.fresh, needs_key: !!w.fresh, connect: { name: 'Netspline', url: 'https://netspline.example.com', downloads: [{ platform: 'windows', version: '2.0.0', url: 'https://netspline.example.com/get/win.exe', size: '24 MB' }], signin: { providers: [{ id: 'google', name: 'Google' }], ...w.halted } } });
+  if (w.out && !/^\/api\/(login|state|setup|roots\/available|signin\/(start|code|invited|forgot|reset)|2fa\/(start|enable))$/.test(p)) return err(401, 'sign in first');
+  if (p === '/api/state') return send(200, { version: '2.0.0', setup_done: !w.fresh, needs_key: !!w.fresh, connect: { name: 'Netspline', url: 'https://netspline.example.com', downloads: [{ platform: 'windows', version: '2.0.0', url: 'https://netspline.example.com/get/win.exe', size: '24 MB' }], signin: { providers: [{ id: 'google', name: 'Google' }], forgot: w.mail.on, ...w.halted } } });
   if (p === '/api/roots/available') return u.searchParams.get('key') === 'log-key' ? send(200, w.settings.roots) : err(403, 'setup key required');
   if (p === '/api/setup') { w.setup = body; w.fresh = w.out = false; return send(200, { ok: true }); }
   if (p === '/api/signin/start') { w.started = body; return send(200, { url: '/#/started' }); }
@@ -92,16 +98,26 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/signin/invited') return send(200, { username: 'greta' });
   if (p === '/api/signin/providers') return send(200, w.google);
   if (p.startsWith('/api/signin/providers/')) { const x = w.google.find(y => y.id === p.split('/').pop()); Object.assign(x, m === 'DELETE' ? { on: false, from: '' } : { on: true, from: 'settings', client_id: body.client_id, has_secret: true }); return send(200, w.google); }
-  if (p.startsWith('/api/signin/linked/')) { w.settings.google = ''; }
-  if (p.startsWith('/api/signin')) return send(200, { providers: [{ id: 'google', name: 'Google' }], linked: w.settings.google ? [{ id: 'google', name: 'Google', email: w.settings.google, on: true, trusted: false }] : [], password: true, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '' });
+  if (p.startsWith('/api/signin/linked/')) { const k = p.split('/').pop(); if (m === 'DELETE') w.linked = w.linked.filter(l => l.key !== k); else w.linked.find(l => l.key === k).trusted = body.trusted; }
+  if (p === '/api/signin/rules') { if (body.required && !w.settings.two_factor) return err(409, 'Set up your own authenticator app first.'); Object.assign(w.rules, body); return send(200, w.rules); }
+  if (p === '/api/signin/forgot') { w.forgot = body.user; return send(200, { ok: true }); }
+  if (p === '/api/signin/reset') { if (body.token !== 'abc') return err(410, 'This link was used already or has expired. Ask for a new one.'); if (!body.go) return send(200, { username: 'mara', password: !w.nopass, code: true }); if (body.code !== '123456') return err(401, 'that code is wrong or was already used'); w.reset = body; w.out = false; return send(200, { password: true }); }
+  if (p === '/api/signin/recovery' && m === 'PUT') { w.asked = body.email; return send(200, { sent: body.email }); }
+  if (p === '/api/signin/recovery') w.recoveryEmail = '';
+  if (p === '/api/signin/recovery/code') { if (body.code !== '123456') return err(400, 'That code is wrong or too old.'); w.recoveryEmail = w.asked; }
+  if (p === '/api/mail' && m === 'PUT') { if (/wrong/.test(body.password)) return err(409, 'The mail server said: 535 wrong username or password.'); const { password, ...rest } = body; w.mail = { ...w.mail, ...rest, on: true, has_secret: true }; }
+  if (p === '/api/mail' && m === 'DELETE') w.mail = { on: false };
+  if (p === '/api/mail') return send(200, w.mail);
+  if (p === '/api/mail/test') { w.tested = body.to; return send(200, { sent: body.to }); }
+  if (p.startsWith('/api/signin')) return send(200, { providers: w.google.filter(g => g.on).map(({ id, name }) => ({ id, name })), linked: w.linked, password: !w.nopass, rules: w.rules, mail: !!w.mail.on, recovery: w.recoveryEmail, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '' });
   if (app === 'confirm') { if (body.password !== 'correct horse') return err(403, 'That password is wrong.', { code: 'password' }); w.old = false; return send(200, { ok: true }); }
   if (w.old && m !== 'GET' && (/^\/api\/users/.test(p) || app === 'invites' || /approve$/.test(app))) return err(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
   if (p.startsWith('/api/ai') || p === '/api/tokens/901') return aiAnswer(w, { p, m, body, u, send, err, poke });
   if (p === '/api/devices') return send(200, w.paired || []);
   if (p === '/api/tether') return send(200, { available: true, running: true, online: true, devices: 1, id: 'x' });
   if (app === 'stun') { w.settings.stun_ok = true; return send(200, { stun_ok: true, stun_note: '' }); }
-  if (p === '/api/2fa/start') return send(200, { secret: 'JBSWY3DPEHPK3PXP', qr: 'data:image/png;base64,iVBORw0KGgo=' });
-  if (p === '/api/2fa/enable') { if (body.code !== '123456') return err(401, 'that code is wrong'); w.settings.two_factor = true; return send(200, { recovery_codes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }); }
+  if (p === '/api/2fa/start') return send(200, { secret: 'JBSWY3DPEHPK3PXP', qr: 'data:image/png;base64,' + qr().toString('base64') });
+  if (p === '/api/2fa/enable') { if (w.halted?.setup_password && body.password !== 'correct horse') return err(401, 'password is wrong'); if (body.code !== '123456') return err(401, 'that code is wrong'); w.settings.two_factor = true; if (w.halted?.setup_for) { w.out = false; w.halted = null; } return send(200, { recovery_codes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }); }
   if (p === '/api/2fa/disable') { w.settings.two_factor = false; return send(200, { ok: true }); }
   if (p === '/api/login') { if (body.user !== 'mara' || body.password !== 'correct horse') return err(403, 'That username and password don\u2019t match.'); w.out = false; return send(200, { ok: true }); }
   if (p === '/api/logout') { w.out = true; return send(200, { ok: true }); }
@@ -120,6 +136,7 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/settings') { if (m === 'PUT') { const { roots, ...rest } = body; Object.assign(w.settings, rest); if (roots) w.settings.roots.forEach(r => { r.enabled = roots.includes(r.name); }); } return send(200, w.settings); }
   if (p === '/api/users' && m === 'GET') return send(200, w.users);
   if (p === '/api/users') { const x = { id: 10 + w.users.length, two_factor: false, disabled: false, google: '', grants: [], ...body }; delete x.password; if (body.invite) x.invited = true; w.users.push(x); return send(200, { ...x, ...(body.invite && { invitation: { url: 'https://netspline.example.com/#invite=abc', expires: Math.floor(Date.now() / 1000) + 604800 } }) }); }
+  if (/^\/api\/users\/\d+\/invite$/.test(p)) return send(200, { url: 'https://netspline.example.com/#invite=abc', expires: Math.floor(Date.now() / 1000) + 604800 });
   if (p.startsWith('/api/users/')) { const x = w.users.find(y => String(y.id) === p.slice(11)); if (!x) return err(404, 'no such person'); if (m === 'DELETE') w.users = w.users.filter(y => y !== x); else { const { password, ...rest } = body; Object.assign(x, rest); } return send(200, x); }
   if (p === '/api/remotes') return send(200, w.remotes);
   if (p === '/api/stats') return send(200, w.stats);

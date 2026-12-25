@@ -72,6 +72,8 @@ func (p *provider) authURL(redirect, state, nonce, challenge string) string {
 	return p.AuthURL + "?" + q.Encode()
 }
 
+var errClient = errors.New("the provider doesn't know this client or its secret")
+
 // exchange trades the code for an ID token and checks it.
 func (p *provider) exchange(ctx context.Context, code, redirect, verifier, nonce string) (*who, error) {
 	secret := p.ClientSecret
@@ -106,6 +108,9 @@ func (p *provider) exchange(ctx context.Context, code, redirect, verifier, nonce
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return nil, err
+	}
+	if json.Unmarshal(b, &out) == nil && out.Error == "invalid_client" {
+		return nil, fmt.Errorf("%s: %w", p.ID, errClient)
 	}
 	if err := json.Unmarshal(b, &out); err != nil || res.StatusCode != 200 || out.IDToken == "" {
 		return nil, fmt.Errorf("%s answered %d %.60q to the code", p.ID, res.StatusCode, out.Error)

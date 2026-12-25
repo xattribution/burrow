@@ -1,35 +1,60 @@
-// Settings, Signing in: one's own ways in, the second step, and for admins the keys from
-// Google and Apple that make their buttons work.
-import { h, put, icon, btn, busy, api, post, row, section, field, errorLine, fail, toast, plural, copy, toggle } from './util.js';
-import { refresh } from './state.js';
+// Settings, Signing in: one's own ways in, the second step, the way back in by mail, and for
+// admins what everyone has to do and the keys that make Google's and Apple's buttons work.
+import { h, put, icon, btn, busy, api, post, row, section, field, errorLine, fail, toast, plural, copy, toggle, segmented } from './util.js';
+import { refresh, href } from './state.js';
 import { panel } from './side.js';
-import { start } from './signin.js';
+import { authenticator } from './signin.js';
 
 export function signingPage(box, st, admin, again) {
-  const err = errorLine();
+  const err = errorLine(), err2 = errorLine();
   let v = null, providers = [];
-  const trouble = x => fail(err, x);
+  const trouble = (x, at = err) => fail(at, x);
 
   async function read() {
-    [v, providers] = await Promise.all([api('/api/signin').catch(() => ({ providers: [], linked: [], password: true, two_factor: st.two_factor, here: false })), admin ? api('/api/signin/providers').catch(() => []) : []]);
+    [v, providers] = await Promise.all([api('/api/signin').catch(() => ({ providers: [], linked: [], password: true, two_factor: st.two_factor, here: false, recovery: '', mail: false, rules: { required: false, counts: false, passwords: true } })), admin ? api('/api/signin/providers').catch(() => []) : []]);
     draw();
   }
+  // leave goes to Google or Apple; the way back leads to this page
+  const leave = (id, what, at = err) => { put(err); put(err2); try { sessionStorage.setItem('burrow.linking', '1'); } catch { /* storage can be off */ } return post('/api/signin/start', { provider: id, for: what }).then(x => { location.href = x.url; }, x => { trouble(x, at); draw(); }); };
   function draw() {
     if (v.note) trouble(new Error(v.note));
-    const linked = id => v.linked.find(l => l.id === id);
+    const { rules } = v, up = v.linked.filter(l => l.on), host = v.url && new URL(v.url).host;
     const act = (path, opts) => async e => { put(err); await busy(e.currentTarget, async () => { try { v = await api('/api/signin/linked/' + path, opts); again(); draw(); } catch (x) { trouble(x); } }); };
-    const way = p => {
-      const l = linked(p.id);
-      return row(p.name, l ? btn('Unlink', act(p.id, { method: 'DELETE' }), { 'aria-label': `Unlink ${p.name}` })
-        : v.here ? btn('Link', () => { put(err); sessionStorage.setItem('burrow.linking', '1'); return start(p.id, { for: 'link' }, err); }, { 'aria-label': `Link ${p.name}` })
-          : h('a', { class: 'btn', href: v.url + '/?view=settings' }, `Link at ${new URL(v.url).host}`), { note: l ? l.email || 'Linked' : 'Not linked' });
-    };
-    put(box, section('', row('Username', h('span', { class: 'value' }, st.user)), row('Password', btn(v.password ? 'Change' : 'Set', password, { 'aria-label': v.password ? 'Change password' : 'Set a password' }), { note: v.password ? null : 'None yet' })), err,
-      v.providers.length > 0 && section('Sign in with', v.providers.map(way)),
-      section('Second step', row('Authenticator app', btn(v.two_factor ? 'Turn off' : 'Set up', v.two_factor ? stepOff : stepOn, { 'aria-label': v.two_factor ? 'Turn off the authenticator app' : 'Set up an authenticator app' }), { note: v.two_factor ? `On, ${plural(st.recovery_left, 'recovery code')} left` : 'Off' }),
-        v.two_factor && v.linked.filter(l => l.on).map(l => row(`${l.name} is enough without the code`, toggle(l.trusted, on => trust(l, on), { 'aria-label': `${l.name} is enough without the code` })))),
-      admin && providers.length > 0 && section('Google and Apple on this server', providers.map(p => h('button', { type: 'button', class: 'row', onclick: () => provider(p) }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, p.name), h('span', { class: 'note' + (p.error ? ' bad' : '') }, p.error || (p.on ? 'On' : 'Not set up'))), icon('chevron', 'go')))),
+    const adding = p => (v.here ? h('button', { type: 'button', class: 'row add', onclick: e => busy(e.currentTarget, () => leave(p.id, 'link')) }, icon('plus', 'lead'), h('span', { class: 'row-text' }, `Add ${p.id === 'apple' ? 'an' : 'a'} ${p.name} account`))
+      : h('a', { class: 'row add', href: v.url + '/?view=settings' }, icon('plus', 'lead'), h('span', { class: 'row-text' }, `Add ${p.id === 'apple' ? 'an' : 'a'} ${p.name} account at ${host}`)));
+    // the account used last is the one they can get into
+    const prove = (what, at) => { const l = [...up].sort((a, b) => b.used - a.used)[0]; if (l && v.here) leave(l.id, what, at); else { trouble(new Error(l ? `Open ${host} to change this.` : 'Add your Google or Apple account first.'), at); draw(); } };
+    const only = v.providers.map(p => p.name).join(' and ') || 'Google and Apple';
+    const which = (label, on, what, back, at) => h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, label), h('span', { class: 'note' }, `Without a password you can only sign in at ${host}`)),
+      segmented(label, [['too', 'Password too'], ['only', `Only ${only}`]], on ? 'too' : 'only', x => (x === 'only' ? prove(what, at) : back())));
+    put(box, section('', row('Username', h('span', { class: 'value' }, st.user)),
+      v.password ? row('Password', btn('Change', password, { 'aria-label': 'Change password' })) : rules.passwords && !v.linked.length && row('Password', btn('Set', password, { 'aria-label': 'Set a password' }), { note: 'None yet' }),
+      v.linked.length > 0 && rules.passwords && which('Sign in with', v.password, 'no-password', async () => { await password(); draw(); }, err),
+      v.mail ? row('Recovery email', btn(v.recovery ? 'Change' : 'Add', recovery, { 'aria-label': v.recovery ? 'Change the recovery email' : 'Add a recovery email' }), { note: v.recovery || 'None' }) : admin && row('Recovery email', h('a', { class: 'btn', href: href('settings', ['email']) }, 'Set up email first'))), err,
+      v.providers.length + v.linked.length > 0 && section('Google and Apple', v.linked.map(l => row(l.email || l.name, btn('Remove', act(l.key, { method: 'DELETE' }), { 'aria-label': `Remove ${l.email || l.name}` }), { note: l.on ? l.name : `${l.name} is turned off on this server`, ic: 'person', cls: 'account address' })), v.providers.map(adding)),
+      section('Second step', row('Authenticator app', !v.two_factor ? btn('Set up', stepOn, { 'aria-label': 'Set up an authenticator app' }) : !rules.required && btn('Turn off', stepOff, { 'aria-label': 'Turn off the authenticator app' }), { note: v.two_factor ? `On, ${plural(st.recovery_left, 'recovery code')} left` : 'Off' }),
+        v.two_factor && (!rules.required || rules.counts) && up.map(l => row(`${l.email || l.name} is enough without the code`, toggle(l.trusted, on => trust(l, on), { 'aria-label': `${l.email || l.name} is enough without the code` }), { cls: 'address' }))),
+      admin && providers.length > 0 && section('For everyone on this server',
+        h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Authenticator app'), h('span', { class: 'note' }, 'Whoever has none sets it up at their next sign-in')), segmented('Authenticator app for everyone', [['', 'Optional'], ['yes', 'Required']], rules.required ? 'yes' : '', x => rule({ required: !!x }))),
+        rules.required && row('Google and Apple sign-ins count', toggle(rules.counts, x => rule({ counts: x }), { 'aria-label': 'Google and Apple sign-ins count' })),
+        (up.length > 0 || !rules.passwords) && which('Everyone signs in with', rules.passwords, 'no-passwords', () => rule({ passwords: true }), err2),
+        providers.map(p => h('button', { type: 'button', class: 'row', onclick: () => provider(p) }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `${p.name} sign-in`), h('span', { class: 'note' + (p.error ? ' bad' : '') }, p.error || (p.on ? 'On' : 'Not set up'))), icon('chevron', 'go')))), err2,
       h('div', { class: 'actions start' }, btn('Sign out', async () => { await post('/api/logout').catch(() => {}); refresh(); }, { cls: 'danger' })));
+  }
+  async function rule(body) { put(err2); try { v.rules = await api('/api/signin/rules', { method: 'PUT', body }); } catch (x) { trouble(x, err2); } draw(); }
+  // recovery takes a new address once the code sent there was typed
+  function recovery() {
+    return panel('Recovery email', close => {
+      const e1 = errorLine(), inn = h('div', {}), to = h('input', { type: 'email', autocomplete: 'email', required: true, autofocus: true, placeholder: v.recovery || 'mara@example.com' }), go = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Send code'));
+      const kept = x => { v = x; close(); draw(); again(); };
+      return put(inn, h('form', { onsubmit: e => { e.preventDefault(); busy(go, async () => { put(e1); try { const { sent } = await api('/api/signin/recovery', { method: 'PUT', body: { email: to.value } }); typed(sent); } catch (x) { fail(e1, x); } }); } }, field('Email', to), e1,
+        h('div', { class: 'actions foot' }, go, v.recovery && btn('Remove', async () => { put(e1); try { kept(await api('/api/signin/recovery', { method: 'DELETE' })); } catch (x) { fail(e1, x); } }, { cls: 'danger big' }))));
+      function typed(sent) {
+        const e2 = errorLine(), code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', class: 'mono', placeholder: '000000', required: true }), ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Save'));
+        put(inn, h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { put(e2); try { kept(await post('/api/signin/recovery/code', { code: code.value })); toast('Recovery email saved'); } catch (x) { fail(e2, x); code.select(); } }); } }, field(`Code sent to ${sent}`, code), e2, h('div', { class: 'actions foot' }, ok)));
+        code.focus();
+      }
+    });
   }
   const pass = (label, auto, more) => { const f = h('input', { type: 'password', autocomplete: auto, required: true, ...more }); return [f, field(label, f)]; };
   const form = (title, name, make) => panel(title, close => {
@@ -38,7 +63,7 @@ export function signingPage(box, st, admin, again) {
   });
 
   function password() {
-    form(v.password ? 'Change password' : 'Set a password', v.password ? 'Change password' : 'Set password', close => {
+    return form(v.password ? 'Change password' : 'Set a password', v.password ? 'Change password' : 'Set password', close => {
       const [a, fa] = pass('Password now', 'current-password', { autofocus: true }), [b, fb] = pass('New password', 'new-password', { minlength: 10, placeholder: 'At least 10 characters' });
       return [[v.password && fa, fb], async () => { await post('/api/password', { current: v.password ? a.value : '', new: b.value }, { guess: true }); close(); toast(v.password ? 'Password changed' : 'Password set'); read(); again(); }];
     });
@@ -47,17 +72,8 @@ export function signingPage(box, st, admin, again) {
     let d;
     try { d = await post('/api/2fa/start'); } catch (x) { trouble(x); return; }
     panel('Authenticator app', close => {
-      const inn = h('div', {}), e1 = errorLine(), code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', class: 'mono', placeholder: '000000', required: true, autofocus: true }), [pw, fpw] = pass('Password', 'current-password');
-      const ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Turn on'));
-      put(inn, h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { put(e1); try {
-        const r = await post('/api/2fa/enable', { code: code.value, password: v.password ? pw.value : '' }, { guess: true });
-        const codes = r.recovery_codes, c = btn('Copy codes', () => copy(codes.join('\n'), c), { ic: 'copy', cls: 'copy' });
-        put(inn, h('p', {}, h('b', {}, 'Save these codes now. Each one signs you in once if the phone is lost.')), h('pre', { class: 'code' }, codes.join('\n')), h('div', { class: 'actions start' }, c), h('div', { class: 'actions foot' }, btn('I saved them', () => close(), { cls: 'primary big' })));
-        read(); again();
-      } catch (x) { fail(e1, x); code.select(); } }); } },
-      h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: d.qr, alt: 'QR code for the authenticator app', width: 200, height: 200 }))), h('div', { class: 'field' }, h('span', {}, 'Or type this into the app'), h('code', { class: 'join-code' }, d.secret)),
-      field('Code from the app', code), v.password && fpw, e1, h('div', { class: 'actions foot' }, ok)));
-      return inn;
+      const [pw, fpw] = pass('Password', 'current-password');
+      return authenticator(d, async code => { const r = await post('/api/2fa/enable', { code, password: v.password ? pw.value : '' }, { guess: true }); read(); again(); return r; }, () => close(), v.password && fpw);
     });
   }
   function stepOff() {
@@ -67,10 +83,10 @@ export function signingPage(box, st, admin, again) {
     });
   }
   async function trust(l, on) {
-    if (!on) { try { v = await api('/api/signin/linked/' + l.id, { method: 'PATCH', body: { trusted: false } }); } catch (x) { trouble(x); } draw(); return; }
-    await form(`Sign in with ${l.name} alone`, 'Allow', close => {
+    if (!on) { try { v = await api('/api/signin/linked/' + l.key, { method: 'PATCH', body: { trusted: false } }); } catch (x) { trouble(x); } draw(); return; }
+    await form(`${l.email || l.name} without the code`, 'Allow', close => {
       const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', class: 'mono', placeholder: '000000', required: true, autofocus: true });
-      return [[field('Code from your authenticator app', code)], async () => { v = await api('/api/signin/linked/' + l.id, { method: 'PATCH', body: { trusted: true, code: code.value } }); close(); }];
+      return [[field('Code from your authenticator app', code)], async () => { v = await api('/api/signin/linked/' + l.key, { method: 'PATCH', body: { trusted: true, code: code.value } }); close(); }];
     });
     draw();
   }

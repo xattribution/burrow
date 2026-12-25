@@ -5,14 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
-<title>{{if .File}}{{.File.Name}}{{else if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
+<title>{{if .Door}}This link is for certain people{{else if .File}}{{.File.Name}}{{else if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/nunito-sans-latin-wght-normal.woff2">
 <link rel="stylesheet" href="/assets/page.css?v={{version}}">
 <script type="module" src="/assets/share.js?v={{version}}"></script>
 </head>
 <body>
-{{if ne .State "active"}}<main class="sheet small">
+{{with .Door}}<main class="sheet small">
+<h1>This link is for certain people</h1>
+{{if .Email}}<form method="post" action="/s/{{.ID}}/code" class="stack">
+<p>If {{.Email}} is one of them, a code is on its way there.</p>
+<input type="hidden" name="email" value="{{.Email}}">
+<div class="field"><label class="name" for="code">Code from the email</label>
+<input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus{{if .CodeErr}} aria-invalid="true" aria-describedby="code-err"{{end}}>
+{{if .CodeErr}}<p class="err" id="code-err" role="alert">{{.CodeErr}}</p>{{end}}</div>
+<button class="btn main big" type="submit">Open</button>
+<p><a href="/s/{{.ID}}">Back</a></p>
+</form>
+{{else}}{{if .As}}<p>{{.As}} isn't one of them.</p>{{end}}
+{{if .Note}}<p class="err" role="alert">{{.Note}}</p>{{end}}
+{{if .Elsewhere}}<a class="btn main big" href="{{.Elsewhere}}">Continue</a>
+{{else if or .Ways .Mail}}{{$id := .ID}}{{if .Ways}}<div class="brands">{{range .Ways}}<a class="brand {{.ID}}" href="/s/{{$id}}/with-{{.ID}}" rel="nofollow">{{template "mark" .ID}}Continue with {{.Name}}</a>{{end}}</div>{{end}}
+{{if .Mail}}{{if .Ways}}<div class="or">or</div>{{end}}
+<form method="post" action="/s/{{.ID}}/code" class="stack">
+<div class="field"><label class="name" for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="email" value="{{.Typed}}" required{{if .EmailErr}} aria-invalid="true" aria-describedby="email-err" autofocus{{end}}>
+{{if .EmailErr}}<p class="err" id="email-err" role="alert">{{.EmailErr}}</p>{{end}}</div>
+<button class="btn big" type="submit">Email me a code</button>
+</form>{{end}}
+{{else}}<p>It can't be opened right now. Ask the person who sent it.</p>{{end}}{{end}}
+</main>
+{{else}}{{if ne .State "active"}}<main class="sheet small">
 {{if eq .State "missing"}}<h1>This link doesn't work</h1>
 <p>It may be incomplete, or the files were moved. Ask the person who sent it for a new one.</p>
 {{else if eq .State "expired"}}<h1>This link has ended</h1>
@@ -85,9 +109,10 @@
 {{template "send" .}}
 </section>{{end}}
 </main>
-{{end}}</body>
+{{end}}{{end}}</body>
 </html>
 {{define "time"}}<time datetime="{{iso .}}">{{date .}}</time>{{end}}
+{{define "mark"}}{{if eq . "google"}}<svg class="i-brand" viewBox="0 0 48 48" aria-hidden="true"><path class="g-r" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path class="g-b" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path class="g-y" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path class="g-g" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>{{else}}<svg class="i-brand" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>{{end}}{{end}}
 {{define "crumbs"}}{{if .Crumbs}}<nav class="crumbs" aria-label="Folder">{{range $i, $c := .Above}}{{if $i}}<span aria-hidden="true">/</span>{{end}}<a href="{{$.At $c.Sub ""}}">{{if not $i}}{{icon "back"}}{{end}}{{$c.Name}}</a>{{end}}{{if or .Prev .Next}}<span class="turn">{{if .Prev}}<a class="iconbtn" id="prev" href="{{.At .Prev ""}}" aria-label="Previous file">{{icon "back"}}</a>{{else}}<span class="iconbtn"></span>{{end}}{{if .Next}}<a class="iconbtn" id="next" href="{{.At .Next ""}}" aria-label="Next file">{{icon "chevron"}}</a>{{else}}<span class="iconbtn"></span>{{end}}</span>{{end}}</nav>{{end}}{{end}}
 {{define "send"}}<form id="drop" class="drop stack" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-short data-max="{{.MaxUpload}}"{{if eq .S.Mode "collection"}} data-reload="1"{{end}}>
 <noscript><style>#pick, #zone-main { display: none !important; } #files { position: static !important; width: auto; height: auto; clip-path: none; } #send { display: flex !important; }</style></noscript>
@@ -108,7 +133,8 @@
 <p class="err" hidden>That password is wrong.</p></div>
 <button class="btn" type="button">Go on</button>
 </div>
-<ul id="up-bad" class="bad" hidden></ul>
+{{if .S.Limited}}<p id="up-door" hidden><a class="btn" href="/s/{{.S.ID}}" target="_blank">Sign in again</a></p>
+{{end}}<ul id="up-bad" class="bad" hidden></ul>
 <p id="up-more" class="fine" hidden></p>
 <p class="acts"><button class="btn main" type="submit" id="send" hidden>Send</button><button class="btn" type="button" id="clear" hidden>Clear list</button></p>
 <template id="i-folder">{{icon "folder"}}</template><template id="i-file">{{icon "file"}}</template>

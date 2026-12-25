@@ -1,0 +1,12 @@
+{
+  "scene": "nas",
+  "world": { "linked": [
+    { "id": "google", "name": "Google", "key": "g1", "email": "mara.lindqvist@example.com", "on": true, "trusted": false, "used": 2 },
+    { "id": "google", "name": "Google", "key": "g2", "email": "mara@studio.example", "on": true, "trusted": false, "used": 1 } ] },
+  "open": "#/settings/sign-in",
+  "size": [1100, 900],
+  "crop": [".set-page .group:nth-of-type(1)", ".set-page .group:nth-of-type(2)"],
+  "pad": [24, 56, 24, 24],
+  "marks": [ { "target": "role=button[name=\"Add a Google account\"]", "n": 1 } ],
+  "narrow": { "pad": [24, 12, 24, 12], "size": [372, 1500] }
+}

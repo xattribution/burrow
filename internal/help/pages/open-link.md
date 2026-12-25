@@ -14,6 +14,8 @@ You got a link and don't use {app}? You don't need it. Open the link in any brow
 
    ![The page that asks for a password](guest-password)
 
+   If it says **This link is for certain people**, choose **Continue with Google** or **Continue with Apple**, with the address the sender knows. [More about that](link-people#what-the-other-person-sees).
+
 2. Choose a picture or document to look at it right there. The arrows beside its name go to the next one. In a long list, type a part of the name into **Find in this folder**.
 3. **Download all** gets everything in one zip file, **Download** the one you're looking at.
 
@@ -29,7 +31,7 @@ The files come straight from a device of the person who sent the link. If it's o
 
 ## What the sender learns
 
-That someone opened the link, when, from which internet address, and which files were downloaded. No name, unless you tell them.
+That someone opened the link, when, from which internet address, and which files were downloaded. No name, unless you tell them. On a link for certain people, also the email address you came with.
 
 ## Is it safe?
 
