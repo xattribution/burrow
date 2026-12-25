@@ -23,7 +23,7 @@ for x in "$@"; do
     ios) one ios ios iphoneos arm64-apple-ios26.0 ;;
     sim) one sim ios iphonesimulator arm64-apple-ios26.0-simulator ;;
     mac) one mac darwin macosx arm64-apple-macos26.0 ;;
-    node) CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$HERE/build/netspline-node" . ;;
+    node) rm -f "$HERE/build/netspline-node"; CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$HERE/build/netspline-node" . ;;
     *) echo "unknown: $x" >&2; exit 1 ;;
   esac
 done

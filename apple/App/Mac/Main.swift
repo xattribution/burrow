@@ -7,7 +7,6 @@
     struct Main: View {
         @Environment(Model.self) private var model
         @Environment(Desk.self) private var desk
-        @AppStorage("beside") private var beside = true
         @AppStorage("setup") private var done = false
         @State private var coding = false
 
@@ -22,15 +21,10 @@
                     Side().navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 340)
                 } detail: {
                     place
-                        .inspector(isPresented: Binding { beside && previews } set: { if previews { beside = $0 } }) { Beside().inspectorColumnWidth(min: 220, ideal: 290, max: 520) }
                         .toolbar {
                             ToolbarItemGroup(placement: .navigation) {
                                 Button("Back", systemImage: "chevron.backward") { desk.trail.back() }.disabled(desk.trail.before.isEmpty)
                                 Button("Forward", systemImage: "chevron.forward") { desk.trail.ahead() }.disabled(desk.trail.after.isEmpty)
-                            }
-                            if previews {
-                                ToolbarSpacer(.fixed)
-                                ToolbarItem { Button("Preview", systemImage: "sidebar.trailing") { beside.toggle() } }
                             }
                         }
                         .searchable(text: $desk.query, isPresented: $desk.finding, placement: .toolbar, prompt: "Search")
@@ -46,12 +40,6 @@
         }
 
         private var searching: Bool { desk.query.count > 1 }
-        /// Only where there are files to see.
-        private var previews: Bool {
-            if searching { return true }
-            if case .folder = desk.trail.here.stop { return true }
-            return false
-        }
 
         @ViewBuilder private var place: some View {
             let h = desk.trail.here

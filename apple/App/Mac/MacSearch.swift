@@ -51,6 +51,7 @@
                 let (t, k) = (desk.query, kind.rawValue)
                 await model.run { got = try await $0.search(t, kind: k) }
             }
+            .beside()
             .onDisappear { desk.picked = Picked() }
         }
 

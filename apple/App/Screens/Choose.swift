@@ -22,7 +22,7 @@ extension View {
         navigationDestination(for: Step.self) { s in
             switch s {
             case .start: ChooseStart(choice: c)
-            case .level(let x): ChooseLevel(spot: x, choice: c).toolbar { if let end = c.cancel { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark", role: .cancel, action: end) } } }
+            case .level(let x): ChooseLevel(spot: x, choice: c).toolbar { if let end = c.cancel { ToolbarItem(placement: .cancellationAction) { Closing.cancel(end) } } }
             }
         }
     }

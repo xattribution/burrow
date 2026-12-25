@@ -49,7 +49,10 @@
                 .navigationSubtitle(([model.name(spot.device)] + spot.path.split(separator: "/").dropLast().map(String.init)).joined(separator: " / "))
                 .toolbar { tools }
                 .task(id: model.news) { await read() }
-                .onAppear { focus = true }
+                .task(id: grid) { // the view that takes the keys is another one then
+                    try? await Task.sleep(for: .milliseconds(50))
+                    focus = true
+                }
                 .onChange(of: chosen, initial: true) { tell() }
                 .onChange(of: listing?.entries) { tell() }
                 .onKeyPress(.space) {
@@ -80,6 +83,7 @@
                 .confirmationDialog("Delete \(ending.map { $0.count == 1 ? $0[0].name : count($0.count, "item") } ?? "")?", isPresented: Binding { ending != nil } set: { if !$0 { ending = nil } }, presenting: ending) { es in
                     Button("Delete", role: .destructive) { delete(es) }
                 }
+                .beside()
                 .focusedSceneValue(\.folder, actions)
                 .environment(\.changing, Changing(rename: { renaming = $0.id }, delete: delete))
         }
@@ -151,10 +155,10 @@
                                 .id(e.id)
                         }
                     }
-                    .padding(20)
                     .frame(maxWidth: .infinity, alignment: .top)
                     .background { Color.clear.contentShape(.rect).onTapGesture { (chosen, renaming, focus) = ([], nil, true) }.contextMenu { menu([]) } }
                 }
+                .contentMargins(20, for: .scrollContent)
                 .dragContainer(for: Carried.self) { ids in entries.filter { ids.contains($0.id) }.map { Carried(device: spot.device, entry: $0) } }
                 .dragContainerSelection(Array(chosen))
                 .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }

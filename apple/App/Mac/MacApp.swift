@@ -3,6 +3,15 @@
     import SwiftUI
 
     @main
+    enum Start {
+        @MainActor static func main() {
+            #if DEBUG
+                if let i = CommandLine.arguments.firstIndex(of: "--tour") { return Tour.run(URL(filePath: CommandLine.arguments[i + 1])) }
+            #endif
+            NetsplineApp.main()
+        }
+    }
+
     struct NetsplineApp: App {
         @State private var model: Model
         @NSApplicationDelegateAdaptor private var delegate: Delegate
@@ -20,7 +29,7 @@
             WindowGroup(id: "main", for: Spot.self) { $spot in
                 Root(start: spot)
                     .environment(model)
-                    .frame(minWidth: 680, minHeight: 420)
+                    .frame(minWidth: 760, minHeight: 440)
                     .onOpenURL { model.came($0) }
                     .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             }

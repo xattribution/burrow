@@ -22,6 +22,24 @@
         }
     }
 
+    extension View {
+        /// Where there are files to look at. The last button of the toolbar shows and hides it.
+        func beside() -> some View { modifier(WithBeside()) }
+    }
+
+    private struct WithBeside: ViewModifier {
+        @AppStorage("beside") private var on = true
+        func body(content: Content) -> some View {
+            content.inspector(isPresented: $on) {
+                Beside().inspectorColumnWidth(min: 220, ideal: 290, max: 520)
+                    .toolbar {
+                        Spacer()
+                        Button("Preview", systemImage: "sidebar.trailing") { on.toggle() }
+                    }
+            }
+        }
+    }
+
     private struct Several: View {
         let entries: [Entry]
         var body: some View {
@@ -39,6 +57,7 @@
         let entry: Entry
         @Environment(Model.self) private var model
         @State private var file: URL?
+        @State private var image: NSImage?
         @State private var film: Film?
         @State private var player: AVPlayer?
         @State private var holds: (items: Int64, bytes: Int64)?
@@ -46,12 +65,11 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 Group {
-                    if let player { Player(player: player).clipShape(.rect(cornerRadius: 10)) } else if let file { Preview(url: file).clipShape(.rect(cornerRadius: 10)) } else {
-                        Picture(device: device, entry: entry, large: true)
+                    if let image { Image(nsImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 10)) } else if let player { Player(player: player).clipShape(.rect(cornerRadius: 10)) } else if let file { Preview(url: file).clipShape(.rect(cornerRadius: 10)) } else {
+                        Picture(device: device, entry: entry, large: true).aspectRatio(4 / 3, contentMode: .fit)
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: 120, maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.name).font(.headline).lineLimit(3).truncationMode(.middle).textSelection(.enabled)
                     Text(entry.dir ? holds.map { "\($0.items.formatted()) items, \($0.bytes.bytes)" } ?? " " : "\(entry.word), \(entry.size.bytes)").foregroundStyle(.secondary)
@@ -59,6 +77,7 @@
                 }
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
+                if file == nil || image != nil { Spacer(minLength: 0) }
             }
             .padding(16)
             .task {
@@ -69,8 +88,16 @@
                     let f = Film(model.calls, device, entry)
                     (film, player) = (f, AVPlayer(playerItem: AVPlayerItem(asset: f.asset)))
                 } else if entry.size < 60 << 20 { file = try? await Opened.fetch(model.calls, device, entry) }
+                if entry.kind == "image", let file { image = await Self.small(file) }
             }
             .onDisappear { player?.pause() }
+        }
+
+        /// As large as it can get here, and turned as the camera was.
+        @concurrent private static func small(_ u: URL) async -> NSImage? {
+            let o = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1600] as CFDictionary
+            guard let s = CGImageSourceCreateWithURL(u as CFURL, nil), CGImageSourceGetCount(s) == 1, let i = CGImageSourceCreateThumbnailAtIndex(s, 0, o) else { return nil } // more than one moves
+            return NSImage(cgImage: i, size: .zero)
         }
     }
 

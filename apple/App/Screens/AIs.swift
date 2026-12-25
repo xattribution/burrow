@@ -63,7 +63,7 @@ struct HandedPage: View {
     @Environment(Model.self) private var model
 
     var body: some View {
-        List {
+        Details {
             ForEach(model.asks.filter { $0.server == server && $0.request.share == share.id }) { AskRow(ask: $0) }
             Section {
                 LabeledContent("From", value: share.from.name)

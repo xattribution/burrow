@@ -35,7 +35,7 @@ struct ActivityPage: View {
                 .pickerStyle(.segmented).labelsHidden().listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             if all == nil { ForEach(0..<7, id: \.self) { _ in Row("folder", "Some files were added", "In a folder on a device").redacted(reason: .placeholder) } }
             ForEach(byDay, id: \.key) { d, xs in
-                Section(title(d)) { ForEach(xs) { x in Button { open(x) } label: { line(x) }.tint(.primary) } }
+                Section(title(d)) { ForEach(xs) { x in Button { open(x) } label: { line(x) }.lineButton() } }
             }
         }
         .overlay { if all != nil, some.isEmpty { ContentUnavailableView("Nothing happened in this time", systemImage: "clock") } }
@@ -58,6 +58,7 @@ struct ActivityPage: View {
                         .pickerStyle(.inline)
                     }
                 }
+                .menuIndicator(.hidden)
             }
         }
         .refreshable { await read() }

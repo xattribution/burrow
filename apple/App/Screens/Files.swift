@@ -37,6 +37,7 @@ struct FilesPlace: View {
                     Button("Receive Files", systemImage: "tray.and.arrow.down") { desk.sheet = .receive(nil) }
                     Button("Add Device", systemImage: "laptopcomputer.and.iphone") { desk.sheet = .addDevice }
                 }
+                .menuIndicator(.hidden)
             }
             #if os(iOS) // on the Mac the sidebar is always there
                 ToolbarItem {
@@ -65,7 +66,7 @@ struct WaitingSection: View {
             Section {
                 ForEach(js) { j in
                     Button { desk.sheet = .approve(j) } label: { Row(kindSymbol(j.kind), "\(kindWord(j.kind)) wants to join", j.created.plain.capped) }
-                        .tint(.primary)
+                        .lineButton()
                 }
                 ForEach(model.asks) { AskRow(ask: $0) }
             }
@@ -143,13 +144,19 @@ struct Favorites: View {
     @Environment(Model.self) private var model
     @Environment(Desk.self) private var desk
 
+    #if os(iOS)
+        private var all: [Found] { model.favorites }
+    #else // folders are in the sidebar
+        private var all: [Found] { model.favorites.filter { !$0.entry.dir } }
+    #endif
+
     var body: some View {
-        if !model.favorites.isEmpty {
+        if !all.isEmpty {
             Section("Favorites") {
-                ForEach(model.favorites) { f in
+                ForEach(all) { f in
                     Group {
                         if f.entry.dir { Lead(Stop.folder(Spot(device: f.device, path: f.entry.path))) { FolderLabel(name: f.entry.name, note: model.name(f.device)) } } else {
-                            Button { desk.open(model, f.device, f.entry) } label: { Row(f.entry.symbol, f.entry.name, model.name(f.device)) }.tint(.primary)
+                            Button { desk.open(model, f.device, f.entry) } label: { Row(f.entry.symbol, f.entry.name, model.name(f.device)) }.lineButton()
                         }
                     }
                     .swipeActions { Button("Remove", systemImage: "star.slash") { model.setFavorite(f.device, f.entry, false) } }

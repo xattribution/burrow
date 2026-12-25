@@ -135,7 +135,7 @@ struct LinkPage: View {
     @State private var ending = false
 
     var body: some View {
-        List {
+        Details {
             if let s = link {
                 if s.on {
                     LinkSections(device: device, link: $link, share: s) { Task { await read() } }
@@ -146,7 +146,7 @@ struct LinkPage: View {
                     }
                 }
                 Section {
-                    Button { go(.folder(s.takes || s.dir ? Spot(device: device, path: s.path) : Spot(device: device, path: s.path).above)) } label: { Row("folder", "Show in Folder", s.from(model.name(device))) }.tint(.primary).disabled(s.outside || s.mode == "collection")
+                    Button { go(.folder(s.takes || s.dir ? Spot(device: device, path: s.path) : Spot(device: device, path: s.path).above)) } label: { Row("folder", "Show in Folder", s.from(model.name(device))) }.lineButton().disabled(s.outside || s.mode == "collection")
                 }
                 let came = model.receives.first { $0.id == s.id && $0.device == device }?.transfers ?? []
                 if !came.isEmpty { Section("Transfers") { ForEach(came) { MovingRow(x: Moving($0, s, device, model)) } } }

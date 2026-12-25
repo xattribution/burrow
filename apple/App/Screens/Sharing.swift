@@ -255,16 +255,11 @@ struct LinkSections: View {
     var body: some View {
         Section {
             Text(share.url.replacing(/^https:\/\//, with: "")).font(.callout.monospaced()).textSelection(.enabled)
-            if let u = URL(string: share.url) { ShareLink(item: u) { Label("Share…", systemImage: "square.and.arrow.up") } }
-            CopyButton(title: "Copy Link", text: share.url)
-            Button("Turn Off", systemImage: "xmark.circle", role: .destructive) {
-                Task {
-                    var c = ShareChange()
-                    c.revoked = true
-                    if await save(c) { off() }
-                }
-            }
-            .foregroundStyle(.red)
+            #if os(iOS)
+                buttons
+            #else
+                HStack { buttons }
+            #endif
         } footer: {
             if !why.isEmpty { Text(why).foregroundStyle(.red) } else if let r = reach { Text(r) }
         }
@@ -275,6 +270,19 @@ struct LinkSections: View {
                 o = LinkOptions(share)
                 png = try? await model.calls.qrCode(device, share.id)
             }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        CopyButton(title: "Copy Link", text: share.url)
+        if let u = URL(string: share.url) { ShareLink(item: u) { Label("Share…", systemImage: "square.and.arrow.up") } }
+        Button("Turn Off", systemImage: "xmark.circle", role: .destructive) {
+            Task {
+                var c = ShareChange()
+                c.revoked = true
+                if await save(c) { off() }
+            }
+        }
+        .foregroundStyle(.red)
     }
 
     /// Links are only as good as the address the device could give them.

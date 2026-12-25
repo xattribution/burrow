@@ -41,7 +41,7 @@
                 us.filter(\.hasDirectoryPath).forEach(take)
                 return true
             }
-            .task { if places.isEmpty { places = ((try? await model.calls.browse())?.places ?? []).filter { !["/Volumes/Macintosh HD"].contains($0.path) } } }
+            .task { if places.isEmpty { places = ((try? await model.calls.browse())?.places ?? []).filter(\.usual) } }
         }
 
         private func add() {
@@ -68,6 +68,15 @@
                 await model.engine.notices.ask()
                 done()
             }
+        }
+    }
+
+    private extension Place {
+        /// Not the system's own disk, nor a disk image.
+        var usual: Bool {
+            guard path.hasPrefix("/Volumes/") else { return true }
+            let v = try? URL(filePath: path).resourceValues(forKeys: [.volumeIsBrowsableKey, .volumeIsReadOnlyKey, .volumeIsRootFileSystemKey])
+            return v?.volumeIsBrowsable == true && v?.volumeIsReadOnly == false && v?.volumeIsRootFileSystem == false
         }
     }
 

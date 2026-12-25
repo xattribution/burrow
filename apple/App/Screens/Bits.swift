@@ -31,6 +31,29 @@ extension Row where Trailing == EmptyView {
     init(_ symbol: String, _ title: String, _ note: String = "", color: Color? = nil, gray: Bool = false) { self.init(symbol: symbol, color: color, title: title, note: note, gray: gray) { EmptyView() } }
 }
 
+extension View {
+    /// A button that is a whole row of a list.
+    @ViewBuilder func lineButton() -> some View {
+        #if os(iOS)
+            tint(.primary)
+        #else
+            buttonStyle(.line)
+        #endif
+    }
+}
+
+/// Details in sections: a list on a phone, a form on the Mac.
+struct Details<C: View>: View {
+    @ViewBuilder let content: C
+    var body: some View {
+        #if os(iOS)
+            List { content }
+        #else
+            Form { content }.formStyle(.grouped)
+        #endif
+    }
+}
+
 /// A line that leads to another screen, all of it.
 struct Lead<L: View>: View {
     let stop: Stop
@@ -207,9 +230,25 @@ extension View {
 struct Closing: ToolbarContent {
     @Environment(\.dismiss) private var dismiss
     var done = false
+
+    /// With a cross on a phone, where it has no room for the word.
+    @ViewBuilder static func cancel(_ f: @escaping () -> Void) -> some View {
+        #if os(iOS)
+            Button("Cancel", systemImage: "xmark", role: .cancel, action: f)
+        #else
+            Button("Cancel", role: .cancel, action: f)
+        #endif
+    }
+
     var body: some ToolbarContent {
         ToolbarItem(placement: done ? .confirmationAction : .cancellationAction) {
-            if done { Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() }.tint(Color(.main)) } else { Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() } }
+            if !done { Self.cancel { dismiss() } } else {
+                #if os(iOS)
+                    Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() }.tint(Color(.main))
+                #else
+                    Button("Done", role: .confirm) { dismiss() }
+                #endif
+            }
         }
     }
 }

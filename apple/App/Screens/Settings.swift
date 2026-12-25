@@ -149,7 +149,7 @@ struct RecoveryPage: View {
 
     var body: some View {
         let a = model.state?.account
-        List {
+        Details {
             if code.isEmpty {
                 Section {
                     LabeledContent("Status", value: a?.newCode.isEmpty == false ? "Time for a new one" : a?.recoverySaved == true ? "Saved" : a?.recoveryExists == true ? "Made on another device" : "None")

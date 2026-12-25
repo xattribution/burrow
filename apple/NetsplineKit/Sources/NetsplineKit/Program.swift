@@ -74,6 +74,7 @@
                 }
                 if gone() { return }
                 wait = Date().timeIntervalSince(began) > 60 ? 1 : min(wait * 2, 60)
+                if wait > 4 { fail(NetsplineError("Netspline keeps stopping. Restart the Mac, or install it again. Your files aren’t affected")) }
                 Foundation.sleep(wait)
             }
         }
@@ -85,11 +86,23 @@
             p.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
             p.standardInput = i
             p.standardOutput = o
+            if let l = Self.log() { p.standardError = l }
             return lock.withLock {
                 guard !ended, (try? p.run()) != nil else { return nil }
                 (process, input) = (p, i.fileHandleForWriting)
                 return o.fileHandleForReading
             }
+        }
+
+        /// Where the program's own messages go, started over once it gets long.
+        private static func log() -> FileHandle? {
+            let dir = URL.cachesDirectory.appending(path: "Netspline", directoryHint: .isDirectory), f = dir.appending(path: "netspline.log"), m = FileManager.default
+            try? m.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            if let n = (try? m.attributesOfItem(atPath: f.path))?[.size] as? Int, n > 5 << 20 { _ = try? m.replaceItemAt(dir.appending(path: "netspline.log.old"), withItemAt: f) }
+            if !m.fileExists(atPath: f.path) { m.createFile(atPath: f.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+            guard let h = try? FileHandle(forWritingTo: f) else { return nil }
+            _ = try? h.seekToEnd()
+            return h
         }
 
         private func gone() -> Bool {

@@ -5,14 +5,15 @@
 
     struct SettingsWindow: View {
         @Environment(Model.self) private var model
+        @State var tab = 0
 
         var body: some View {
             Group {
                 if model.state?.phase == .ready {
-                    TabView {
-                        Tab("General", systemImage: "gear") { General() }
-                        Tab("Folders", systemImage: "folder") { FolderSettings() }
-                        Tab("Account", systemImage: "person.crop.circle") { AccountSettings() }
+                    TabView(selection: $tab) {
+                        Tab("General", systemImage: "gear", value: 0) { General() }
+                        Tab("Folders", systemImage: "folder", value: 1) { FolderSettings() }
+                        Tab("Account", systemImage: "person.crop.circle", value: 2) { AccountSettings() }
                     }
                 } else { ContentUnavailableView("Not signed in", systemImage: "person.crop.circle") }
             }
@@ -161,7 +162,7 @@
                     Section {
                         LabeledContent { if let u = URL(string: a.url), !a.url.isEmpty { Button("Account Page") { openURL(u) } } } label: {
                             Text(a.email.isEmpty ? "Signed in" : a.email)
-                            Text(a.way)
+                            if !a.way.isEmpty { Text(a.way) }
                         }
                         if s.server.own { LabeledContent("Server", value: s.server.address) }
                         if let p = a.plan, let w = p.line { LabeledContent("Plan", value: w) }

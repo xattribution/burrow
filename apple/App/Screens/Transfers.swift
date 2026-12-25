@@ -139,7 +139,7 @@ struct TransfersPlace: View {
             if !over.isEmpty {
                 Section("Done") {
                     ForEach(over) { x in
-                        Button { if let to = x.to { go(.folder(to)) } } label: { MovingRow(x: x) }.tint(.primary)
+                        Button { if let to = x.to { go(.folder(to)) } } label: { MovingRow(x: x) }.lineButton()
                     }
                 }
             }

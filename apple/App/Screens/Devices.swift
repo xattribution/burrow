@@ -9,7 +9,7 @@ struct DevicesPlace: View {
         List {
             if let js = model.state?.joins, !js.isEmpty {
                 Section("Wants to Join") {
-                    ForEach(js) { j in Button { desk.sheet = .approve(j) } label: { Row(kindSymbol(j.kind), kindWord(j.kind), j.created.plain.capped) }.tint(.primary) }
+                    ForEach(js) { j in Button { desk.sheet = .approve(j) } label: { Row(kindSymbol(j.kind), kindWord(j.kind), j.created.plain.capped) }.lineButton() }
                 }
             }
             Section {
@@ -34,7 +34,7 @@ struct DevicePage: View {
     @State private var ending = false
 
     var body: some View {
-        List {
+        Details {
             if let d = model.device(id) {
                 Section {
                     LabeledContent("Kind", value: d.word)
@@ -129,7 +129,7 @@ struct AddDeviceSheet: View {
             Form {
                 Section {
                     if let s = model.state?.server, s.own { LabeledContent("Server", value: s.address) }
-                    LabeledContent("Account", value: model.state?.account.email ?? "")
+                    if let e = model.state?.account.email, !e.isEmpty { LabeledContent("Account", value: e) }
                 } header: { Text("Sign in on the new device") } footer: { Text("Then approve it here.") }
                 Section {
                     if let made {

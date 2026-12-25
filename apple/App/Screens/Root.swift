@@ -5,7 +5,12 @@ struct Root: View {
     @Environment(Model.self) private var model
     /// The folder a window was opened for.
     var start: Spot?
-    @State private var desk = Desk()
+    @State private var desk: Desk
+
+    init(start: Spot? = nil, desk: Desk? = nil) {
+        self.start = start
+        _desk = State(initialValue: desk ?? Desk())
+    }
 
     var body: some View {
         @Bindable var model = model
