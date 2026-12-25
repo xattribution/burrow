@@ -129,11 +129,26 @@ func (a *cloudAdapter) flush() {
 
 func (a *cloudAdapter) marker() string { return filepath.Join(a.d.opt.Dir, "drive-folder") }
 
+// longName spells out names like RUNNER~1. Windows tells us what happens in the drive with
+// the long ones, whatever the drive was set up with.
+func longName(p string) string {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return p
+	}
+	b := make([]uint16, 32<<10)
+	if n, err := windows.GetLongPathName(u, &b[0], uint32(len(b))); err == nil && n > 0 && int(n) < len(b) {
+		return windows.UTF16ToString(b[:n])
+	}
+	return p
+}
+
 func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost func(error)) error {
-	a.d, a.root = d, path
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return fmt.Errorf("the folder for the drive can't be made: %w", err)
 	}
+	path = longName(path)
+	a.d, a.root = d, path
 	if kind, err := cloudfiles.FileSystem(path); err == nil && kind != "NTFS" {
 		return fmt.Errorf("the drive needs a disk formatted as NTFS, and %s is on %s", path, kind)
 	}

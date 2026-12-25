@@ -349,7 +349,12 @@ func (d *theDrive) on(laptop *device) {
 	}
 	d.path = p
 	if err := soon(func() error { _, err := os.ReadDir(filepath.Join(p, "Study PC", "Docs")); return err }); err != nil {
-		d.t.Fatal("the other device's folder isn't in the drive: ", err)
+		for _, dir := range []string{p, filepath.Join(p, "Study PC")} {
+			es, lerr := os.ReadDir(dir)
+			d.t.Log(dir, es, lerr)
+		}
+		_, again := os.ReadDir(filepath.Join(p, "Study PC", "Docs"))
+		d.t.Fatal("the other device's folder isn't in the drive: ", err, "; after listing the ones above it: ", again)
 	}
 }
 
