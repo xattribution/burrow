@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,8 +252,20 @@ func nothingLeft2(t *testing.T, dir string, want int) {
 }
 
 // bigSource writes a file of size bytes that no two places of are alike, and its hash.
+// bigSource writes a file of random bytes. On Windows another program puts it in its place:
+// Windows doesn't fill the drive for the program that provides it, which is this one.
 func bigSource(t *testing.T, p string, size int64) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		to := p
+		p = filepath.Join(t.TempDir(), filepath.Base(to))
+		defer func() {
+			if out, err := exec.Command("cmd", "/c", "copy", "/y", p, filepath.FromSlash(to)).CombinedOutput(); err != nil {
+				t.Fatal(string(out), err)
+			}
+			_ = os.Remove(p)
+		}()
+	}
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -348,14 +361,17 @@ func (d *theDrive) on(laptop *device) {
 		d.t.Skip("the drive can't be mounted here: ", err)
 	}
 	d.path = p
-	if err := soon(func() error { _, err := os.ReadDir(filepath.Join(p, "Study PC", "Docs")); return err }); err != nil {
-		for _, dir := range []string{p, filepath.Join(p, "Study PC")} {
-			es, lerr := os.ReadDir(dir)
-			d.t.Log(dir, es, lerr)
+	docs := filepath.Join(p, "Study PC", "Docs")
+	if err := soon(func() error {
+		if runtime.GOOS == "windows" { // see bigSource
+			return exec.Command("cmd", "/c", "dir", docs).Run()
 		}
-		_, again := os.ReadDir(filepath.Join(p, "Study PC", "Docs"))
-		d.t.Fatal("the other device's folder isn't in the drive: ", err, "; after listing the ones above it: ", again)
+		_, err := os.ReadDir(docs)
+		return err
+	}); err != nil {
+		d.t.Fatal("the other device's folder isn't in the drive: ", err)
 	}
+
 }
 
 func (d *theDrive) off() {
