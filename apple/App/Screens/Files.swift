@@ -4,7 +4,6 @@ import SwiftUI
 /// Files: what is waiting for the person, what was added last, favorites, and each device
 /// with its folders.
 struct FilesPlace: View {
-    let wide: Bool
     @Environment(Model.self) private var model
     @Environment(Desk.self) private var desk
     @Environment(\.go) private var go
@@ -39,7 +38,7 @@ struct FilesPlace: View {
                     Button("Add Device", systemImage: "laptopcomputer.and.iphone") { desk.sheet = .addDevice }
                 }
             }
-            if !wide {
+            #if os(iOS) // on the Mac the sidebar is always there
                 ToolbarItem {
                     Menu("More", systemImage: "ellipsis") {
                         Button("Activity", systemImage: "clock") { go(.activity) }
@@ -49,7 +48,7 @@ struct FilesPlace: View {
                         Button("Settings", systemImage: "gear") { go(.settings) }
                     }
                 }
-            }
+            #endif
         }
     }
 }

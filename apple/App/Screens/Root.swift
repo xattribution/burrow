@@ -1,4 +1,5 @@
 import NetsplineKit
+import QuickLook
 import SwiftUI
 
 struct Root: View {
@@ -42,7 +43,7 @@ struct Main: View {
     var body: some View {
         @Bindable var desk = desk
         TabView(selection: $desk.tab) {
-            Tab("Files", systemImage: "folder", value: Tabs.files) { Place(tab: .files) { FilesPlace(wide: wide) } }
+            Tab("Files", systemImage: "folder", value: Tabs.files) { Place(tab: .files) { FilesPlace() } }
                 .badge(wide ? 0 : model.asks.count)
             Tab("Links", systemImage: "link", value: Tabs.links) { Place(tab: .links) { LinksPlace() } }
             Tab("Transfers", systemImage: "arrow.up.arrow.down", value: Tabs.transfers) { Place(tab: .transfers) { TransfersPlace() } }
@@ -50,7 +51,7 @@ struct Main: View {
             Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: Tabs.devices) { Place(tab: .devices) { DevicesPlace() } }
                 .badge(model.state?.joins.count ?? 0)
             Tab(value: Tabs.search, role: .search) { Place(tab: .search) { SearchPlace() } }
-            if wide { // in a bar Files leads to them, so they need no room in it, nor a More
+            if wide { // in a bar the menu of Files leads to them, so they need no room in it, nor a More
                 TabSection("Devices") {
                     ForEach(model.others) { d in
                         Tab(d.name, systemImage: d.symbol, value: Tabs.device(d.id)) { Place(tab: .device(d.id)) { DeviceFiles(device: d) } }

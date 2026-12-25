@@ -129,6 +129,8 @@ struct FolderView: View {
                     Spacer()
                     Button("Delete", systemImage: "trash") { delete(es) }.disabled(es.isEmpty || !writable)
                 }
+            #else // there one chooses without a mode for it
+                ToolbarItem { EmptyView() }
             #endif
         } else {
             ToolbarItem {

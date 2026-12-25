@@ -174,7 +174,10 @@ struct Ask: Hashable, Identifiable {
     var id: String { server + request.id }
     var title: String { "\(request.by.name.isEmpty ? "An AI" : request.by.name) wants \(hours) for \(request.title)" }
     var hours: String { "\(request.hours.formatted()) more \(request.hours == 1 ? "hour" : "hours")" }
-    var why: String { "“\(request.why.trimmingCharacters(in: CharacterSet(charactersIn: ". \n"))).” Ends \(request.ends.plain)." }
+    var why: String {
+        let w = request.why.trimmingCharacters(in: CharacterSet(charactersIn: ". \n"))
+        return (w.isEmpty ? "" : "“\(w).” ") + "Ends \(request.ends.plain)."
+    }
 }
 
 struct Spot: Hashable, Codable {
