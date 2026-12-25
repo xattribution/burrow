@@ -7,12 +7,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.UnreachableException
 import io.github.xattribution.burrow.ui.common.friendly
@@ -48,9 +50,12 @@ class Run(private val scope: CoroutineScope) {
     }
 }
 
+/** What was started goes on when its screen makes room for another one, a folder being chosen for example. */
+class Runs : ViewModel()
+
 @Composable
 fun rememberRun(): Run {
-    val scope = rememberCoroutineScope()
+    val scope = viewModel<Runs>().viewModelScope
     return remember { Run(scope) }
 }
 

@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -155,16 +156,17 @@ private fun HomePage(places: List<Place>) {
     val allow = rememberPhoneAccessRequest { allowed = it; if (it) g.places.refreshVolumes() }
     LaunchedEffect(on.map { it.id }, again) {
         coroutineScope {
-            on.forEach { p -> launch { g.net.root(p.id) } }
+            // one that didn't answer is asked again without a word: the way to it may just be opening
+            on.forEach { p -> launch { g.net.root(p.id); while (g.net.roots.value[p.id] is Load.Failed) { delay(6000); g.net.root(p.id) } } }
             launch {
                 val since = System.currentTimeMillis() / 1000 - 30 * 86400
                 val got = g.net.each(on) { _, api -> api.changes(since, "added", limit = 40) }
                 if (on.isEmpty() || got.any { it.second != null }) recent = got.flatMap { (p, cs) -> cs.orEmpty().filter { !it.dir }.map { p.id to it } }.sortedByDescending { it.second.ts }.take(8).also { g.net.latest = it }
                 else if (recent == null) recent = emptyList()
+                pulled = false
             }
             launch { favorites = g.net.each(on) { _, api -> api.favorites() }.flatMap { (p, es) -> es.orEmpty().map { p.id to it } }.also { g.net.favorites = it } }
         }
-        pulled = false
     }
     val two = LocalRoom.current.rail
     PullToRefreshBox(pulled, { pulled = true; again++ }, Modifier.fillMaxSize()) {
@@ -180,8 +182,8 @@ private fun HomePage(places: List<Place>) {
                             val e = c.entry()
                             Column(Modifier.width(if (two) 168.dp else 136.dp).clip(Round.fill).clickable(role = Role.Button) { shell.open(FilePane(p, e)) }) {
                                 Pic(p, e, Modifier.fillMaxWidth().aspectRatio(4 / 3f), 34.dp)
-                                Text(e.name, Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Note(ago(ctx, c.ts), lines = 1)
+                                Text(e.name, Modifier.padding(start = 2.dp, top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Note(ago(ctx, c.ts), Modifier.padding(start = 2.dp), lines = 1)
                             }
                         }
                     }
@@ -279,13 +281,42 @@ fun NewButton(here: Spot? = null, writable: Boolean = true, kind: Btn = Btn.PRIM
         Button("New", { menu.open = true }, kind = kind, icon = Ic.plus)
         Menu(menu) {
             Item("Upload files", Ic.upload) { pick.launch(arrayOf("*/*")) }
-            Item("New folder", Ic.newfolder) { if (here != null && writable) naming = here else shell.open(ChoosePane("New folder in", "New folder in", here) { naming = it }) }
+            Item("New folder", Ic.newfolder) { if (here != null && writable) naming = here else shell.open(NewFolderPane(g.net.usedLast().firstOrNull())) }
             val takes = here == null || g.places.conn(here.place) != null
             if (takes) { Rule(); Item("Receive files", Ic.inbox) { shell.open(ReceivePane(here?.takeIf { writable && it.path.isNotEmpty() } ?: g.net.usedLast().firstOrNull())) } }
             if (here == null && g.connectUrl.isNotEmpty() && g.account.state.value.manager) { Rule(); Item("Add device", Ic.devices) { shell.go(Dest.DEVICES); shell.open(AddPane()) } }
         }
     }
     naming?.let { at -> NameAsk("New folder", "Create", onClose = { naming = null }) { n -> makeFolder(g, at, n) } }
+}
+
+/** A new folder, from where no folder is open. */
+class NewFolderPane(at: Spot?) : Pane("New folder") {
+    private var to by mutableStateOf(at)
+    private var name by mutableStateOf("")
+
+    @Composable
+    override fun Body() {
+        val g = LocalContext.current.graph
+        val shell = LocalShell.current
+        val run = rememberRun()
+        Form(foot = {
+            Button("Create", {
+                val at = to
+                if (at == null) run.error = "Choose where it goes first."
+                else run.go(g.places.nameOf(at.place)) {
+                    makeFolder(g, at, name.trim())?.let { throw IllegalStateException(it) }
+                    g.net.used(at)
+                    shell.close(this)
+                    shell.folder(at.place, join(at.path, name.trim()))
+                }
+            }, kind = Btn.PRIMARY, big = true, enabled = name.isNotBlank(), busy = run.busy)
+        }) {
+            Field(name, { name = it; run.error = null }, label = "Name", example = "Photos 2027")
+            FolderField(to, "Save in") { to = it }
+            Trouble(run.error, Modifier.padding(top = 14.dp))
+        }
+    }
 }
 
 suspend fun makeFolder(g: io.github.xattribution.burrow.AppGraph, at: Spot, name: String): String? = try {
@@ -337,10 +368,11 @@ private fun FolderList(vm: FilesViewModel, placeId: String, active: Boolean, bes
     val picked by vm.picked.collectAsState()
     val needsAccess by vm.needsAccess.collectAsState()
     val allow = rememberPhoneAccessRequest { if (it) vm.refresh() }
-    var picking by remember(vm) { mutableStateOf(false) }
+    var picking by rememberSaveable(vm) { mutableStateOf(false) }
     val prefs = remember { ctx.getSharedPreferences("files", android.content.Context.MODE_PRIVATE) }
     var sort by remember { mutableStateOf(SortBy.entries.firstOrNull { it.name == prefs.getString("sort", null) } ?: SortBy.NAME) }
     var down by remember { mutableStateOf(prefs.getBoolean("sort-down", false)) }
+    remember(vm) { if (prefs.contains("grid") && !vm.viewChosen) { vm.viewChosen = true; vm.grid.value = prefs.getBoolean("grid", false) } }
     val listing = shown.listing
     // a folder that is being opened for the first time shows its name and the shape of its list
     val path = if (listing == null) loading ?: shown.path else shown.path
@@ -358,7 +390,9 @@ private fun FolderList(vm: FilesViewModel, placeId: String, active: Boolean, bes
     LaunchedEffect(vm) { g.transfers.landed.collect { (p, dir) -> if (p == placeId) vm.changed(dir) } }
     BackHandler(active && shell.panes().let { it.isEmpty() || beside || it.none { p -> p !is BesidePane } } && !picking) { if (!vm.up()) onUp() }
     BackHandler(picking) { picking = false; vm.picked.value = emptySet() }
-    LaunchedEffect(path) { picking = false; vm.picked.value = emptySet() }
+    // another folder: nothing in it is ticked
+    var ticked by rememberSaveable(vm) { mutableStateOf(path) }
+    LaunchedEffect(path) { if (ticked != path) { ticked = path; picking = false; vm.picked.value = emptySet() } }
     val chosen = entries.filter { it.path in picked }
     val stop = { picking = false; vm.picked.value = emptySet() }
     if (picking && !beside) {
@@ -389,7 +423,7 @@ private fun FolderList(vm: FilesViewModel, placeId: String, active: Boolean, bes
                     }
                     Spacer(Modifier.weight(1f))
                     if (beside) IconBtn(Ic.x, "Close this folder", onUp)
-                    Segments(listOf(false to "List", true to "Grid"), grid, { vm.grid.value = it }, stretch = false, icons = { if (it) Ic.grid else Ic.list })
+                    Segments(listOf(false to "List", true to "Grid"), grid, { vm.viewChosen = true; vm.grid.value = it; prefs.edit().putBoolean("grid", it).apply() }, stretch = false, icons = { if (it) Ic.grid else Ic.list })
                     if (pickable && !beside) IconBtn(Ic.check, "Select", { picking = true }, filled = true, enabled = entries.isNotEmpty())
                     if (!beside) NewButton(here, drops, if (LocalRoom.current.two && shell.panes().isNotEmpty()) Btn.PLAIN else Btn.PRIMARY)
                 }
@@ -637,7 +671,7 @@ fun DeleteAsk(vm: FilesViewModel, placeId: String, items: List<Entry>, onClose: 
                     gone += r.trashId
                 }
             }
-            shell.say("Deleted $what", if (conn != null && gone.all { it.isNotEmpty() }) "Undo" else null) { vm.act("Put back") { conn!!.use { api -> gone.forEach { id -> api.restore(id) } } } }
+            shell.say("Deleted $what", if (conn != null && gone.all { it.isNotEmpty() }) "Undo" else null) { vm.act("$what ${if (items.size == 1) "is" else "are"} back") { conn!!.use { api -> gone.forEach { id -> api.restore(id) } } } }
         }
     }
     // what can be undone isn't asked about
@@ -656,11 +690,11 @@ private fun SearchPage(places: List<Place>) {
     val shell = LocalShell.current
     val keyboard = LocalSoftwareKeyboardController.current
     val q = shell.query.trim()
-    var kind by remember { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf("") }
     // someone in a folder of this phone or on a share looks there, since those aren't asked otherwise
     val own = places.filter { it !is Place.All && (it !is Place.Home || g.device.current != null) }
     var where by remember { mutableStateOf(shell.place?.takeIf { g.places.conn(it) == null }.orEmpty()) }
-    var time by remember { mutableStateOf(0) }
+    var time by rememberSaveable { mutableStateOf(0) }
     var hits by remember { mutableStateOf<List<Hits>?>(null) }
     LaunchedEffect(q, kind, where, places.map { it.id }) {
         delay(220)

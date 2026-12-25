@@ -323,7 +323,7 @@ private fun AddressStep(onBack: () -> Unit, onChosen: () -> Unit) {
     }
     Page("Your server", onBack) {
         Field(
-            address, { address = it; error = null }, Modifier.then(remembersFocus()), label = "Server address", example = "netspline.example.com", error = error,
+            address, { address = it; error = null }, Modifier.then(remembersFocus()), label = "Server address", example = "netspline.example.com", error = error, below = "",
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { use() }),
         )
         Button("Use this server", ::use, kind = Btn.PRIMARY, big = true, enabled = address.isNotBlank(), busy = busy)
@@ -365,7 +365,7 @@ private fun CodeStep(code: String, onCode: (String) -> Unit, busy: Boolean, erro
     val ctx = LocalContext.current
     Page("Join code or recovery code", onBack) {
         Field(
-            code, onCode, label = "Code", example = "BJ-…", lines = 3, error = error, style = Type.mono,
+            code, onCode, label = "Code", example = "BJ-…", lines = 3, error = error, below = "", style = Type.mono,
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

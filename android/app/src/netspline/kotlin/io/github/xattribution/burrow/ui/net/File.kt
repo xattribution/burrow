@@ -82,8 +82,10 @@ class FilePane(val place: String, val entry: Entry) : Pane(entry.name) {
             // its room is there from the start, so nothing under it moves
             when {
                 e.dir -> Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) { FolderIcon(84.dp) }
-                preview == "image" -> Box(Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(Round.notice).background(look.fill).clickable(role = Role.Button, onClickLabel = "Open full screen") { full = true }) {
-                    AsyncImage(FileImageFetcher.Image(e.path, e.mtime, place), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                preview == "image" -> Box(Modifier.fillMaxWidth().aspectRatio(3 / 2f).clip(Round.notice).background(look.fill).clickable(role = Role.Button, onClickLabel = "Open full screen") { full = true }) {
+                    // most photos fill the room that was held for them; tall and very wide ones are shown whole
+                    var fills by remember { mutableStateOf(true) }
+                    AsyncImage(FileImageFetcher.Image(e.path, e.mtime, place), null, Modifier.fillMaxSize(), contentScale = if (fills) ContentScale.Crop else ContentScale.Fit, onSuccess = { r -> fills = r.painter.intrinsicSize.let { it.width / it.height in 1.2f..1.6f } })
                 }
                 preview in setOf("video", "audio", "text", "pdf") && i != null -> Box(Modifier.fillMaxWidth().clip(Round.notice).background(look.fill)) { Preview(i, place, Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 460.dp)) }
                 else -> Pic(place, e.copy(kind = if (e.kind == "image") "file" else e.kind), Modifier.fillMaxWidth().aspectRatio(16 / 8f).clip(Round.notice), 52.dp)
@@ -92,9 +94,9 @@ class FilePane(val place: String, val entry: Entry) : Pane(entry.name) {
                 val shares = g.places.conn(place) != null && g.places.get(place) !is Place.Peer
                 if (shares) Button("Share link", { shell.open(SharePane(place, e), on = true) }, kind = Btn.PRIMARY, icon = Ic.link, enabled = i?.canShare != false)
                 if (e.dir) Button("Open", { shell.folder(place, e.path) }, icon = Ic.files)
+                else if (preview.isEmpty()) Button("Open with", { runCatching { openWith(ctx, place, e) }.onFailure { shell.say(said(it)) } }, icon = Ic.open)
                 else if (g.places.get(place) !is Place.Phone) Button("Download", { download(g, shell, place, e) }, icon = Ic.download)
                 else Button("Send", { runCatching { sendFiles(ctx, place, listOf(e)) }.onFailure { shell.say(said(it)) } }, icon = Ic.send)
-                if (!e.dir) Button("Open with", { runCatching { openWith(ctx, place, e) }.onFailure { shell.say(said(it)) } }, icon = Ic.open)
                 FileMenu(place, e, null, filled = true, onGone = { shell.close(this@FilePane) })
             }
             Trouble((info as? Load.Failed)?.message, Modifier.padding(top = 16.dp))
@@ -156,9 +158,9 @@ fun FileMenu(place: String, e: Entry, vm: FilesViewModel?, filled: Boolean = fal
         Menu(menu) {
             if (!filled && burrow != null && p !is Place.Peer) Item("Share link", Ic.link) { shell.open(SharePane(place, e)) }
             if (e.dir && burrow != null && p !is Place.Peer) Item("Receive files here", Ic.inbox) { shell.open(ReceivePane(Spot(place, e.path))) }
-            if (!filled && !e.dir && away) Item("Download", Ic.download) { download(g, shell, place, e) }
+            if (!e.dir && away && (!filled || previewOf(e).isEmpty())) Item("Download", Ic.download) { download(g, shell, place, e) }
             if (!e.dir && (!filled || away)) Item("Send", Ic.send) { runCatching { sendFiles(ctx, place, listOf(e)) }.onFailure { shell.say(said(it)) } }
-            if (!filled && !e.dir) Item("Open with", Ic.open) { runCatching { openWith(ctx, place, e) }.onFailure { shell.say(said(it)) } }
+            if (!e.dir && (!filled || previewOf(e).isNotEmpty())) Item("Open with", Ic.open) { runCatching { openWith(ctx, place, e) }.onFailure { shell.say(said(it)) } }
             if (burrow != null) Item(if (e.fav) "Remove from favorites" else "Add to favorites", Ic.star) { run.go(p?.name) { burrow.use { it.setFavorite(e.path, !e.fav) }; g.transfers.landed.tryEmit(place to e.path.parent()); shell.say(if (e.fav) "${e.name} isn’t a favorite any more" else "${e.name} is a favorite") } }
             if (filled) Item("Show in its folder", Ic.files) { shell.folder(place, e.path.parent()) }
             if (e.dir && LocalRoom.current.two) Item("Open beside", Ic.open) { shell.open(BesidePane(Spot(place, e.path))) }

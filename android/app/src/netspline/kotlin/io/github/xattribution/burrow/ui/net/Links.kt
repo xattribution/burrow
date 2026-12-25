@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,10 +35,10 @@ fun LinksPage() {
     val version by g.net.linkVersion.collectAsState()
     var all by remember { mutableStateOf(g.net.links) }
     var away by remember { mutableStateOf<List<Place>>(emptyList()) }
-    var only by remember { mutableStateOf("") }
+    var only by rememberSaveable { mutableStateOf("") }
     var pulled by remember { mutableStateOf(false) }
     LaunchedEffect(places.filterIsInstance<Place.Device>().map { it.id to it.device.asleep }, version) {
-        val got = g.net.each { _, api -> api.shares() }
+        val got = g.net.each { _, api -> links(api) }
         away = got.filter { it.second == null }.map { it.first }
         val gone = away.map { it.id }.toSet()
         all = (got.flatMap { (p, l) -> l.orEmpty().map { p.id to it } } + all.orEmpty().filter { it.first in gone }).sortedByDescending { it.second.created }.also { g.net.links = it }

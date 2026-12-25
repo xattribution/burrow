@@ -49,6 +49,9 @@ class FilesViewModel(val fs: PlaceFs) : ViewModel() {
     private val _favorites = MutableStateFlow<List<Entry>>(emptyList())
     val favorites: StateFlow<List<Entry>> = _favorites
     val grid = MutableStateFlow(false)
+
+    /** The person chose between list and grid themselves: then no folder changes it. */
+    var viewChosen = false
     val message = MutableStateFlow<String?>(null)
 
     /** The phone's storage was opened before Burrow had access to all files. */
@@ -122,7 +125,8 @@ class FilesViewModel(val fs: PlaceFs) : ViewModel() {
         else if (picked.value.isNotEmpty()) picked.value = picked.value intersect l.entries.map { it.path }.toSet()
         // folders of mostly photos open as a grid
         val media = l.entries.count { it.kind == "image" || it.kind == "video" }
-        if (l.entries.isNotEmpty() && media * 2 > l.entries.size) grid.value = true
+        if (viewChosen) Unit
+        else if (l.entries.isNotEmpty() && media * 2 > l.entries.size) grid.value = true
         else if (media == 0) grid.value = false
         _shown.value = Shown(p, l)
         _path.value = p

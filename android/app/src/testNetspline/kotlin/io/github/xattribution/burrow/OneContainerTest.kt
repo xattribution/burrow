@@ -62,7 +62,13 @@ class OneContainerTest {
         for (d in listOf("Archive", "Books", "Films", "Music", "Projects")) put("$d/About.txt", 30.0)
     }
 
-    private fun world() = NasWorld("Archive", "Books", "Family", "Films", "House", "Music", "Photos", "Projects") { fill(it) }
+    private fun world() = NasWorld("Archive", "Books", "Family", "Films", "House", "Music", "Photos", "Projects") { fill(it) }.also { nas ->
+        // what came after the first look at the folders is the latest
+        Thread.sleep(1500)
+        for ((i, n) in listOf("Family/Christmas/Tree.jpg", "Family/Christmas/Market.jpg", "House/Kitchen plan v4.pdf", "Photos/Old cars, Sunday.jpg").withIndex()) File(nas.data, n).let { f -> if (n.endsWith("jpg") && PICTURES.isNotEmpty()) PICTURES[(i * 7 + 2) % PICTURES.size].copyTo(f) else f.writeText("new") }
+        nas.web("POST", "/api/rescan")
+        for (p in listOf("Photos/Canada 2026", "Family", "House")) nas.web("POST", "/api/favorites", """{"path":"$p"}""")
+    }
 
     /** In through the server's own sign-in and an approval in a browser. */
     private fun signIn(nas: NasWorld, pictures: Boolean = false) {
@@ -102,7 +108,7 @@ class OneContainerTest {
         signIn(nas, pictures = true)
         s.waitFor("Archive")
         s.waitFor("Latest")
-        s.waitFor("Kitchen")
+        s.waitFor("Tree.jpg")
         s.shots("home")
 
         // into a folder, a file beside the list, and what can be done with it
@@ -163,7 +169,7 @@ class OneContainerTest {
         s.tab("Devices")
         s.waitFor("Same network")
         s.shots("devices")
-        s.press("NAS")
+        s.press("Atlas")
         s.waitFor("Can add devices")
         s.waitFor("Archive")
         assertTrue(s.texts().none { "Remove" in it }) // the account runs on it
@@ -204,7 +210,7 @@ class OneContainerTest {
         s.press("Choose a folder")
         s.waitFor("Devices")
         s.shots("choose-device")
-        s.press("NAS")
+        s.press("Atlas")
         s.press("Family")
         s.waitFor("Christmas")
         s.shots("choose-folder")
@@ -221,7 +227,7 @@ class OneContainerTest {
         s.press("Make link")
         s.waitFor("Copy link")
         s.shots("receive-made")
-        val made = nas.web("GET", "/api/shares")
+        val made = nas.web("GET", "/api/receives")
         for (x in listOf("\"mode\":\"receive\"", "\"path\":\"Family/From Greta\"", "\"sort\":\"day\"", "\"label\":\"Photos from Greta\"")) assertTrue("$x in $made", x in made)
 
         // another folder for what comes from now on, with the same link
@@ -230,8 +236,8 @@ class OneContainerTest {
         s.pressIcon("Up one folder")
         s.press("Christmas")
         s.press("Save in Christmas")
-        s.waitFor("NAS / Family")
-        compose.waitUntil(20_000) { "\"path\":\"Family/Christmas\"" in nas.web("GET", "/api/shares") }
+        s.waitFor("Atlas / Family")
+        runCatching { compose.waitUntil(20_000) { "\"path\":\"Family/Christmas\"" in nas.web("GET", "/api/receives") } }.onFailure { throw AssertionError("${s.texts()} ${nas.web("GET", "/api/receives")}") }
 
         // someone sends files: here straight to its record, the way a sender leaves it
         val id = Regex("\"id\":\"([^\"]+)\"").find(nas.web("GET", "/api/receives"))!!.groupValues[1]

@@ -171,8 +171,8 @@ fun Label(text: String) = Text(text, Modifier.padding(bottom = 6.dp), style = Ty
 @Composable
 fun Field(
     value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
-    label: String? = null, name: String? = label, example: String = "", error: String? = null, icon: ImageVector? = null, secret: Boolean = false, enabled: Boolean = true, lines: Int = 1,
-    style: TextStyle = Type.l, center: Boolean = false, keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default, pill: Boolean = false, end: (@Composable () -> Unit)? = null,
+    label: String? = null, name: String? = label, example: String = "", error: String? = null, /** Under the field, in the place an error takes; "" only holds that place. */ below: String? = null, icon: ImageVector? = null, secret: Boolean = false, enabled: Boolean = true, lines: Int = 1,
+    style: TextStyle = Type.l, center: Boolean = false, keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default, pill: Boolean = false, fill: Color = look.field, end: (@Composable () -> Unit)? = null,
 ) {
     val k = look
     val touch = remember { MutableInteractionSource() }
@@ -188,7 +188,7 @@ fun Field(
             modifier = Modifier.fillMaxWidth().semantics { if (name != null) contentDescription = name },
             decorationBox = { inner ->
                 Row(
-                    Modifier.clip(shape).background(k.field).border(if (focused || error != null) 2.dp else 1.dp, if (error != null) k.bad else if (focused) k.accentInk else k.fieldLine, shape)
+                    Modifier.clip(shape).background(if (focused) k.surface else fill).border(if (focused || error != null) 2.dp else 1.dp, if (error != null) k.bad else if (focused) k.accentInk else k.fieldLine, shape)
                         .heightIn(min = 46.dp).padding(start = if (pill) 16.dp else 15.dp, end = if (end != null) 2.dp else 15.dp).padding(vertical = if (lines > 1) 11.dp else 0.dp),
                     verticalAlignment = if (lines > 1) Alignment.Top else Alignment.CenterVertically,
                 ) {
@@ -201,13 +201,14 @@ fun Field(
                 }
             },
         )
+        if (error == null && below != null) Note(below, Modifier.padding(top = 6.dp))
         if (error != null) Text(error, Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.s, color = k.bad)
     }
 }
 
 @Composable
 fun Search(value: String, onChange: (String) -> Unit, example: String, modifier: Modifier = Modifier) = Field(
-    value, onChange, modifier, name = example, example = example, icon = Ic.search, pill = true, style = Type.l.copy(fontSize = Type.m.fontSize),
+    value, onChange, modifier, name = example, example = example, icon = Ic.search, pill = true, fill = if (LocalRoom.current.rail) look.surface else look.field, style = Type.l.copy(fontSize = Type.m.fontSize),
     end = if (value.isEmpty()) null else ({ IconBtn(Ic.x, "Clear the search", { onChange("") }, tint = look.ink2) }),
 )
 
@@ -357,7 +358,7 @@ fun Bar(part: Float?, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth
 
 @Composable
 fun Ask(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onClose) {
-    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(Round.sheet).background(look.surface).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.padding(horizontal = 12.dp).widthIn(max = 420.dp).fillMaxWidth().clip(Round.sheet).background(look.surface).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         CompositionLocalProvider(LocalContentColor provides look.ink) {
             Text(title, style = Type.xl, modifier = Modifier.semantics { heading() })
             content()
@@ -385,7 +386,7 @@ fun NameAsk(title: String, action: String, was: String = "", onClose: () -> Unit
     val run = rememberRun()
     val save = { if (name.isNotBlank()) run.go { error = onSave(name.trim()); if (error == null) onClose() } }
     Ask(title, onClose) {
-        Field(name, { name = it; error = null }, name = "Name", example = "Name", error = error, modifier = Modifier.then(remembersFocus()), actions = KeyboardActions(onDone = { save() }))
+        Field(name, { name = it; error = null }, name = "Name", example = "Name", error = error, below = "", modifier = Modifier.then(remembersFocus()), actions = KeyboardActions(onDone = { save() }))
         Answers {
             Button("Cancel", onClose, kind = Btn.QUIET)
             Button(action, save, kind = Btn.PRIMARY, enabled = name.isNotBlank() && name.trim() != was, busy = run.busy)

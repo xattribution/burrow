@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Share
 import io.github.xattribution.burrow.core.ShareEvent
@@ -174,7 +175,7 @@ class SharePane(private val place: String, private val entry: Entry) : Pane("Sha
                 }
             }
             if (s == null) { options.Fields(); Trouble(run.error, Modifier.padding(top = 14.dp)) }
-            else LinkView(place, s, onOff = { made = null })
+            else LinkView(place, s, onOff = { made = null }, onChange = { made = it })
         }
     }
 }
@@ -194,7 +195,7 @@ class ReceivePane(at: Spot?, like: Share? = null) : Pane("Receive files") {
         val run = rememberRun()
         val notify = rememberNotify()
         val m = made
-        if (m != null) { Form { LinkView(m.first, m.second, onOff = { shell.close(this) }) }; return }
+        if (m != null) { Form { LinkView(m.first, m.second, onOff = { shell.close(this) }, onChange = { made = m.first to it }) }; return }
         Form(foot = {
             Button("Make link", {
                 val at = to
@@ -285,7 +286,7 @@ fun LinkView(place: String, share: Share, onOff: () -> Unit, onChange: (Share) -
     val g = ctx.graph
     val shell = LocalShell.current
     val run = rememberRun()
-    var s by remember(share.id) { mutableStateOf(share) }
+    var s by remember(share) { mutableStateOf(share) }
     var copied by remember { mutableStateOf(false) }
     val name = g.places.nameOf(place)
     val save: (JsonObjectBuilder.() -> Unit) -> Unit = { f -> run.go(name) { s = g.net.on(place) { it.changeShare(s.id, f) }.copy(state = "active", received = s.received); g.net.linksChanged(); onChange(s) } }
@@ -319,7 +320,8 @@ fun LinkView(place: String, share: Share, onOff: () -> Unit, onChange: (Share) -
         }
         if (s.takesFiles) FolderField(Spot(place, s.path), "Save in", note = if (s.outside) "Uploads of $name" else null, only = place) { to ->
             val had = !s.outside && (g.net.inbound.value?.firstOrNull { it.place == place && it.link.share.id == s.id }?.link?.share ?: s).received > 0
-            run.go(name) {
+            // this view was away while the folder was chosen: what follows is for the one that is back
+            shell.viewModelScope.launchSafe(shell) {
                 val v = g.net.on(place) { it.changeShare(s.id) { put("path", to.path) } }
                 if (v.path != to.path) throw IllegalStateException("$name has an older version that can’t change the folder. Update it first.")
                 s = v.copy(state = "active")

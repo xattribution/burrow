@@ -118,11 +118,12 @@ fun SettingsPage() {
             paired?.let { Line("Burrow", note = "Paired as ${it.info.user}", lead = { LeadIcon(Ic.nas) }, go = true) { shell.open(PairedPane()) }; Hairline(Modifier.padding(start = 48.dp, end = 10.dp)) }
             Line("Add connection", lead = { LeadIcon(Ic.plus) }) { shell.open(ConnectPane()) }
         }
-        section("More") {
-            val nas = s.devices.firstOrNull { it.runsAccount }
-            if (nas != null) { Line("Settings of ${nas.name}", note = "In the browser", lead = { LeadIcon(Ic.gear) }, go = true) { page(s.server + "/#/settings") }; Hairline(Modifier.padding(start = 48.dp, end = 10.dp)) }
+        val nas = s.devices.firstOrNull { it.runsAccount }
+        section(nas?.name ?: "Files") {
+            if (nas != null) { Line("All settings of ${nas.name}", note = "In the browser", lead = { LeadIcon(Ic.gear) }, go = true) { page(s.server + "/#/settings") }; Hairline(Modifier.padding(start = 48.dp, end = 10.dp)) }
             Line("Recently deleted", lead = { LeadIcon(Ic.trash) }, go = true) { shell.go(Dest.TRASH) }
-            Hairline(Modifier.padding(start = 48.dp, end = 10.dp))
+        }
+        section("About") {
             helpAddress(g)?.let { h -> Line("Help", note = "In the browser", lead = { LeadIcon(Ic.help) }, go = true) { page(h) }; Hairline(Modifier.padding(start = 48.dp, end = 10.dp)) }
             Line("Version", value = BuildConfig.VERSION_NAME, lead = { LeadIcon(Ic.file) })
         }

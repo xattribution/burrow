@@ -42,6 +42,8 @@ class NasWorld(vararg folders: String = arrayOf("Photos"), before: (File) -> Uni
         proc = pb.redirectErrorStream(true).redirectOutput(log).start()
         ConnectWorld.waitFor("Burrow", log) { runCatching { ann.newCall(Request.Builder().url("$home/healthz").build()).execute().use { it.code == 200 } }.getOrDefault(false) }
         web("POST", "/api/setup", """{"user":"ann","password":"$PASSWORD","roots":[${folders.joinToString(",") { "\"$it\"" }}]}""")
+        web("PUT", "/api/settings", """{"lan_url":"$home"}""") // loopback stands in for the home network
+        web("PATCH", "/api/app/device", """{"name":"$NAME"}""")
     }
 
     /** The web UI at home, as the admin or as whoever is signed in in [by]. */
@@ -87,6 +89,7 @@ class NasWorld(vararg folders: String = arrayOf("Photos"), before: (File) -> Uni
     }
 
     companion object {
+        const val NAME = "Atlas"
         const val PASSWORD = "correct horse battery"
 
         /** Burrow makes its own certificate here; a proxy has a real one in front of it. */

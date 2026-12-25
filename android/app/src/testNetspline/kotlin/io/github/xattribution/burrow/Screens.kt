@@ -79,7 +79,7 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
     fun press(text: String, nth: Int = 0) = press(hasText(text), nth)
     fun pressIcon(name: String, nth: Int = 0) = press(hasContentDescription(name), nth)
     fun press(m: SemanticsMatcher, nth: Int = 0) {
-        val it = m and hasClickAction()
+        val it = m and hasClickAction() and androidx.compose.ui.test.isEnabled()
         try {
             compose.waitUntil(20_000) { settle(); compose.onAllNodes(it).fetchSemanticsNodes().size > nth }
         } catch (e: Throwable) {
@@ -103,6 +103,8 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
 
     fun shot(name: String) {
         compose.waitForIdle()
+        // pictures come from the server and are decoded beside the app's own clock
+        if (PICTURES.isNotEmpty()) repeat(12) { Thread.sleep(60); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(40)); settle(); compose.waitForIdle() }
         captureScreenRoboImage("$SHOTS/$what-$name.png")
         compose.places("$SHOTS/$what-$name.json")
     }

@@ -107,7 +107,7 @@ fun DevicesPage() {
                 return@LazyColumn
             }
             if (s.joins.isNotEmpty() || wishes.isNotEmpty()) item {
-                Column(Modifier.padding(bottom = 20.dp)) {
+                Column(Modifier.padding(bottom = 4.dp)) {
                     if (s.joins.isNotEmpty()) Head("Waiting to join", Modifier.padding(start = 10.dp, bottom = 4.dp))
                     for (j in s.joins) Line("A ${kindWord(j.kind)}", note = "Asked ${whenAt(LocalContext.current, j.created)}", lead = { Tile(Ic.device(j.kind)) }, min = 72.dp, end = { Button("Review", { shell.open(JoinPane(j)) }, kind = if (shell.panes().isEmpty()) Btn.PRIMARY else Btn.PLAIN) }) { shell.open(JoinPane(j)) }
                     if (wishes.isNotEmpty()) Head("Asking for more time", Modifier.padding(start = 10.dp, top = if (s.joins.isEmpty()) 0.dp else 16.dp, bottom = 4.dp))
@@ -215,6 +215,7 @@ class JoinPane(private val j: PendingJoin) : Pane("Let this ${kindWord(j.kind)} 
         val shell = LocalShell.current
         val s by g.account.state.collectAsState()
         val run = rememberRun()
+        val no = rememberRun()
         LaunchedEffect(Unit) { if (!opened && done == null) run.go { g.account.openJoin(j.id); opened = true } }
         LaunchedEffect(s.joins) { if (s.online && done == null && !run.busy && digits.isEmpty() && s.joins.none { it.id == j.id }) { shell.close(this@JoinPane); shell.say("That device stopped asking") } }
         val code = done
@@ -241,16 +242,17 @@ class JoinPane(private val j: PendingJoin) : Pane("Let this ${kindWord(j.kind)} 
             Text("Only go on if this device is yours and in front of you.", Modifier.padding(top = 10.dp), style = Type.mBold)
             if (over == null) {
                 Field(
-                    digits, { v -> digits = v.filter(Char::isDigit).take(6); run.error = null }, Modifier.padding(top = 20.dp).then(remembersFocus()), label = "Type the six digits it shows", example = "000000", center = true, enabled = opened,
+                    digits, { v -> digits = v.filter(Char::isDigit).take(6); run.error = null }, Modifier.padding(top = 20.dp).then(remembersFocus()), label = "Type the six digits it shows", example = "000000", center = true,
                     style = Type.mono.copy(fontSize = 34.sp, lineHeight = 60.sp, letterSpacing = 6.sp, fontWeight = FontWeight.Medium), keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), actions = KeyboardActions(onDone = { approve() }), error = run.error,
+                    below = "Asked ${whenAt(ctx, j.created)}" + if (j.ip.isEmpty()) "" else " from ${j.ip}",
                 )
             } else Trouble(over, Modifier.padding(top = 20.dp))
-            Note("Asked ${whenAt(ctx, j.created)}" + if (j.ip.isEmpty()) "" else " from ${j.ip}", Modifier.padding(top = 10.dp))
+            Trouble(no.error, Modifier.padding(top = 10.dp))
             Row(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 if (over != null) Button("Close", { shell.close(this@JoinPane) }, kind = Btn.PRIMARY)
                 else {
-                    Button("Don’t allow", { run.go { g.account.deny(j.id); shell.close(this@JoinPane); shell.say("The device wasn’t added") } }, kind = Btn.DANGER, enabled = !run.busy)
-                    Button("Approve", { approve() }, kind = Btn.PRIMARY, enabled = digits.length == 6, busy = run.busy && opened)
+                    Button("Don’t allow", { no.go { g.account.deny(j.id); shell.close(this@JoinPane); shell.say("The device wasn’t added") } }, kind = Btn.DANGER, busy = no.busy)
+                    Button("Approve", { approve() }, kind = Btn.PRIMARY, enabled = digits.length == 6 && opened, busy = run.busy && opened)
                 }
             }
         }

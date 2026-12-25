@@ -24,7 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,10 +171,9 @@ fun MoveRow(m: Move) {
     val ctx = LocalContext.current
     val g = ctx.graph
     val shell = LocalShell.current
-    val scope = rememberCoroutineScope()
     val more = rememberMenu()
     var discarding by remember { mutableStateOf(false) }
-    val act = { f: suspend () -> Unit -> scope.launchSafe(shell) { f() }; Unit }
+    val act = { f: suspend () -> Unit -> g.scope.launchSafe(shell) { f() }; Unit }
     val opens = m.open.takeIf { !m.moving }
     Row(
         Modifier.fillMaxWidth().clip(Round.fill).let { if (opens != null) it.clickable(role = Role.Button) { runCatching { opens(shell) }.onFailure { x -> shell.say(said(x)) } } else it }.heightIn(min = 68.dp).padding(start = 10.dp, end = 2.dp, top = 9.dp, bottom = 9.dp),

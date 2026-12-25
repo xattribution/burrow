@@ -1,13 +1,14 @@
 package io.github.xattribution.burrow.work
 
+import android.app.Activity
+import android.app.Application
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -64,9 +65,20 @@ class Notices(private val g: AppGraph) {
         return fresh
     }
 
-    private val showing get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    /** How many of the app's windows are in front of someone. */
+    @Volatile private var windows = 0
+    private val showing get() = windows > 0
 
     fun start() {
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) { windows++ }
+            override fun onActivityStopped(activity: Activity) { windows-- }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
         g.scope.launch { g.account.state.collect { s -> if (!showing) joins(); s.joins.map { it.id }.let { now -> (shown - now.toSet()).forEach { id -> nm.cancel(id, JOIN); shown -= id } } } }
         g.scope.launch { combine(g.net.inbound, g.net.wishes) { a, b -> a to b }.drop(1).collectLatest { if (!showing) comeIn() } }
         schedule()
@@ -79,6 +91,7 @@ class Notices(private val g: AppGraph) {
     }
 
     private fun comeIn() {
+        if (!allowed(app)) return
         for (w in g.net.wishes.value) {
             val a = w.ask
             if ("ask/${a.share}/${a.asked}" in told) continue
@@ -148,7 +161,7 @@ class AnswerReceiver : BroadcastReceiver() {
         val g = (context.applicationContext as BurrowApp).graphOrNull ?: return
         val share = intent.getStringExtra("share") ?: return
         val place = intent.getStringExtra("place") ?: return
-        val done = goAsync()
+        val done: PendingResult? = goAsync()
         g.scope.launch {
             try {
                 g.places.ready()
@@ -158,7 +171,7 @@ class AnswerReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 g.notifications.alert(Notifications.ID_ANSWER, "Your answer didn’t get there", "Open Netspline and answer it under Devices.")
             } finally {
-                done.finish()
+                done?.finish()
             }
         }
     }

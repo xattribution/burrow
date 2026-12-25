@@ -140,6 +140,9 @@ fun linkWords(d: AccountDevice, l: Link, ctx: Context): String = when {
     else -> "Offline"
 }
 
+/** All links of a device: those that take files with a code are kept in a list of their own there. */
+suspend fun links(api: BurrowApi): List<Share> = api.shares().let { all -> all + api.receives().map { it.share }.filter { r -> all.none { it.id == r.id } } }
+
 fun labelOf(s: Share) = s.label.ifBlank { s.path.base() }
 val MOVING = setOf("looking", "sending", "connecting", "waiting", "paused", "queued", "running", "copying")
 

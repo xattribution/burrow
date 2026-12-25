@@ -40,9 +40,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -170,7 +173,9 @@ fun NetApp(ask: String?, onAsked: () -> Unit) {
         CompositionLocalProvider(LocalRoom provides room, LocalShell provides shell) {
             val panes = shell.panes()
             BackHandler(shell.dest != Dest.FILES) { shell.go(Dest.FILES) }
-            val main = @Composable {
+            // what is on screen moves along when the phone is folded, and a list comes back where it was left
+            val kept = rememberSaveableStateHolder()
+            val main = remember { movableContentOf { kept.SaveableStateProvider(shell.dest.name) {
                 when (shell.dest) {
                     Dest.FILES -> FilesPage()
                     Dest.LINKS -> LinksPage()
@@ -181,7 +186,8 @@ fun NetApp(ask: String?, onAsked: () -> Unit) {
                     Dest.TRASH -> TrashPage()
                     Dest.SETTINGS -> SettingsPage()
                 }
-            }
+            } } }
+            val front = remember { movableContentOf { p: Pane -> kept.SaveableStateProvider(System.identityHashCode(p)) { PaneFrame(shell, p) } } }
             if (room.rail) Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
                 Rail(shell, asked)
                 Column(Modifier.weight(1f).fillMaxHeight().padding(end = 12.dp)) {
@@ -190,7 +196,7 @@ fun NetApp(ask: String?, onAsked: () -> Unit) {
                         val side = room.two && panes.isNotEmpty()
                         val sheet = Modifier.fillMaxHeight().clip(Round.sheet.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp))).background(look.surface)
                         if (side || panes.isEmpty()) Box(sheet.weight(.54f)) { main() }
-                        panes.lastOrNull()?.let { Box(sheet.weight(.46f)) { PaneFrame(shell, it) } }
+                        panes.lastOrNull()?.let { Box(sheet.weight(.46f)) { front(it) } }
                     }
                     Status(shell)
                     shell.picking?.let { bar -> if (panes.isEmpty() || room.two) Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) { bar() } }
@@ -198,7 +204,7 @@ fun NetApp(ask: String?, onAsked: () -> Unit) {
             } else Column(Modifier.fillMaxSize().background(look.surface)) {
                 Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
                     val top = panes.lastOrNull()
-                    if (top != null) PaneFrame(shell, top) else Column {
+                    if (top != null) front(top) else Column {
                         if (shell.dest == Dest.FILES) SearchField(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp))
                         Box(Modifier.weight(1f)) { main() }
                     }
@@ -244,7 +250,7 @@ fun Form(foot: (@Composable () -> Unit)? = null, content: @Composable () -> Unit
 
 @Composable
 private fun NavItem(label: String, icon: ImageVector, on: Boolean, count: Int, modifier: Modifier, onClick: () -> Unit) = Column(
-    modifier.selectable(on, role = Role.Tab, onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    modifier.selectable(on, role = Role.Tab, onClick = onClick).padding(vertical = if (LocalRoom.current.rail) 9.dp else 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     val k = look
     Box {
@@ -272,8 +278,10 @@ private fun Tabs(shell: Shell, asked: Int) {
 }
 
 @Composable
-private fun Rail(shell: Shell, asked: Int) = Column(Modifier.width(92.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 10.dp).windowInsetsPadding(WindowInsets.navigationBars), horizontalAlignment = Alignment.CenterHorizontally) {
-    for (d in Dest.entries.filter { it != Dest.SETTINGS && it != Dest.TRASH }) NavItem(d.label, d.icon, shell.dest == d, if (d == Dest.DEVICES) asked else 0, Modifier.fillMaxWidth()) { shell.go(d) }
+private fun Rail(shell: Shell, asked: Int) = Column(Modifier.width(92.dp).fillMaxHeight().padding(vertical = 8.dp).windowInsetsPadding(WindowInsets.navigationBars), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        for (d in Dest.entries.filter { it != Dest.SETTINGS && it != Dest.TRASH }) NavItem(d.label, d.icon, shell.dest == d, if (d == Dest.DEVICES) asked else 0, Modifier.fillMaxWidth()) { shell.go(d) }
+    }
     NavItem("Settings", Ic.gear, shell.dest == Dest.SETTINGS || shell.dest == Dest.TRASH, 0, Modifier.fillMaxWidth()) { shell.go(Dest.SETTINGS) }
 }
 

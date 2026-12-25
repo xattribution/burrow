@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,9 +78,9 @@ fun ActivityPage() {
     val g = ctx.graph
     val shell = LocalShell.current
     val places by g.places.list.collectAsState()
-    var kind by remember { mutableStateOf("") }
-    var days by remember { mutableStateOf(7) }
-    var where by remember { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf("") }
+    var days by rememberSaveable { mutableStateOf(7) }
+    var where by rememberSaveable { mutableStateOf("") }
     var all by remember { mutableStateOf<List<Event>?>(null) }
     var pulled by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
@@ -89,7 +90,7 @@ fun ActivityPage() {
         all = g.net.each(sources.filter { where.isEmpty() || it.id == where }) { p, api ->
             val files = if (kind == "links") emptyList() else changes(p.id, p.name, api.changes(since, limit = 1000))
             val links = if (kind == "files") emptyList() else {
-                val shares = api.shares().associateBy { it.id }
+                val shares = links(api).associateBy { it.id }
                 // asked link by link: the list of all visits is for the browser
                 val seen = coroutineScope { shares.values.filter { it.lastAccess > since || it.takesFiles }.take(20).map { s -> async { api.shareEvents(s.id).map { it.copy(share = s.id) } } }.awaitAll().flatten() }
                 visits(p.id, shares, seen.filter { it.ts > since })
