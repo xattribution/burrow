@@ -89,11 +89,13 @@ class Notices(private val g: AppGraph) {
 
     private val shown = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    private fun joins() {
+    // Both are called from the background look and when news comes in. One at a time: who finds
+    // something told already can rely on its being on the screen, before the system may stop the app.
+    @Synchronized private fun joins() {
         for (j in g.account.state.value.joins) if (shown.add(j.id)) post(j.id, JOIN, "A new ${kindWord(j.kind)} wants to join", "Review it if it is yours.", j.id)
     }
 
-    private fun comeIn() {
+    @Synchronized private fun comeIn() {
         if (!allowed(app)) return
         for (w in g.net.wishes.value) {
             val a = w.ask
