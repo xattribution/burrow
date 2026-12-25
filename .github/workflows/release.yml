@@ -73,6 +73,11 @@ jobs:
         run: |
           command -v smbd > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q samba > /dev/null; }
           sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - name: The server in a Tailscale network, which only the image has
+        run: |
+          go vet -tags tailscale . && go test -c -tags tailscale -o tailnet.test .
+          sudo ./tailnet.test -test.run Tailnet -test.timeout 10m
+          rm tailnet.test
       - run: go vet ./... && go test ./...
         env: { BURROW_TEST_TETHER_BIN: '${{ github.workspace }}/tether/target/release/burrow-tether' }
   image:

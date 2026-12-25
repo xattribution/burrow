@@ -785,6 +785,43 @@ func TestTailnetDevice(t *testing.T) {
 	if n == 0 {
 		t.Fatal("nothing went through the network")
 	}
+	// with Tailscale on the NAS itself as well, only that one is given out
+	sh("ip", "addr", "add", "100.100.1.1/32", "dev", "lo")
+	own, err := net.Listen("tcp", "100.100.1.1:47823")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := own.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				far, err := net.Dial("tcp", h.home)
+				if err != nil {
+					return
+				}
+				defer far.Close()
+				go func() { _, _ = io.Copy(far, c); far.Close() }()
+				_, _ = io.Copy(c, far)
+			}()
+		}
+	}()
+	h.a.setHomeURLs([]string{"https://100.100.1.1:47823"})
+	lan := func() []string { return h.a.accts()[0].lanAddrs() }
+	h.a.tail.lookForTwin(context.Background())
+	if l := lan(); slices.Contains(l, "https://"+at.Host) || !slices.Contains(l, "https://100.100.1.1:47823") {
+		t.Fatal(l)
+	}
+	own.Close()
+	h.a.tail.lookForTwin(context.Background())
+	if l := lan(); !slices.Contains(l, "https://"+at.Host) {
+		t.Fatal(l)
+	}
+	h.a.setHomeURLs(nil)
+
 	// turned off in the middle: the device goes another way by itself
 	b.tail("off")
 	if s := read(); s != "from Music" {

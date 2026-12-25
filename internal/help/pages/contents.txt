@@ -64,6 +64,7 @@ own-connect-settings
 burrow
 cloudflare-tunnel
 burrow-connect
+tailscale
 burrow-web
 burrow-devices
 burrow-links

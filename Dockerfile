@@ -8,7 +8,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/burrow .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags tailscale -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/burrow . \
+ && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" /out/tailscale-LICENSE
 
 # burrow-tether, for Settings > Reach from anywhere: a static musl binary
 FROM --platform=$BUILDPLATFORM rust:1-alpine AS tether
@@ -30,6 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=cargo-registry-$TARGE
 FROM alpine:3.22
 RUN mkdir -p /data /drop /state && chmod 777 /drop /state
 COPY --from=build /out/burrow /usr/local/bin/burrow
+COPY --from=build /out/tailscale-LICENSE /usr/local/share/licenses/tailscale/LICENSE
 COPY --from=tether /burrow-tether /usr/local/bin/burrow-tether
 ENV BURROW_ADDR=:47823 BURROW_PUBLIC_ADDR=:47824 BURROW_DATA=/data BURROW_DROP=/drop BURROW_STATE=/state
 # 47823: the whole app, for your LAN. 47824: share links only, for your reverse proxy. Both HTTPS only.

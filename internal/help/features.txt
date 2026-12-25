@@ -121,6 +121,7 @@ ai-share | Can open your files
 server-app | Can sign in
 ai-access | Change files
 server-app | Changes made by other programs
+tailscale | Connecting
 account-page | Delete account
 drive | Drive
 ai-access | Ended
@@ -129,6 +130,7 @@ server-app | Folders
 share-folder | Folders on this device
 server-app | For your devices and this app
 ai-share | From
+tailscale | Getting a certificate
 server-app | Google
 server-app | Google and Apple on this server
 ai-share | Got
@@ -146,8 +148,12 @@ ai-share | Link
 ai-access | Make links
 remove-device | Name of this device
 server-app | Name of this server
+tailscale | No longer in your Tailscale network
+tailscale | Not connected
 server-app | Now
+tailscale | Off
 ai-share | On
+tailscale | On for your devices
 ai-share | On its way between agents
 make-link | Password
 plan | Plan
@@ -163,6 +169,7 @@ server-app | Sign in with
 sign-out | Sign out
 settings | Signed in
 ai-share | Signed in from
+tailscale | Signed in until …
 start-computer | Start with the computer
 settings | This app
 plan | Through {connect} this month
@@ -171,7 +178,9 @@ ai-share | Transfers that end or stand still, and questions from AIs
 server-app | Username
 settings | Version
 ai-share | Waiting for an admin
+tailscale | Waiting for approval in Tailscale
 ai-share | Waiting for you
+tailscale | Waiting for you to sign in to Tailscale
 drive | {app} drive
 server-app | … is enough without the code
 
@@ -751,6 +760,7 @@ trouble-signin | Signing in was canceled. You can close this page.
 trouble-signin | Something went wrong on the server. Try again in a minute.
 ai-share | Space for all shares is 1 GB at least, and no more than the disk has.
 trouble-server | Stripe needs a key, a webhook secret and a monthly price
+tailscale | Tailscale didn't start: …
 never: programs tell each other this, people see something else | That address is too long.
 ai-share | That agent isn't there any more.
 transfers | That can't be done now
@@ -984,6 +994,7 @@ server-app | it is just stopping; try again in a moment
 transfers | it is still going on; stop it first
 transfers | it is too large
 never: only between two servers, which ask again by themselves | it isn't done yet
+never: only in the log | it isn't running
 burrow-connect | it needs the public port, which BURROW_PUBLIC_ADDR turns off
 trouble-files | it was changed in the meantime
 server-app | it was changed while it was being copied
@@ -1299,6 +1310,7 @@ never: programs tell each other this, people see something else | this refresh t
 ai-share | this request is over. Start again in the program that asked
 transfers | this server doesn't keep files with that name
 own-logins#if-something-goes-wrong | this server doesn't take passwords. BURROW_CONNECT_PASSWORDS=1 turns them on
+tailscale | this server has another name
 ai-share | this share has ended
 never: only an AI gets to see it, with what to do next | this share has ended, or the file is gone
 never: only an AI gets to see it, with what to do next | this share has files 1 to …
@@ -1437,6 +1449,7 @@ burrow-settings | BURROW_SCAN_HOURS
 burrow-settings | BURROW_SEND_PROGRAMS
 burrow-connect | BURROW_SERVE_CONNECT
 burrow-settings | BURROW_STATE
+tailscale | BURROW_TAILSCALE_KEY
 burrow-settings | BURROW_TETHER_BIN
 burrow-settings | BURROW_TETHER_LOCAL
 burrow-settings | BURROW_TETHER_LOG

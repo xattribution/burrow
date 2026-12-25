@@ -22,7 +22,7 @@ export function tailPage(v, tell) {
   const read = () => box.isConnected && api(AT).then(show, () => { timer = setTimeout(read, 5000); });
   const act = (what, label, attrs) => btn(label, e => busy(e.currentTarget, async () => {
     put(err);
-    if (v.here && what !== 'connect' && !await confirm({ title: `${label}?`, text: 'You have this server open at its Tailscale address. That stops working.', action: label })) return;
+    if (v.here && what !== 'connect' && !await confirm({ title: what === 'off' ? 'Turn off Tailscale?' : 'Remove from Tailscale?', text: 'You have this server open at its Tailscale address. That stops working.', action: label })) return;
     try {
       show(await post(AT, { do: what }));
       if (what === 'connect' && v.state === 'signin') window.open(v.page, '_blank', 'noopener');

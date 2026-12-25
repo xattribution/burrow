@@ -370,7 +370,7 @@ func (s *stunner) servers() []string {
 	switch {
 	case how == "helper":
 		return stunHelpers(helper)
-	case how == "own" && s.port != "":
+	case how == "own" && s.port != "" && !s.a.tail.only(s.a.host.url): // the machine in Tailscale has no such port
 		host, _, err := net.SplitHostPort(s.a.host.host)
 		if err != nil {
 			host = s.a.host.host
