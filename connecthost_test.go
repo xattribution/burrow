@@ -301,7 +301,9 @@ func (h *hostEnv) pc(name string, lan bool) *device {
 	d.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(d.dir, "Docs")}, 200, nil)
 	c := d.n.a.acct
 	c.mu.Lock()
-	c.tr, c.hc.Transport = h.tr, h.tr
+	s, f := &swap{}, rt(h.tr.RoundTrip) // see goBy
+	s.f.Store(&f)
+	c.tr, c.hc.Transport = s, s
 	c.mu.Unlock()
 	return d
 }

@@ -466,11 +466,10 @@ func plainWay(tr http.RoundTripper) (http.RoundTripper, *atomic.Int64) {
 	}), &refused
 }
 
+// goBy sends a device of h.pc another way from now on, while it works.
 func (d *device) goBy(tr http.RoundTripper) {
-	c := d.n.a.acct
-	c.mu.Lock()
-	c.tr, c.hc.Transport = tr, tr
-	c.mu.Unlock()
+	f := rt(tr.RoundTrip)
+	d.n.a.acct.tr.(*swap).f.Store(&f)
 }
 
 // One device behind each kind of tunnel, and what the edge must never do to their files.

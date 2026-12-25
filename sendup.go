@@ -59,6 +59,10 @@ type upSource struct {
 	buf, b []byte // b, a part of buf, is what follows mark.Off
 }
 
+// spoiled: a request with the piece failed. One that was refused early, as proxies do with
+// what is too large, may still be reading buf, so nothing is written there any more.
+func (s *upSource) spoiled() { s.buf = nil }
+
 // next is the piece that follows, of at most n bytes.
 func (s *upSource) next(n int64) ([]byte, error) {
 	n = min(n, s.mark.Size-s.mark.Off)
@@ -186,6 +190,9 @@ func sendWhole(ctx context.Context, w upWire, src *upSource, to upTo) (done upDo
 	n := func(i int64) []string { return []string{strconv.FormatInt(i, 10)} }
 	q := url.Values{"dir": {to.Dir}, "name": {to.Name}, "size": n(src.mark.Size), "mtime": n(src.mark.Mtime), "sha256": {sum}, "conflict": {to.Conflict}, "expect_size": n(to.ExpectSize), "expect_mtime": n(to.ExpectMtime)}
 	err = w.put(ctx, "/api/uploads?"+q.Encode(), bytes.NewReader(b), int64(len(b)), &done)
+	if err != nil {
+		src.spoiled()
+	}
 	var es *errStatus
 	switch {
 	case err == nil && done.SHA256 == sum:
@@ -303,6 +310,7 @@ func sendUp(ctx context.Context, w upWire, src *upSource, to upTo) (done upDone,
 			}
 			continue
 		}
+		src.spoiled()
 		switch {
 		case gone(err):
 			src.forget()

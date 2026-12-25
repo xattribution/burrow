@@ -1164,6 +1164,7 @@ func TestSignsOutOffline(t *testing.T) {
 	}
 	// a new computer waits meanwhile, and learns that nobody can approve it
 	n := newDevice(t, srv, "New PC", "windows", true)
+	n.through(http.DefaultTransport.RoundTrip)
 	n.signIn(srv, who)
 	n.until("waiting for the old one", func(s appState) bool { return s.Approve.Waiting == waitDevice })
 	again, err := newAcct(a.n.a, "windows") // as after a restart
