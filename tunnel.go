@@ -40,14 +40,18 @@ func viaConnect(r *http.Request) bool {
 	return v
 }
 
+func (c *acct) unpoke() {
+	select {
+	case <-c.retunnel:
+	default:
+	}
+}
+
 func (c *acct) tunnelLoop(ctx context.Context) {
 	wait := time.Second
 	for ctx.Err() == nil {
 		began := time.Now()
-		select { // said before this try
-		case <-c.retunnel:
-		default:
-		}
+		c.unpoke() // said before this try
 		err := c.tunnel(ctx)
 		if ctx.Err() != nil {
 			return
@@ -214,6 +218,7 @@ func (c *acct) tunnel(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	defer c.unpoke() // what was said while this one worked is no reason to hurry
 	defer mux.Close()
 	go func() {
 		<-dctx.Done()
