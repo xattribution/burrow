@@ -80,7 +80,7 @@ struct ApproveSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("000000", text: $digits).font(.largeTitle.monospacedDigit().weight(.semibold)).multilineTextAlignment(.center).focused($typing)
+                    Blank("000000", text: $digits).font(.largeTitle.monospacedDigit().weight(.semibold)).multilineTextAlignment(.center).focused($typing)
                     #if os(iOS)
                         .keyboardType(.numberPad).textContentType(.oneTimeCode)
                     #endif

@@ -7,6 +7,14 @@
         @MainActor static func main() {
             #if DEBUG
                 if let i = CommandLine.arguments.firstIndex(of: "--tour") { return Tour.run(URL(filePath: CommandLine.arguments[i + 1])) }
+                if CommandLine.arguments.contains("--menus") {
+                    Task {
+                        NSApp.finishLaunching()
+                        try? await Task.sleep(for: .seconds(4))
+                        Tour.menus()
+                        exit(0)
+                    }
+                }
             #endif
             NetsplineApp.main()
         }

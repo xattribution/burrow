@@ -7,6 +7,18 @@
     /// signed in at the screen (apple/mac-tour.sh). The views draw themselves, so glass is
     /// missing: it is the window server that makes it.
     @MainActor enum Tour {
+        /// The menus of the real app, with their keys: Netspline --menus
+        static func menus() {
+            func say(_ m: NSMenu, _ depth: Int) {
+                for i in m.items where !i.isSeparatorItem {
+                    let f = i.keyEquivalentModifierMask, k = i.keyEquivalent.isEmpty ? "" : "   " + [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")].filter { f.contains($0.0) }.map(\.1).joined() + i.keyEquivalent.unicodeScalars.map { $0.value < 33 || $0.value > 126 ? "<\($0.value)>" : String($0) }.joined()
+                    print(String(repeating: "  ", count: depth) + i.title + k)
+                    if let s = i.submenu { s.update(); say(s, depth + 1) }
+                }
+            }
+            if let m = NSApp.mainMenu { say(m, 0) }
+        }
+
         /// Nothing limits its size, and it acts as the one in front.
         private final class Plain: NSWindow {
             override func constrainFrameRect(_ r: NSRect, to _: NSScreen?) -> NSRect { r }
@@ -200,6 +212,22 @@
             try await both("33-first-code", c)
             c.close()
             try await act(m, nas, mac)
+            w.setFrame(NSRect(x: 0, y: 0, width: 1180, height: 760), display: true)
+            desk.trail.visit(.transfers)
+            await wait(3)
+            try await both("34-transfers")
+            desk.sheet = .approve(try JSONDecoder().decode(AppState.Join.self, from: Data(#"{"id":"none","kind":"ios","created":800000000,"ip":"192.168.1.20"}"#.utf8)))
+            await wait(2)
+            try await both("35-approve")
+            desk.sheet = nil
+            var s = m.state!
+            for (name, ask, code) in [("36-digits", "", "482913"), ("37-confirm", "confirm", "482913"), ("38-waiting", "", "")] {
+                (s.phase, s.approve.ask, s.approve.code, s.approve.waiting) = (.approve, ask, code, "device")
+                let x = window(Welcome(state: s).environment(m), 900, 600)
+                await wait()
+                try await both(name, x)
+                x.close()
+            }
         }
 
         // MARK: what can't be seen in a picture

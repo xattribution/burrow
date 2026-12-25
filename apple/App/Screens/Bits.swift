@@ -164,6 +164,23 @@ extension Entry {
     }
 }
 
+/// A field with an example in it. In a form on the Mac a field's own title stands beside it
+/// like a label, and what is typed has no edge.
+struct Blank: View {
+    let example: String
+    @Binding var text: String
+    var axis = Axis.horizontal
+    init(_ example: String, text: Binding<String>, axis: Axis = .horizontal) { (self.example, _text, self.axis) = (example, text, axis) }
+
+    var body: some View {
+        #if os(iOS)
+            TextField(example, text: $text, axis: axis)
+        #else
+            TextField(example, text: $text, prompt: Text(example), axis: axis).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+        #endif
+    }
+}
+
 /// Copies, and says so on itself for a moment.
 struct CopyButton: View {
     let title: String

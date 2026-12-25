@@ -73,12 +73,12 @@ struct LinkFields: View {
         Section {
             if !code {
                 toggle("Password", $o.password, .word) { $0.password = "" }
-                if o.password { TextField(had ? "New password" : "Password", text: $o.word).plainText().focused($on, equals: .word).onSubmit { if !o.word.isEmpty { send { $0.password = o.word } } } }
+                if o.password { Blank(had ? "New password" : "Password", text: $o.word).plainText().focused($on, equals: .word).onSubmit { if !o.word.isEmpty { send { $0.password = o.word } } } }
             }
             toggle(takes ? "Size Limit" : "Download Limit", $o.limited, .limit) { if takes { $0.maxBytes = 0 } else { $0.maxDownloads = 0 } }
             if o.limited {
                 HStack {
-                    TextField(takes ? "50" : "10", text: $o.limit).focused($on, equals: .limit).onSubmit(limit)
+                    Blank(takes ? "50" : "10", text: $o.limit).focused($on, equals: .limit).onSubmit(limit)
                     #if os(iOS)
                         .keyboardType(.numberPad)
                     #endif
@@ -87,10 +87,10 @@ struct LinkFields: View {
                 }
             }
             toggle("Message", $o.said, .note) { $0.note = "" }
-            if o.said { TextField(takes ? "All the ones from the lake, please" : "The photos from our week at the lake", text: $o.note, axis: .vertical).focused($on, equals: .note) }
+            if o.said { Blank(takes ? "All the ones from the lake, please" : "The photos from our week at the lake", text: $o.note, axis: .vertical).focused($on, equals: .note) }
             if new, !takes {
                 toggle("Address", $o.own, .slug) { _ in }
-                if o.own { TextField("lake-photos", text: $o.slug).plainText().focused($on, equals: .slug) }
+                if o.own { Blank("lake-photos", text: $o.slug).plainText().focused($on, equals: .slug) }
             }
         }
         .onChange(of: on) { was, _ in // a number pad and a message have no return key
@@ -198,7 +198,7 @@ struct ReceiveSheet: View {
         NavigationStack(path: $path) {
             Form {
                 if let link, let to { LinkSections(device: to.device, link: $link, share: link) { self.link = nil } } else {
-                    Section("Name") { TextField("Photos from Mom", text: $name) }
+                    Section("Name") { Blank("Photos from Mom", text: $name) }
                     Section {
                         FolderField(spot: to)
                         Picker("Sort into Folders", selection: $sort) {
