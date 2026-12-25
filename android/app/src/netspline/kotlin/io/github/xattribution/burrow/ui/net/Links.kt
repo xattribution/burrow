@@ -59,7 +59,7 @@ fun LinksPage() {
                 val (on, off) = some.partition { it.second.state == "active" }
                 val section = { name: String, list: List<Pair<String, Share>> ->
                     if (list.isNotEmpty()) {
-                        item { Head(name, Modifier.padding(start = 10.dp, top = 22.dp, bottom = 4.dp)) }
+                        item { if (off.isNotEmpty()) Head(name, Modifier.padding(start = 10.dp, top = 22.dp, bottom = 4.dp)) }
                         itemsIndexed(list, key = { _, x -> x.first + x.second.id }) { i, (p, s) -> Column { if (i > 0) Hairline(Modifier.padding(start = 62.dp, end = 10.dp)); LinkLine(p, s) } }
                     }
                 }

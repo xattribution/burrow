@@ -33,7 +33,7 @@ import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
 /** Working the Netspline app in a test the way a person does, and taking pictures of it. */
-@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class, coil3.annotation.DelicateCoilApi::class)
 class Screens(private val compose: ComposeTestRule, private val what: String) : AutoCloseable {
     val app: TestApp get() = ApplicationProvider.getApplicationContext()
     var scenario: ActivityScenario<MainActivity>? = null
@@ -50,6 +50,7 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
     fun until(ms: Long = 20_000, ok: () -> Boolean) = compose.waitUntil(ms) { settle(); ok() }
 
     fun launch(intent: Intent = Intent(app, MainActivity::class.java), q: String = COVER) {
+        coil3.SingletonImageLoader.reset() // the one of the test before asks a server that is gone
         RuntimeEnvironment.setQualifiers(q)
         val cm = app.getSystemService(ConnectivityManager::class.java)
         val caps = ShadowNetworkCapabilities.newInstance()

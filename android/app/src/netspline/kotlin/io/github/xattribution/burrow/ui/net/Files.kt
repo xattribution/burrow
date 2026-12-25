@@ -2,6 +2,7 @@
 
 package io.github.xattribution.burrow.ui.net
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.core.FileChange
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
@@ -267,6 +269,7 @@ fun NewButton(here: Spot? = null, writable: Boolean = true, kind: Btn = Btn.PRIM
     val g = ctx.graph
     val shell = LocalShell.current
     val menu = rememberMenu()
+    val manager = g.account.state.collectAsState().value.manager
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         for (u in uris) runCatching { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -284,7 +287,7 @@ fun NewButton(here: Spot? = null, writable: Boolean = true, kind: Btn = Btn.PRIM
             Item("New folder", Ic.newfolder) { if (here != null && writable) naming = here else shell.open(NewFolderPane(g.net.usedLast().firstOrNull())) }
             val takes = here == null || g.places.conn(here.place) != null
             if (takes) { Rule(); Item("Receive files", Ic.inbox) { shell.open(ReceivePane(here?.takeIf { writable && it.path.isNotEmpty() } ?: g.net.usedLast().firstOrNull())) } }
-            if (here == null && g.connectUrl.isNotEmpty() && g.account.state.value.manager) { Rule(); Item("Add device", Ic.devices) { shell.go(Dest.DEVICES); shell.open(AddPane()) } }
+            if (here == null && g.connectUrl.isNotEmpty() && manager) { Rule(); Item("Add device", Ic.devices) { shell.go(Dest.DEVICES); shell.open(AddPane()) } }
         }
     }
     naming?.let { at -> NameAsk("New folder", "Create", onClose = { naming = null }) { n -> makeFolder(g, at, n) } }
@@ -319,7 +322,7 @@ class NewFolderPane(at: Spot?) : Pane("New folder") {
     }
 }
 
-suspend fun makeFolder(g: io.github.xattribution.burrow.AppGraph, at: Spot, name: String): String? = try {
+suspend fun makeFolder(g: AppGraph, at: Spot, name: String): String? = try {
     g.places.fs(at.place).mkdir(join(at.path, name))
     g.transfers.landed.tryEmit(at.place to at.path)
     null
@@ -336,9 +339,17 @@ enum class SortBy(val label: String) { NAME("Name"), DATE("Date"), SIZE("Size") 
 fun FolderPage(placeId: String) {
     val g = LocalContext.current.graph
     val shell = LocalShell.current
-    val vm: FilesViewModel = viewModel(key = "net:$placeId") { FilesViewModel(g.places.fs(placeId)) }
+    val vm: FilesViewModel = viewModel(key = "net:$placeId") { FilesViewModel(g.places.fs(placeId)).also { it.asChosen(g) } }
     LaunchedEffect(shell.wanted) { shell.wanted?.let { w -> if (w != vm.shown.value.path || vm.loading.value.let { it != null && it != w }) vm.open(w); shell.wanted = null } }
     FolderList(vm, placeId, active = shell.panes(Dest.FILES).none { it is BesidePane }, onUp = { shell.place = null })
+}
+
+/** List or grid, as it was chosen last; until then a folder of pictures decides for itself. */
+private fun FilesViewModel.asChosen(g: AppGraph) {
+    val prefs = g.app.getSharedPreferences("files", Context.MODE_PRIVATE)
+    if (!prefs.contains("grid")) return
+    viewChosen = true
+    grid.value = prefs.getBoolean("grid", false)
 }
 
 /** Another folder on the second sheet, to drag files between the two. */
@@ -347,7 +358,7 @@ class BesidePane(val spot: Spot) : Pane("") {
     override fun Body() {
         val g = LocalContext.current.graph
         val shell = LocalShell.current
-        val vm: FilesViewModel = viewModel(key = "beside:${spot.place}") { FilesViewModel(g.places.fs(spot.place)) }
+        val vm: FilesViewModel = viewModel(key = "beside:${spot.place}") { FilesViewModel(g.places.fs(spot.place)).also { it.asChosen(g) } }
         LaunchedEffect(Unit) { vm.open(spot.path) }
         FolderList(vm, spot.place, active = true, beside = true) { shell.close(this) }
     }
@@ -369,10 +380,9 @@ private fun FolderList(vm: FilesViewModel, placeId: String, active: Boolean, bes
     val needsAccess by vm.needsAccess.collectAsState()
     val allow = rememberPhoneAccessRequest { if (it) vm.refresh() }
     var picking by rememberSaveable(vm) { mutableStateOf(false) }
-    val prefs = remember { ctx.getSharedPreferences("files", android.content.Context.MODE_PRIVATE) }
+    val prefs = remember { ctx.getSharedPreferences("files", Context.MODE_PRIVATE) }
     var sort by remember { mutableStateOf(SortBy.entries.firstOrNull { it.name == prefs.getString("sort", null) } ?: SortBy.NAME) }
     var down by remember { mutableStateOf(prefs.getBoolean("sort-down", false)) }
-    remember(vm) { if (prefs.contains("grid") && !vm.viewChosen) { vm.viewChosen = true; vm.grid.value = prefs.getBoolean("grid", false) } }
     val listing = shown.listing
     // a folder that is being opened for the first time shows its name and the shape of its list
     val path = if (listing == null) loading ?: shown.path else shown.path
@@ -639,7 +649,7 @@ private fun PickBar(vm: FilesViewModel, placeId: String, place: Place?, items: L
 }
 
 /** Where to: another folder of the same place moves at once, anything else goes through Transfers. */
-fun moveTo(g: io.github.xattribution.burrow.AppGraph, shell: Shell, from: String, items: List<Entry>, move: Boolean, vm: FilesViewModel?): Pane {
+fun moveTo(g: AppGraph, shell: Shell, from: String, items: List<Entry>, move: Boolean, vm: FilesViewModel?): Pane {
     val what = if (items.size == 1) items[0].name else "${items.size} items"
     val verb = if (move) "Move to" else "Copy to"
     return ChoosePane(verb, verb, Spot(from, items.first().path.parent()), anywhere = true, start = "$verb: $what", bad = { s -> s.place == from && items.all { !DragDrop.canMove(it.path, s.path, true) } }) { to ->

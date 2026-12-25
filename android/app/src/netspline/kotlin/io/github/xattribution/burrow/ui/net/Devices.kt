@@ -2,8 +2,8 @@
 
 package io.github.xattribution.burrow.ui.net
 
-import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -185,7 +185,7 @@ fun removeWords(d: AccountDevice) = "It can’t open your other devices any more
 @Composable
 fun RenamePhone(onClose: () -> Unit) {
     val g = LocalContext.current.graph
-    NameAsk("Name of this phone", "Rename", g.account.state.value.name, onClose) { n -> try { g.account.rename(n); null } catch (e: Exception) { if (e is CancellationException) throw e; said(e) } }
+    NameAsk("Name of this phone", "Rename", g.account.state.collectAsState().value.name, onClose) { n -> try { g.account.rename(n); null } catch (e: Exception) { if (e is CancellationException) throw e; said(e) } }
 }
 
 // ---- letting a device in ----
@@ -377,6 +377,6 @@ class RecoveryPane(private val state: Recovery, private val onDone: () -> Unit =
 /** Keeps what is on screen out of screenshots and the list of recent apps. */
 @Composable
 private fun Secret() {
-    val w = (LocalContext.current as? Activity)?.window ?: return
+    val w = LocalActivity.current?.window ?: return
     DisposableEffect(w) { w.addFlags(WindowManager.LayoutParams.FLAG_SECURE); onDispose { w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) } }
 }

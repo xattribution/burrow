@@ -1,7 +1,7 @@
 package io.github.xattribution.burrow.ui.net
 
-import android.app.Activity
 import android.content.Context
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,8 +112,9 @@ fun NetTheme(content: @Composable () -> Unit) {
     val dark = when (Appearance.of(ctx)) { Appearance.LIGHT -> false; Appearance.DARK -> true; else -> isSystemInDarkTheme() }
     val k = if (dark) Dark else Light
     val view = LocalView.current
+    val activity = LocalActivity.current
     if (!view.isInEditMode) SideEffect {
-        (ctx as? Activity)?.window?.let { w -> WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+        activity?.window?.let { w -> WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
     }
     // the few system pieces used as they are (the share sheet, a date picker) take the same colors
     val scheme = remember(dark) {

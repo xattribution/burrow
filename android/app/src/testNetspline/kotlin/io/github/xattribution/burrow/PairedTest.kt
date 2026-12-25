@@ -112,10 +112,12 @@ class PairedTest {
         s.press("Paired as admin")
         s.waitFor("Address to use")
         s.shots("burrow")
+        fun phones() = Regex("\"id\":").findAll(server.web("GET", "/api/devices")).count()
+        val before = phones()
         s.press("Remove this phone from Burrow")
         s.press("Remove")
         s.waitFor("Use my own server")
-        s.until { server.web("GET", "/api/devices").trim() == "[]" }
+        s.until { phones() == before - 1 }
     }
 
     /** From the phone to the Burrow through Transfers; what can't get there stays, with everything one can do about it. */

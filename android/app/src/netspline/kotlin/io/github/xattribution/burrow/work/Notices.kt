@@ -2,6 +2,7 @@ package io.github.xattribution.burrow.work
 
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -70,6 +71,8 @@ class Notices(private val g: AppGraph) {
     private val showing get() = windows > 0
 
     fun start() {
+        // a device that asks waits ten minutes, so that may show over other apps
+        nm.createNotificationChannels(listOf(NotificationChannel(ASKS, "Questions", NotificationManager.IMPORTANCE_HIGH), NotificationChannel(ARRIVED, "Received files", NotificationManager.IMPORTANCE_DEFAULT)))
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) { windows++ }
             override fun onActivityStopped(activity: Activity) { windows-- }
@@ -101,7 +104,7 @@ class Notices(private val g: AppGraph) {
                 addAction(0, "No", answer(w.place, a.share, false))
             }
         }
-        for (n in news()) post(n.id, FILES, n.text, "", "transfers")
+        for (n in news().takeLast(3)) post(n.id, FILES, n.text, "", "transfers")
     }
 
     private fun answer(place: String, share: String, yes: Boolean): PendingIntent = PendingIntent.getBroadcast(
@@ -111,7 +114,7 @@ class Notices(private val g: AppGraph) {
     private fun post(tag: String, id: Int, title: String, text: String, ask: String, more: NotificationCompat.Builder.() -> Unit = {}) {
         if (!allowed(app)) return
         val open = PendingIntent.getActivity(app, ask.hashCode(), Intent(app, MainActivity::class.java).putExtra(ASK, ask).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(tag, id, NotificationCompat.Builder(app, Notifications.ALERTS).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(open).apply(more).build())
+        nm.notify(tag, id, NotificationCompat.Builder(app, if (id == FILES) ARRIVED else ASKS).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(open).apply(more).build())
     }
 
     fun said(share: String) = nm.cancel(share, WISH)
@@ -137,6 +140,8 @@ class Notices(private val g: AppGraph) {
 
     companion object {
         const val ASK = "ask"
+        private const val ASKS = "asks"
+        private const val ARRIVED = "arrived"
         private const val JOIN = 11
         private const val WISH = 12
         private const val FILES = 13

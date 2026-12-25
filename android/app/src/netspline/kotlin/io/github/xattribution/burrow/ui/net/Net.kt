@@ -16,6 +16,7 @@ import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.ui.common.Load
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -117,8 +118,8 @@ class Net private constructor(val g: AppGraph) {
 
 val AppGraph.net: Net get() = Net.of(this)
 
-/** For what goes on after its button is gone; [shell] says what went wrong. */
-fun CoroutineScope.launchSafe(shell: Shell, block: suspend () -> Unit) = launch {
+/** For what goes on after its button is gone, on the main thread like all that a screen shows; [shell] says what went wrong. */
+fun CoroutineScope.launchSafe(shell: Shell, block: suspend () -> Unit) = launch(Dispatchers.Main) {
     try {
         block()
     } catch (e: Exception) {
@@ -127,7 +128,7 @@ fun CoroutineScope.launchSafe(shell: Shell, block: suspend () -> Unit) = launch 
     }
 }
 
-fun CoroutineScope.launchQuiet(block: suspend () -> Unit) = launch { try { block() } catch (e: Exception) { if (e is CancellationException) throw e } }
+fun CoroutineScope.launchQuiet(block: suspend () -> Unit) = launch(Dispatchers.Main) { try { block() } catch (e: Exception) { if (e is CancellationException) throw e } }
 
 // ---- words for devices and links, as in the browser ----
 

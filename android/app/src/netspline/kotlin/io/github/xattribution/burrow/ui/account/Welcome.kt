@@ -300,7 +300,7 @@ private fun Start(
 private fun AddressStep(onBack: () -> Unit, onChosen: () -> Unit) {
     val g = LocalContext.current.graph
     val scope = rememberCoroutineScope() // going back calls off the asking
-    val was = g.account.state.value.server.takeIf { it != g.account.defaultServer }
+    val was = g.account.state.collectAsState().value.server.takeIf { it != g.account.defaultServer }
     var address by rememberSaveable { mutableStateOf(was?.let(::serverName).orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
