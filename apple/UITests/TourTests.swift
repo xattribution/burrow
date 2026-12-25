@@ -32,6 +32,7 @@ import XCTest
     }
 
     private func place(_ name: String) {
+        if UIDevice.current.userInterfaceIdiom == .pad, app.cells.containing(labeled(name)).firstMatch.isHittable, !app.buttons[name].firstMatch.exists { return app.cells.containing(labeled(name)).firstMatch.tap() } // the sidebar
         for _ in 0..<3 where !app.buttons[name].firstMatch.exists { app.swipeDown() } // the bar is small after scrolling
         let b = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first(where: \.isHittable)
         if let b { b.tap() } else { tap(app.buttons[name].firstMatch) }
@@ -123,7 +124,7 @@ import XCTest
             sleep(1)
         }
         shot("13 share")
-        if XCUIDevice.shared.hinge == nil { // on an open Duo each step after the keyboard waits a minute for an animation to end
+        if XCUIDevice.shared.hinge == nil, UIDevice.current.userInterfaceIdiom == .phone { // elsewhere each step after the keyboard waits a minute for an animation to end
             app.switches["Password"].firstMatch.switches.firstMatch.tap()
             app.typeText("red boat")
             shot("14 share with a password")
@@ -189,6 +190,22 @@ import XCTest
                 back()
             }
             if app.buttons["BackButton"].firstMatch.exists { back() }
+        }
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            place("Files")
+            let bar = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).firstMatch
+            tap(bar)
+            sleep(1)
+            shot("51 sidebar")
+            XCUIDevice.shared.orientation = .landscapeLeft
+            sleep(2)
+            shot("52 sidebar across")
+            tap(app.cells.containing(labeled("Settings")).firstMatch)
+            sleep(1)
+            shot("53 settings across")
+            XCUIDevice.shared.orientation = .portrait
+            sleep(1)
+            tap(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).firstMatch)
         }
         place("Search")
         let f = app.searchFields.firstMatch

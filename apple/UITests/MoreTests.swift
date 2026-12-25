@@ -70,6 +70,61 @@ import XCTest
         picture("64 transfers")
     }
 
+    func testFilmAndMusic() {
+        app.launch()
+        _ = see(app.collectionViews.cells.firstMatch)
+        for _ in 0..<12 where !row("Films").isHittable { app.swipeUp(velocity: .slow) }
+        row("Films").tap()
+        see(row("By the lake")).tap()
+        sleep(3)
+        picture("90 a film")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        sleep(1)
+        picture("91 its controls")
+    }
+
+    /// Films needs "The long film.bin" of a few GB.
+    func testTransfer() {
+        app.launch()
+        _ = see(app.collectionViews.cells.firstMatch)
+        for _ in 0..<12 where !row("Films").isHittable { app.swipeUp(velocity: .slow) }
+        row("Films").tap()
+        see(row("The long film")).press(forDuration: 1.2)
+        see(app.buttons["Copy…"].firstMatch).tap()
+        see(row("Studio")).tap()
+        see(row("Video editing")).tap()
+        see(app.buttons["Copy"].firstMatch).tap()
+        app.buttons["Transfers"].firstMatch.tap()
+        sleep(2)
+        picture("94 on the way")
+        see(app.buttons["Pause"].firstMatch).tap()
+        _ = see(app.buttons["Resume"].firstMatch)
+        picture("95 paused")
+        app.buttons["Resume"].firstMatch.tap()
+        _ = see(app.buttons["Pause"].firstMatch)
+        app.cells.containing(NSPredicate(format: "label CONTAINS 'The long film'")).firstMatch.swipeLeft()
+        see(app.buttons["Stop"].firstMatch).tap()
+        sleep(2)
+        picture("96 stopped")
+    }
+
+    func testAnswerAnAI() {
+        app.launch()
+        let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow 5'")).firstMatch
+        see(b, 30).tap()
+        XCTAssertTrue(b.waitForNonExistence(timeout: 15))
+        picture("92 answered")
+    }
+
+    func testNotifications() {
+        go("Settings")
+        see(row("Notifications")).tap()
+        if spring.buttons["Allow"].firstMatch.waitForExistence(timeout: 5) { spring.buttons["Allow"].firstMatch.tap() }
+        sleep(1)
+        XCTAssertTrue(row("Notifications").staticTexts["On"].exists || row("Notifications").label.contains("On"))
+        picture("93 notifications")
+    }
+
     func testShareFromPhotos() {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
@@ -92,7 +147,7 @@ import XCTest
         see(family).tap()
         let before = arrived()
         see(photos.buttons["Send"].firstMatch).tap()
-        sleep(3)
+        usleep(800_000)
         picture("73 handed over")
         app.launch()
         for _ in 0..<30 where arrived() <= before { sleep(1) }

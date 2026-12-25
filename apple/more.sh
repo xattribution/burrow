@@ -21,6 +21,10 @@ xcrun simctl ui "$PHONE" appearance light
 while [ $# -gt 0 ]; do
   case $1 in
     photos) xcrun simctl privacy "$PHONE" reset photos com.netspline.app; test_ "$PHONE" MoreTests/testPhotoBackup TEST_RUNNER_PHOTOS="$HERE/build/server/data/Family" || true ;;
+    film) test_ "$PHONE" MoreTests/testFilmAndMusic || true ;;
+    copy) test_ "$PHONE" MoreTests/testTransfer || true ;;
+    ai) test_ "$PHONE" MoreTests/testAnswerAnAI || true ;;
+    notes) test_ "$PHONE" MoreTests/testNotifications || true ;;
     share) test_ "$PHONE" MoreTests/testShareFromPhotos TEST_RUNNER_PHOTOS="$HERE/build/server/data/Family" || true ;;
     approve)
       shift; F="$HERE/build/digits"; rm -f "$F"

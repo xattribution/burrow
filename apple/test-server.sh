@@ -66,6 +66,7 @@ api PATCH "/api/shares/$O" '{"revoked":true}' > /dev/null
 curl -sk "$S/s/$L" > /dev/null; curl -sk "$S/s/$L/zip" > /dev/null
 api POST /api/fs/delete '{"paths":["Documents/Old list.txt"]}' > /dev/null
 N=$(date +%s)
+printf '# The render\n' > "$D/state/aishare/00000000000000000000000000000001"; printf 'x' > "$D/state/aishare/00000000000000000000000000000002" # without them the share ends
 sqlite3 "$D/state/burrow.db" ".timeout 5000" "
 INSERT INTO ai_agents(id,user_id,name,state,client,created,last_used) SELECT 'a1',id,'Claude Code on Studio','on','',$N,$N FROM users LIMIT 1;
 INSERT INTO ai_agents(id,user_id,name,state,client,created,last_used) SELECT 'a2',id,'ChatGPT','on','',$N,$N FROM users LIMIT 1;
