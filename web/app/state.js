@@ -22,6 +22,7 @@ export function refresh() {
         if (e.status === 401) { S.site = await site(); S.locked = true; } else if (!e.status) S.down = true;
         else { S.down = !S.state; S.error = e.message; }
       }
+      if (again) tell(); // shown before it is read again: on a slow line the next answer can be far away
     } while (again);
     inflight = null;
     tell();

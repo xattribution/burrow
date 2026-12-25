@@ -98,19 +98,20 @@ function readConnect() {
   const c = C;
   if (c.reading) { c.again = true; return c.reading; }
   c.reading = (async () => {
-    let out = false;
     do {
       c.again = false;
+      let out = false;
       try { c.state = await api('/api/app/state', { quiet: true, signal: AbortSignal.any([c.stop.signal, AbortSignal.timeout(30000)]) }); c.error = ''; } catch (e) {
         c.error = e.name === 'TimeoutError' ? 'The server didn’t answer.' : e.message;
         out = e.status === 401 && !!c.state;
       }
+      if (c !== C) break;
+      if (out) { c.reading = null; boot(); return; } // signed out elsewhere
+      // shown before it is read again: on a slow line the next answer can be far away
+      for (const d of others()) if (withFiles(d) && isOn(d)) readFolders(d);
+      connectChanged();
     } while (c.again);
     c.reading = null;
-    if (c !== C) return;
-    if (out) { boot(); return; } // signed out elsewhere
-    for (const d of others()) if (withFiles(d) && isOn(d)) readFolders(d);
-    connectChanged();
   })();
   return c.reading;
 }
