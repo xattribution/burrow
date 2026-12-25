@@ -147,7 +147,8 @@ struct Welcome: View {
                 .keyboardType(a == .server ? .URL : .asciiCapable).submitLabel(.go)
                 .padding(.horizontal, 16).frame(minHeight: 52).background(.fill.tertiary, in: .rect(cornerRadius: 14))
             #else
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12).frame(minHeight: 36).background(.fill.tertiary, in: .rect(cornerRadius: 10))
             #endif
             ZStack(alignment: .topLeading) {
                 Text("\n").hidden() // room for it, so that nothing moves when it comes
