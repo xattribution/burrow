@@ -61,7 +61,7 @@ export function nas(w, dev, put, t, receive) {
   w.linked = [{ id: 'google', name: 'Google', key: 'g1', email: 'mara.lindqvist@example.com', on: true, trusted: false, used: t - 300 }];
   w.rules = { required: false, counts: false, passwords: true }; w.recoveryEmail = 'mara@lindqvist.example';
   w.mail = { on: true, host: 'smtp.example.com', port: 465, security: 'tls', user: 'nas@example.com', from: 'nas@example.com', has_secret: true, to: 'mara@lindqvist.example' };
-  w.people = { providers: [{ id: 'google', name: 'Google' }], mail: false };
+  w.people = { providers: [{ id: 'google', name: 'Google' }], mail: true };
   w.google = [{ id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true }, { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '' }];
   const H = 3600, agent = (id, name, o) => ({ id, name, state: 'on', created: t - 9 * DAY, last_used: t - H, last_ip: '84.210.14.9', sent: 0, got: 0, held: 0, connected: true, ...o });
   const claude = { id: 'claude-7k3m9q', name: 'Claude' }, desk = { id: 'desk-2p8x4v', name: 'Claude Code on Studio PC' }, gpt = { id: 'chatgpt-5r1n8c', name: 'ChatGPT' };

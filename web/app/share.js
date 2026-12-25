@@ -47,7 +47,7 @@ function audience({ can, limited, people = [] }, save) {
   const part = h('div', { class: 'only' }, rows, field, err, mailing);
   const draw = () => {
     part.hidden = !only; mailing.hidden = !!save || !can?.mail;
-    put(rows, list.map(a => h('div', { class: 'row' }, h('span', { class: 'row-text' }, a), iconBtn('x', `Remove ${a}`, () => { list = list.filter(x => x !== a); draw(); field.focus(); keep(); }))));
+    put(rows, list.map(a => h('div', { class: 'row' }, h('span', { class: 'row-text' }, a), iconBtn('x', `Remove ${a}`, () => { list = list.filter(x => x !== a); draw(); field.focus(); keep(); }, { cls: 'plain' }))));
   };
   // one after the other, each with all of the list; what couldn't be saved is taken back
   let sure = list, turn = Promise.resolve();

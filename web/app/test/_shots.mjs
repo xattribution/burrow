@@ -43,6 +43,8 @@ const SHOTS = {
   '43-forgot': ['#/files', p => name(p, 'Forgot password?').click(), w => { w.out = true; }],
   '44-new-password': ['#reset=abc', null, w => { w.out = true; }],
   '45-enroll': ['#/files', null, w => { w.out = true; w.halted = { setup_for: 'mara' }; }],
+  '46-link-for-people': [canada, async p => { await item(p, 'Best of', 'Share link'); await p.getByRole('radio', { name: 'Only these people' }).check({ force: true }); await p.getByLabel('Email address').fill('mom@example.com, a.very.long.name.of.someone@a-company-with-a-long-name.example.com'); await p.getByLabel('Email address').press('Enter'); }],
+  '47-link-for-people-made': [canada, async p => { await item(p, 'Best of', 'Share link'); await p.getByRole('radio', { name: 'Only these people' }).check({ force: true }); await p.getByLabel('Email address').fill('mom@example.com, a.very.long.name.of.someone@a-company-with-a-long-name.example.com'); await p.getByLabel('Email address').press('Enter'); await name(p, 'Make link').click(); await name(p, 'Copy link').waitFor(); }],
   '22-people': ['#/settings/people'],
   '23-person-folders': ['#/settings/people/3'],
   '24-deleted-undo': ['#/files/d-nas/House', p => item(p, 'Boiler manual.pdf', 'Delete')],

@@ -132,6 +132,12 @@ func TestLinksForPeople(t *testing.T) {
 	}
 }
 
+func TestLinksForPeopleThroughCloudflare(t *testing.T) {
+	throughCloudflare.Store(true)
+	defer throughCloudflare.Store(false)
+	testLinksForPeople(t, shareURL)
+}
+
 func testLinksForPeople(t *testing.T, base string) {
 	e, ben := newPeopleEnv(t)
 	if base == netURL {

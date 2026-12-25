@@ -311,6 +311,47 @@ await test('email is set up, a recovery address confirmed, and a forgotten passw
   await q.goto(/https:\S+#reset=\S+/.exec(mails[2])[0]); await q.getByLabel('New password').fill(PASS); await q.btn('Set password').click(); await q.getByRole('heading', { name: 'Files', level: 1 }).waitFor(); await q.context().close();
   await p.reload(); await p.getByRole('heading', { name: 'Sign in' }).waitFor(); await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill(PASS); await p.btn('Sign in').click(); await p.getByRole('heading', { name: 'Signing in' }).waitFor();
 });
+await test('a link for certain people: Google asks who it is, a code by mail opens it, and taking someone off ends it', async () => {
+  const code = async (n, to) => { await until(() => mails.length > n, 'the code arrives'); assert.ok(mails[n].includes(`To: <${to}>`)); return /^(\d{6})\r$/m.exec(mails[n])[1]; };
+  await p.at(`/#/files/${atlas}/Photos/Lake`); await p.act('Best of', 'Share link');
+  await p.getByRole('radio', { name: 'Only these people' }).check({ force: true }); const email = p.getByLabel('Email address');
+  await email.fill('Ann@example.com'); await email.press('Enter'); await email.fill('cid@example.com');
+  await p.getByRole('switch', { name: 'Email them the link' }).check({ force: true });
+  let n = mails.length; await p.btn('Make link').click(); await p.btn('Copy link').waitFor(); await p.btn('Remove cid@example.com').waitFor();
+  const listed = n => until(async () => (await p.api('/api/shares')).find(s => s.limited && s.state === 'active').people.length === n, `${n} on the list`);
+  await until(() => mails.length === n + 2, 'both get it'); const url = /https:\S+\/s\/\S+/.exec(mails[n])[0];
+  for (const [size, colorScheme] of [[[412, 900], 'light'], [[1280, 900], 'dark']]) {
+    const v = await person(size, { colorScheme }), shot = k => SHOTS && v.screenshot({ path: path.join(SHOTS, `visitor-${k}-${size[0]}.png`) });
+    await v.goto(url); await v.getByRole('heading', { name: 'This link is for certain people' }).waitFor(); await shot('door');
+    assert.ok(!/Best of|Lake|mara|Ann@|cid@/i.test(await v.content()), 'nothing about it');
+    await v.route('https://accounts.google.com/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: 'Google' }));
+    const [to] = await Promise.all([v.waitForRequest(r => r.url().startsWith('https://accounts.google.com/')), v.getByRole('link', { name: 'Continue with Google' }).click()]);
+    const q = new URL(to.url()).searchParams; assert.deepEqual([q.get('prompt'), q.get('redirect_uri')], ['select_account', CONNECT + '/signin/google/callback']);
+    await v.goto(CONNECT + '/signin/google/callback?error=access_denied&state=' + q.get('state')); await v.waitForURL(url); // changed their mind
+    n = mails.length;
+    await v.getByLabel('Email').fill('eve@example.com'); await v.btn('Email me a code').click(); await v.getByLabel('Code from the email').fill('123456'); await v.btn('Open').click(); await v.getByText('That code is wrong or too old.').waitFor(); await shot('code');
+    await v.getByRole('link', { name: 'Back' }).click(); await v.getByLabel('Email').fill('cid@example.com'); await v.btn('Email me a code').click(); await v.getByLabel('Code from the email').fill(await code(n, 'cid@example.com')); await v.btn('Open').click();
+    await v.getByRole('heading', { name: 'Best of' }).waitFor(); assert.equal(mails.length, n + 1, 'none for someone else');
+    await v.getByRole('link', { name: 'Plan.txt' }).or(v.getByRole('link', { name: 'Crossing.png' })).first().click(); await v.getByRole('link', { name: 'Download' }).waitFor();
+    await p.btn('Remove cid@example.com').click(); await listed(1);
+    await v.getByRole('link', { name: 'Download' }).click(); await v.getByText("cid@example.com isn't one of them.").waitFor(); await shot('wrong');
+    await email.fill('cid@example.com'); await email.press('Enter'); await listed(2);
+    await v.goto(url); await v.getByRole('heading', { name: 'Best of' }).waitFor(); await v.context().close();
+  }
+  await p.at('/#/activity'); await p.getByText(/cid@example\.com, from/).first().waitFor(); await p.getByText(/^To .*ann@example\.com/).waitFor();
+});
+await test('an upload link for certain people goes on after they sign in again', async () => {
+  await p.at(`/#/files/${atlas}/Family`); await p.locator('main').getByRole('button', { name: 'Receive files' }).first().click(); await p.getByLabel('Name', { exact: true }).fill('Lake films');
+  await p.getByRole('radio', { name: 'Only these people' }).check({ force: true }); await p.getByLabel('Email address').fill('ann@example.com'); await p.btn('Make link').click(); await p.locator('.panel .copy').waitFor();
+  const url = (await p.api('/api/shares')).find(s => s.label === 'Lake films').url, v = await person([412, 900]);
+  const enter = async w => { const n = mails.length; await w.goto(url); await w.getByLabel('Email').fill('ann@example.com'); await w.btn('Email me a code').click(); await until(() => mails.length > n, 'a code'); await w.getByLabel('Code from the email').fill(/^(\d{6})\r$/m.exec(mails[n])[1]); await w.btn('Open').click(); await w.getByRole('heading', { name: 'Lake films' }).waitFor(); };
+  await enter(v); await v.context().clearCookies(); // twelve hours later
+  await v.locator('#files').setInputFiles({ name: 'film.bin', mimeType: 'application/octet-stream', buffer: big }); await v.btn('Send').click();
+  await v.getByText('Sign in again, and sending goes on.').waitFor(); assert.ok(!await v.locator('#up-pw').isVisible()); if (SHOTS) await v.screenshot({ path: path.join(SHOTS, 'visitor-again-412.png') });
+  const [w] = await Promise.all([v.context().waitForEvent('page'), v.getByRole('link', { name: 'Sign in again' }).click()]); w.btn = n => w.getByRole('button', { name: n, exact: true }); w.setDefaultTimeout(8000);
+  await w.waitForLoadState(); await enter(w); await w.close();
+  await v.getByText(/^Sent 1 file/).waitFor({ timeout: 30000 }); assert.equal(sum(fs.readFileSync(at('data/Family/film.bin'))), sum(big)); await v.context().close();
+});
 await test('an authenticator app for everyone: the next one to sign in sets it up at the door', async () => {
   await p.at('/#/settings/sign-in'); const all = p.getByRole('radiogroup', { name: 'Authenticator app for everyone' });
   await all.getByLabel('Required').check({ force: true }); await p.getByText('Set up your own authenticator app first.').waitFor();
@@ -335,7 +376,7 @@ await test('a computer that is off says so, and can be removed', async () => {
 });
 if (SHOTS && !failed) for (const [n, size, m] of [['desktop', [1440, 900], {}], ['fold', [880, 980], { hasTouch: true, isMobile: true }], ['phone', [412, 915], { hasTouch: true, isMobile: true }]]) for (const colorScheme of ['light', 'dark']) {
   const q = await person(size, { ...m, colorScheme }); await q.goto(CONNECT); await q.screenshot({ path: path.join(SHOTS, `door-${n}-${colorScheme}.png`) });
-  await q.getByLabel('Username').fill('mara'); await q.getByLabel('Password').fill(PASS); await q.btn('Sign in').click(); await q.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  await q.context().addCookies(await p.context().cookies()); /* her authenticator app is on by now */ await q.reload(); await q.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
   for (const [k, h] of [['home', '#/files'], ['folder', `#/files/${atlas}/Photos/Lake?see=Red+boat.png`], ['links', '#/links'], ['transfers', '#/transfers'], ['devices', '#/devices'], ['activity', '#/activity'], ['settings', '#/settings'], ['sign-in', '#/settings/sign-in']]) { await q.at('/' + h); await q.waitForLoadState('networkidle').catch(() => {}); await wait(400); await q.screenshot({ path: path.join(SHOTS, `${k}-${n}-${colorScheme}.png`) }); }
   await q.context().close();
 }
