@@ -295,7 +295,7 @@ export function serve(w, port = 0) {
   return new Promise(ok => srv.listen(port, '127.0.0.1', () => ok({ w, poke, port: srv.address().port, url: `http://127.0.0.1:${srv.address().port}/`, close: () => { w.subs.forEach(s => s.end()); srv.closeAllConnections(); srv.close(); } })));
 }
 // something with the look of a QR code; it doesn't scan
-function qr() {
+export function qr() {
   if (MEDIA && fs.existsSync(path.join(MEDIA, 'qr.png'))) return fs.readFileSync(path.join(MEDIA, 'qr.png'));
   return png(132, 132, 3);
 }

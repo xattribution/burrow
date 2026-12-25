@@ -190,7 +190,7 @@ main { --in: 24px; min-height: calc(100dvh - 68px - var(--gap)); padding: 22px v
 .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 0; position: relative; color: var(--ink); text-decoration: none; }
 .row + .row::before { content: ""; position: absolute; top: 0; right: 0; left: 0; height: 1px; background: var(--rule); }
 .row:has(> .lead) + .row:has(> .lead)::before { left: 36px; } .row:has(> .pic) + .row:has(> .pic)::before { left: 54px; }
-:is(a, button).row { margin: 0 -12px; padding: 8px 12px; width: calc(100% + 24px); border-radius: var(--r-fill); } :is(a, button).row + .row::before { left: 12px; right: 12px; } a.row:has(> .lead) + a.row:has(> .lead)::before { left: 48px; } a.row:has(> .pic) + a.row:has(> .pic)::before { left: 66px; }
+:is(a, button).row { margin: 0 -12px; padding: 8px 12px; width: calc(100% + 24px); border-radius: var(--r-fill); } .row + :is(a, button).row::before { left: 12px; right: 12px; } .row:has(> .lead) + :is(a, button).row:has(> .lead)::before { left: 48px; } .row:has(> .pic) + :is(a, button).row:has(> .pic)::before { left: 66px; }
 .icon.lead.folder { width: 26px; height: 26px; margin: 0 -2px; }
 .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } .side .row-text:has(+ .value) { min-width: min-content; }
 .row-label { display: flex; align-items: center; min-width: 0; }

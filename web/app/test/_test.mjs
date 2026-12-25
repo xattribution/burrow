@@ -582,6 +582,7 @@ await test('a browser is no nearer to a device than the server it comes through'
   Object.assign(w.host, { way: 'home', cloudflare: false }); // opened at its home address
   poke();
   await fact('Connection').filter({ hasText: 'Home network' }).waitFor();
+  assert.equal(await fact('From Atlas').count(), 0, 'the same way isn\u2019t said twice');
   Object.assign(w.host, { way: 'relay' });
   poke();
   await fact('Connection').filter({ hasText: 'Through connect.example' }).waitFor();

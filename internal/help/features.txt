@@ -131,6 +131,7 @@ server-app | Folders
 share-folder | Folders on this device
 server-signin | For everyone on this server
 server-app | For your devices and this app
+burrow-connect | Found by itself
 ai-share | From
 server-app | Google
 server-signin | Google and Apple

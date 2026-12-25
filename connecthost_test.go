@@ -1304,6 +1304,17 @@ func TestHostingFailsSoft(t *testing.T) {
 		h.a.st.set("public_url", shareURL)
 	}
 	h.stop()
+	// A request that was still running closes the database a moment later, and would write
+	// over the damage done to it below.
+	for i := 0; ; i++ {
+		if _, err := os.Stat(db + "-wal"); err != nil {
+			break
+		}
+		if i == 500 {
+			t.Fatal("the database is still open")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 
 	t.Setenv("BURROW_SERVE_CONNECT", "ftp://what is this")
 	check("bad address", "must look like")

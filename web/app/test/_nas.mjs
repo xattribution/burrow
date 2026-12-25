@@ -1,6 +1,8 @@
 // The scene "nas" for _mock.mjs: a server with many folders that shows the app in the
 // browser, two computers and a phone, and what a household does with them. Pictures come
 // from MOCK_MEDIA/<number>.jpg when they are there (see _shots.mjs).
+import { qr } from './_mock.mjs';
+
 const DAY = 86400, GB = 2 ** 30;
 
 export function nas(w, dev, put, t, receive) {
@@ -107,14 +109,14 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/mail' && m === 'DELETE') w.mail = { on: false };
   if (p === '/api/mail') return send(200, w.mail);
   if (p === '/api/mail/test') { w.tested = body.to; return send(200, { sent: body.to }); }
-  if (p.startsWith('/api/signin')) return send(200, { providers: [{ id: 'google', name: 'Google' }], linked: w.linked, password: !w.nopass, rules: w.rules, mail: !!w.mail.on, recovery: w.recoveryEmail, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '' });
+  if (p.startsWith('/api/signin')) return send(200, { providers: w.google.filter(g => g.on).map(({ id, name }) => ({ id, name })), linked: w.linked, password: !w.nopass, rules: w.rules, mail: !!w.mail.on, recovery: w.recoveryEmail, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '' });
   if (app === 'confirm') { if (body.password !== 'correct horse') return err(403, 'That password is wrong.', { code: 'password' }); w.old = false; return send(200, { ok: true }); }
   if (w.old && m !== 'GET' && (/^\/api\/users/.test(p) || app === 'invites' || /approve$/.test(app))) return err(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
   if (p.startsWith('/api/ai') || p === '/api/tokens/901') return aiAnswer(w, { p, m, body, u, send, err, poke });
   if (p === '/api/devices') return send(200, w.paired || []);
   if (p === '/api/tether') return send(200, { available: true, running: true, online: true, devices: 1, id: 'x' });
   if (app === 'stun') { w.settings.stun_ok = true; return send(200, { stun_ok: true, stun_note: '' }); }
-  if (p === '/api/2fa/start') return send(200, { secret: 'JBSWY3DPEHPK3PXP', qr: 'data:image/png;base64,iVBORw0KGgo=' });
+  if (p === '/api/2fa/start') return send(200, { secret: 'JBSWY3DPEHPK3PXP', qr: 'data:image/png;base64,' + qr().toString('base64') });
   if (p === '/api/2fa/enable') { if (w.halted?.setup_password && body.password !== 'correct horse') return err(401, 'password is wrong'); if (body.code !== '123456') return err(401, 'that code is wrong'); w.settings.two_factor = true; if (w.halted?.setup_for) { w.out = false; w.halted = null; } return send(200, { recovery_codes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }); }
   if (p === '/api/2fa/disable') { w.settings.two_factor = false; return send(200, { ok: true }); }
   if (p === '/api/login') { if (body.user !== 'mara' || body.password !== 'correct horse') return err(403, 'That username and password don\u2019t match.'); w.out = false; return send(200, { ok: true }); }
