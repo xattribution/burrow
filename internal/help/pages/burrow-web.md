@@ -97,6 +97,7 @@ The numbers at the bottom left say how many files there are and when they were l
 | What you see | What to do |
 |---|---|
 | the connection keeps breaking off | The device goes on and off all the time. Start the copy again when it stays on, with **Copy what's missing** |
+| the device can't read that file to its end | The disk of that device can't read this one file, or something keeps it to itself. The others arrive. Open the file there, then copy again with **Copy what's missing** |
 | the connection to the other Burrow broke | The connected NAS went away. Try again when it's back |
 | the file arrived damaged; it is sent again | Nothing to do. If it keeps happening, check that device's disk and memory |
 | the other device gave an answer that makes no sense | Update {app} on that device |
