@@ -89,7 +89,7 @@ func (d *Drive) fresh(ctx context.Context, p string, i Info) Info {
 	d.mu.Lock()
 	l := d.known(dir)
 	skip := d.items[p] != nil || l == nil || time.Since(l.at) < refreshAge && !l.stale
-	gen := d.gens[dir]
+	gen := d.gen(dir)
 	d.mu.Unlock()
 	if skip || !d.online(p) {
 		return i
@@ -100,7 +100,7 @@ func (d *Drive) fresh(ctx context.Context, p string, i Info) Info {
 	}
 	now.Name = name
 	d.mu.Lock()
-	if d.gens[dir] == gen {
+	if d.gen(dir) == gen {
 		d.edit(dir, func(m map[string]Info) { m[name] = now })
 	}
 	d.mu.Unlock()

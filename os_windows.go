@@ -6,17 +6,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+	"unsafe"
+
+	"burrow/internal/drive/cloudfiles"
 
 	"golang.org/x/sys/windows"
 )
 
 const (
-	oNoFollow = 0
-	// every watched folder costs a handle and a buffer; folders beyond this update on
-	// the periodic rescan and when someone opens them
-	maxWatches = 2000
+	oNoFollow  = 0
+	maxWatches = 0 // see watchTree
 )
 
 func longPath(p string) string {
@@ -147,4 +149,47 @@ func lockState(dir string) (func(), error) {
 		return nil, err
 	}
 	return func() { _ = windows.CloseHandle(h) }, nil
+}
+
+// watchTree watches a folder with all below it: one handle and one buffer, however many
+// folders that is.
+var watchTree = cloudfiles.WatchTree
+
+var lastInput = windows.NewLazySystemDLL("user32.dll").NewProc("GetLastInputInfo")
+
+// away reports whether nobody has been at this computer for a while.
+func away() bool {
+	in := struct{ size, tick uint32 }{size: 8}
+	if r, _, _ := lastInput.Call(uintptr(unsafe.Pointer(&in))); r == 0 {
+		return false
+	}
+	return uint32(windows.DurationSinceBoot()/time.Millisecond)-in.tick > uint32(5*time.Minute/time.Millisecond)
+}
+
+// addrsChange gives a value whenever an address of this computer came or went. It is nil
+// if Windows doesn't say so.
+var addrsChange = sync.OnceValue(func() chan struct{} {
+	ch := make(chan struct{}, 1)
+	cb := windows.NewCallback(func(uintptr, uintptr, uintptr) uintptr { poke(ch); return 0 })
+	var h windows.Handle
+	if windows.NotifyUnicastIpAddressChange(windows.AF_UNSPEC, cb, nil, false, &h) != nil {
+		return nil
+	}
+	return ch
+})
+
+// untilRoamed waits until the network may be another one. Asking Windows for all its
+// addresses every other second is work that never ends; being told costs nothing. The
+// time limit is for a computer that slept and woke up in the same place.
+func untilRoamed(every time.Duration) {
+	ch := addrsChange()
+	if ch == nil {
+		time.Sleep(every)
+		return
+	}
+	select {
+	case <-ch:
+		time.Sleep(every / 4) // a new address needs a moment before it can be used
+	case <-time.After(10 * every):
+	}
 }

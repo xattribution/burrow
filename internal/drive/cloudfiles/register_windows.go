@@ -97,9 +97,7 @@ func Supported() error {
 
 // awaitAsync waits for a WinRT IAsyncOperation by polling its IAsyncInfo
 // status: no completion delegate, so no COM callback into Go.
-func awaitAsync(op interface {
-	QueryInterface(*ole.GUID) (*ole.IDispatch, error)
-}, limit time.Duration) error {
+func awaitAsync(op *foundation.IAsyncOperation, limit time.Duration) error {
 	itf, err := op.QueryInterface(ole.NewGUID(foundation.GUIDIAsyncInfo))
 	if err != nil {
 		return fmt.Errorf("cloudfiles: IAsyncInfo: %w", err)
@@ -128,7 +126,7 @@ func awaitAsync(op interface {
 			_ = info.Cancel()
 			return fmt.Errorf("cloudfiles: async operation still running after %s", limit)
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -236,12 +234,6 @@ func register(r SyncRoot) error {
 			{"ShowSiblingsAsGroup", func() error { return info.SetShowSiblingsAsGroup(false) }},
 			{"AllowPinning", func() error { return info.SetAllowPinning(true) }},
 			{"Context", func() error { return info.SetContext(ctxBuf) }},
-		}
-		if r.Mark != "" {
-			steps = append(steps, struct {
-				what string
-				do   func() error
-			}{"StorageProviderItemPropertyDefinitions", func() error { return defineMark(info, r.Mark) }})
 		}
 		for _, s := range steps {
 			if s.what == "Version" && r.Version == "" {

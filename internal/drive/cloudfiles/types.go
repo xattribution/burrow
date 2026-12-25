@@ -228,9 +228,22 @@ type SyncRoot struct {
 	// 1903 and later): Storage Sense, and CfDehydratePlaceholder called by
 	// another process, which waited for ever without it (lab runs 3 and 4).
 	AutoDehydrate bool
-	// Mark is what Explorer calls the mark a Marker sets on files and folders.
-	// Without a name there is none.
-	Mark string
+}
+
+// Check looks at a file no program can change right now.
+type Check func(size, mtime int64, st State) bool // mtime in milliseconds since 1970
+
+// ErrNotAsExpected is when a Check said no.
+var ErrNotAsExpected = errors.New("the file is not what it was")
+
+// Entry is one name in a folder as ReadDir finds it. State has no identity and no
+// OnDisk: those need the file itself.
+type Entry struct {
+	Name  string
+	Dir   bool
+	Size  int64
+	Mtime int64 // milliseconds since 1970
+	State
 }
 
 // RootID builds a sync root id. The platform requires the three parts
@@ -296,6 +309,14 @@ type ConnectOptions struct {
 
 // UpdateOptions say what UpdatePlaceholder does besides new metadata.
 type UpdateOptions struct {
+	// If has the last word, with the file held so that no program has it open. When it
+	// says no, nothing happens and the error is ErrNotAsExpected; a file in use gives
+	// ERROR_SHARING_VIOLATION.
+	If Check
+	// Readers lets programs that only read the file have it open meanwhile.
+	Readers bool
+	// OnlySize takes the size from the placeholder and leaves times and attributes.
+	OnlySize bool
 	// Dehydrate drops the local bytes (the server copy changed).
 	Dehydrate bool
 	// MarkInSync / ClearInSync set the in-sync state with the update.

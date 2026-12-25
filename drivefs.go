@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -440,9 +442,79 @@ func (f driveFS) Online(p string) (bool, time.Time) {
 	return d.Online, time.Unix(d.LastSeen, 0)
 }
 
-const changesEvery = 20 * time.Second
+const (
+	changesAway  = 5 * time.Minute // when nobody is at this computer
+	changesMost  = 2000            // in one answer; more than that is easier looked up again
+	changesSweep = 24 * time.Hour  // everything is looked at once a day, in case a change was missed
+)
 
-// Changes watches each device's change log, and devices coming and going.
+var changesEvery = 20 * time.Second // shorter in tests
+
+// followed is how far a device's log of changes was read. It is kept, so that a restart
+// or a device that was away doesn't mean asking for every known folder again.
+type followed struct {
+	ID    int64 `json:"id"` // the last change
+	TS    int64 `json:"ts"` // and its time, by that device's clock
+	Sweep int64 `json:"sweep"`
+}
+
+func (f driveFS) followed(id string) (n followed) {
+	if f.c.a != nil {
+		_ = json.Unmarshal([]byte(f.c.a.st.get("drive_changes_"+id)), &n)
+	}
+	return n
+}
+
+func (f driveFS) follow(id string, n followed) {
+	if f.c.a != nil {
+		b, _ := json.Marshal(n)
+		f.c.a.st.set("drive_changes_"+id, string(b))
+	}
+}
+
+// news is what changed on a device since n. all means that it can't be told, or is too
+// much: any folder may have changed.
+func (f driveFS) news(ctx context.Context, dev string, n followed) (dirs map[string]bool, next followed, all bool, err error) {
+	pe, _, err := f.at(dev)
+	if err != nil {
+		return nil, n, false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	ask := func(since int64, limit int) (cs []Change, err error) { // the newest first
+		err = pe.json(ctx, "GET", fmt.Sprintf("/api/changes?limit=%d&since=%d", limit, since), nil, &cs)
+		return cs, err
+	}
+	var cs []Change
+	found := false // where we were: all that is newer is in the answer too
+	for _, limit := range []int{20, changesMost} {
+		if cs, err = ask(n.TS, limit); err != nil {
+			return nil, n, false, err
+		}
+		found = n.ID == 0 && len(cs) < limit || slices.ContainsFunc(cs, func(c Change) bool { return c.ID == n.ID })
+		if found || len(cs) < limit || n.Sweep == 0 {
+			break
+		}
+	}
+	dirs, next = map[string]bool{}, n
+	for _, c := range cs {
+		if c.ID > n.ID {
+			dirs[strings.TrimSuffix(dev+"/"+path.Dir(c.Path), "/.")] = true
+		}
+	}
+	if len(cs) > 0 {
+		next.ID, next.TS = cs[0].ID, cs[0].TS
+	} else if n.ID != 0 {
+		next = followed{Sweep: n.Sweep} // its log was started again
+	}
+	if !found || now()-n.Sweep > int64(changesSweep/time.Second) {
+		next.Sweep = now()
+		return nil, next, true, nil
+	}
+	return dirs, next, false, nil
+}
+
+// Changes reads each device's log of changes, and watches devices come and go.
 func (f driveFS) Changes(ctx context.Context) <-chan string {
 	out := make(chan string, 64)
 	send := func(s string) {
@@ -462,61 +534,53 @@ func (f driveFS) Changes(ctx context.Context) <-chan string {
 			delete(f.c.subs, poke)
 			f.c.mu.Unlock()
 		}()
-		was := map[string]bool{}   // device folder -> online
-		seen := map[string]int64{} // device folder -> last change id
-		t := time.NewTicker(changesEvery)
-		defer t.Stop()
-		for {
-			is := map[string]bool{}
-			for n := range f.deviceDirs() {
-				is[n], _ = f.Online(n)
-			}
-			same := len(is) == len(was)
-			for n, on := range is {
-				if old, had := was[n]; !had {
-					same = false
-				} else if old != on {
-					send(n)
-				}
-			}
-			if !same {
+		was := map[string]string{}     // device folder -> its device
+		on := map[string]bool{}        // by device
+		read := map[string]time.Time{} // its log, by device
+		last := map[string]followed{}
+		done := map[string]func(){}
+		for first := true; ; first = false {
+			is := f.deviceDirs()
+			if !first && !maps.Equal(is, was) {
 				send("")
 			}
 			was = is
-			select {
-			case <-ctx.Done():
-				return
-			case <-poke:
-				continue
-			case <-t.C:
-			}
-			for n, on := range is {
-				if !on {
+			for name, id := range is {
+				o, _ := f.Online(name)
+				if o != on[id] {
+					on[id] = o
+					delete(read, id) // what changed meanwhile, right away
+					send(name + "/")
+				}
+				if t, ok := read[id]; !o || ok && (time.Since(t) < changesEvery*9/10 || time.Since(t) < changesAway && away()) {
 					continue
 				}
-				pe, _, err := f.at(n)
+				n, ok := last[id]
+				if !ok {
+					n = f.followed(id)
+				}
+				dirs, next, all, err := f.news(ctx, name, n)
+				read[id] = time.Now()
 				if err != nil {
 					continue
 				}
-				cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				var cs []Change
-				err = pe.json(cctx, "GET", "/api/changes?limit=300&since="+strconv.FormatInt(now()-300, 10), nil, &cs)
-				cancel()
-				if err != nil {
-					continue
+				if all {
+					send(name)
 				}
-				last := seen[n] // the first time: what changed in the minutes before, in case it was listed by then
-				top, dirs := last, map[string]bool{}
-				for _, c := range cs {
-					top = max(top, c.ID)
-					if c.ID > last {
-						dirs[path.Dir(c.Path)] = true
-					}
-				}
-				seen[n] = top
 				for d := range dirs {
-					send(strings.TrimSuffix(n+"/"+d, "/."))
+					send(d)
 				}
+				if keep := done[id]; keep != nil {
+					keep() // the drive has had the time to write down what it was told then
+					delete(done, id)
+				}
+				if next != n {
+					last[id] = next
+					done[id] = func() { f.follow(id, next) }
+				}
+			}
+			if !sleepOr(ctx, changesEvery, poke) {
+				return
 			}
 		}
 	}()

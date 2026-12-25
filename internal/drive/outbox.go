@@ -29,6 +29,7 @@ const (
 	tinySize   = 1 << 20
 	maxBackoff = 5 * time.Minute
 	fullRetry  = 10 * time.Minute
+	awayCheck  = 5 * time.Second
 	seedLimit  = 64 << 20
 )
 
@@ -343,6 +344,7 @@ func (d *Drive) moveItem(it *item, to string, base *Version) {
 	it.due = time.Now().Add(settle)
 	d.items[to] = it
 	d.save(it, it.Synced)
+	d.kick()
 }
 
 // queue sends a draft on its way once its last writer is done. d.mu is held.
@@ -354,6 +356,7 @@ func (d *Drive) queue(it *item) {
 	it.State, it.Error, it.tries, it.again, it.Synced = stQueued, "", 0, false, false
 	it.due = time.Now().Add(settle)
 	d.save(it, false)
+	d.kick()
 }
 
 // parkDrafts runs at the end: files that are still open are recorded as they are.
@@ -377,24 +380,26 @@ func (d *Drive) kick() {
 
 func (d *Drive) sendLoop() {
 	defer d.wg.Done()
-	t := time.NewTicker(500 * time.Millisecond)
-	defer t.Stop()
-	for {
-		select {
-		case <-d.ctx.Done():
-			return
-		case <-t.C:
-		case <-d.wake:
-		}
+	pause := time.Duration(0)
+	for !wait(d.ctx.Done(), d.wake, pause) {
 		d.mu.Lock()
 		busy := 0
+		pause = -1 // until something is due; what ends or changes wakes this up
+		later := func(in time.Duration) {
+			if pause < 0 || in < pause {
+				pause = max(in, 0)
+			}
+		}
 		var ready []*item
 		for _, it := range d.items {
 			switch {
 			case it.sending:
 				busy++
-			case it.held > 0 || time.Now().Before(it.due) || it.State == stDraft || it.State == stFailed && !it.again:
+			case it.held > 0 || it.State == stDraft || it.State == stFailed && !it.again:
+			case time.Now().Before(it.due):
+				later(time.Until(it.due))
 			case it.Synced && !d.online(it.Path):
+				later(awayCheck) // asking also hurries the connection along
 			default:
 				ready = append(ready, it)
 			}

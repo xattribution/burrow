@@ -23,13 +23,16 @@ const (
 	refreshAge  = 10 * time.Second // a listing older than this is refreshed when used
 	listLimit   = 30 * time.Second // a refresh in the background
 	maxListings = 5000             // kept in memory
+	fewListings = 100              // not worth forgetting
+	listingRest = 10 * time.Minute // one that wasn't used for so long is only in the database
 )
 
 // listing is one folder. Its fields are guarded by Drive.mu.
 type listing struct {
 	at      time.Time // when the owner last answered
 	entries map[string]Info
-	stale   bool // the owner said something changed
+	stale   bool // the owner said something changed; in the database that is the time 0
+	unsure  bool // the database says so
 	dirty   bool // not in the database yet
 	used    time.Time
 }
@@ -85,12 +88,12 @@ func (d *Drive) known(dir string) *listing {
 		if d.db.QueryRow(`SELECT at,entries FROM dirs WHERE path=?`, dir).Scan(&at, &data) != nil || json.Unmarshal(data, &list) != nil {
 			return nil
 		}
-		l = &listing{at: time.UnixMilli(at), entries: make(map[string]Info, len(list))}
+		l = &listing{at: time.UnixMilli(at), entries: make(map[string]Info, len(list)), stale: at == 0, unsure: at == 0}
 		for _, i := range list {
 			l.entries[i.Name] = i
 		}
 		if len(d.dirs) >= maxListings {
-			d.forgetOldest()
+			d.forgetLocked(time.Minute)
 		}
 		d.dirs[dir] = l
 	}
@@ -98,13 +101,33 @@ func (d *Drive) known(dir string) *listing {
 	return l
 }
 
-func (d *Drive) forgetOldest() {
-	cut := time.Now().Add(-time.Minute)
+// forgetUnused drops the listings nobody used for a while from memory, and reports
+// whether there are some to look at again later.
+func (d *Drive) forgetUnused(age time.Duration) (more bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.dirs) > fewListings {
+		d.forgetLocked(age)
+	}
+	return len(d.dirs) > fewListings
+}
+
+func (d *Drive) forgetLocked(age time.Duration) {
+	cut := time.Now().Add(-age)
 	for p, l := range d.dirs {
-		if !l.dirty && l.used.Before(cut) && d.refreshes[p] == nil {
+		// one that is out of date has to stay known as that
+		if !l.dirty && !l.stale && l.used.Before(cut) && d.refreshes[p] == nil {
 			delete(d.dirs, p)
 		}
 	}
+}
+
+// outdated reports whether the owner of dir has to be asked for it.
+func (d *Drive) outdated(dir string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	l := d.known(dir)
+	return l == nil || l.stale
 }
 
 // persist writes changed listings to the database.
@@ -120,8 +143,11 @@ func (d *Drive) persist() {
 		if !l.dirty {
 			continue
 		}
-		l.dirty = false
+		l.dirty, l.unsure = false, l.stale
 		r := row{p, l.at.UnixMilli(), make([]Info, 0, len(l.entries))}
+		if l.stale {
+			r.at = 0
+		}
 		for _, i := range l.entries {
 			r.list = append(r.list, i)
 		}
@@ -173,9 +199,23 @@ func (d *Drive) edit(dir string, f func(map[string]Info)) {
 	if l := d.known(dir); l != nil {
 		f(l.entries)
 		l.dirty = true
+		poke(d.dirty)
 	}
-	d.gens[dir]++
+	d.touch(dir)
 }
+
+// touch says that something was done in dir, so an answer that is on its way may be from
+// before that; gen is how to tell. d.mu is held.
+func (d *Drive) touch(dir string) {
+	d.count++
+	if len(d.gens) >= 1000 {
+		clear(d.gens)
+		d.floor = d.count
+	}
+	d.gens[dir] = d.count
+}
+
+func (d *Drive) gen(dir string) int { return max(d.gens[dir], d.floor) }
 
 // refresh asks the owner for a folder. Several callers share one question.
 func (d *Drive) refresh(dir string) *refreshing {
@@ -217,14 +257,14 @@ func (d *Drive) refreshLocked(dir string) *refreshing {
 func (d *Drive) ask(dir string) error {
 	for try := 0; ; try++ {
 		d.mu.Lock()
-		gen := d.gens[dir]
+		gen := d.gen(dir)
 		if l := d.known(dir); l != nil {
 			l.stale = false // what changes from here on asks again
 		}
 		d.mu.Unlock()
 		list, err := limited(d, d.ctx, dir, listLimit, listLimit, func(ctx context.Context) ([]Info, error) { return d.fs.List(ctx, dir) })
 		d.mu.Lock()
-		moved := d.gens[dir] != gen
+		moved := d.gen(dir) != gen
 		if moved && err == nil && (try < 3 || d.known(dir) != nil) {
 			// Something was done here meanwhile, so this answer may be from before. What is known
 			// has it already and stays until the folder keeps still.
@@ -293,10 +333,14 @@ func (d *Drive) applyLocked(dir string, list []Info) bool {
 			}
 		}
 		old.entries, old.at = next, time.Now()
-		old.dirty = old.dirty || diff
+		old.dirty = old.dirty || diff || old.unsure
+		if old.dirty {
+			poke(d.dirty)
+		}
 		return diff
 	}
 	d.dirs[dir] = &listing{at: time.Now(), entries: next, dirty: true, used: time.Now()}
+	poke(d.dirty)
 	return true
 }
 
@@ -373,6 +417,13 @@ func (d *Drive) watch(ch <-chan string) {
 			if !ok {
 				return
 			}
+			if dev, ok := strings.CutSuffix(p, "/"); ok {
+				d.kick()
+				if d.hooks.back != nil {
+					d.hooks.back(dev)
+				}
+				continue
+			}
 			d.remoteChange(strings.Trim(p, "/"))
 		}
 	}
@@ -380,19 +431,22 @@ func (d *Drive) watch(ch <-chan string) {
 
 func (d *Drive) remoteChange(p string) {
 	d.mu.Lock()
-	d.gens[p]++ // an answer that is on its way may be from before the change
-	if depth(p) <= 1 {
-		// A device came or went: everything of it may have changed while it was away.
+	d.touch(p)         // an answer that is on its way may be from before the change
+	if depth(p) == 1 { // everything of the device may have changed
+		_, _ = d.db.Exec(`UPDATE dirs SET at=0 WHERE path=? OR (path>=? AND path<?)`, p, p+"/", p+"0")
 		for q, l := range d.dirs {
 			if under(q, p) {
-				l.stale = true
+				l.stale, l.unsure = true, true
 			}
 		}
 		d.kick()
 	}
 	l := d.known(p)
 	if l != nil {
-		l.stale = true
+		if !l.stale {
+			l.stale, l.dirty = true, true // the news isn't told twice, also not after a restart
+			poke(d.dirty)
+		}
 		if d.online(p) {
 			// one that is running may be past its last look, so it looks once more
 			if r := d.refreshes[p]; r != nil {

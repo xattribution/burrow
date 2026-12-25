@@ -11,7 +11,6 @@ import (
 
 	"burrow/internal/drive/cloudfiles/internal/winrt/storage"
 	"github.com/go-ole/go-ole"
-	"github.com/saltosystems/winrt-go/windows/foundation/collections"
 	"github.com/saltosystems/winrt-go/windows/storage/streams"
 )
 
@@ -223,13 +222,6 @@ func (impl *StorageProviderSyncRootInfo) SetAllowPinning(value bool) error {
 	defer itf.Release()
 	v := (*iStorageProviderSyncRootInfo)(unsafe.Pointer(itf))
 	return v.SetAllowPinning(value)
-}
-
-func (impl *StorageProviderSyncRootInfo) GetStorageProviderItemPropertyDefinitions() (*collections.IVector, error) {
-	itf := impl.MustQueryInterface(ole.NewGUID(GUIDiStorageProviderSyncRootInfo))
-	defer itf.Release()
-	v := (*iStorageProviderSyncRootInfo)(unsafe.Pointer(itf))
-	return v.GetStorageProviderItemPropertyDefinitions()
 }
 
 func (impl *StorageProviderSyncRootInfo) GetProviderId() (syscall.GUID, error) {
@@ -721,21 +713,6 @@ func (v *iStorageProviderSyncRootInfo) SetAllowPinning(value bool) error {
 	}
 
 	return nil
-}
-
-func (v *iStorageProviderSyncRootInfo) GetStorageProviderItemPropertyDefinitions() (*collections.IVector, error) {
-	var out *collections.IVector
-	hr, _, _ := syscall.SyscallN(
-		v.VTable().GetStorageProviderItemPropertyDefinitions,
-		uintptr(unsafe.Pointer(v)),    // this
-		uintptr(unsafe.Pointer(&out)), // out collections.IVector
-	)
-
-	if hr != 0 {
-		return nil, ole.NewError(hr)
-	}
-
-	return out, nil
 }
 
 const GUIDiStorageProviderSyncRootInfo2 string = "cf51b023-7cf1-5166-bdba-efd95f529e31"

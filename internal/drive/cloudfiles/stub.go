@@ -22,8 +22,12 @@ func CreatePlaceholder(string, Placeholder) error                { return ErrUns
 func UpdatePlaceholder(string, Placeholder, UpdateOptions) error { return ErrUnsupported }
 func SetInSync(string, bool) error                               { return ErrUnsupported }
 func SetPin(string, Pin, bool) error                             { return ErrUnsupported }
-func Hydrate(string) error                                       { return ErrUnsupported }
-func Dehydrate(string) error                                     { return ErrUnsupported }
+func Hydrate(string, func(State) bool) error                     { return ErrUnsupported }
+func Dehydrate(string, Check) error                              { return ErrUnsupported }
+func Remove(string, Check) error                                 { return ErrUnsupported }
+func Redraw(string)                                              {}
+func DropProperties(string) error                                { return ErrUnsupported }
+func ReadDir(string) ([]Entry, error)                            { return nil, ErrUnsupported }
 func Convert(string, []byte, bool, bool) error                   { return ErrUnsupported }
 func GetState(string) (State, error)                             { return State{}, ErrUnsupported }
 func PlatformVersion() (uint32, uint32, uint32, error)           { return 0, 0, 0, ErrUnsupported }
@@ -31,8 +35,3 @@ func Revert(string) error                                        { return ErrUns
 func UserSID() (string, error)                                   { return "", ErrUnsupported }
 func WatchTree(context.Context, string, func(string)) error      { return ErrUnsupported }
 func FileSystem(string) (string, error)                          { return "", ErrUnsupported }
-
-type Marker struct{}
-
-func NewMarker(string, string) (*Marker, error) { return nil, ErrUnsupported }
-func (*Marker) Set(string, bool) error          { return ErrUnsupported }

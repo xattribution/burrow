@@ -29,8 +29,8 @@ type Options struct {
 	// DeviceName is this device's name, for "report (from Laptop).docx" when a file
 	// changed in two places.
 	DeviceName string
-	// CacheLimit is how many bytes of read files to keep. 0 is 5 GB, and 512 MB on
-	// Windows, which keeps opened files itself.
+	// CacheLimit is how many bytes of read files to keep on the disk. 0 is 5 GB, and
+	// none on Windows, which keeps opened files itself.
 	CacheLimit int64
 	// Path is where the drive appears. Empty is a folder with the product's name in the home folder.
 	Path string
@@ -51,13 +51,16 @@ type Drive struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	wake   chan struct{}
+	dirty  chan struct{} // a listing isn't in the database yet
 	hooks  hooks
 	paths  keyLock
 
 	mu        sync.Mutex
 	closed    bool
 	dirs      map[string]*listing
-	gens      map[string]int
+	gens      map[string]int // see touch
+	count     int
+	floor     int
 	refreshes map[string]*refreshing
 	items     map[string]*item // the outbox, by path
 	files     map[*File]struct{}
@@ -69,6 +72,7 @@ type Drive struct {
 // hooks are how a drive tells its adapter what happened. Any can be nil.
 type hooks struct {
 	changed func(dir string)                     // the content of a folder is different now
+	back    func(device string)                  // it can be reached again, or not any more; its files are the same
 	sent    func(it Outgoing, as string, i Info) // an edit arrived, maybe under another name
 	failed  func(it Outgoing)                    // an edit can't be sent
 	ready   func(source string) error            // an edit outside the outbox can be read now
@@ -81,7 +85,7 @@ func newDrive(f FS, opt Options, h hooks) (*Drive, error) {
 	if opt.CacheLimit == 0 {
 		opt.CacheLimit = 5 << 30
 		if runtime.GOOS == "windows" {
-			opt.CacheLimit = 512 << 20 // Windows itself keeps what was opened
+			opt.CacheLimit = 1 // in memory only: Windows itself keeps what was opened
 		}
 	}
 	if opt.DeviceName == "" {
@@ -91,7 +95,7 @@ func newDrive(f FS, opt Options, h hooks) (*Drive, error) {
 		return nil, fmt.Errorf("the drive's cache folder can't be used: %w", err)
 	}
 	d := &Drive{
-		fs: f, opt: opt, hooks: h, log: opt.Log, wake: make(chan struct{}, 1),
+		fs: f, opt: opt, hooks: h, log: opt.Log, wake: make(chan struct{}, 1), dirty: make(chan struct{}, 1),
 		dirs: map[string]*listing{}, gens: map[string]int{}, refreshes: map[string]*refreshing{}, items: map[string]*item{},
 		files: map[*File]struct{}{}, junk: map[string]*junkFile{}, fetches: map[blockKey]*fetch{}, ahead: make(chan struct{}, 6),
 	}
@@ -120,14 +124,14 @@ func (d *Drive) start() {
 	go d.sendLoop()
 	go func() {
 		defer d.wg.Done()
-		t := time.NewTicker(2 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-d.ctx.Done():
+		rest := time.Duration(-1)
+		for !wait(d.ctx.Done(), d.dirty, rest) {
+			if wait(d.ctx.Done(), nil, 2*time.Second) { // more is likely to follow
 				return
-			case <-t.C:
-				d.persist()
+			}
+			d.persist()
+			if rest = -1; d.forgetUnused(listingRest) {
+				rest = listingRest
 			}
 		}
 	}()
@@ -153,6 +157,7 @@ func (d *Drive) close() {
 	}
 	d.parkDrafts()
 	d.persist()
+	d.blocks.rest()
 	d.db.Close()
 }
 
@@ -335,6 +340,7 @@ func (d *Drive) mkdir(ctx context.Context, p string) error {
 	d.edit(dir, func(m map[string]Info) { m[name] = i })
 	if d.known(p) == nil {
 		d.dirs[p] = &listing{at: time.Now(), entries: map[string]Info{}, dirty: true, used: time.Now()}
+		poke(d.dirty)
 	}
 	d.mu.Unlock()
 	d.changed(dir)

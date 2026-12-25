@@ -298,7 +298,11 @@ type node struct {
 // answers on the network, with what the public port serves: account and paired
 // devices, and share links. The settings pages stay on the loopback address.
 func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node, error) {
-	st, err := openStore(filepath.Join(cfg.StateDir, "burrow.db"))
+	cache := 64 << 10
+	if cfg.App {
+		cache = 4 << 10
+	}
+	st, err := openStoreWith(filepath.Join(cfg.StateDir, "burrow.db"), cache)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}

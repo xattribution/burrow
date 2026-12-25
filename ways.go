@@ -955,7 +955,7 @@ func (c *acct) watchNetwork(ctx context.Context) {
 func roam() {
 	was, at := ownAddrs(), time.Now()
 	for {
-		time.Sleep(roamEvery)
+		untilRoamed(roamEvery)
 		roaming.Lock()
 		if len(roaming.on) == 0 {
 			roaming.running = false
