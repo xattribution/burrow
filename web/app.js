@@ -130,6 +130,26 @@ async function copy(text, btn) {
   }
   if (btn) { const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = old), 1400); }
 }
+// sure: what can't be taken back happens on a second click, which the button's new words ask
+// for. It forgets the first one after a while, or a click much later would count as the yes.
+function sure(b, words) {
+  if (b.dataset.armed) return true;
+  const at = b.lastChild, was = at.textContent;
+  b.dataset.armed = '1'; at.textContent = words;
+  setTimeout(() => { delete b.dataset.armed; if (at.textContent === words) at.textContent = was; }, 10000);
+  return false;
+}
+// what a form says about itself, also to someone who hears the page
+const errLine = (tag = 'p') => h(tag, { class: 'err', role: 'alert' });
+const savedLine = () => h('span', { class: 'saved', role: 'status' });
+// once: a second click or Enter while the form is still being sent does nothing.
+const once = (f, send) => async e => {
+  e.preventDefault();
+  const b = f.querySelector('button[type=submit]');
+  if (b.disabled) return;
+  b.disabled = true;
+  try { await send(e); } finally { b.disabled = false; }
+};
 function shareState(s) {
   if (s.state === 'active' && s.expires && s.expires - Date.now() / 1000 < 86400) return 'expiring';
   return s.state;
@@ -158,7 +178,12 @@ addEventListener('popstate', () => route());
 // ---------- boot / gate screens ----------
 let ME = null;
 async function boot() {
-  const st = await fetch('/api/state').then(r => r.json());
+  let st;
+  try { st = await fetch('/api/state').then(r => r.json()); } catch {
+    gate(h('form', { onsubmit: e => { e.preventDefault(); boot(); } }, h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()),
+      h('p', { role: 'alert' }, `${appName()} doesn’t answer. It may be starting, or there is no connection to it.`), h('button', { class: 'btn primary', type: 'submit' }, 'Try again')));
+    return;
+  }
   ME = st;
   if (hosting()) dressUp(); else delete document.documentElement.dataset.connect;
   if (!st.setup_done) return setupScreen(st);
@@ -182,7 +207,7 @@ function gate(form) {
 function loginScreen(next) {
   const others = hosting() ? ME.connect.signin : null;
   if (others?.code_for) return codeScreen(next, others.code_for);
-  const err = h('p', { class: 'err', role: 'alert' });
+  const err = errLine();
   const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code'),
     h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.'));
   const f = h('form', {},
@@ -198,7 +223,8 @@ function loginScreen(next) {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
-    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Burrow': '1' }, body: JSON.stringify({ user: f.user.value, password: f.password.value, code: f.code.value }) });
+    let r;
+    try { r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Burrow': '1' }, body: JSON.stringify({ user: f.user.value, password: f.password.value, code: f.code.value }) }); } catch { err.textContent = `${appName()} doesn’t answer. Check your connection and try again.`; return; }
     const d = await r.json().catch(() => ({}));
     if (r.ok) { if (next) location.replace(next.url); else boot(); return; }
     if (d.need_code) { codeField.hidden = false; f.code.required = true; f.code.focus(); return; }
@@ -209,7 +235,7 @@ function loginScreen(next) {
 
 async function setupScreen(st, key = '') {
   if (st.needs_key && !key) {
-    const err = h('p', { class: 'err', role: 'alert' });
+    const err = errLine();
     const f = h('form', {},
       h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
       h('label', { class: 'field' }, h('span', {}, 'Setup key, from the container\u2019s log'), h('input', { name: 'key', required: true, class: 'mono', autofocus: true })),
@@ -223,7 +249,7 @@ async function setupScreen(st, key = '') {
     return;
   }
   const roots = await fetch('/api/roots/available?key=' + encodeURIComponent(key)).then(r => r.ok ? r.json() : []).catch(() => []);
-  const err = h('p', { class: 'err', role: 'alert' });
+  const err = errLine();
   const checks = h('div', { class: 'checks' }, roots.length ? roots.map(r => h('label', {}, h('input', { type: 'checkbox', value: r.name, checked: true }), r.name))
     : h('p', { class: 'muted' }, 'No folders found. Check the container\u2019s /data mount.'));
   const f = h('form', {},
@@ -247,7 +273,7 @@ async function setupScreen(st, key = '') {
 }
 
 // ---------- shell ----------
-let LIBS = [];
+let LIBS = [], footTimer = 0;
 function shell() {
   const app = $('#app');
   const searchInput = h('input', { type: 'text', enterkeyhint: 'search', id: 'q', placeholder: hosting() ? 'Search the files on every device' : 'Search every file and folder', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search' });
@@ -262,8 +288,13 @@ function shell() {
     }, 110);
   });
   searchInput.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); moveSel(1); }
-    if (e.key === 'Enter') { e.preventDefault(); openSel(); }
+    if (e.key !== 'ArrowDown' && e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = searchInput.value.trim(), s = getState();
+    if (v && (routing || s.view !== 'search' || s.q !== v)) { // the list is still the one from before
+      clearTimeout(t);
+      if (s.view !== 'search' || s.q !== v) nav({ view: 'search', q: v, sel: '' }, s.view === 'search');
+    } else if (e.key === 'Enter') openSel(); else moveSel(1);
   });
   app.replaceChildren(
     h('div', { class: 'shell' },
@@ -279,9 +310,9 @@ function shell() {
         h('div', { class: 'sub', id: 'sub' }),
         h('div', { class: 'content', id: 'content' })),
       h('aside', { class: 'panel', id: 'panel', hidden: true, 'aria-label': 'Details' })));
-  loadNav();
   refreshFoot();
-  setInterval(refreshFoot, 15000);
+  clearInterval(footTimer);
+  footTimer = setInterval(refreshFoot, 15000);
 }
 
 async function loadNav() {
@@ -331,15 +362,27 @@ let CURRENT = [];      // entries in the current list (for keyboard navigation)
 let routeSeq = 0;
 let SHOWN = '';        // where the current list is from
 const placeOf = s => JSON.stringify([s.view, s.dev, s.path]);
+let routing = false, lastView = '';
+// select opens what is chosen in the list beside it. The list stays as it is.
+function select(sel, on) {
+  if (routing || SHOWN !== placeOf(getState())) { nav({ sel, on }, true); return; }
+  const p = new URLSearchParams(location.search);
+  p.set('sel', sel);
+  if (on) p.set('on', on); else p.delete('on');
+  history.replaceState(null, '', '?' + p);
+  openPanelFor(sel, selDev(getState()));
+}
 async function route() {
   if (!$('#content')) return;
   const s = getState();
+  routing = true;
   const seq = ++routeSeq;
   const q = $('#q');
   if (q && document.activeElement !== q) q.value = s.view === 'search' ? s.q : '';
   delete $('#content').dataset.drop;
   delete $('#content').dataset.dev;
-  loadNav();
+  if (s.view !== 'search' || lastView !== 'search') loadNav(); // not again for every letter
+  lastView = s.view;
   const wait = hosting() && s.dev ? setTimeout(() => showWaiting(s, seq), 400) : 0;
   try {
     if (s.view === 'search') await viewSearch(s, seq);
@@ -359,7 +402,7 @@ async function route() {
     if (hosting() && s.dev && s.view !== 'devices') { deviceAway(s, e); return; }
     put($('#sub'), );
     put($('#content'), h('div', { class: 'empty' }, h('b', {}, 'Couldn’t load this view.'), e.message, ' ', h('a', { href: '#', onclick: ev => { ev.preventDefault(); route(); } }, 'Retry')));
-  } finally { clearTimeout(wait); }
+  } finally { clearTimeout(wait); if (seq === routeSeq) routing = false; }
   if (seq !== routeSeq) return;
   if (s.sel) openPanelFor(s.sel, selDev(s)); else if (s.view === 'devices' && hosting() && (s.dev || s.tab === 'add')) openDevicePanel(s); else if (s.share) openSharePanel(s.share); else if (s.tab === 'newdrop' && s.view === 'shares') openDropPanel(); else if (s.tab === 'newfolder' && s.view === 'shares') openFolderPanel(s.add); else if (s.view === 'users' && ME.admin && (s.user || s.tab === 'newuser')) openUserPanel(s.user); else closePanel(false);
 }
@@ -435,7 +478,7 @@ function fileTable(entries, { search, terms = [] }) {
     const name = search ? highlight(e.name, terms) : [e.name];
     const tr = h('tr', { 'aria-selected': s.sel === e.path && selDev(s) === (e.dev || '') ? 'true' : 'false', 'data-path': e.path, 'data-dev': e.dev || null, tabindex: '-1',
       'data-drop': e.dir ? e.path : null, draggable: e.path.includes('/') || hosting() ? 'true' : null, ondragstart: ev => dragOut(ev, e),
-      onclick: ev => { if (ev.target.closest('a')) return; nav({ sel: e.path, on: e.dev || '' }, true); },
+      onclick: ev => { if (ev.target.closest('a')) return; select(e.path, e.dev || ''); },
       ondblclick: () => openEntry(e) },
       h('td', { class: 'name' },
         h('span', {}, kindIcon(e),
@@ -461,7 +504,7 @@ function moveSel(d) {
   let i = CURRENT.findIndex(same);
   i = Math.max(0, Math.min(CURRENT.length - 1, i + d));
   const to = CURRENT[i];
-  nav({ sel: to.path, on: to.dev || '' }, true);
+  select(to.path, to.dev || '');
   setTimeout(() => rowOf(to.path, to.dev)?.scrollIntoView({ block: 'nearest' }), 30);
 }
 const rowOf = (path, dev) => [...document.querySelectorAll('.files tr[data-path]')].find(tr => tr.dataset.path === path && (tr.dataset.dev || '') === (dev || ''));
@@ -475,8 +518,8 @@ addEventListener('keydown', e => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
   if (e.key === '/' && !typing) { e.preventDefault(); $('#q')?.focus(); $('#q')?.select(); return; }
   if (e.key === 'Escape') {
-    if (!$('#panel')?.hidden) { closePanel(); return; }
-    if (typing) document.activeElement.blur();
+    if (typing) document.activeElement.blur(); // closing the panel would lose what is typed there
+    else if (!$('#panel')?.hidden) closePanel();
     return;
   }
   if (typing) return;
@@ -546,7 +589,7 @@ async function openPanelFor(path, dev = '') {
   else if (d.preview === 'video') pv = h('video', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'audio') pv = h('audio', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'pdf') pv = h('iframe', { src: raw, title: e.name });
-  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => (dev && !r.ok ? 'This can’t be shown right now.' : r.text())).then(t => pv.textContent = t.slice(0, 20000)); }
+  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw, { headers: { Range: 'bytes=0-79999' } }).then(async r => { pv.textContent = r.ok ? (await r.text()).slice(0, 20000) : 'This can’t be shown right now.'; }).catch(() => { pv.textContent = 'This can’t be shown right now.'; }); }
 
   const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite',
     onclick: async () => {
@@ -570,7 +613,7 @@ async function openPanelFor(path, dev = '') {
         : h('a', { class: 'btn', href: raw + '&dl=1', ...save }, icon('download'), 'Download'),
       e.dir && (s.path !== e.path || s.dev !== dev) ? h('button', { class: 'btn', onclick: () => openEntry(e) }, 'Open') : null,
       copyBtn, dev ? null : favBtn),
-    d.can_change ? h('div', { class: 'row' }, renameControl(e), deleteControl(e)) : null,
+    d.can_change ? h('div', { class: 'row' }, renameControl(e), dev ? null : moveControl(e), deleteControl(e)) : null,
     hosting() ? copyControl(e) : null,
     dev ? h('p', { class: 'muted' }, 'Links are made for files on the NAS.') : null,
     d.can_share || d.shares.length ? h('h3', {}, 'Share links') : null,
@@ -584,7 +627,7 @@ function addToFolderControl(e, done) {
     const all = (await api('/api/shares')).filter(x => x.mode === 'collection' && x.state === 'active');
     const sel = h('select', { 'aria-label': 'Shared folder' },
       all.map(x => h('option', { value: x.id }, x.label)), h('option', { value: '__new' }, 'New shared folder\u2026'));
-    const err = h('span', { class: 'err' });
+    const err = errLine('span');
     wrap.replaceChildren(sel,
       h('button', { class: 'btn primary', onclick: async () => {
         try {
@@ -604,12 +647,16 @@ function addToFolderControl(e, done) {
 function expiryControl(defHours) {
   const opts = [['1', '1 hour'], ['24', '1 day'], ['168', '7 days'], ['720', '30 days'], ['-1', 'Never'], ['date', 'Pick a date']];
   const sel = h('select', { name: 'exp' }, opts.map(([v, l]) => h('option', { value: v }, l)));
-  const def = String(defHours || 168);
+  const def = defHours === 0 ? '-1' : String(defHours || 168); // 0 in the settings is never
   sel.value = opts.some(o => o[0] === def) ? def : (defHours > 0 ? '168' : '-1');
   const date = h('input', { type: 'datetime-local', name: 'expdate', hidden: true });
-  sel.addEventListener('change', () => { date.hidden = sel.value !== 'date'; });
+  sel.addEventListener('change', () => { date.required = sel.value === 'date'; date.hidden = !date.required; });
   const read = () => {
-    if (sel.value === 'date') { const t = Date.parse(date.value); return t ? { expires_at: Math.floor(t / 1000) } : { expires_hours: -1 }; }
+    if (sel.value === 'date') {
+      const t = Date.parse(date.value);
+      if (!t) throw new Error('Pick the date this link ends.'); // never a link without an end
+      return { expires_at: Math.floor(t / 1000) };
+    }
     return { expires_hours: Number(sel.value) };
   };
   return { el: h('div', { class: 'row' }, sel, date), read };
@@ -623,7 +670,7 @@ function newLinkForm(e, done) {
   const openBtn = h('button', { class: 'btn primary', onclick: async () => {
     const st = await settings();
     const exp = expiryControl(st.default_expiry_hours);
-    const err = h('p', { class: 'err' });
+    const err = errLine();
     const f = h('form', { class: 'stack' },
       h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
       h('div', { class: 'grid2' },
@@ -633,14 +680,13 @@ function newLinkForm(e, done) {
       h('label', { class: 'field' }, h('span', {}, 'Custom link name'), h('input', { name: 'slug', class: 'mono', autocomplete: 'off', placeholder: 'Random, or taxes-for-mom' })),
       err,
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Create link'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(openBtn) }, 'Cancel')));
-    f.addEventListener('submit', async ev => {
-      ev.preventDefault();
+    f.addEventListener('submit', once(f, async () => {
       try {
         const s = await api('/api/shares', { method: 'POST', body: { path: e.path, mode: 'link', password: f.pw.value, max_downloads: Number(f.max.value || 0), note: f.note.value, slug: f.slug.value, ...exp.read() } });
         copy(s.url);
         done();
       } catch (x) { err.textContent = x.message; }
-    });
+    }));
     wrap.replaceChildren(f);
     f.querySelector('select').focus();
   } }, icon('link'), 'New link');
@@ -697,7 +743,7 @@ async function viewShares(s, seq) {
   for (const x of rows) {
     const st = shareState(x);
     tb.append(h('tr', { 'aria-selected': s.share === x.id ? 'true' : 'false', onclick: () => nav({ share: x.id }, true) },
-      h('td', { class: 'name' }, h('span', {}, icon(x.mode === 'drop' ? 'inbox' : x.dir ? 'folder' : 'file', x.dir && x.mode !== 'drop' ? 'k-folder' : ''), h('span', { class: 'label' }, x.label || x.path)),
+      h('td', { class: 'name' }, h('span', {}, icon(x.mode === 'drop' ? 'inbox' : x.dir ? 'folder' : 'file', x.dir && x.mode !== 'drop' ? 'k-folder' : ''), h('a', { class: 'label', href: '?view=shares&share=' + x.id, onclick: ev => ev.preventDefault() }, x.label || x.path)), // the row's own click opens it
         h('span', { class: 'where' }, x.mode === 'drop' ? 'File drop into drop/' + x.path : x.mode === 'collection' ? `Shared folder, ${x.items || 0} item${x.items === 1 ? '' : 's'} plus uploads${x.allow_upload ? ', recipients can add files' : ''}` : x.path)),
       h('td', {}, h('span', { class: 'state ' + st }, STATE_TEXT[st])),
       ME.admin ? h('td', { class: 'muted hide-s' }, x.owner) : null,
@@ -718,8 +764,7 @@ async function collectionEditor(x, changed) {
     h('td', { class: 'r' }, actions));
   const items = v.items.map(it => row(it, h('button', { class: 'btn', onclick: async () => { await api(`/api/shares/${x.id}/items?path=${encodeURIComponent(it.path)}`, { method: 'DELETE' }); changed(); } }, 'Remove'), it.missing));
   const ups = v.uploads.map(u => row({ ...u, path: u.name, kind: u.dir ? 'folder' : u.kind, ext: '' }, h('button', { class: 'btn danger', onclick: async ev => {
-    const b = ev.currentTarget;
-    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Delete file'; return; }
+    if (!sure(ev.currentTarget, 'Delete file')) return;
     await api(`/api/shares/${x.id}/uploads?name=${encodeURIComponent(u.name)}`, { method: 'DELETE' }); changed();
   } }, 'Delete')));
   return h('div', {},
@@ -731,7 +776,7 @@ async function collectionEditor(x, changed) {
 async function openFolderPanel(addPath) {
   const st = await settings();
   const exp = expiryControl(st.default_expiry_hours);
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'label', required: true, placeholder: 'Trip photos for Dad' })),
     addPath ? h('p', { class: 'muted' }, 'Starts with ', h('b', {}, addPath)) : null,
@@ -741,14 +786,13 @@ async function openFolderPanel(addPath) {
     ME.admin ? h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'up' }), 'Recipients can add files')) : null,
     err,
     h('button', { class: 'btn primary', type: 'submit' }, 'Create shared folder'));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     try {
       const s = await api('/api/shares', { method: 'POST', body: { mode: 'collection', label: f.label.value, password: f.pw.value, note: f.note.value, allow_upload: !!f.up?.checked, items: addPath ? [addPath] : [], ...exp.read() } });
       copy(s.url);
       nav({ tab: '', add: '', share: s.id });
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   panelShell('New shared folder', f);
   f.label.focus();
 }
@@ -761,8 +805,8 @@ async function openSharePanel(id) {
   const changed = () => { openSharePanel(id); if (getState().view === 'shares') viewShares(getState(), routeSeq); };
   const exp = expiryControl(-1);
   const purge = x.mode !== 'link' ? h('div', { class: 'checks', hidden: true }, h('label', {}, h('input', { type: 'checkbox' }), 'Also delete the files uploaded to it')) : null;
-  const editErr = h('p', { class: 'err' });
-  const saved = h('span', { class: 'saved' });
+  const editErr = errLine();
+  const saved = savedLine();
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Label'), h('input', { name: 'label', value: x.label })),
     h('div', { class: 'field' }, h('span', {}, 'Change expiry'), exp.el),
@@ -782,8 +826,8 @@ async function openSharePanel(id) {
     if (f.max) body.max_downloads = Number(f.max.value || 0);
     if (f.up) body.allow_upload = f.up.checked;
     const sel = exp.el.querySelector('select').value;
-    if (sel !== 'keep') Object.assign(body, exp.read());
-    try { await api('/api/shares/' + id, { method: 'PATCH', body }); saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); changed(); } catch (e) { editErr.textContent = e.message; }
+    editErr.textContent = '';
+    try { if (sel !== 'keep') Object.assign(body, exp.read()); await api('/api/shares/' + id, { method: 'PATCH', body }); saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); changed(); } catch (e) { editErr.textContent = e.message; }
   });
   const contents = x.mode === 'collection' ? await collectionEditor(x, changed) : null;
   const target = x.mode === 'drop' || x.mode === 'collection'
@@ -802,10 +846,9 @@ async function openSharePanel(id) {
     h('div', { class: 'row' },
       x.state !== 'active' && x.state !== 'missing' ? h('button', { class: 'btn', onclick: async () => { await api('/api/shares/' + id, { method: 'PATCH', body: { revoked: false, reset_count: x.state === 'used-up' } }); changed(); } }, x.state === 'used-up' ? 'Reset download count' : 'Turn back on') : null,
       h('button', { class: 'btn danger', onclick: async ev => {
-        const b = ev.currentTarget;
-        if (b.dataset.armed) { await api('/api/shares/' + id + (purge && purge.querySelector('input').checked ? '?purge=1' : ''), { method: 'DELETE' }); nav({ share: '' }, true); return; }
-        b.dataset.armed = '1'; b.textContent = `Delete “${x.label || x.id}”`;
         if (purge) purge.hidden = false;
+        if (!sure(ev.currentTarget, `Delete “${x.label || x.id}”`)) return;
+        await api('/api/shares/' + id + (purge && purge.querySelector('input').checked ? '?purge=1' : ''), { method: 'DELETE' }); nav({ share: '' }, true);
       } }, 'Delete link'), purge),
     h('h3', {}, 'Activity'),
     events.length ? h('table', { class: 'files' }, h('tbody', {}, events.map(ev => h('tr', {},
@@ -836,7 +879,7 @@ const EVENT_TEXT = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded .z
 async function openDropPanel() {
   const st = await settings();
   const exp = expiryControl(st.default_expiry_hours);
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'label', required: true, placeholder: 'Photos from Mom' })),
     h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
@@ -844,14 +887,13 @@ async function openDropPanel() {
     h('label', { class: 'field' }, h('span', {}, 'Note on the upload page'), h('textarea', { name: 'note', rows: 2 })),
     err,
     h('button', { class: 'btn primary', type: 'submit' }, 'Create file drop'));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     try {
       const s = await api('/api/shares', { method: 'POST', body: { mode: 'drop', label: f.label.value, password: f.pw.value, note: f.note.value, ...exp.read() } });
       copy(s.url);
       nav({ tab: '', share: s.id });
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   panelShell('New file drop', f);
   f.label.focus();
 }
@@ -872,7 +914,7 @@ async function viewActivity(s, seq) {
       h('tbody', {}, ev.map(e => h('tr', { onclick: () => nav({ view: 'shares', share: e.share, tab: 'all' }) },
         h('td', { class: 'num muted' }, fmtDate(e.ts)),
         h('td', {}, EVENT_TEXT[e.kind] || e.kind, e.detail ? h('span', { class: 'where' }, e.detail) : null),
-        h('td', { class: 'mono' }, e.share),
+        h('td', { class: 'mono' }, h('a', { href: '?view=shares&tab=all&share=' + e.share, onclick: ev => ev.preventDefault() }, e.share)),
         h('td', { class: 'r muted hide-s' }, h('span', { class: 'mono' }, e.ip), browserOf(e.ua)))))));
     return;
   }
@@ -892,7 +934,7 @@ async function viewActivity(s, seq) {
   put($('#content'), h('table', { class: 'files' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, 'Change'), h('th', { class: 'r' }, 'Size'), h('th', { class: 'r hide-s' }, 'When'))),
     h('tbody', {}, rows.map(c => h('tr', { onclick: () => c.kind !== 'deleted' && nav({ view: 'browse', path: parentOf(c.path), sel: c.path, tab: '', sort: '', kind: '', within: '' }) },
-      h('td', { class: 'name' }, h('span', {}, icon(c.dir ? 'folder' : 'file', c.dir ? 'k-folder' : ''), h('span', { class: 'label' }, c.path.split('/').pop())), h('span', { class: 'where' }, parentOf(c.path))),
+      h('td', { class: 'name' }, h('span', {}, icon(c.dir ? 'folder' : 'file', c.dir ? 'k-folder' : ''), c.kind === 'deleted' ? h('span', { class: 'label' }, c.path.split('/').pop()) : h('a', { class: 'label', href: '?' + new URLSearchParams({ path: parentOf(c.path), sel: c.path }), onclick: ev => ev.preventDefault() }, c.path.split('/').pop())), h('span', { class: 'where' }, parentOf(c.path))),
       h('td', { class: c.kind === 'deleted' ? 'err' : '' }, verb[c.kind]),
       h('td', { class: 'r num muted' }, c.dir || c.kind === 'deleted' ? '' : fmtSize(c.size)),
       h('td', { class: 'r num muted hide-s' }, fmtDate(c.ts)))))));
@@ -906,7 +948,7 @@ async function viewOverview(s, seq) {
   CURRENT = [];
   const ix = st.status;
   put($('#sub'), h('b', {}, 'Overview'), h('span', { class: 'grow' }),
-    ME.admin ? h('button', { class: 'btn', onclick: async e => { await api('/api/rescan', { method: 'POST' }); e.currentTarget.textContent = 'Rescan started'; } }, 'Rescan now') : null);
+    ME.admin ? h('button', { class: 'btn', onclick: async e => { const b = e.currentTarget; await api('/api/rescan', { method: 'POST' }); b.textContent = 'Rescan started'; } }, 'Rescan now') : null);
   const sum = k => st.by_root.reduce((a, r) => a + r[k], 0); // non-admins: totals of the folders they can read
   const bars = (rows, label) => {
     const max = Math.max(1, ...rows.map(r => r.bytes));
@@ -959,7 +1001,7 @@ async function viewUsers(s, seq) {
   put($('#content'), h('table', { class: 'files' },
     h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Role'), h('th', { class: 'hide-s' }, 'Two-factor'), h('th', {}, 'State'))),
     h('tbody', {}, users.map(u => h('tr', { 'aria-selected': s.user === String(u.id) ? 'true' : 'false', onclick: () => nav({ user: String(u.id), tab: '' }, true) },
-      h('td', { class: 'name' }, h('span', {}, icon('user'), h('span', { class: 'label' }, u.username)), h('span', { class: 'where' }, accessSummary(u))),
+      h('td', { class: 'name' }, h('span', {}, icon('user'), h('a', { class: 'label', href: '?view=users&user=' + u.id, onclick: ev => ev.preventDefault() }, u.username)), h('span', { class: 'where' }, accessSummary(u))),
       h('td', {}, u.admin ? 'Admin' : 'User'),
       h('td', { class: 'hide-s muted' }, u.two_factor ? 'On' : 'Off'),
       h('td', {}, h('span', { class: 'state ' + (u.disabled ? 'revoked' : 'active') }, u.disabled ? 'Turned off' : 'Active')))))));
@@ -1018,8 +1060,8 @@ async function openUserPanel(id) {
     try { u = (await api('/api/users')).find(x => String(x.id) === String(id)); } catch { u = null; }
     if (!u) { panelShell('User not found', h('p', { class: 'muted' }, 'It may have been deleted.')); return; }
   }
-  const err = h('p', { class: 'err' });
-  const saved = h('span', { class: 'saved' });
+  const err = errLine();
+  const saved = savedLine();
   const grants = grantsEditor(u.grants);
   const role = h('select', { name: 'role' }, h('option', { value: 'user' }, 'User'), h('option', { value: 'admin' }, 'Admin'));
   role.value = u.admin ? 'admin' : 'user';
@@ -1038,8 +1080,7 @@ async function openUserPanel(id) {
     isNew ? null : h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'off', checked: u.disabled }), 'Account turned off')),
     err,
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Create user' : 'Save changes'), saved));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     err.textContent = ''; saved.textContent = '';
     const body = { admin: role.value === 'admin', grants: grants.read() };
     try {
@@ -1057,23 +1098,23 @@ async function openUserPanel(id) {
       saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false });
       viewUsers(getState(), routeSeq);
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   invites?.addEventListener('change', () => { f.pw.closest('.field').hidden = !!invites.value; f.pw.required = !invites.value; });
-  const actErr = h('p', { class: 'err' });
+  const actErr = errLine();
   const account = isNew ? null : [
     h('h3', {}, 'Account'),
     h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off'),
       u.ways || u.invited ? [h('dt', {}, 'Signs in with'), h('dd', {}, u.invited ? 'Nothing yet. The invitation is open.' : u.ways.map(w => ({ password: 'Password', google: 'Google', apple: 'Apple' })[w]).join(', '))] : null),
     h('div', { class: 'row' },
-      u.two_factor && !own ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+      u.two_factor && !own ? h('button', { class: 'btn', type: 'button', onclick: async ev => {
+        if (!sure(ev.currentTarget, `Turn off two-factor for ${u.username}`)) return;
         try { await api('/api/users/' + u.id, { method: 'PATCH', body: { reset_2fa: true } }); openUserPanel(id); viewUsers(getState(), routeSeq); } catch (x) { actErr.textContent = x.message; }
       } }, 'Turn off two-factor') : null,
       u.invited ? h('button', { class: 'btn', type: 'button', onclick: async ev => {
         try { ev.target.closest('.row').after(invitationBox(await api(`/api/users/${u.id}/invite`, { method: 'POST' }))); } catch (x) { actErr.textContent = x.message; }
       } }, 'New invitation link') : null,
       u.username !== ME.user ? h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-        const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Delete ${u.username} and all their links`; return; }
+        if (!sure(ev.currentTarget, `Delete ${u.username} and all their links`)) return;
         try { await api('/api/users/' + u.id, { method: 'DELETE' }); nav({ user: '' }); } catch (x) { actErr.textContent = x.message; }
       } }, 'Delete user') : null),
     actErr,
@@ -1125,8 +1166,8 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   const isNew = !tok;
   const sc = isNew ? { tools: {}, folders: [], api: false } : { ...tok.scope, tools: { ...tok.scope.tools } };
   if (isNew) tools.forEach(t => { if (t.group === 'read' || t.group === 'share') sc.tools[t.name] = 'ask'; });
-  const err = h('p', { class: 'err' });
-  const saved = h('span', { class: 'saved' });
+  const err = errLine();
+  const saved = savedLine();
   const name = h('input', { name: 'name', value: isNew ? '' : tok.name, placeholder: 'e.g. Claude Code', required: true, autocomplete: 'off' });
 
   const redraw = {};
@@ -1171,8 +1212,7 @@ function tokenPanel(tok, tools, mcpURL, changed) {
       h('div', { class: 'checks' }, h('label', {}, apiBox, 'Scripts can also use this token on the REST API'))),
     err,
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Create token' : 'Save changes'), saved));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     err.textContent = ''; saved.textContent = '';
     const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked, ...(others || sc.devices || whereNone ? { devices: others ? others.read() : sc.devices || {}, none_here: !!whereNone?.checked } : null) }; // without none_here an empty list means every folder
     try {
@@ -1186,7 +1226,7 @@ function tokenPanel(tok, tools, mcpURL, changed) {
       saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false });
       changed();
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   panelShell(isNew ? 'New token' : tok.name, f);
   if (isNew) name.focus();
 }
@@ -1216,7 +1256,7 @@ function tokenList(initial, tools, mcpURL) {
       h('td', { class: 'muted hide-s' }, t.last_used ? `Used ${fmtWhen(t.last_used)}${t.last_ip ? ' from ' + t.last_ip : ''}` : 'Never used'),
       h('td', { class: 'r' }, h('div', { class: 'row end' },
         h('button', { class: 'btn', type: 'button', onclick: () => tokenPanel(t, tools, mcpURL, reload) }, 'Edit'),
-        h('button', { class: 'btn danger', type: 'button', onclick: async () => { await api('/api/tokens/' + t.id, { method: 'DELETE' }); closePanel(false); reload(); } }, 'Delete'))))))) : null,
+        h('button', { class: 'btn danger', type: 'button', onclick: async ev => { if (!sure(ev.currentTarget, `Delete ${t.name}`)) return; await api('/api/tokens/' + t.id, { method: 'DELETE' }); closePanel(false); reload(); } }, 'Delete'))))))) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => tokenPanel(null, tools, mcpURL, reload) }, icon('plus'), 'New token')));
   draw(initial);
   return box;
@@ -1238,8 +1278,8 @@ async function viewSettings(s, seq) {
   CURRENT = [];
   put($('#sub'), h('b', {}, 'Settings'));
   const section = (title, body, save) => {
-    const saved = h('span', { class: 'saved' });
-    const err = h('span', { class: 'err' });
+    const saved = savedLine();
+    const err = errLine('span');
     const f = h('form', { class: 'stack' }, body, save ? h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'), saved, err) : null);
     f.addEventListener('submit', e => e.preventDefault());
     if (save) f.addEventListener('submit', async e => {
@@ -1304,7 +1344,7 @@ async function viewSettings(s, seq) {
 
 function twoFactorSection(st) {
   const box = h('div', { class: 'stack' });
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   if (st.two_factor) {
     const f = h('form', { class: 'stack' },
       h('p', {}, `On. ${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.`),
@@ -1368,7 +1408,7 @@ function devicesList(all, keep = () => true) {
       h('td', { class: 'muted hide-s' }, 'Paired ' + fmtDate(d.created)),
       h('td', { class: 'r' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
         const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Remove ' + d.name; return; }
+        if (!sure(b, 'Remove ' + d.name)) return;
         try { await api('/api/devices/' + d.id, { method: 'DELETE' }); load(); } catch (x) { b.textContent = x.message; }
       } }, 'Remove')))))));
   };
@@ -1422,7 +1462,8 @@ function pairPhone(onPaired) {
 
 // ---------- changing files ----------
 // Files and folders go up through send.js, as on the pages behind links.
-const sending = () => import('/assets/send.js');
+const mine = new URL(document.currentScript.src).search; // the version, so old and new files never mix
+const sending = () => import('/assets/send.js' + mine);
 function fileInput(take, folder) {
   const i = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { const l = [...i.files]; i.value = ''; if (l.length) take(m => m.readFiles(l)); } });
   if (folder) i.webkitdirectory = true;
@@ -1648,8 +1689,7 @@ function remotesEditor() {
         h('span', { class: 'where' }, r.config.kind === 'smb' ? `SMB ${r.config.host}/${r.config.share}${r.config.folder ? '/' + r.config.folder : ''}` : `Burrow ${r.config.url}${r.config.folder ? ' / ' + r.config.folder : ''}`)),
       h('td', { class: r.error ? 'err' : 'muted' }, r.error || 'Connected'),
       h('td', { class: 'r' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-        const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Remove ' + r.name; return; }
+        if (!sure(ev.currentTarget, 'Remove ' + r.name)) return;
         await api('/api/remotes/' + r.id, { method: 'DELETE' }); load(); loadNav();
       } }, 'Remove')))))) : h('p', { class: 'muted' }, 'Nothing connected.'));
   };
@@ -1672,7 +1712,7 @@ function remotesEditor() {
     field('Address', { name: 'url', placeholder: 'https://burrow.example.com', inputmode: 'url', class: 'mono' }),
     field('API token', { name: 'token', type: 'password', autocomplete: 'off', placeholder: 'From Settings, MCP and API tokens there' }),
     field('Certificate fingerprint', { name: 'pin', class: 'mono', placeholder: 'Only for a self-signed certificate' }));
-  const err = h('span', { class: 'err' });
+  const err = errLine('span');
   const f = h('form', { class: 'stack' },
     h('div', { class: 'grid2' }, field('Name, for good', { name: 'name', required: true, placeholder: 'Office NAS' }), h('label', { class: 'field' }, h('span', {}, 'Kind'), kind)),
     smb, bur, field('Start in folder', { name: 'folder', placeholder: 'Optional, e.g. Projects/2026', class: 'mono' }),
@@ -1695,7 +1735,7 @@ function newFolderControl(dir, dev = '') {
   const wrap = h('span', { class: 'row' });
   const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
     const input = h('input', { placeholder: 'Folder name', 'aria-label': 'New folder name', autocomplete: 'off' });
-    const err = h('span', { class: 'err' });
+    const err = errLine('span');
     const go = async () => {
       if (!input.value.trim()) return;
       try { const e = await api(at(dev, '/api/fs/mkdir'), { method: 'POST', body: { path: dir + '/' + input.value.trim() } }); nav({ path: e.path, sel: '' }); } catch (x) { err.textContent = x.message; }
@@ -1712,7 +1752,7 @@ function renameControl(e) {
   const wrap = h('span', { class: 'row' });
   const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
     const input = h('input', { value: e.name, 'aria-label': 'New name', autocomplete: 'off', spellcheck: 'false' });
-    const err = h('span', { class: 'err' });
+    const err = errLine('span');
     const go = async () => {
       const name = input.value.trim();
       if (!name || name === e.name) { wrap.replaceChildren(btn); return; }
@@ -1731,11 +1771,34 @@ function renameControl(e) {
   return wrap;
 }
 
+// moveControl is for whoever can't drag: on a phone, or with a keyboard.
+function moveControl(e) {
+  const wrap = h('span', { class: 'row' });
+  const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
+    let t = null;
+    const options = h('datalist', { id: 'move-options' }), err = errLine('span');
+    const to = h('input', { list: 'move-options', class: 'mono', 'aria-label': 'Move to', placeholder: 'Folder, e.g. DOCUMENTS/Taxes', autocomplete: 'off', spellcheck: 'false',
+      oninput: () => { clearTimeout(t); t = setTimeout(() => folderSuggest(options, to.value.trim()), 150); } });
+    const go = async () => {
+      const dest = to.value.trim().replace(/^\/+|\/+$/g, '');
+      if (!dest) return;
+      if (!canMove(e.path, dest)) { err.textContent = 'It can’t be moved there.'; return; }
+      wrap.replaceChildren(btn);
+      await moveInto(e.path, dest);
+    };
+    to.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); if (ev.key === 'Escape') wrap.replaceChildren(btn); });
+    wrap.replaceChildren(to, options, h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Move'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(btn) }, 'Cancel'), err);
+    folderSuggest(options, '');
+    to.focus();
+  } }, icon('folder'), 'Move');
+  wrap.append(btn);
+  return wrap;
+}
+
 function deleteControl(e) {
-  const err = h('span', { class: 'err' });
+  const err = errLine('span');
   return h('span', { class: 'row' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-    const b = ev.currentTarget;
-    if (!b.dataset.armed) { b.dataset.armed = '1'; b.lastChild.textContent = 'Move to trash'; return; }
+    if (!sure(ev.currentTarget, 'Move to trash')) return;
     try {
       const [r] = await api(at(e.dev, '/api/fs/delete'), { method: 'POST', body: { paths: [e.path] } });
       if (!r.ok) throw new Error(r.error);
@@ -1753,7 +1816,7 @@ async function viewTrash(s, seq) {
     [['', 'Mine'], ['all', 'Everyone’s']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': (s.tab || '') === k ? 'true' : 'false', onclick: () => nav({ tab: k }, true) }, l))) : null;
   put($('#sub'), h('b', {}, 'Recently deleted'), hosting() ? trashDevice(s) : null, seg, h('span', { class: 'grow' }), h('span', { class: 'muted hide-s' }, 'Kept for 30 days'));
   if (!items.length) { put($('#content'), emptyState('Nothing deleted in the last 30 days.', 'Deleted files and folders, and older versions replaced by uploads, wait here for 30 days.')); return; }
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   put($('#content'), err, h('table', { class: 'files' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', { class: 'r hide-s' }, 'Size'), h('th', {}, 'Deleted'), all ? h('th', { class: 'hide-s' }, 'By') : null, h('th', {}))),
     h('tbody', {}, items.map(t => h('tr', {},
@@ -1766,8 +1829,7 @@ async function viewTrash(s, seq) {
           try { const r = await api(at(s.dev, `/api/trash/${t.id}/restore`), { method: 'POST' }); nav({ view: 'browse', path: parentOf(r.path), sel: r.path, on: s.dev, tab: '' }); } catch (x) { err.textContent = x.message; }
         } }, 'Restore'),
         h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-          const b = ev.currentTarget;
-          if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Delete forever'; return; }
+          if (!sure(ev.currentTarget, 'Delete forever')) return;
           try { await api(at(s.dev, '/api/trash/' + t.id), { method: 'DELETE' }); route(); } catch (x) { err.textContent = x.message; }
         } }, 'Delete'))))))));
 }

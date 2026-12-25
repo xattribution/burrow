@@ -572,14 +572,14 @@ function devicePanel(d) {
     d.this ? (ME.admin ? renameNAS(d) : null)
       : h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
         const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Remove ${d.name}`; return; }
+        if (!sure(b, `Remove ${d.name}`)) return;
         b.disabled = true;
         try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await readConnect(); nav({ dev: '' }, true); } catch (x) { err.textContent = x.message; b.disabled = false; }
       } }, 'Remove device')),
     err);
 }
 function renameNAS(d) {
-  const err = h('span', { class: 'err' }), saved = h('span', { class: 'saved' });
+  const err = errLine('span'), saved = savedLine();
   const f = h('form', { class: 'dstack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'name', value: d.name, required: true, maxlength: 60, autocomplete: 'off' })),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Rename'), saved, err));

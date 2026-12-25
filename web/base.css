@@ -26,6 +26,7 @@
   --rule: oklch(0.86 0.008 210);
   --accent: oklch(0.62 0.14 70);
   --on-accent: oklch(0.16 0.02 70);
+  --accent-text: oklch(0.53 0.13 70); /* the accent is too light to read as text on a light page */
   --ok: oklch(0.5 0.12 150);
   --caution: oklch(0.56 0.16 45);
   --bad: oklch(0.52 0.17 28);
@@ -45,6 +46,7 @@
     --rule: oklch(0.27 0 0);
     --accent: oklch(0.84 0.14 82);
     --on-accent: oklch(0.15 0.02 80);
+    --accent-text: var(--accent);
     --ok: oklch(0.76 0.14 150);
     --caution: oklch(0.76 0.15 50);
     --bad: oklch(0.7 0.17 28);
@@ -61,6 +63,7 @@
   --rule: oklch(0.27 0 0);
   --accent: oklch(0.84 0.14 82);
   --on-accent: oklch(0.15 0.02 80);
+  --accent-text: var(--accent);
   --ok: oklch(0.76 0.14 150);
   --caution: oklch(0.76 0.15 50);
   --bad: oklch(0.7 0.17 28);
@@ -71,7 +74,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--paper); color: var(--ink); font: 400 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
-a { color: var(--accent); }
+a { color: var(--accent-text); }
 button, input, select, textarea { font: inherit; color: inherit; }
 input, select, textarea {
   background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r); padding: 6px 8px; min-height: 34px; min-width: 0;

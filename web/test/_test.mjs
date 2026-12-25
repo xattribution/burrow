@@ -818,6 +818,165 @@ await test('connect an AI: no, over, and signed out', { scene: 'on', url: ASK, b
   await go('/?next=' + enc('/?connect=x&evil')); await p.getByText('DOCUMENTS').first().waitFor(); // only exactly that
 });
 
+// ---------- what goes wrong, and what can't be undone ----------
+const NOTE = '/?path=DOCUMENTS&sel=' + enc('DOCUMENTS/Notes.txt');
+await test('faults: a link with a date has that date, or none is made', { url: NOTE }, async ({ p, w, btn }) => {
+  let sent;
+  await p.route('**/api/shares', r => { if (r.request().method() === 'POST') sent = r.request().postDataJSON(); return r.continue(); });
+  await btn('New link').click();
+  await p.locator('[name=exp]').selectOption('date');
+  await btn('Create link').click();
+  await p.waitForTimeout(300);
+  assert.equal(w.shares.length, 5, 'no date was picked, so this would be a link that never ends');
+  await p.locator('[name=expdate]').fill('2031-05-01T10:00');
+  await btn('Create link').click();
+  await until(() => sent, 'made');
+  assert.equal(sent.expires_at, Date.parse('2031-05-01T10:00') / 1000);
+});
+await test('faults: a change of a link with no date says so', { url: '/?view=shares&share=k3Jx9QpLm2' }, async ({ p, btn, sent }) => {
+  await p.locator('.panel [name=exp]').selectOption('date');
+  await btn('Save changes').click();
+  await p.waitForTimeout(300);
+  assert.equal(sent(/^PATCH/).length, 0);
+});
+await test('faults: never is what Settings says', { url: NOTE, before: w => { w.settings.default_expiry_hours = 0; } }, async ({ p, btn }) => {
+  await btn('New link').click();
+  assert.equal(await p.locator('[name=exp]').inputValue(), '-1');
+});
+await test('faults: a double click makes one link', { url: NOTE }, async ({ p, btn, sent }) => {
+  await p.route('**/api/shares', async r => { await new Promise(ok => setTimeout(ok, 300)); return r.continue(); });
+  await btn('New link').click();
+  await p.locator('.panel form').evaluate(f => { f.requestSubmit(); f.requestSubmit(); });
+  await btn('Add to shared folder').waitFor();
+  await p.waitForTimeout(700);
+  assert.equal(sent(/^POST \/api\/shares$/).length, 1);
+});
+await test('faults: a key and the second step go after a second click', { url: '/?view=settings', before: w => { w.users[1].two_factor = true; } }, async ({ p, w, go, btn }) => {
+  const n = w.tokens.length, row = p.locator('tr', { hasText: w.tokens[0].name });
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await p.waitForTimeout(300);
+  assert.equal(w.tokens.length, n);
+  await row.getByRole('button', { name: /^Delete/ }).click();
+  await until(() => w.tokens.length === n - 1, 'deleted');
+  await go('/?view=users&user=2');
+  let sent = 0;
+  await p.route('**/api/users/2', r => { sent++; return r.continue(); });
+  await btn('Turn off two-factor').click();
+  await p.waitForTimeout(300);
+  assert.equal(sent, 0);
+  await p.getByRole('button', { name: /two-factor/ }).click();
+  await until(() => sent === 1, 'turned off');
+});
+await test('faults: a delete button forgets that it was pressed', { url: NOTE }, async ({ p, w, btn }) => {
+  await p.clock.install();
+  await btn('Delete').click(); await btn('Move to trash').waitFor();
+  await p.clock.fastForward(60000);
+  await btn('Delete').click();
+  await p.waitForTimeout(200);
+  assert.ok(w.trees[''].files.has('DOCUMENTS/Notes.txt'), 'the first click in a minute deleted it');
+  await btn('Move to trash').click();
+  await until(() => !w.trees[''].files.has('DOCUMENTS/Notes.txt'), 'deleted');
+});
+await test('faults: a server that doesn’t answer', { url: '/' }, async ({ p, go, btn }) => {
+  await p.route('**/api/state', r => r.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }));
+  await p.reload();
+  await p.getByText('Burrow doesn’t answer').waitFor();
+  await p.unroute('**/api/state');
+  await btn('Try again').click();
+  await p.locator('.shell').waitFor();
+});
+await test('faults: signing in without a connection', { url: '/', before: w => { w.signed = false; } }, async ({ p, w, btn }) => {
+  await p.route('**/api/login', r => r.abort());
+  await p.locator('[name=user]').fill('jared'); await p.locator('[name=password]').fill(w.password);
+  await btn('Sign in').click();
+  await p.getByRole('alert').filter({ hasText: 'doesn’t answer' }).waitFor();
+});
+await test('faults: Scan now says that it scans', { url: '/?view=overview' }, async ({ btn }) => {
+  await btn('Rescan now').click();
+  await btn('Rescan started').waitFor();
+});
+await test('faults: Escape in a form keeps what was typed', { url: '/?view=users&tab=newuser' }, async ({ p }) => {
+  await p.locator('.panel [name=username]').fill('grandma');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('.panel [name=username]').inputValue(), 'grandma');
+  await p.keyboard.press('Escape');
+  await until(() => p.locator('#panel').isHidden(), 'closed');
+});
+await test('faults: Enter in the search waits for the answer', { url: '/?path=DOCUMENTS' }, async ({ p, row }) => {
+  await row('House').waitFor();
+  await p.locator('#q').focus();
+  await p.keyboard.type('gridfinity'); await p.keyboard.press('Enter');
+  await row('gridfinity bin.stl').waitFor();
+  assert.doesNotMatch(p.url(), /path=DOCUMENTS%2F/);
+  await p.keyboard.press('Enter');
+  await p.locator('.panel h2', { hasText: 'gridfinity bin.stl' }).waitFor();
+});
+await test('faults: choosing a row reads only that file', { url: '/?path=DOCUMENTS' }, async ({ p, w, row }) => {
+  await row('Notes.txt').waitFor(); await p.waitForTimeout(200);
+  w.log.length = 0;
+  await row('Notes.txt').click();
+  await p.locator('.panel h2', { hasText: 'Notes.txt' }).waitFor();
+  assert.deepEqual(w.log.filter(l => /\/api\/(ls|favorites)/.test(l)), []);
+  assert.match(p.url(), /sel=DOCUMENTS%2FNotes.txt/);
+  await p.keyboard.press('ArrowUp');
+  await p.locator('.panel h2', { hasText: 'Notes.txt' }).waitFor({ state: 'detached' });
+});
+await test('faults: text that can’t be read isn’t shown as the file’s', { url: '/' }, async ({ p, go }) => {
+  await p.route('**/api/raw?*', r => r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not found"}' }));
+  await go(NOTE);
+  await p.locator('.pv pre', { hasText: 'can’t be shown' }).waitFor();
+  await p.unroute('**/api/raw?*'); await p.route('**/api/raw?*', r => r.abort());
+  await p.reload();
+  await p.locator('.pv pre', { hasText: 'can’t be shown' }).waitFor();
+});
+await test('faults: signing in again doesn’t ask twice as often', { url: '/?view=settings' }, async ({ p, w, btn, sent }) => {
+  await p.clock.install();
+  for (let i = 0; i < 2; i++) {
+    await btn('Sign out').click(); await btn('Sign in').waitFor();
+    await p.locator('[name=user]').fill('jared'); await p.locator('[name=password]').fill(w.password); await btn('Sign in').click();
+    await btn('New token').waitFor();
+  }
+  await p.waitForTimeout(200);
+  w.log.length = 0;
+  await p.clock.runFor(16000);
+  await until(() => sent(/\/api\/status/).length, 'asked');
+  assert.equal(sent(/\/api\/status/).length, 1);
+});
+await test('faults: links, users and changes open from the keyboard', { url: '/?view=shares' }, async ({ p, go }) => {
+  await p.locator('.files .name').getByRole('link', { name: 'Norway photos' }).focus(); await p.keyboard.press('Enter');
+  await p.locator('.panel h2', { hasText: 'Norway photos' }).waitFor();
+  await go('/?view=users'); await p.getByRole('link', { name: 'anna' }).focus(); await p.keyboard.press('Enter');
+  await p.locator('.panel h2', { hasText: 'anna' }).waitFor();
+  await go('/?view=activity'); await p.getByRole('link', { name: 'cabin.jpg' }).focus(); await p.keyboard.press('Enter');
+  await p.locator('.panel h2', { hasText: 'cabin.jpg' }).waitFor();
+  await go('/?view=activity&tab=links'); await p.locator('.files').getByRole('link').first().focus(); await p.keyboard.press('Enter');
+  await until(() => /view=shares&share=/.test(p.url()), 'the link');
+});
+await test('faults: a file is moved without dragging', { url: NOTE, size: [412, 900] }, async ({ p, w, btn }) => {
+  await btn('Move').click();
+  await p.getByLabel('Move to').fill('PROJECTS'); await p.keyboard.press('Enter');
+  await until(() => w.trees[''].files.has('PROJECTS/Notes.txt'), 'moved');
+  assert.ok(!w.trees[''].files.has('DOCUMENTS/Notes.txt'));
+});
+await test('faults: what a form says is read out', { url: '/?view=users&tab=newuser' }, async ({ p }) => {
+  await p.locator('.panel .err[role=alert]').first().waitFor({ state: 'attached' });
+  assert.equal(await p.locator('.err:not([role=alert]):empty, .saved:not([role=status])').count(), 0);
+});
+for (const scheme of ['light', 'dark']) await test(`faults: links can be read, ${scheme}`, { url: '/?view=shares&share=k3Jx9QpLm2', scheme }, async ({ p, go }) => {
+  const contrast = sel => p.locator(sel).first().evaluate(el => {
+    const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const lum = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0); };
+    let b = el; while (getComputedStyle(b).backgroundColor === 'rgba(0, 0, 0, 0)' && b.parentElement) b = b.parentElement;
+    const [x, y] = [lum(getComputedStyle(el).color), lum(getComputedStyle(b).backgroundColor)].sort((m, n) => n - m);
+    return (x + .05) / (y + .05);
+  });
+  await p.locator('.panel .link a').first().waitFor();
+  const a = await contrast('.panel .link a');
+  await go('/?path=DOCUMENTS'); await p.locator('.crumbs b').waitFor();
+  const b = await contrast('.crumbs b');
+  assert.ok(a >= 4.5 && b >= 4.5, `${a.toFixed(2)}, ${b.toFixed(2)}`);
+});
+
 if ('icon'.includes(pick) || !pick) {
   ran++;
   const web = new URL('..', import.meta.url);
