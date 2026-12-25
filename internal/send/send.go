@@ -31,8 +31,10 @@ const (
 	openFiles  = 64              // large files opened with one request
 	aim        = 8 * time.Second // how long one request should take
 	maxUnits   = receive.MaxBody/receive.Unit - 1
-	fileTries  = 6 // how often one file may be refused before it is given up
-	rounds     = 4 // how often a file that changed meanwhile is sent again
+	fileTries  = 6                      // how often one file may be refused before it is given up
+	rounds     = 4                      // how often a file that changed meanwhile is sent again
+	calm       = 500 * time.Millisecond // nothing written to it for this long
+	calmMax    = 15 * time.Second
 	touchesMax = 5 // after so many the system's own change time is no use for this file
 	beatEvery  = 2 * time.Second
 )
@@ -382,7 +384,7 @@ func (s *Sender) run(ctx context.Context) error {
 		if len(todo) > 0 {
 			err = s.feed(ctx, todo)
 			s.todo.Wait()
-			todo = s.changedNow()
+			todo = s.changedNow(ctx)
 			continue
 		}
 		// The other side has the last word on what is there.
@@ -512,11 +514,12 @@ func (s *Sender) moved(it item) {
 }
 
 // changedNow lists the files that changed, as they are now, to send them once more.
-func (s *Sender) changedNow() (todo []item) {
+func (s *Sender) changedNow(ctx context.Context) (todo []item) {
 	s.mu.Lock()
 	ch := s.changed
 	s.changed = nil
 	s.mu.Unlock()
+	settle(ctx, ch)
 	for _, it := range ch {
 		fi, err := os.Stat(it.src)
 		if err != nil {
@@ -538,6 +541,31 @@ func (s *Sender) changedNow() (todo []item) {
 		s.set(func(p *Progress) { p.Files++; p.Bytes += it.Size; s.items[it.at()] = it })
 	}
 	return
+}
+
+// settle waits until none of the files has changed for a moment, but not for long: some
+// program is probably still writing them, and sending them now would be for nothing.
+func settle(ctx context.Context, files []item) {
+	look := func() (all []int64) {
+		for _, it := range files {
+			if fi, err := os.Stat(it.src); err == nil {
+				all = append(all, fi.Size(), fi.ModTime().UnixNano())
+			}
+		}
+		return
+	}
+	for was, end := look(), time.Now().Add(calmMax); len(files) > 0 && time.Now().Before(end); {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(calm):
+		}
+		is := look()
+		if slices.Equal(was, is) {
+			return
+		}
+		was = is
+	}
 }
 
 // check asks which of the files are there, counts those, and returns the others in order.

@@ -495,6 +495,9 @@ func TestReceiveChangingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	once.Wait()
+	if p := s.Progress(); len(p.Failed) > 0 {
+		t.Fatal("it should have waited until the file was written:", p.Failed)
+	}
 	b, err := os.ReadFile(filepath.Join(dir, "disk.img"))
 	if err != nil {
 		t.Fatal(err)
