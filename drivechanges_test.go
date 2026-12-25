@@ -65,3 +65,52 @@ func TestDriveChanges(t *testing.T) {
 		}
 	}
 }
+
+// TestDriveChangesNotMissed: a clock that is set back, and a device that takes the name of
+// another one.
+func TestDriveChangesNotMissed(t *testing.T) {
+	was := changesEvery
+	changesEvery = 300 * time.Millisecond
+	defer func() { changesEvery = was }()
+	srv := brokertest.NewTest(t)
+	const who = "ann@example.test"
+	pc := newDevice(t, srv, "Study PC", "windows", true)
+	pc.write("Docs/a.txt", "hello")
+	pc.signIn(srv, who)
+	pc.ready()
+	laptop := newDevice(t, srv, "Laptop", "mac", true)
+	laptop.approveOn(srv, pc, who)
+	pc.do("POST", "/api/app/folders", map[string]string{"path": filepath.Join(pc.dir, "Docs")}, 200, nil)
+	time.Sleep(3 * time.Second) // it is indexed
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch := driveFS{laptop.n.a.acct}.Changes(ctx)
+	until := func(want string) {
+		t.Helper()
+		var heard []string
+		for end := time.After(20 * time.Second); ; {
+			select {
+			case s := <-ch:
+				if heard = append(heard, s); s == want {
+					return
+				}
+			case <-end:
+				t.Fatalf("%q wasn't said, only %q", want, heard)
+			}
+		}
+	}
+	until("Study PC")
+
+	// this one was logged while the clock was two hours ahead
+	if _, err := pc.n.a.st.exec(`INSERT INTO changes(ts,kind,path,is_dir,size) VALUES(?,'added','Docs/Ahead/x.txt',0,1)`, now()+7200); err != nil {
+		t.Fatal(err)
+	}
+	until("Study PC/Docs/Ahead")
+	pc.write("Docs/b.txt", "new")
+	until("Study PC/Docs")
+
+	// what is known below a name isn't about the device that has the name now
+	pc.do("PATCH", "/api/app/device", map[string]string{"name": "Old PC"}, 200, nil)
+	until("Old PC")
+}
