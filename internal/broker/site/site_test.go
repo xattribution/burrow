@@ -132,6 +132,10 @@ func TestConsentCanReturnToTheApp(t *testing.T) {
 	if !strings.Contains(render(t, c.page, d).Body.String(), `href="netspline://signin?error=canceled"`) {
 		t.Error("the cancel link was blanked")
 	}
+	d.DeviceKind, d.Add = "ios", true // an iPad asks with the same word
+	if !strings.Contains(render(t, c.page, d).Body.String(), "Add this iPhone or iPad?") {
+		t.Error("an iPad is called an iPhone")
+	}
 	csp := w.Header().Get("Content-Security-Policy")
 	if !strings.Contains(csp, "http://127.0.0.1:* burrow: netspline:") || !strings.Contains(csp, "frame-ancestors 'none'") {
 		t.Errorf("csp %q", csp)

@@ -99,7 +99,7 @@ fun kindName(kind: String): String = when (kind) {
     "linux" -> "Linux computer"
     "nas" -> "NAS"
     "android" -> "phone"
-    "ios" -> "iPhone"
+    "ios" -> "iPhone or iPad"
     else -> "device"
 }
 

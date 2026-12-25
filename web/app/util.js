@@ -108,7 +108,7 @@ export function icon(name, cls = '') {
 
 export const KIND = {
   windows: { word: 'Windows PC', icon: 'desk' }, mac: { word: 'Mac', icon: 'laptop' }, linux: { word: 'Linux computer', icon: 'desk' },
-  nas: { word: 'NAS', icon: 'nas' }, android: { word: 'Android phone', icon: 'phone' }, ios: { word: 'iPhone', icon: 'phone' }, web: { word: 'Browser', icon: 'globe' },
+  nas: { word: 'NAS', icon: 'nas' }, android: { word: 'Android phone', icon: 'phone' }, ios: { word: 'iPhone or iPad', icon: 'phone' }, web: { word: 'Browser', icon: 'globe' },
 };
 export const kindOf = k => KIND[k] || { word: 'Device', icon: 'desk' };
 

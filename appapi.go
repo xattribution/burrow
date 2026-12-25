@@ -482,7 +482,7 @@ func kindName(k string) string {
 	case "android":
 		return "Android phone"
 	case "ios":
-		return "iPhone"
+		return "iPhone or iPad"
 	}
 	return "Device"
 }
