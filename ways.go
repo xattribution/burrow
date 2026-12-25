@@ -5,6 +5,7 @@ package main
 // internet, then through the Connect server. peer.go does the rest.
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -95,6 +96,7 @@ type found struct {
 	addr string // as the device lists it
 	base string
 	kind string
+	took time.Duration // to connect: there and back once
 }
 
 // knock connects to every address at once and returns the best that shows the device's own
@@ -124,10 +126,13 @@ func knock(ctx context.Context, addrs, pins []string) (best found, ok bool) {
 			homes++
 		}
 		go func() {
-			r := reply{found{a, "https://" + host, ""}, home, false}
-			d := tls.Dialer{Config: pinned(pins)}
-			if conn, err := d.DialContext(ctx, "tcp", host); err == nil {
-				r.kind, r.ok = kindOf(conn), true
+			r := reply{found{addr: a, base: "https://" + host}, home, false}
+			began := time.Now()
+			if conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", host); err == nil {
+				r.took = time.Since(began)
+				if tls.Client(conn, pinned(pins)).HandshakeContext(ctx) == nil {
+					r.kind, r.ok = kindOf(conn), true
+				}
 				conn.Close()
 			}
 			got <- r
@@ -343,6 +348,7 @@ type measure struct {
 	n    int           // how often that was looked at
 	at   time.Time     // the last time
 	then time.Duration // the delay around that time
+	met  time.Duration // the delay before anything was known
 }
 
 func (m *measure) known() bool { return m.n >= 4 }
@@ -353,9 +359,18 @@ func (m *measure) pinged(took time.Duration) {
 		return
 	}
 	if m.then == 0 {
-		m.then = took
-	} else if took < m.then/2 { // a VPN that found a straight way: it isn't the same one any more
+		m.then = cmp.Or(m.met, took)
+	}
+	if took < m.then/2 { // a VPN that found a straight way: it isn't the same one any more
 		m.forget()
+		m.met = took
+	}
+}
+
+// connected: that alone says how far it is, before the first transfer fills the way.
+func (m *measure) connected(took time.Duration) {
+	if m.n == 0 {
+		m.met = took
 	}
 }
 
@@ -480,6 +495,9 @@ func (p *peer) straight(ctx context.Context) *peerRoute {
 		return nil
 	}
 	if a, ok := knock(ctx, pr.LAN, pr.Pins); ok {
+		p.mu.Lock()
+		p.of(a.kind).connected(a.took)
+		p.mu.Unlock()
 		return newRoute(a.kind, a.addr, a.base, directClient(pr.Pins))
 	}
 	if pr.Tether != "" {
@@ -675,7 +693,12 @@ func (c *acct) glance() {
 func (p *peer) answers(ctx context.Context, rt *peerRoute) bool {
 	if rt.kind != linkRelay {
 		pr, _, _ := p.heard()
-		_, ok := knock(ctx, []string{rt.base}, pr.Pins)
+		a, ok := knock(ctx, []string{rt.base}, pr.Pins)
+		if ok && rt.kind != linkDirect { // that one is connected to on this device
+			p.mu.Lock()
+			p.of(rt.kind).connected(a.took)
+			p.mu.Unlock()
+		}
 		return ok
 	}
 	req, err := http.NewRequest("GET", rt.base, nil)

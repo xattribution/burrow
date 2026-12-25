@@ -219,6 +219,20 @@ func TestAVPNThatFoundAStraightWay(t *testing.T) {
 	if m.pinged(12 * time.Millisecond); m.known() {
 		t.Fatal("still taken for the slow one")
 	}
+	// also when nobody asked while it was slow: connecting to it had said how far it is
+	m = &measure{}
+	m.connected(180 * time.Millisecond)
+	m.rate, m.n, m.at = 4e5, 9, time.Now()
+	m.connected(12 * time.Millisecond)
+	if m.pinged(12 * time.Millisecond); m.known() {
+		t.Fatal("taken for the slow one, as nobody had asked before")
+	}
+	if m.rate, m.n = 4e5, 9; !m.known() {
+		t.Fatal(m)
+	}
+	if m.pinged(12 * time.Millisecond); !m.known() {
+		t.Fatal("forgotten again and again")
+	}
 	m = &measure{rate: 4e5, n: 9, at: time.Now().Add(-retryOther - time.Second)}
 	if m.fresh(); m.known() {
 		t.Fatal("never asked again")
