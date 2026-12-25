@@ -29,14 +29,12 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,24 +57,29 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Share
 import io.github.xattribution.burrow.core.ShareInput
 import io.github.xattribution.burrow.core.quickDir
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import io.github.xattribution.burrow.core.AccountPhase
+import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.ui.files.placeIcon
 import io.github.xattribution.burrow.graph
-import io.github.xattribution.burrow.ui.common.BurrowFolderPicker
 import io.github.xattribution.burrow.ui.common.formatSize
 import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.links.ExtendLink
 import io.github.xattribution.burrow.ui.links.copy
 import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
-import io.github.xattribution.burrow.ui.theme.BurrowTheme
-import io.github.xattribution.burrow.work.stageForUpload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** What another app handed over: files, a link, or some text. */
 sealed interface Shared {
@@ -109,7 +112,7 @@ fun sharedOf(i: Intent): Shared {
 }
 
 /**
- * "Burrow" in other apps' share menus: a small popup over the app you were in.
+ * The app in other apps' share menus: a small popup over the app you were in.
  * It turns what you shared into a QR code anyone nearby can scan, through a short-lived
  * link on Burrow that keeps working after the popup closes, or saves it to a folder.
  * A web link's QR code is the link itself.
@@ -121,8 +124,14 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val shared = sharedOf(intent)
         setContent {
-            BurrowTheme {
+            EditionTheme {
                 var picking by remember { mutableStateOf(false) }
+                val account by graph.account.state.collectAsState()
+                val places by graph.places.list.collectAsState()
+                // where a link's files can go: this phone's own Burrow, or a device of the account that is on
+                val targets = places.filter { (it is Place.Home && graph.device.current != null) || (it is Place.Device && !it.device.asleep) }
+                var via by rememberSaveable { mutableStateOf(graph.app.getSharedPreferences("files", MODE_PRIVATE).getString("share", null)) }
+                val target = targets.firstOrNull { it.id == via } ?: targets.firstOrNull()
                 if (picking) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         SaveToFolder(shared, onDone = { finish() }, onCancel = { picking = false })
@@ -143,9 +152,10 @@ class ShareActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             when {
-                                graph.device.current == null -> NotPaired()
+                                account.loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                                targets.isEmpty() -> NotPaired(account.phase == AccountPhase.READY)
                                 shared is Shared.Nothing -> Text("There was nothing to share.", style = MaterialTheme.typography.titleMedium)
-                                else -> SharePopup(shared, onAddToFolder = { picking = true }, onClose = { finish() })
+                                else -> SharePopup(shared, target!!, targets, onTarget = { via = it; graph.app.getSharedPreferences("files", MODE_PRIVATE).edit().putString("share", it).apply() }, onAddToFolder = { picking = true }, onClose = { finish() })
                             }
                         }
                     }
@@ -155,14 +165,26 @@ class ShareActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun NotPaired() {
-        Text("Pair Burrow first", style = MaterialTheme.typography.titleLarge)
-        Text("Open the Burrow app and scan the code from Burrow's Settings.")
-        Button(onClick = { startActivity(Intent(this, MainActivity::class.java)); finish() }, modifier = Modifier.fillMaxWidth()) { Text("Open Burrow") }
+    private fun NotPaired(onAccount: Boolean) {
+        when {
+            onAccount -> {
+                Text("None of your devices is on", style = MaterialTheme.typography.titleLarge)
+                Text("A link needs one of your computers or your NAS to be on and sharing a folder.")
+            }
+            graph.connectUrl.isNotEmpty() -> {
+                Text("Sign in first", style = MaterialTheme.typography.titleLarge)
+                Text("Open ${BuildConfig.APP_NAME} and sign in, then share again.")
+            }
+            else -> {
+                Text("Pair Burrow first", style = MaterialTheme.typography.titleLarge)
+                Text("Open the Burrow app and scan the code from Burrow's Settings.")
+            }
+        }
+        EditionButton("Open ${BuildConfig.APP_NAME}", null, Modifier.fillMaxWidth(), main = true) { startActivity(Intent(this, MainActivity::class.java)); finish() }
     }
 
     @Composable
-    private fun SharePopup(shared: Shared, onAddToFolder: () -> Unit, onClose: () -> Unit) {
+    private fun SharePopup(shared: Shared, target: Place, targets: List<Place>, onTarget: (String) -> Unit, onAddToFolder: () -> Unit, onClose: () -> Unit) {
         val scope = rememberCoroutineScope()
         var link by remember { mutableStateOf<Share?>(null) }
         var making by remember { mutableStateOf(false) }
@@ -172,21 +194,23 @@ class ShareActivity : ComponentActivity() {
         Summary(shared, sending)
         val l = link
         when {
-            shared is Shared.Link -> QrBlock(shared.url, null) {}
+            shared is Shared.Link -> QrBlock(shared.url, null, target.id) {}
             l != null -> {
-                QrBlock(l.url, l) { link = it }
-                Arrival(l, sending.size)
+                QrBlock(l.url, l, target.id) { link = it }
+                Arrival(l, sending.size, target.id)
             }
             making -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.size(24.dp))
                 Text("Making the link…")
             }
-            else -> Button(modifier = Modifier.fillMaxWidth(), onClick = {
+            else -> {
+              if (targets.size > 1) Via(target, targets, onTarget)
+              EditionButton("QR code", Icons.Outlined.QrCode2, Modifier.fillMaxWidth(), main = true) {
                 making = true
                 err = null
                 scope.launch {
                     try {
-                        link = makeQuickLink(shared, sending)
+                        link = makeQuickLink(shared, sending, target.id)
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         err = friendly(e)
@@ -194,16 +218,31 @@ class ShareActivity : ComponentActivity() {
                         making = false
                     }
                 }
-            }) { Icon(Icons.Outlined.QrCode2, null); Text("QR code", Modifier.padding(start = 8.dp)) }
+              }
+            }
         }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             if (link == null) {
-                OutlinedButton(onClick = onAddToFolder, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Outlined.CreateNewFolder, null); Text("Add to folder", Modifier.padding(start = 8.dp))
-                }
+                EditionButton("Add to folder", Icons.Outlined.CreateNewFolder, Modifier.weight(1f), onClick = onAddToFolder)
             }
             TextButton(onClick = onClose, modifier = if (link == null) Modifier else Modifier.weight(1f)) { Text("Done") }
+        }
+    }
+
+    /** Which device hands the files out: it has to stay on while people download. */
+    @Composable
+    private fun Via(target: Place, targets: List<Place>, onTarget: (String) -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            TextButton(onClick = { open = true }) {
+                Icon(placeIcon(target), null, Modifier.size(20.dp))
+                Text("From ${target.name}", Modifier.padding(horizontal = 8.dp))
+                Icon(Icons.Filled.ArrowDropDown, "Choose another device")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                targets.forEach { p -> DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { Icon(placeIcon(p), null) }, onClick = { open = false; onTarget(p.id) }) }
+            }
         }
     }
 
@@ -216,7 +255,7 @@ class ShareActivity : ComponentActivity() {
             if (isImage) {
                 AsyncImage(first, null, Modifier.size(56.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentScale = ContentScale.Crop)
             } else {
-                Icon(if (shared is Shared.Link) Icons.Outlined.Link else Icons.Outlined.Description, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(if (shared is Shared.Link) Icons.Outlined.Link else Icons.Outlined.Description, null, Modifier.size(32.dp), tint = editionIcon())
             }
             Column(Modifier.weight(1f)) {
                 val (title, sub) = when (shared) {
@@ -234,28 +273,26 @@ class ShareActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun QrBlock(url: String, link: Share?, onExtended: (Share) -> Unit) {
+    private fun QrBlock(url: String, link: Share?, place: String, onExtended: (Share) -> Unit) {
         val bmp = remember(url) { qrBitmap(url, 720) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.background(Color.White).padding(12.dp)) { Image(bmp.asImageBitmap(), "QR code", Modifier.size(260.dp)) }
         }
         Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { copy(this@ShareActivity, url); Toast.makeText(this@ShareActivity, "Link copied", Toast.LENGTH_SHORT).show() }) {
-                Icon(Icons.Outlined.ContentCopy, null); Text("Copy", Modifier.padding(start = 8.dp))
-            }
-            OutlinedButton(onClick = { shareText(this@ShareActivity, url) }) { Icon(Icons.Outlined.Share, null); Text("Send", Modifier.padding(start = 8.dp)) }
+            EditionButton("Copy", Icons.Outlined.ContentCopy) { copy(this@ShareActivity, url); Toast.makeText(this@ShareActivity, "Link copied", Toast.LENGTH_SHORT).show() }
+            EditionButton("Send", Icons.Outlined.Share) { shareText(this@ShareActivity, url) }
         }
-        if (link != null) ExtendLink(link, onExtended)
+        if (link != null) ExtendLink(link, place, onExtended)
     }
 
     /** How many of the files have reached Burrow, so you know when people can download them. */
     @Composable
-    private fun Arrival(link: Share, total: Int) {
+    private fun Arrival(link: Share, total: Int, place: String) {
         var arrived by remember { mutableStateOf(0) }
         LaunchedEffect(link.id) {
             while (arrived < total) {
-                runCatching { arrived = graph.connection.use { it.quickFiles(link.id) }.size }
+                runCatching { graph.places.conn(place)?.use { it.quickFiles(link.id) }?.let { arrived = it.size } }
                 if (arrived < total) delay(1500)
             }
         }
@@ -292,33 +329,28 @@ class ShareActivity : ComponentActivity() {
     }
 
     /** Makes the link, then queues the files for it; they keep sending after the popup closes. */
-    private suspend fun makeQuickLink(shared: Shared, files: List<Picked>): Share {
+    private suspend fun makeQuickLink(shared: Shared, files: List<Picked>, place: String): Share {
         val label = when {
             shared is Shared.Note -> noteName(shared).removeSuffix(".txt")
             files.size == 1 -> files[0].name
             else -> "${files.size} files"
         }
-        val link = graph.connection.use { it.createShare(ShareInput(path = "", label = label, quick = true)) }
-        queue(shared, quickDir(link.id))
+        val link = (graph.places.conn(place) ?: throw IllegalStateException("That device isn't on your account any more.")).use { it.createShare(ShareInput(path = "", label = label, quick = true)) }
+        queue(shared, quickDir(link.id), place)
         return link
     }
 
     /** Copies what was shared into the app and queues it for upload into [dir]. */
-    private suspend fun queue(shared: Shared, dir: String) = withContext(Dispatchers.IO) {
+    private suspend fun queue(shared: Shared, dir: String, place: String) = withContext(Dispatchers.IO) {
         when (shared) {
-            is Shared.Files -> shared.uris.forEach { graph.transfers.upload(stageForUpload(this@ShareActivity, it), dir) }
-            is Shared.Note -> graph.transfers.upload(writeOut(noteName(shared), shared.text), dir)
-            is Shared.Link -> graph.transfers.upload(writeOut(linkName(shared), "[InternetShortcut]\r\nURL=${shared.url}\r\n"), dir)
+            is Shared.Files -> shared.uris.forEach { graph.transfers.upload(graph.outbox.stage(it), dir, place) }
+            is Shared.Note -> graph.transfers.upload(writeOut(noteName(shared), shared.text), dir, place)
+            is Shared.Link -> graph.transfers.upload(writeOut(linkName(shared), "[InternetShortcut]\r\nURL=${shared.url}\r\n"), dir, place)
             Shared.Nothing -> {}
         }
     }
 
-    private fun writeOut(name: String, body: String): Uri {
-        val dir = File(cacheDir, "outbox/${System.nanoTime()}").apply { mkdirs() }
-        val f = File(dir, name)
-        f.writeText(body)
-        return Uri.fromFile(f)
-    }
+    private fun writeOut(name: String, body: String) = graph.outbox.stage(name) { it.write(body.toByteArray()) }
 
     private fun clean(s: String) = s.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), " ").trim().take(80)
 
@@ -339,15 +371,15 @@ class ShareActivity : ComponentActivity() {
             is Shared.Link -> "link"
             else -> "text"
         }
-        BurrowFolderPicker(
-            title = "Save $what to Burrow", needWrite = true, confirm = "Save here",
+        EditionFolderPicker(
+            title = if (graph.places.onlyHome) "Save $what to Burrow" else "Save $what", action = "Save here",
             onCancel = onCancel,
-            onPick = { dir ->
+            onPick = { place, dir ->
                 staging = true
                 scope.launch {
                     val msg = try {
-                        queue(shared, dir)
-                        "Sending to ${dir.ifEmpty { "Burrow" }}"
+                        queue(shared, dir, place)
+                        "Sending to ${dir.ifEmpty { graph.places.nameOf(place) }}"
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         "Couldn't save it: ${friendly(e)}"

@@ -1,0 +1,30 @@
+{
+ "open": "#/search?q=budget",
+ "size": [
+  1120,
+  600
+ ],
+ "do": [
+  {
+   "wait": "main .file >> nth=2"
+  }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#q",
+   "n": 1
+  },
+  {
+   "target": "main .file >> nth=0",
+   "n": 2
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   640
+  ]
+ }
+}

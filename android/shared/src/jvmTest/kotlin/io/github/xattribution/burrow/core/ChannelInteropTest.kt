@@ -180,6 +180,44 @@ class ChannelInteropTest {
     }
 
     @Test
+    fun aSignInPageInFrontDoesntRemoveThePhone() = runBlocking {
+        val (res, _) = pair("Behind a proxy")
+        val real = transport(res.server.pins.toSet())
+        for (page in listOf(401 to "<html>Sign in</html>", 401 to """{"error":"unauthorized"}""", 401 to """{"error":"session"}""", 403 to "Forbidden", 200 to "<html>Sign in</html>")) {
+            var from = "/api/d"
+            val proxied = object : Transport {
+                override suspend fun post(url: String, body: OutgoingBody): IncomingResponse =
+                    if (url.startsWith(server.public) && url.endsWith(from)) IncomingResponse(page.first, Buffer().writeUtf8(page.second)) {} else real.post(url, body)
+            }
+            fun api(vararg at: String) = BurrowApi(BurrowChannel(proxied, StaticRoutes(at.toList()), res.keys))
+            for (f in listOf("/api/d", "/api/d/hello")) {
+                from = f
+                val e = assertFailsWith<ChannelException>("$page $f") { api(server.public).ls("DOCS") }
+                assertTrue(e !is NotPairedException, "$page $f: $e")
+                assertTrue(e !is AccountDisabledException, "$page $f: $e")
+            }
+            // another address gets through
+            val both = api(server.public, server.lan)
+            assertTrue(both.ls("DOCS").entries.isNotEmpty())
+            assertEquals(server.lan, both.channel.activeBase)
+        }
+        // put in front of an address that was in use, it doesn't keep the phone there
+        var up = false
+        val later = object : Transport {
+            override suspend fun post(url: String, body: OutgoingBody): IncomingResponse =
+                if (up && url.startsWith(server.public)) IncomingResponse(401, Buffer().writeUtf8("Sign in")) {} else real.post(url, body)
+        }
+        val api = BurrowApi(BurrowChannel(later, StaticRoutes(listOf(server.public, server.lan)), res.keys))
+        api.ls("DOCS")
+        assertEquals(server.public, api.channel.activeBase)
+        up = true
+        assertFailsWith<ChannelException> { api.ls("DOCS") }
+        api.channel.reset()
+        assertTrue(api.ls("DOCS").entries.isNotEmpty())
+        assertEquals(server.lan, api.channel.activeBase)
+    }
+
+    @Test
     fun segmentsMatchTheServer() {
         // lengths around segment boundaries round-trip, and sealedLength predicts the size
         for (n in listOf(0, 1, Wire.SEG_MAX - 1, Wire.SEG_MAX, Wire.SEG_MAX + 1, 3 * Wire.SEG_MAX + 7)) {

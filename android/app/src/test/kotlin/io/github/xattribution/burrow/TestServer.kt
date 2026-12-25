@@ -47,13 +47,16 @@ class TestServer(private val roots: List<String> = listOf("DOCS", "PHOTOS"), pri
         while (System.currentTimeMillis() < deadline) {
             val ok = runCatching { insecure.newCall(Request.Builder().url("$lan/healthz").build()).execute().use { it.code == 200 } }.getOrDefault(false)
             if (ok) return
+            // while it was stopped, the system may have lent its port to a connection
+            if (proc?.isAlive == false && "address already in use" in File(dir, "server.log").readText()) proc = pb.start()
             Thread.sleep(100)
         }
         error("server didn't start: " + File(dir, "server.log").readText())
     }
 
-    fun stop() {
-        proc?.destroy()
+    /** [cut] is a power cut: what is on its way isn't let through first. */
+    fun stop(cut: Boolean = false) {
+        if (cut) proc?.destroyForcibly() else proc?.destroy()
         proc?.waitFor(10, TimeUnit.SECONDS)
         proc = null
     }
@@ -102,7 +105,10 @@ class TestServer(private val roots: List<String> = listOf("DOCS", "PHOTOS"), pri
     }
 
     companion object {
-        private fun freePort() = ServerSocket(0).use { it.localPort }
+        private val given = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+        /** Never the same one twice: a port that was only looked at can come up again. */
+        private fun freePort() = generateSequence { ServerSocket(0).use { it.localPort } }.first { given.add(it) }
 
         /** Loopback only: the harness itself doesn't check certificates. */
         val insecure: OkHttpClient by lazy {

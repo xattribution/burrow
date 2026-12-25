@@ -2,15 +2,13 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 var errNotAllowed = errors.New("path not available")
@@ -29,29 +27,49 @@ func (a *App) resolve(rel string) (string, string, error) {
 	if !a.idx.allowed(rel) || !a.exactName(rel) {
 		return "", "", errNotAllowed
 	}
-	abs := filepath.Join(a.cfg.DataDir, filepath.FromSlash(rel))
+	abs := a.idx.abs(rel)
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return "", "", err
+		return "", "", noPath(err)
 	}
-	base, _ := filepath.EvalSymlinks(a.cfg.DataDir)
-	if real != abs && real != filepath.Join(base, filepath.FromSlash(rel)) {
-		return "", "", errNotAllowed
+	if real != abs {
+		// the library itself may be reached through a link; nothing inside it may be
+		base, inner := a.idx.baseOf(rel)
+		base, _ = filepath.EvalSymlinks(base)
+		if real != filepath.Join(base, filepath.FromSlash(inner)) {
+			return "", "", errNotAllowed
+		}
 	}
 	return abs, rel, nil
 }
 
-// openNoFollow opens a file that resolve (or an upload folder lookup) already
+// noPath is err without the place on this machine it speaks of.
+func noPath(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+// openNoFollow opens a file (never a pipe or a device) that resolve (or an upload folder lookup) already
 // approved, so that nothing can be swapped in between the check and the open: no
 // component may be a symlink and the path can't leave the library or drop folder.
-// It uses openat2 (Linux 5.6+); where that is unavailable it at least refuses a
-// symlink as the last component.
+// openBeneath does the work with what the operating system offers.
 func (a *App) openNoFollow(abs string) (*os.File, error) {
-	under := func(dir string) bool { return dir != "" && strings.HasPrefix(abs, dir+string(os.PathSeparator)) }
+	under := func(dir string) bool {
+		if dir != "" && !os.IsPathSeparator(dir[len(dir)-1]) { // a whole drive, D:\, already ends in one
+			dir += string(os.PathSeparator)
+		}
+		return dir != "" && strings.HasPrefix(abs, dir)
+	}
 	base := a.cfg.DataDir
-	// the drop folder may sit inside the library; the deeper base is the tighter one
-	if under(a.cfg.DropDir) && (!under(base) || len(a.cfg.DropDir) > len(base)) {
-		base = a.cfg.DropDir
+	// a folder shared from elsewhere, or the drop folder inside the library: the
+	// deepest base is the tightest one
+	for _, dir := range append(a.idx.mappedDirs(), a.cfg.DropDir) {
+		if under(dir) && (!under(base) || len(dir) > len(base)) {
+			base = dir
+		}
 	}
 	if q := a.quickRoot(); under(q) {
 		base = q
@@ -60,22 +78,15 @@ func (a *App) openNoFollow(abs string) (*os.File, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
 		return nil, errNotAllowed
 	}
-	dir, err := unix.Open(base, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	f, err := openBeneath(base, rel, abs)
 	if err != nil {
 		return nil, err
 	}
-	defer unix.Close(dir)
-	fd, err := unix.Openat2(dir, rel, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_BENEATH | unix.RESOLVE_NO_MAGICLINKS,
-	})
-	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM) {
-		return os.OpenFile(abs, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, errNotAllowed
 	}
-	if err != nil {
-		return nil, err
-	}
-	return os.NewFile(uintptr(fd), abs), nil
+	return f, nil
 }
 
 // exactName checks that every segment of rel is spelled exactly as it is on disk.
@@ -94,7 +105,7 @@ func (a *App) exactName(rel string) bool {
 			break
 		}
 	}
-	dir := filepath.Join(a.cfg.DataDir, filepath.FromSlash(strings.Join(segs[:known], "/")))
+	dir := a.idx.abs(strings.Join(segs[:known], "/"))
 	for _, seg := range segs[known:] {
 		if !dirHasExact(dir, seg) {
 			return false
@@ -141,6 +152,7 @@ type Entry struct {
 	IsDir  bool   `json:"dir"`
 	Size   int64  `json:"size"`
 	Mtime  int64  `json:"mtime"`
+	Ms     int64  `json:"mtime_ms,omitempty"` // the same, in milliseconds, when read from the disk
 	Kind   string `json:"kind,omitempty"`
 	Ext    string `json:"ext,omitempty"`
 	Shared int    `json:"shared,omitempty"` // number of active share links on this path
@@ -195,7 +207,7 @@ func (a *App) listRoots(u *User) []Entry {
 		if !u.canReach(r, permRead) {
 			continue
 		}
-		info, err := os.Stat(filepath.Join(a.cfg.DataDir, r))
+		info, err := os.Stat(a.idx.abs(r))
 		if err != nil {
 			continue
 		}
@@ -208,7 +220,8 @@ func (a *App) listRoots(u *User) []Entry {
 }
 
 func entryFromInfo(rel string, info os.FileInfo) Entry {
-	e := Entry{Path: rel, Name: info.Name(), IsDir: info.IsDir(), Mtime: info.ModTime().Unix()}
+	// a shared folder can have another name here than on the disk (two called Photos)
+	e := Entry{Path: rel, Name: path.Base(rel), IsDir: info.IsDir(), Mtime: info.ModTime().Unix(), Ms: mtimeMs(info)}
 	if e.IsDir {
 		e.Kind = "folder"
 	} else {
@@ -497,5 +510,5 @@ func (a *App) changes(u *User, since int64, root, kind string, limit int) ([]Cha
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out, rows.Err()
 }

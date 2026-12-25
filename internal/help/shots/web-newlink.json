@@ -1,0 +1,35 @@
+{
+ "from": "burrow",
+ "open": "?path=Photos&sel=Photos%2FNorway%202026",
+ "size": [
+  1120,
+  1040
+ ],
+ "do": [
+  {
+   "click": "#panel >> role=button[name=\"New link\"]"
+  },
+  {
+   "wait": "role=button[name=\"Create link\"]"
+  }
+ ],
+ "crop": "#panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": "select[name=exp]",
+   "n": 3
+  },
+  {
+   "target": "role=button[name=\"Create link\"]",
+   "n": 4
+  }
+ ],
+ "narrow": false,
+ "css": ".main { visibility: hidden }"
+}

@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -26,6 +27,8 @@ import (
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
+
+	"burrow/internal/edge"
 )
 
 const deviceSchema = `
@@ -57,6 +60,7 @@ const (
 
 type pairCode struct {
 	userID     int64
+	pwHash     string // of the user then: a password reset ends the codes too
 	key        []byte
 	expires    time.Time
 	used       bool
@@ -110,6 +114,14 @@ func (d *devState) init() {
 	}
 }
 
+// has reports whether there is such a session, by its id in hex.
+func (d *devState) has(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.sessions[id]
+	return s != nil && time.Now().Before(s.expires)
+}
+
 func (d *devState) sweep() {
 	t := time.Now()
 	for id, c := range d.codes {
@@ -136,8 +148,16 @@ func (a *App) dropDeviceSessions(deviceID string, userID int64) {
 	}
 }
 
+// dropDevice removes a paired phone, with the tokens it made for itself.
+func (a *App) dropDevice(id string) {
+	_, _ = a.st.exec(`DELETE FROM tokens WHERE device_id=?`, id)
+	_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
+	a.dropDeviceSessions(id, 0)
+}
+
 // revokeDevices removes every device of a user (account recovery, deleted user).
 func (a *App) revokeDevices(userID int64) {
+	_, _ = a.st.exec(`DELETE FROM tokens WHERE device_id IN (SELECT id FROM devices WHERE user_id=?)`, userID)
 	_, _ = a.st.exec(`DELETE FROM devices WHERE user_id=?`, userID)
 	a.dropDeviceSessions("", userID)
 	go a.tether.reconcile()
@@ -173,6 +193,9 @@ func (a *App) lanURL(r *http.Request) string {
 	if pu, err := url.Parse(a.st.get("public_url")); err == nil && strings.EqualFold(pu.Host, host) {
 		return ""
 	}
+	if onConnectName(r) {
+		return ""
+	}
 	if a.trusted(peerOf(r)) && r.Header.Get("X-Forwarded-For") != "" {
 		return "" // came through the reverse proxy: not an address the phone can use at home
 	}
@@ -197,13 +220,58 @@ func (a *App) certPins() []string {
 	if c == nil || len(c.Certificate) == 0 {
 		return []string{}
 	}
-	sum := sha256.Sum256(c.Certificate[0])
-	return []string{base64.RawURLEncoding.EncodeToString(sum[:])}
+	pins := []string{certPin(c.Certificate[0])}
+	if own := a.ownCert(); own != nil {
+		pins = append(pins, certPin(own.Certificate[0]))
+	}
+	return pins
+}
+
+// ownCert is a certificate that stays, next to one from BURROW_TLS_CERT that is renewed
+// every few weeks; nil without one of those.
+func (a *App) ownCert() *tls.Certificate {
+	if a.cfg.TLSCert == "" {
+		return nil
+	}
+	a.certMu.Lock()
+	defer a.certMu.Unlock()
+	if a.certOwn == nil {
+		cs, err := newCertSource(Config{StateDir: a.cfg.StateDir})
+		if err != nil {
+			log.Printf("tls: no certificate of its own for the bridge: %v", err)
+			return nil
+		}
+		a.certOwn = cs.cert
+	}
+	return a.certOwn
+}
+
+// tetherCert is what a phone meets that came through the bridge. There it can check
+// nothing but the pins it was told last, so after a renewal it would be locked out. It
+// was told the pin of ownCert too. Phones paired before that know only the certificate
+// there was then, so that one is shown until it changes.
+func (a *App) tetherCert(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	cur, err := a.certs.get(hi)
+	if err != nil {
+		return nil, err
+	}
+	pin, first := certPin(cur.Certificate[0]), a.st.get("tether_pin")
+	if first == "" {
+		a.st.set("tether_pin", pin)
+	} else if own := a.ownCert(); first != pin && own != nil {
+		return own, nil
+	}
+	return cur, nil
+}
+
+func certPin(cert []byte) string {
+	sum := sha256.Sum256(cert)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // serverInfo is what a device learns about the server, inside the channel.
 func (a *App) serverInfo(u *User, deviceID, deviceName string, r *http.Request) map[string]any {
-	return map[string]any{
+	info := map[string]any{
 		"device_id":   deviceID,
 		"device_name": deviceName,
 		"user":        u.Name,
@@ -215,6 +283,15 @@ func (a *App) serverInfo(u *User, deviceID, deviceName string, r *http.Request) 
 		"ttl":         int(devSessionTTL.Seconds()),
 		"tether":      a.tether.running(),
 	}
+	c := a.acctOf(u.ID)
+	if c != nil && c.uid != 0 && !a.acctDevice(deviceID) { // a phone paired with a QR code has no part in it
+		c = nil
+	}
+	if list, _, ok := c.ready(); ok { // devices compare lists, so none can be shown a false one
+		seq, head := list.Head()
+		info["roster"] = map[string]any{"seq": seq, "head": head}
+	}
+	return info
 }
 
 // ---- pairing, from the web UI ----
@@ -224,6 +301,9 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 	lan, pub := a.lanURL(r), a.st.get("public_url")
 	if lan == "" && pub == "" {
 		httpErr(w, 400, "Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.")
+		return
+	}
+	if !a.sure(w, r) {
 		return
 	}
 	id, key := make([]byte, chIDLen), make([]byte, 32)
@@ -245,7 +325,7 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := time.Now().Add(pairTTL)
-	a.dev.codes[hid] = &pairCode{userID: u.ID, key: key, expires: exp}
+	a.dev.codes[hid] = &pairCode{userID: u.ID, pwHash: u.pwHash, key: key, expires: exp}
 	a.dev.mu.Unlock()
 
 	b64 := base64.RawURLEncoding.EncodeToString
@@ -321,9 +401,11 @@ type Device struct {
 
 func (a *App) listDevices(u *User, all bool) ([]Device, error) {
 	q := `SELECT d.id,d.user_id,coalesce(u.username,''),d.name,d.platform,d.model,d.app_version,d.created,d.last_seen,d.last_ip,d.last_via FROM devices d LEFT JOIN users u ON u.id=d.user_id`
-	var args []any
+	// When hosting, account devices are listed with their account: removing only the row wouldn't remove them.
+	q += ` WHERE (d.acct='' OR ?)`
+	args := []any{a.hosted == nil}
 	if !(all && u.Admin) {
-		q += ` WHERE d.user_id=?`
+		q += ` AND d.user_id=?`
 		args = append(args, u.ID)
 	}
 	rows, err := a.st.db.Query(q+` ORDER BY d.created DESC`, args...)
@@ -357,6 +439,9 @@ func (a *App) ownedDevice(u *User, id string) bool {
 	if a.st.db.QueryRow(`SELECT user_id FROM devices WHERE id=?`, id).Scan(&uid) != nil {
 		return false
 	}
+	if a.hosted != nil && a.acctDevice(id) { // removed and named on its account, where it would only come back from here
+		return false
+	}
 	return uid == u.ID || u.Admin
 }
 
@@ -381,20 +466,32 @@ func (a *App) apiRevokeDevice(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "device not found")
 		return
 	}
-	_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
-	a.dropDeviceSessions(id, 0)
+	a.dropDevice(id)
 	go a.tether.reconcile()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // ---- the channel endpoints ----
 
+// chFrom is whose failed attempts r, with the body req, counts with. Everything through
+// the bridge has one address, so there the device or pairing code counts that it names:
+// one phone that keeps failing mustn't keep the others out. Their keys can't be guessed.
+func (a *App) chFrom(r *http.Request, req []byte) string {
+	if viaTether(r) && len(req) > chIDLen {
+		return "bridge " + hex.EncodeToString(req[1:1+chIDLen])
+	}
+	return a.limitFrom(r)
+}
+
 func chBody(w http.ResponseWriter, r *http.Request, max int64) ([]byte, bool) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(chWait))
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, max))
 	if err != nil || len(b) == 0 || b[0] != chVersion {
-		httpErr(w, 400, "bad request")
+		httpErr(w, 400, "bad request") // the deadline stays: the server reads the rest of the request
 		return nil, false
 	}
+	_ = rc.SetReadDeadline(time.Time{})
 	return b, true
 }
 
@@ -406,13 +503,13 @@ func chReply(w http.ResponseWriter, b []byte) {
 
 // handlePair completes a pairing started in the web UI.
 func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
-	ipKey := "pair:" + limitIP(a.clientIP(r))
-	if !a.limiter.take(ipKey, pairLimit, 15*time.Minute) {
-		httpErr(w, 429, "too many attempts; wait 15 minutes")
-		return
-	}
 	req, ok := chBody(w, r, 8<<10)
 	if !ok {
+		return
+	}
+	ipKey := "pair:" + a.chFrom(r, req)
+	if !a.limiter.take(ipKey, pairLimit, 15*time.Minute) {
+		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
 	const head = 1 + chIDLen + chNonce + chEK + chX
@@ -478,9 +575,15 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Phone"
 	}
-	if _, err := a.st.exec(`INSERT INTO devices(id,user_id,name,platform,model,app_version,key,created,last_seen,last_ip,last_via) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		hid, uid, name, trunc(info.Platform, 20), trunc(info.Model, 80), trunc(info.AppVersion, 40), dk, now(), now(), a.clientIP(r), a.via(r)); err != nil {
+	// one statement, so a reset at the same moment either ends the code or finds the phone
+	res, err := a.st.exec(`INSERT INTO devices(id,user_id,name,platform,model,app_version,key,created,last_seen,last_ip,last_via) SELECT ?,id,?,?,?,?,?,?,?,?,? FROM users WHERE id=? AND pw_hash=?`,
+		hid, name, trunc(info.Platform, 20), trunc(info.Model, 80), trunc(info.AppVersion, 40), dk, now(), now(), a.clientIP(r), a.via(r), uid, c.pwHash)
+	if err != nil {
 		httpErr(w, 500, "could not save the device")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		httpErr(w, 403, "this pairing code is wrong, expired or already used")
 		return
 	}
 	a.dev.mu.Lock()
@@ -493,29 +596,27 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 
 // handleHello starts a session for a paired device.
 func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
-	ipKey := "hello:" + limitIP(a.clientIP(r))
-	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
-		httpErr(w, 429, "too many attempts; wait 15 minutes")
-		return
-	}
 	req, ok := chBody(w, r, 4<<10)
 	if !ok {
 		return
 	}
-	if len(req) != 1+chIDLen+chNonce+chEK+chX+chMAC {
+	ipKey := "hello:" + a.chFrom(r, req)
+	if !a.limiter.take(ipKey, helloLimit, 15*time.Minute) {
+		httpErr(w, 429, "too many attempts; wait 15 minutes")
+		return
+	}
+	if len(req) != chHelloLen {
 		httpErr(w, 400, "bad request")
 		return
 	}
 	devID := hex.EncodeToString(req[1 : 1+chIDLen])
-	ek := req[1+chIDLen+chNonce : 1+chIDLen+chNonce+chEK]
-	cx := req[1+chIDLen+chNonce+chEK : len(req)-chMAC]
 	var dk []byte
 	var uid int64
 	var name string
 	if err := a.st.db.QueryRow(`SELECT key,user_id,name FROM devices WHERE id=?`, devID).Scan(&dk, &uid, &name); err != nil {
 		dk = make([]byte, 32) // same work either way
 	}
-	if !hmac32Equal(chMac(chKey(dk, "burrow-v1 hello auth"), req[:len(req)-chMAC]), req[len(req)-chMAC:]) || uid == 0 {
+	if !hmac32Equal(chMac(chKey(dk, "burrow-v1 hello auth"), req[:len(req)-chMAC]), req[len(req)-chMAC:]) || uid == 0 || !a.stillListed(devID) {
 		httpErr(w, 401, "this device isn't paired")
 		return
 	}
@@ -525,10 +626,30 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.limiter.refund(ipKey)
-	ct, sx, ss, err := kemReply(ek, cx)
+	reply, err := a.openSession(devID, uid, dk, req, func([]byte) any {
+		_, _ = a.st.exec(`UPDATE devices SET last_seen=?, last_ip=?, last_via=? WHERE id=?`, now(), a.clientIP(r), a.via(r), devID)
+		return a.serverInfo(u, devID, name, r)
+	})
 	if err != nil {
 		httpErr(w, 400, "bad request")
 		return
+	}
+	chReply(w, reply)
+}
+
+// chWait is how long the start of a request may take, until a device has shown its key.
+var chWait = 30 * time.Second
+
+const chHelloLen = 1 + chIDLen + chNonce + chEK + chX + chMAC
+
+// openSession starts a session for whoever sent the hello req, which the caller has
+// checked against dk, and returns the reply with info sealed in it.
+func (a *App) openSession(id string, uid int64, dk, req []byte, info func(transcript []byte) any) ([]byte, error) {
+	ek := req[1+chIDLen+chNonce : 1+chIDLen+chNonce+chEK]
+	cx := req[1+chIDLen+chNonce+chEK : len(req)-chMAC]
+	ct, sx, ss, err := kemReply(ek, cx)
+	if err != nil {
+		return nil, err
 	}
 	sid := make([]byte, chIDLen)
 	sNonce := make([]byte, chNonce)
@@ -540,14 +661,14 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	replyHead := concat([]byte{chVersion}, sid, sNonce, ct, sx, e[:])
 	prk, th := chPRK(dk, ss, req, replyHead)
 
-	s := &devSession{deviceID: devID, userID: uid, key: chExpand(prk, "burrow-v1 session"), created: time.Now(), expires: exp, seen: map[uint64]bool{}}
+	s := &devSession{deviceID: id, userID: uid, key: chExpand(prk, "burrow-v1 session"), created: time.Now(), expires: exp, seen: map[uint64]bool{}}
 	a.dev.mu.Lock()
 	a.dev.init()
 	a.dev.sweep()
 	var mine []string
-	for id, x := range a.dev.sessions {
-		if x.deviceID == devID {
-			mine = append(mine, id)
+	for k, x := range a.dev.sessions {
+		if x.deviceID == id {
+			mine = append(mine, k)
 		}
 	}
 	for len(mine) >= devSessionsMax { // drop the oldest
@@ -562,15 +683,20 @@ func (a *App) handleHello(w http.ResponseWriter, r *http.Request) {
 	}
 	a.dev.sessions[hex.EncodeToString(sid)] = s
 	a.dev.mu.Unlock()
-	_, _ = a.st.exec(`UPDATE devices SET last_seen=?, last_ip=?, last_via=? WHERE id=?`, now(), a.clientIP(r), a.via(r), devID)
-	payload, _ := json.Marshal(a.serverInfo(u, devID, name, r))
-	chReply(w, concat(replyHead, chSeal(chExpand(prk, "burrow-v1 hello payload"), payload, th)))
+	payload, _ := json.Marshal(info(th))
+	return concat(replyHead, chSeal(chExpand(prk, "burrow-v1 hello payload"), payload, th)), nil
 }
 
 // via tells the device list whether a device came in at home or from outside.
 func (a *App) via(r *http.Request) string {
+	if viaTailnet(r) {
+		return linkTailscale
+	}
 	if viaTether(r) {
 		return "tether"
+	}
+	if viaConnect(r) {
+		return "connect"
 	}
 	if publicListener(r) {
 		return "public"
@@ -614,12 +740,36 @@ type innerReq struct {
 	Length *int64            `json:"l"`
 }
 
-// innerHeaders are the request headers handlers may see; the rest are dropped.
-var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept"}
+// innerHeaders are the request headers handlers may see; the rest are dropped. Cf-Ray says
+// that whoever asks waits at Cloudflare, also when the way from the server to here doesn't
+// lead through it: see edge.Behind.
+var innerHeaders = []string{"Range", "If-Range", "If-Modified-Since", "If-None-Match", "Content-Type", "Accept", "Cf-Ray"}
 
-// handleTunnel decrypts one request from a device, runs it as that device's
-// user, and encrypts the reply.
+// handleTunnel runs one request from a device as that device's user.
 func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
+	var u *User
+	a.tunnel(w, r, func(s *devSession) (int, string) {
+		if !a.deviceExists(s.deviceID) {
+			return 401, "session"
+		}
+		if u = a.activeUser(s.userID); u == nil {
+			return 403, "this account is turned off"
+		}
+		return 0, ""
+	}, func(w http.ResponseWriter, r *http.Request, s *devSession) {
+		if !viaConnect(r) && !viaTether(r) && !proxied(r) {
+			a.homeUsed("https://"+r.Host, false)
+		}
+		a.devMux.ServeHTTP(w, withAuth(r, authInfo{user: u, viaAPI: true, deviceID: s.deviceID}))
+	}, a.stillListed)
+}
+
+// tunnel decrypts one request of a session that admit lets in (it returns the refusal,
+// if any), hands it to serve, and encrypts the reply. still is asked again once the
+// request has arrived, whether the other end may go on.
+func (a *App) tunnel(w http.ResponseWriter, r *http.Request, admit func(*devSession) (int, string), serve func(http.ResponseWriter, *http.Request, *devSession), still func(id string) bool) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(chWait))
 	br := bufio.NewReaderSize(r.Body, 64<<10)
 	var head [1 + chIDLen + 8]byte
 	if _, err := io.ReadFull(br, head[:]); err != nil || head[0] != chVersion {
@@ -637,13 +787,12 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	a.dev.mu.Unlock()
 	// "session" tells the app to run a new handshake and send the request again
-	if s == nil || !a.deviceExists(s.deviceID) {
+	if s == nil {
 		httpErr(w, 401, "session")
 		return
 	}
-	u := a.activeUser(s.userID)
-	if u == nil {
-		httpErr(w, 403, "this account is turned off")
+	if code, why := admit(s); code != 0 {
+		httpErr(w, code, why)
 		return
 	}
 	msgNo := string(head[1+chIDLen:])
@@ -664,6 +813,11 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 		} else {
 			httpErr(w, 400, "bad message")
 		}
+		return
+	}
+	_ = rc.SetReadDeadline(time.Time{}) // it has shown its key; a file may take its time
+	if !still(s.deviceID) {             // removed while the request was on its way
+		httpErr(w, 401, "session")
 		return
 	}
 	switch ih.Method {
@@ -688,7 +842,7 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 			ir.Header.Set(k, v)
 		}
 	}
-	for _, k := range []string{"X-Forwarded-For", "X-Real-IP"} { // so clientIP sees the same address
+	for _, k := range []string{"X-Forwarded-For", "X-Real-IP", "Cf-Ray"} { // so clientIP sees the same address, and edge.Behind the same way
 		if v := r.Header.Get(k); v != "" {
 			ir.Header.Set(k, v)
 		}
@@ -697,11 +851,11 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	if ih.Length != nil && *ih.Length >= 0 {
 		ir.ContentLength = *ih.Length
 	}
-	ir = withAuth(ir, authInfo{user: u, viaAPI: true, deviceID: s.deviceID})
-	_ = http.NewResponseController(w).EnableFullDuplex()
+	_ = rc.EnableFullDuplex()
 	iw := &innerWriter{outer: w, key: chExpand(s.key, "burrow-v1 s2c "+msgNo), aad: head[:], header: http.Header{}}
-	a.devMux.ServeHTTP(iw, ir)
+	serve(iw, ir, s)
 	iw.finish()
+	edge.Linger(w, r.Body)
 }
 
 // innerWriter is the http.ResponseWriter handlers see inside the tunnel. The
@@ -753,6 +907,11 @@ func (w *innerWriter) Flush() {
 	_ = w.seg.Flush()
 }
 
+// SetReadDeadline is the outer connection's, so a silent device can be cut off here too.
+func (w *innerWriter) SetReadDeadline(t time.Time) error {
+	return http.NewResponseController(w.outer).SetReadDeadline(t)
+}
+
 func (w *innerWriter) finish() {
 	if !w.wrote {
 		w.WriteHeader(200)
@@ -794,8 +953,7 @@ func (a *App) apiDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 // apiDeviceUnpair lets the app remove itself.
 func (a *App) apiDeviceUnpair(w http.ResponseWriter, r *http.Request) {
 	id := authOf(r).deviceID
-	_, _ = a.st.exec(`DELETE FROM devices WHERE id=?`, id)
-	a.dropDeviceSessions(id, 0)
+	a.dropDevice(id)
 	go a.tether.reconcile()
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -803,17 +961,21 @@ func (a *App) apiDeviceUnpair(w http.ResponseWriter, r *http.Request) {
 // apiDeviceLinkToken makes an API token for linking this Burrow to another one
 // from a paired phone (the phone's "Link to my NAS"). It reaches what the user
 // does, over the REST API only (no MCP tools), and is listed under the user's
-// tokens, so it can be deleted there like any other. It returns the certificate
+// tokens, so it can be deleted there like any other. Removing the phone ends it too. It returns the certificate
 // fingerprint too, for a link made straight to this Burrow's own address.
 func (a *App) apiDeviceLinkToken(w http.ResponseWriter, r *http.Request) {
 	ai := authOf(r)
-	var dev string
-	_ = a.st.db.QueryRow(`SELECT name FROM devices WHERE id=?`, ai.deviceID).Scan(&dev)
+	var dev, member string
+	_ = a.st.db.QueryRow(`SELECT name,acct FROM devices WHERE id=?`, ai.deviceID).Scan(&dev, &member)
+	if member != "" { // it would outlive the device's removal, and account devices have no use for one
+		httpErr(w, 403, "devices on your account reach each other without a token")
+		return
+	}
 	sc := TokenScope{Tools: map[string]string{}, Folders: []string{}, API: true, Access: []string{groupRead, groupEdit}}
 	b, _ := json.Marshal(sc)
 	tok := "brw_" + randToken(24)
 	name := trunc("Linked from "+strings.TrimSpace(dev), 80)
-	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope) VALUES(?,?,?,?,?)`, name, sha(tok), now(), ai.user.ID, string(b)); err != nil {
+	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,device_id) VALUES(?,?,?,?,?,?)`, name, sha(tok), now(), ai.user.ID, string(b), ai.deviceID); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}

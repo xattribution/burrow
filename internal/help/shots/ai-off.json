@@ -1,0 +1,47 @@
+{
+ "open": "#/ai",
+ "size": [
+  1120,
+  960
+ ],
+ "do": [
+  {
+   "wait": "text=\"Read a file\""
+  }
+ ],
+ "crop": ".side",
+ "pad": [
+  0,
+  0,
+  0,
+  190
+ ],
+ "css": "main { visibility: hidden }",
+ "marks": [
+  {
+   "target": ".side .section >> nth=1",
+   "label": "What it can read",
+   "side": "left"
+  },
+  {
+   "target": ".side .section >> nth=2",
+   "label": "What it did",
+   "side": "left"
+  }
+ ],
+ "narrow": {
+  "open": "#/ai/1",
+  "size": [
+   372,
+   1100
+  ],
+  "crop": ".side",
+  "pad": 0,
+  "marks": [
+   {
+    "target": "role=button[name=\"Turn off\"]",
+    "label": "Stops it for good"
+   }
+  ]
+ }
+}

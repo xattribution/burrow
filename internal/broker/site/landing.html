@@ -1,0 +1,156 @@
+{{template "head" dict "title" (print .Name ": your files, on your own devices")}}
+<meta name="description" content="{{.Name}} connects your computers, phone and storage so you can open your files from any of them. The files stay on your devices.">
+<meta property="og:title" content="{{.Name}}">
+<meta property="og:description" content="Your files stay on your devices. {{.Name}} connects them.">
+</head>
+<body>
+{{template "nav" .}}
+<main id="main" class="wide">
+{{if .SelfHosted}}
+<h1>Connect your devices to this server</h1>
+<section class="box pad prose">
+<ol>
+<li>Install {{.Name}} on your devices.</li>
+<li>On the first one, choose <strong>Use my own server</strong>, type <code>{{.Origin}}</code>, then sign in.</li>
+<li>Add the others with a join code from the first. The code includes this server's address.</li>
+</ol>
+</section>
+{{else}}
+<div class="hero">
+<h1>Your files stay on your devices. {{.Name}} connects them.</h1>
+<p class="act"><a class="btn main" id="get" href="#download">Download</a><a class="btn" href="#price">See the price</a></p>
+</div>
+
+<figure class="box trip" aria-labelledby="trip-title">
+<h2 id="trip-title" class="hide">What happens when your phone opens a photo that is on your PC</h2>
+<div class="end pc">
+  <p class="who">{{template "i-device" "windows"}}Office PC</p>
+  <div class="screen">
+    <p class="path">Pictures</p>
+    <ul class="mini">
+      <li>{{template "i-folder"}}<span>2025</span></li>
+      <li class="sel"><span class="thumb">{{template "photo"}}</span><span>Lake at dawn.jpg</span></li>
+      <li>{{template "i-file"}}<span>Floor plan.pdf</span></li>
+      <li>{{template "i-file"}}<span>Budget.xlsx</span></li>
+    </ul>
+  </div>
+</div>
+<div class="ways">
+  <div class="way direct">
+    <span class="line" aria-hidden="true"></span>
+    <p><strong>Straight to your phone</strong>Encrypted. Used whenever they can reach each other.</p>
+    <span class="line" aria-hidden="true"></span><svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 7-10 7z"/></svg>
+  </div>
+  <div class="way relay">
+    <span class="line" aria-hidden="true"></span>
+    <p><strong>{{template "i-lock"}}Through {{.Name}} Connect</strong>Only if there's no direct way. We pass it on sealed, can't open it, and keep no copy.</p>
+    <span class="line" aria-hidden="true"></span><svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 7-10 7z"/></svg>
+  </div>
+</div>
+<div class="end phone">
+  <p class="who">{{template "i-device" "android"}}Your phone</p>
+  <div class="screen">
+    {{template "photo"}}
+    <p class="path">Lake at dawn.jpg</p>
+    <p class="from">On Office PC</p>
+  </div>
+</div>
+</figure>
+
+<h2 id="how">How it works</h2>
+<ol class="box how3">
+<li>
+  <h3>Install it and sign in</h3>
+  <p>On a Windows PC, Mac or Linux computer, a phone, or a NAS. Sign in with Google or Apple. There's no new password.</p>
+  <div class="bit col" aria-hidden="true"><span class="fakebtn">Continue with Google</span><span class="fakebtn">Continue with Apple</span></div>
+</li>
+<li>
+  <h3>Add your second device</h3>
+  <p>It shows six digits. Type them on the first one. That's how your devices know it's you, and not someone else, or us.</p>
+  <div class="bit" aria-hidden="true"><span class="sixes">482 913</span></div>
+</li>
+<li>
+  <h3>Choose folders</h3>
+  <p>Nothing is chosen for you, and nothing is moved. The folders you pick show up on your other devices.</p>
+  <ul class="bit col ticked" aria-hidden="true"><li><span class="tick on">{{template "i-check"}}</span>Pictures</li><li><span class="tick on">{{template "i-check"}}</span>Taxes</li><li><span class="tick"></span>Desktop</li></ul>
+</li>
+</ol>
+
+<h2>What you can do with it</h2>
+<div class="box uses">
+<div class="shown" aria-hidden="true">
+<div class="drive">
+  <p class="path">{{.Name}} drive</p>
+  <ul class="mini">
+    <li>{{template "i-device" "windows"}}<span>Office PC</span><span class="st on">{{template "i-on"}}On</span></li>
+    <li>{{template "i-device" "mac"}}<span>MacBook</span><span class="st">{{template "i-moon"}}Asleep</span></li>
+    <li>{{template "i-device" "nas"}}<span>NAS</span><span class="st on">{{template "i-on"}}On</span></li>
+  </ul>
+</div>
+<div class="drive">
+  <p class="path">Link to Floor plan.pdf</p>
+  <ul class="opts">
+    <li><span>Ends</span><span>In 7 days</span></li>
+    <li><span>Password</span><span>On</span></li>
+    <li><span>Downloads allowed</span><span>3</span></li>
+  </ul>
+</div>
+</div>
+<dl>
+<div><dt>Open everything as one drive</dt><dd>A {{.Name}} drive in Windows Explorer, Mac Finder or Linux Files, with a folder for each device. Open and save as usual.</dd></div>
+<div><dt>Send a link or QR code</dt><dd>Anyone can open it in a browser. Set when it ends, a password, or how many downloads it allows. It works while the device with the file is on.</dd></div>
+<div><dt>Use your phone</dt><dd>See and search your devices' folders from an Android phone, and back up its photos to a computer you own.</dd></div>
+<div><dt>Add a NAS, if you have one</dt><dd>A NAS is a small always-on computer full of disks. You don't need one, but it does keep files within reach while your PC sleeps.</dd></div>
+<div><dt>Let an AI read a folder</dt><dd>You pick the folders, it can only read them unless you say otherwise, and you can take the key back. What it reads goes to that AI's company.</dd></div>
+</dl>
+</div>
+
+<h2 id="limits">Before you rely on it</h2>
+<ul class="box rows limits">
+<li>{{template "i-alert"}}<p><strong>It isn't a backup.</strong> Your file is on your device and nowhere else. If that disk dies, the file is gone. Keep a second copy of what matters.</p></li>
+<li>{{template "i-moon"}}<p><strong>The device has to be on.</strong> You can't open a file on a PC that is asleep, off or offline. {{.Name}} tells you which device that is and when it was last seen.</p></li>
+<li>{{template "i-folder"}}<p><strong>They're the real files, not copies.</strong> If you delete a file in the {{.Name}} drive, you delete it on the device it's on.</p></li>
+</ul>
+
+<h2 id="see">What we can see</h2>
+{{template "see" .}}
+
+<h2 id="price">Price</h2>
+<div class="box price">
+<div class="sums">
+<p><span class="big">{{.Price.Monthly}}</span> a month</p>
+<p>or <span class="big">{{.Price.Yearly}}</span> a year</p>
+</div>
+<ul class="ticks">
+<li>{{template "i-check"}}Every device in your household, on one account</li>
+<li>{{template "i-check"}}As much storage as your own disks have</li>
+{{if .Price.RelayGB}}<li>{{template "i-check"}}No limit on what goes straight between your devices</li>
+<li>{{template "i-check"}}{{.Price.RelayGB}} GB a month through {{.Name}} Connect, including links you send{{if .Price.RelaySlowMbit}}, then slowed to {{.Price.RelaySlowMbit}} Mbit/s{{else}}, then it waits for the next month{{end}}</li>{{end}}
+{{if .Price.TrialDays}}<li>{{template "i-check"}}Free for the first {{.Price.TrialDays}} days, without a card</li>{{end}}
+</ul>
+<p class="fine">You pay us, so we don't need ads and we don't sell your data. If you stop paying, your files are still where they were and everything on your home network keeps working. Reaching your devices from elsewhere stops.</p>
+<p class="fine">Comfortable running a server? The Connect server can be <a href="/llms.txt">self-hosted</a> for free.</p>
+</div>
+
+<h2 id="download">Download</h2>
+<ul class="box rows get">
+{{range .Downloads}}<li{{if .URL}} data-platform="{{.Platform}}"{{end}}>{{template "i-device" .Platform}}<div><p><strong>{{platform .Platform}}</strong>{{if and .URL .Version}}<span>Version {{.Version}}{{if .Size}}, {{.Size}}{{end}}</span>{{end}}</p>{{if and .URL .SHA256}}<details><summary>Checksum</summary><code>{{.SHA256}}</code></details>{{end}}</div>
+{{if .URL}}<a class="btn" href="{{.URL}}" aria-label="{{if eq .Platform "nas"}}Set up on a NAS or server{{else}}Download for {{platform .Platform}}{{end}}">{{if eq .Platform "nas"}}Set up{{else}}Download{{end}}</a>{{else}}<span class="no">Not available yet</span>{{end}}</li>
+{{end}}</ul>
+
+<h2 id="questions">Questions</h2>
+<div class="box qa">
+<details><summary>OneDrive moved my folders. Will this?</summary><p>No. {{.Name}} never picks a folder by itself and never moves one. If you uninstall it, your files are exactly where they were.</p></details>
+<details><summary>Do you have a copy of my files?</summary><p>No. We don't store files, thumbnails or file names. When two of your devices can't reach each other directly, sealed data passes through our server. It has no key to open it.</p></details>
+<details><summary>What if my computer is asleep?</summary><p>Its files can't be opened until it wakes up. If you need a folder at any hour, keep it on a device that stays on, such as a desktop PC set not to sleep, or a NAS.</p></details>
+<details><summary>Can my family use it?</summary><p>Yes, on one account. Everyone whose device is on the account can see the folders shared on it, so share only what the whole household may see. For anyone else, send a link.</p></details>
+<details><summary>Do I have to change my router?</summary><p>No. Your devices connect outward, so there are no ports to open.</p></details>
+<details><summary>What if I lose a device?</summary><p>Remove it from any other computer or phone on your account. It loses access to your other devices. We can't erase files that were already on it.</p></details>
+<details><summary>What if I lose all of them?</summary><p>With the recovery code you saved during setup you can add a new device to your account. Without the code you start over with an empty list of devices. The files that were only on the lost devices are gone, because nobody has a copy.</p></details>
+<details><summary>Are links I send as private as everything else?</summary><p>Almost. The connection ends on your device, not with us, but the web address belongs to us. If we wanted to, we could try to stand in for your device, and that would leave a permanent public record. Between your own devices even that isn't possible. <a href="/security">How it works</a></p></details>
+<details><summary>What happens to my files if you shut down?</summary><p>Nothing. They're on your devices. On your home network {{.Name}} keeps working without us, and you or someone you trust can run the Connect server.</p></details>
+<details><summary>How do I cancel?</summary><p>On your <a href="/account">account page</a>. You can also delete the account there, which removes what we have about you.</p></details>
+</div>
+{{end}}
+</main>
+{{template "foot" .}}

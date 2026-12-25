@@ -1,0 +1,20 @@
+{
+  "from": "android",
+  "screen": "account-sync-what-cover",
+  "area": [
+    -56,
+    0,
+    524,
+    480
+  ],
+  "marks": [
+    {
+      "target": "text=Photos and videos",
+      "n": 2
+    },
+    {
+      "target": "text=A folder",
+      "label": "Or a folder"
+    }
+  ]
+}

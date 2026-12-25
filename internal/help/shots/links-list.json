@@ -1,0 +1,52 @@
+{
+ "open": "#/links/d-desk/k3vQm8ZtR2pA",
+ "size": [
+  1120,
+  900
+ ],
+ "do": [
+  {
+   "wait": "text=\"Wrong password\""
+  }
+ ],
+ "crop": [
+  "main",
+  ".side"
+ ],
+ "pad": 0,
+ "marks": [
+  {
+   "target": "main .row >> nth=0",
+   "n": 2,
+   "side": "bottom"
+  },
+  {
+   "target": "role=button[name=\"Turn off\"]",
+   "label": "Stop it now",
+   "side": "bottom"
+  }
+ ],
+ "css": ".nav, .bar { visibility: hidden } .panel .fine, .side .fine { margin-top: 44px }",
+ "narrow": {
+  "open": "#/links",
+  "do": [
+   {
+    "wait": "main .row >> nth=2"
+   }
+  ],
+  "size": [
+   372,
+   480
+  ],
+  "crop": "main",
+  "pad": 0,
+  "css": ".nav, .bar { visibility: hidden }",
+  "marks": [
+   {
+    "target": "main .row >> nth=0",
+    "n": 2,
+    "side": "bottom"
+   }
+  ]
+ }
+}

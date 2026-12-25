@@ -16,14 +16,23 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.share.DiskShare
 import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.Entry
+import io.github.xattribution.burrow.core.FileChangedException
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.core.SteadySource
+import io.github.xattribution.burrow.core.SyncEngine
 import io.github.xattribution.burrow.core.Uploader
+import io.github.xattribution.burrow.core.safeName
+import io.github.xattribution.burrow.core.safePath
+import io.github.xattribution.burrow.work.Outbox
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okio.BufferedSource
+import okio.ForwardingSource
 import okio.Source
 import okio.buffer
 import okio.source
@@ -50,6 +59,9 @@ interface PlaceFs {
     suspend fun find(under: String, query: String, limit: Int = 500): List<Entry> = throw UnsupportedOperationException("This place can't be searched.")
 
     suspend fun ls(path: String): Listing
+
+    /** [ls] with the hidden files, for what takes a whole folder away. A Burrow's own hidden ones go to its trash. */
+    suspend fun lsAll(path: String): Listing = ls(path)
     suspend fun stat(path: String): Entry
 
     /** Reads the file from [from] on. Close what comes back. */
@@ -65,12 +77,25 @@ interface PlaceFs {
     fun close() {}
 }
 
+/** A device that is no longer on the account: nothing else may answer in its place. */
+class GoneFs(override val id: String) : PlaceFs {
+    override val isBurrow = true
+    private fun gone(): Nothing = throw IOException("That device isn't on your account any more.")
+    override suspend fun ls(path: String) = gone()
+    override suspend fun stat(path: String) = gone()
+    override suspend fun open(path: String, from: Long) = gone()
+    override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit) = gone()
+    override suspend fun mkdir(path: String) = gone()
+    override suspend fun move(from: String, to: String) = gone()
+    override suspend fun delete(path: String) = gone()
+}
+
 class Opened(val size: Long, val source: BufferedSource, private val release: () -> Unit) : AutoCloseable {
     override fun close() = release()
 }
 
 /** A Burrow, through its encrypted channel. */
-class BurrowFs(override val id: String, val conn: Connection) : PlaceFs {
+class BurrowFs(override val id: String, val conn: BurrowConn, private val outbox: () -> Outbox? = { null }) : PlaceFs {
     override val isBurrow = true
 
     override suspend fun ls(path: String) = conn.use { it.ls(path) }
@@ -83,7 +108,26 @@ class BurrowFs(override val id: String, val conn: Connection) : PlaceFs {
         // "bytes 100-999/1000" when a range was asked for, else the length
         val total = r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
             ?: r.header("Content-Length")?.toLongOrNull()?.plus(if (r.status == 206) from else 0) ?: -1
-        return Opened(total, r.body, r::close)
+        val mark = r.header("ETag") ?: r.header("Last-Modified")
+        if (conn.base == null || total < 0 || mark == null) return Opened(total, r.body, r::close)
+        // the rest comes over another way when this one breaks, or a better one is found
+        var at = conn.base
+        var tries = 0
+        val s = SteadySource(r.body, total, from, moved = { conn.base.let { it != null && it != at } }) { off ->
+            runBlocking {
+                if (tries++ > 0) delay(300L shl minOf(tries, 4))
+                val n = conn.use { it.raw(path, off, mark) }
+                val same = (n.header("ETag") ?: n.header("Last-Modified")) == mark && n.header("Content-Range")?.substringAfterLast('/') == total.toString()
+                if (n.status != 206 || !same) {
+                    n.close()
+                    throw FileChangedException()
+                }
+                at = conn.base
+                tries = 0
+                object : ForwardingSource(n.body) { override fun close() = n.close() }
+            }
+        }
+        return Opened(total, s.buffer(), { r.close(); s.close() })
     }
 
     override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit) =
@@ -93,11 +137,20 @@ class BurrowFs(override val id: String, val conn: Connection) : PlaceFs {
         conn.use { it.mkdir(path) }
     }
 
-    override suspend fun move(from: String, to: String) = conn.use { it.move(from, to) }
+    // edits that wait here for the same file go along
+
+    override suspend fun move(from: String, to: String): String {
+        val box = outbox() ?: return conn.use { it.move(from, to) }
+        return box.changing(id, from) { conn.use { it.move(from, to) }.also { box.moved(id, from, it) } }
+    }
 
     override suspend fun delete(path: String) {
-        val r = conn.use { it.delete(listOf(path)) }.first()
-        if (!r.ok) throw ApiException(r.code, r.error.ifEmpty { "Couldn't delete it." })
+        suspend fun gone() {
+            val r = conn.use { it.delete(listOf(path)) }.first()
+            if (!r.ok) throw ApiException(r.code, r.error.ifEmpty { "Couldn't delete it." })
+        }
+        val box = outbox() ?: return gone()
+        box.changing(id, path) { gone(); box.deleted(id, path) }
     }
 }
 
@@ -154,21 +207,26 @@ class SmbFs(override val id: String, private val s: SmbSettings) : PlaceFs {
         }
     }
 
-    private fun full(p: String): String = listOf(s.folder.trim('/', '\\'), p.trim('/')).filter { it.isNotEmpty() }.joinToString("/").replace('/', '\\')
+    /** The share's own spelling of [p]. A name with a backslash would be a path there, and could leave the folder. */
+    private fun full(p: String): String = if (p.trim('/').let { it.isNotEmpty() && !safePath(it) }) throw IOException("The share can't have a file with that name.") else listOf(s.folder.trim('/', '\\'), p.trim('/')).filter { it.isNotEmpty() }.joinToString("/").replace('/', '\\')
 
-    override suspend fun ls(path: String): Listing = withShare { d ->
+    override suspend fun ls(path: String) = list(path, all = false)
+    override suspend fun lsAll(path: String) = list(path, all = true)
+
+    private suspend fun list(path: String, all: Boolean): Listing = withShare { d ->
         // Samba 4.23 hands a session the same listing again when a folder is reopened with
         // smbj's default list access, so new files never show; plain read access lists afresh
         val listed = d.openDirectory(full(path), EnumSet.of(AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null).use { it.list() }
-        val out = listed.filter { f ->
+        val (good, bad) = listed.filter { it.fileName != "." && it.fileName != ".." }.partition { safeName(it.fileName) }
+        val out = good.filter { f ->
             val n = f.fileName
             val hidden = f.fileAttributes and (FileAttributes.FILE_ATTRIBUTE_HIDDEN.value or FileAttributes.FILE_ATTRIBUTE_SYSTEM.value) != 0L
-            n != "." && n != ".." && !hidden && !n.startsWith(".burrow-") && !n.startsWith("~$")
+            if (all) !junk(n) else !hidden && !n.startsWith(".burrow-") && !n.startsWith("~$")
         }.map { f ->
             val dir = f.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value != 0L
             entryOf(join(path, f.fileName), f.fileName, dir, f.endOfFile, f.lastWriteTime.toEpochMillis() / 1000)
         }.sortedWith(compareBy<Entry>({ !it.dir }, { it.name.lowercase() }))
-        Listing(path = path, entries = out, canShare = false, canWrite = true)
+        Listing(path = path, entries = out, canShare = false, canWrite = true, skipped = bad.size)
     }
 
     override suspend fun stat(path: String): Entry = withShare { d ->
@@ -286,6 +344,9 @@ class SmbFs(override val id: String, private val s: SmbSettings) : PlaceFs {
 }
 
 private fun join(dir: String, name: String) = if (dir.isEmpty()) name else "$dir/$name"
+
+/** What systems and Burrow itself leave behind in folders; no Burrow takes it, and nobody misses it. */
+internal fun junk(name: String) = SyncEngine.excluded(name, SyncEngine.DEFAULT_EXCLUDES)
 
 /** An entry from outside Burrow, with the kind Burrow would give it. */
 internal fun entryOf(path: String, name: String, dir: Boolean, size: Long, mtime: Long): Entry {

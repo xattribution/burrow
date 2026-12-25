@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.ui.common.formatDate
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import android.content.Context
@@ -144,6 +145,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.Storage
@@ -160,7 +163,9 @@ import io.github.xattribution.burrow.ui.common.Busy
 import io.github.xattribution.burrow.ui.common.EmptyState
 import io.github.xattribution.burrow.ui.common.Load
 import io.github.xattribution.burrow.ui.common.formatSize
+import io.github.xattribution.burrow.ui.common.deviceIcon
 import io.github.xattribution.burrow.ui.common.kindIcon
+import io.github.xattribution.burrow.ui.common.seenText
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -187,7 +192,8 @@ fun FilesScreen() {
     val places by g.places.list.collectAsState()
     val prefs = remember { ctx.getSharedPreferences("files", Context.MODE_PRIVATE) }
     var placeId by rememberSaveable { mutableStateOf(prefs.getString("place", null) ?: Place.HOME) }
-    if (places.none { it.id == placeId }) placeId = Place.HOME
+    // a device that left the account, or a pairing that ended: back to the first place there is
+    if (places.none { it.id == placeId }) placeId = places.first().id
     var split by rememberSaveable { mutableStateOf(prefs.getBoolean("split", false)) }
     var besideId by rememberSaveable { mutableStateOf(prefs.getString("beside", null).orEmpty()) }
     if (places.none { it.id == besideId }) besideId = places.firstOrNull { it.id != placeId }?.id ?: placeId
@@ -339,7 +345,7 @@ private fun FolderPane(
     var shareFolder by remember { mutableStateOf(false) }
     val canWrite = listing?.canWrite == true
     val canShare = listing?.canShare == true
-    val here = path.substringAfterLast('/').ifEmpty { place?.name ?: "Burrow" }
+    val here = path.substringAfterLast('/').ifEmpty { ctx.graph.places.nameOf(placeId) }
     // opening a folder from search results leaves search
     val open: (Entry) -> Unit = { e ->
         if (e.dir && searching) vm.stopSearch()
@@ -351,11 +357,12 @@ private fun FolderPane(
     LaunchedEffect(vm) {
         vm.message.filterNotNull().collectLatest { vm.message.value = null; snack.showSnackbar(it) }
     }
-    BackHandler(enabled = active && (picked.isNotEmpty() || searching || path.isNotEmpty() || (loading != null && loading != path))) {
+    BackHandler(enabled = active && (picked.isNotEmpty() || searching || path.isNotEmpty() || (loading != null && loading != path) || place is Place.Device)) {
         when {
             picked.isNotEmpty() -> vm.picked.value = emptySet()
             searching -> vm.stopSearch()
-            else -> vm.up()
+            // from a device's folders back to all devices
+            !vm.up() && place is Place.Device -> onPlace(Place.All.id)
         }
     }
     // what is on screen, to turn picked paths back into entries
@@ -400,15 +407,15 @@ private fun FolderPane(
         scrolledContainerColor = MaterialTheme.colorScheme.background,
     )
     val navIcon: @Composable () -> Unit = {
-        if (path.isNotEmpty()) IconButton(onClick = { vm.up() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
+        if (path.isNotEmpty() || (place is Place.Device && onClose == null)) IconButton(onClick = { if (!vm.up()) onPlace(Place.All.id) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
         else if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
     }
     val crumbs: @Composable (Boolean) -> Unit = { inBar ->
         Crumbs(
-            path, dd, rootName = place?.name ?: "Burrow", rootIsFolder = !isBurrow,
+            path, dd, rootName = ctx.graph.places.nameOf(placeId), rootIsFolder = !isBurrow,
             rootIcon = place?.let { placeIcon(it) } ?: Icons.Filled.Home, inBar = inBar,
             readOnly = listing != null && !canWrite && loading != path,
-            onReadOnly = { vm.message.value = if (isBurrow) "$here is read-only: Burrow can't add or change files here." else "$here is read-only." },
+            onReadOnly = { vm.message.value = if (isBurrow && place !is Place.Device) "$here is read-only: Burrow can't add or change files here." else "$here is read-only." },
         ) { vm.open(it) }
     }
     val title: @Composable () -> Unit = {
@@ -435,7 +442,7 @@ private fun FolderPane(
                 DropdownMenuItem(text = { Text("New folder") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menu = false; newFolder = true })
             }
             DropdownMenuItem(text = { Text(if (grid) "Show as list" else "Show as grid") }, leadingIcon = { Icon(if (grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, null) }, onClick = { menu = false; vm.grid.value = !grid })
-            if (canShare && placeId == Place.HOME) DropdownMenuItem(text = { Text("Share link to this folder") }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { menu = false; shareFolder = true })
+            if (canShare && (placeId == Place.HOME || place is Place.Device)) DropdownMenuItem(text = { Text("Share link to this folder") }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { menu = false; shareFolder = true })
             if (onScreen.any(pickable)) DropdownMenuItem(text = { Text("Select") }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) }, onClick = { menu = false; onScreen.firstOrNull(pickable)?.let { vm.pick(it.path) } })
             DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menu = false; vm.refresh() })
         }
@@ -489,11 +496,12 @@ private fun FolderPane(
                     is Load.Ready -> if (r.value.entries.isEmpty()) EmptyState(Icons.Outlined.SearchOff, "Nothing matches “$query”", if (isBurrow) "Every word has to appear somewhere in the path." else "Every word has to appear in the name.")
                     else list("", r.value.entries, false, true)
                 }
-                searching -> if (isBurrow) EmptyState(Icons.Outlined.Search, "Search Burrow", "Type part of any file or folder name. ext:pdf and type:video narrow it down.")
+                searching -> if (isBurrow) EmptyState(Icons.Outlined.Search, if (place is Place.Device) "Search ${place.name}" else "Search Burrow", "Type part of any file or folder name. ext:pdf and type:video narrow it down.")
                 else EmptyState(Icons.Outlined.Search, "Search $here", "Type part of a file or folder name.")
                 listing == null -> when {
                     shown.error == null -> Busy()
-                    needsAccess -> EmptyState(Icons.Outlined.FolderOff, "Burrow needs access to all files", "Android asks for it once, in Settings.", action = "Allow access") { requestAccess() }
+                    needsAccess -> EmptyState(Icons.Outlined.FolderOff, "${BuildConfig.APP_NAME} needs access to all files", "Android asks for it once, in Settings.", action = "Allow access") { requestAccess() }
+                    place is Place.Device && place.device.asleep -> EmptyState(Icons.Outlined.Bedtime, "${place.name} is asleep or off", seenText(place.device)?.substringAfter(", ", "")?.replaceFirstChar { it.uppercase() }?.ifEmpty { null }, action = "Try again") { vm.refresh() }
                     else -> EmptyState(Icons.Outlined.WifiOff, shown.error.orEmpty(), action = "Try again") { vm.refresh() }
                 }
                 else -> Column {
@@ -510,17 +518,20 @@ private fun FolderPane(
                     ) { p ->
                         // the list sliding away shows what it showed
                         val l = if (p == path) listing else vm.seen(p) ?: listing
-                        if (l.entries.isEmpty()) {
-                            EmptyState(
-                                Icons.Outlined.Folder,
-                                if (p.isEmpty() && isBurrow) "No folders yet" else "This folder is empty",
-                                if (p.isEmpty() && isBurrow) "Ask an admin to give you access to a folder." else if (l.canWrite) "Upload files or drag them here." else null,
-                            )
-                        } else {
-                            var pulled by remember { mutableStateOf(false) }
-                            LaunchedEffect(loading) { if (loading == null) pulled = false }
-                            PullToRefreshBox(isRefreshing = pulled && loading != null, onRefresh = { pulled = true; vm.refresh() }, modifier = Modifier.fillMaxSize()) {
-                                list(p, l.entries, grid, false)
+                        Column {
+                            l.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                            if (l.entries.isEmpty()) {
+                                EmptyState(
+                                    Icons.Outlined.Folder,
+                                    if (p.isEmpty() && isBurrow) "No folders yet" else if (l.skipped > 0) "Nothing to show here" else "This folder is empty",
+                                    if (p.isEmpty() && place is Place.Device) "Choose folders to share in ${BuildConfig.APP_NAME} on ${place.name}." else if (p.isEmpty() && isBurrow) "Ask an admin to give you access to a folder." else if (l.canWrite) "Upload files or drag them here." else null,
+                                )
+                            } else {
+                                var pulled by remember { mutableStateOf(false) }
+                                LaunchedEffect(loading) { if (loading == null) pulled = false }
+                                PullToRefreshBox(isRefreshing = pulled && loading != null, onRefresh = { pulled = true; vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+                                    list(p, l.entries, grid, false)
+                                }
                             }
                         }
                     }
@@ -537,7 +548,7 @@ private fun FolderPane(
         }
     }
     if (adding) io.github.xattribution.burrow.ui.settings.AddConnectionDialog(onDismiss = { adding = false }, onAdded = { p -> adding = false; onPlace(p.id) })
-    if (shareFolder) io.github.xattribution.burrow.ui.links.NewLinkSheet(path = path, onDismiss = { shareFolder = false }, onCreated = { vm.refresh() })
+    if (shareFolder) io.github.xattribution.burrow.ui.links.NewLinkSheet(path = path, place = placeId, onDismiss = { shareFolder = false }, onCreated = { vm.refresh() })
     when (val a = acting) {
         "copy", "move" -> PlaceTargetPicker(
             title = (if (a == "move") "Move " else "Copy ") + (if (pickedEntries.size == 1) pickedEntries[0].name else "${pickedEntries.size} items"),
@@ -547,7 +558,7 @@ private fun FolderPane(
                 acting = null
                 val items = pickedEntries
                 vm.picked.value = emptySet()
-                val where = dir.substringAfterLast('/').ifEmpty { ctx.graph.places.get(dst)?.name ?: "Burrow" }
+                val where = dir.substringAfterLast('/').ifEmpty { ctx.graph.places.nameOf(dst) }
                 val what = if (items.size == 1) items[0].name else "${items.size} items"
                 if (dst == placeId && a == "move") {
                     vm.act(done = "Moved $what to $where") { fs -> items.filter { DragDrop.canMove(it.path, dir, !isBurrow) }.forEach { fs.move(it.path, if (dir.isEmpty()) it.name else "$dir/${it.name}") } }
@@ -697,7 +708,7 @@ private fun EntryRow(e: Entry, place: String, selected: Boolean, picked: Boolean
         headlineContent = { Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Column {
-                if (showWhere) Text(e.path.substringBeforeLast('/', "").ifEmpty { "Burrow" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showWhere) Text(e.path.substringBeforeLast('/', "").ifEmpty { ctx.graph.places.nameOf(place) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(formatDate(e.mtime, ctx), maxLines = 1)
                     if (!e.dir) Text(formatSize(e.size), maxLines = 1)
@@ -774,9 +785,9 @@ private fun isLibraryRoot(e: Entry, dd: DragDrop) = !e.path.contains('/') && dd.
 
 /** The place's name with a menu to switch places or add one. */
 @Composable
-private fun PlaceSwitcher(places: List<Place>, current: String, onPlace: (String) -> Unit, onAdd: () -> Unit) {
+internal fun PlaceSwitcher(places: List<Place>, current: String, onPlace: (String) -> Unit, onAdd: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val name = places.firstOrNull { it.id == current }?.name ?: "Burrow"
+    val name = LocalContext.current.graph.places.nameOf(current)
     Box {
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { open = true }).padding(end = 8.dp),
@@ -788,7 +799,12 @@ private fun PlaceSwitcher(places: List<Place>, current: String, onPlace: (String
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             places.forEach { p ->
                 DropdownMenuItem(
-                    text = { Text(p.name, fontWeight = if (p.id == current) FontWeight.SemiBold else FontWeight.Normal) },
+                    text = {
+                        Column {
+                            Text(p.name, fontWeight = if (p.id == current) FontWeight.SemiBold else FontWeight.Normal)
+                            (p as? Place.Device)?.let { seenText(it.device) }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    },
                     leadingIcon = { Icon(placeIcon(p), null, tint = if (p.id == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
                     trailingIcon = if (p.id == current) ({ Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary) }) else null,
                     onClick = { open = false; if (p.id != current) onPlace(p.id) },
@@ -805,5 +821,7 @@ fun placeIcon(p: Place) = when (p) {
     is Place.Peer -> Icons.Outlined.Dns
     is Place.Phone -> if (!p.removable) Icons.Outlined.PhoneAndroid else if (p.name.contains("usb", ignoreCase = true)) Icons.Outlined.Usb else Icons.Outlined.SdCard
     is Place.Folder -> Icons.Outlined.FolderShared
+    is Place.Device -> deviceIcon(p.device.kind)
+    is Place.All -> Icons.Outlined.Devices
     else -> Icons.Outlined.Storage
 }

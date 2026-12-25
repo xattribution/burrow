@@ -15,9 +15,9 @@ class Notifications(private val context: Context) {
     fun createChannels() {
         nm.createNotificationChannels(
             listOf(
-                NotificationChannel(SYNC, "Sync and backup", NotificationManager.IMPORTANCE_LOW).apply { description = "Progress while folders sync with Burrow" },
-                NotificationChannel(TRANSFERS, "Uploads and downloads", NotificationManager.IMPORTANCE_LOW).apply { description = "Files you send to or save from Burrow" },
-                NotificationChannel(ALERTS, "Problems", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When something needs you, like a phone that was removed from Burrow" },
+                NotificationChannel(SYNC, "Sync and backup", NotificationManager.IMPORTANCE_LOW).apply { description = "Progress while folders sync" },
+                NotificationChannel(TRANSFERS, "Uploads and downloads", NotificationManager.IMPORTANCE_LOW).apply { description = "Files you send or save" },
+                NotificationChannel(ALERTS, "Problems", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "When something needs you, like a phone that was removed" },
             ),
         )
     }
@@ -60,5 +60,6 @@ class Notifications(private val context: Context) {
         const val ID_REMOVED = 3
         const val ID_SYNC_PROBLEM = 4
         const val ID_TRANSFER_FAILED = 5
+        const val ID_ANSWER = 6
     }
 }

@@ -1,0 +1,31 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "who": "nobody",
+ "open": "{signin}",
+ "size": [
+  760,
+  760
+ ],
+ "do": [
+  {
+   "fill": [
+    "role=textbox[name=\"Username\"]",
+    "mara"
+   ]
+  }
+ ],
+ "crop": ".gate-in",
+ "pad": [
+  24,
+  64,
+  24,
+  64
+ ],
+ "marks": [
+  {
+   "target": "role=button[name=\"Sign in\"]",
+   "n": 3
+  }
+ ]
+}

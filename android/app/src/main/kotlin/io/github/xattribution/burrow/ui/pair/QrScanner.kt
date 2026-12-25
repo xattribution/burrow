@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
  * Play services), so it works on de-Googled phones too.
  */
 @Composable
-fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
+fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier, accepts: (String) -> Boolean = { it.startsWith("burrow://pair?") }) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -60,7 +60,7 @@ fun QrScanner(onCode: (String) -> Unit, modifier: Modifier = Modifier) {
                         } finally {
                             reader.reset()
                         }
-                        if (text != null && text.startsWith("burrow://pair?")) {
+                        if (text != null && accepts(text)) {
                             done = true
                             ContextCompat.getMainExecutor(ctx).execute { onCode(text) }
                         }

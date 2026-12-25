@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -202,6 +203,55 @@ func tlsConfig(certs *certSource, pqOnly bool) *tls.Config {
 	return c
 }
 
+// uploadWindow is how much a browser may have on its way over HTTP/2. Go's 1 MB for a
+// whole connection is 12 MB/s at 80 ms, however fast the line.
+var uploadWindow = &http.HTTP2Config{MaxReceiveBufferPerConnection: 8 << 20, MaxReceiveBufferPerStream: 4 << 20}
+
+// moreLines gives a browser that is sending files several connections. Over HTTP/2 all
+// its requests share one, and one connection crawls where packets get lost: at 80 ms
+// and 1% loss it carried 0.2 MB/s. With HTTP/1.1 a browser opens up to six.
+func (a *App) moreLines(cfg *tls.Config) *tls.Config {
+	c, one := cfg.Clone(), cfg.Clone()
+	one.NextProtos = slices.DeleteFunc(slices.Clone(cfg.NextProtos), func(p string) bool { return p == "h2" })
+	c.GetConfigForClient = func(hi *tls.ClientHelloInfo) (*tls.Config, error) {
+		if t, ok := a.lines.Load(connIP(hi.Conn.RemoteAddr().String())); ok && time.Since(t.(time.Time)) < 10*time.Minute && slices.Contains(hi.SupportedProtos, "http/1.1") {
+			return one, nil
+		}
+		return nil, nil
+	}
+	a.lines.Store("", time.Time{}) // on
+	return c
+}
+
+// splitLines is called for a request that sends files: if it came over HTTP/2, that
+// connection ends with the answer, and the next one gets HTTP/1.1.
+func (a *App) splitLines(w http.ResponseWriter, r *http.Request) {
+	if _, on := a.lines.Load(""); !on || r.TLS == nil {
+		return
+	}
+	if r.ProtoMajor != 2 {
+		if _, ok := a.lines.Load(connIP(r.RemoteAddr)); ok { // still sending: its next connections too
+			a.lines.Store(connIP(r.RemoteAddr), time.Now())
+		}
+		return
+	}
+	a.lines.Range(func(k, t any) bool {
+		if k != "" && time.Since(t.(time.Time)) > 10*time.Minute {
+			a.lines.Delete(k)
+		}
+		return true
+	})
+	a.lines.Store(connIP(r.RemoteAddr), time.Now())
+	w.Header().Set("Connection", "close")
+}
+
+func connIP(addr string) string {
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		return h
+	}
+	return addr
+}
+
 // ---- one port, TLS only ----
 
 // tlsListener accepts connections and sorts them by their first byte: a TLS
@@ -299,7 +349,7 @@ func plainHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Forwarded-Proto") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != "" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusMisdirectedRequest)
-		_, _ = io.WriteString(w, "Burrow only accepts HTTPS. Set the proxy's forward scheme to https.\n")
+		_, _ = io.WriteString(w, "This port only accepts HTTPS. Set the proxy's forward scheme to https.\n")
 		return
 	}
 	host := r.Host
@@ -316,7 +366,7 @@ func serveTLSOnly(srv *http.Server, ln net.Listener, cfg *tls.Config) error {
 	tl := newTLSListener(ln, cfg)
 	plain := &http.Server{Handler: http.HandlerFunc(plainHandler), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: quietLog}
 	go func() { _ = plain.Serve(chanListener{parent: tl, ch: tl.plainCh}) }()
-	srv.TLSConfig = cfg
+	srv.TLSConfig = cfg.Clone() // Serve changes it, and both ports get the same one
 	return srv.Serve(chanListener{parent: tl, ch: tl.tlsCh})
 }
 

@@ -1,0 +1,70 @@
+{
+ "from": "burrow",
+ "open": "?view=settings",
+ "size": [
+  900,
+  2900
+ ],
+ "do": [
+  {
+   "fill": [
+    "input[name=name] >> nth=0",
+    "Office NAS"
+   ]
+  },
+  {
+   "fill": [
+    "input[name=host]",
+    "192.168.1.30"
+   ]
+  },
+  {
+   "fill": [
+    "input[name=user]",
+    "mara"
+   ]
+  },
+  {
+   "fill": [
+    "input[name=password]",
+    "only-for-pictures"
+   ]
+  },
+  {
+   "fill": [
+    "input[name=share]",
+    "Media"
+   ]
+  },
+  {
+   "scroll": "role=button[name=\"Connect\"]"
+  }
+ ],
+ "crop": [
+  "h2:has-text(\"Connected NAS\")",
+  "form:has(input[name=host])"
+ ],
+ "pad": [
+  16,
+  24,
+  16,
+  72
+ ],
+ "marks": [
+  {
+   "target": "input[name=host]",
+   "n": 3
+  },
+  {
+   "target": "input[name=share]",
+   "n": 4,
+   "side": "left"
+  },
+  {
+   "target": "role=button[name=\"Connect\"]",
+   "n": 5
+  }
+ ],
+ "narrow": false,
+ "css": ".side { visibility: hidden }"
+}

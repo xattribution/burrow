@@ -1,0 +1,43 @@
+{
+ "from": "login",
+ "who": "mara",
+ "open": "/reset#{reset}",
+ "size": [
+  760,
+  820
+ ],
+ "do": [
+  {
+   "wait": "#password"
+  },
+  {
+   "fill": [
+    "#password",
+    "only-for-pictures"
+   ]
+  }
+ ],
+ "crop": "main",
+ "pad": [
+  0,
+  110,
+  0,
+  110
+ ],
+ "marks": [
+  {
+   "target": "#password",
+   "n": 2
+  },
+  {
+   "target": "role=button[name=\"Save password\"]",
+   "n": 3
+  }
+ ],
+ "narrow": {
+  "pad": 0,
+  "css": ".fine { visibility: hidden } .fields { gap: 22px !important }",
+  "crop": "main"
+ },
+ "css": ".fine { visibility: hidden } .fields { gap: 14px !important }"
+}

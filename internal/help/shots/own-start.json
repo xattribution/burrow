@@ -1,0 +1,52 @@
+{
+  "scene": "welcome",
+  "world": {
+    "server": {
+      "address": "connect.lindqvist.example",
+      "own": true,
+      "default": true,
+      "providers": [
+        "password"
+      ],
+      "error": ""
+    }
+  },
+  "size": [
+    760,
+    560
+  ],
+  "crop": ".gate-in",
+  "pad": [
+    0,
+    24,
+    24,
+    24
+  ],
+  "marks": [
+    {
+      "target": ".server > span",
+      "label": "Your server",
+      "side": "bottom"
+    }
+  ],
+  "css": ".server { margin-bottom: 56px !important }",
+  "narrow": {
+    "size": [
+      372,
+      680
+    ],
+    "pad": [
+      0,
+      12,
+      24,
+      12
+    ],
+    "marks": [
+      {
+        "target": ".server > span",
+        "label": "Your server",
+        "side": "bottom"
+      }
+    ]
+  }
+}

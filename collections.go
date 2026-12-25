@@ -14,11 +14,10 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 type collSource struct {
@@ -33,6 +32,13 @@ type collSource struct {
 func (a *App) uploadDir(s Share) string {
 	if s.Quick {
 		return filepath.Join(a.quickRoot(), s.ID)
+	}
+	if s.InLibrary && s.Mode == "drop" {
+		abs, _, err := a.resolve(s.Path)
+		if err != nil {
+			return filepath.Join(a.cfg.StateDir, "gone") // shareStateFor says missing before anyone gets here
+		}
+		return abs
 	}
 	return filepath.Join(a.cfg.DropDir, filepath.FromSlash(cleanRel(s.Path)))
 }
@@ -127,19 +133,21 @@ func (a *App) addItems(owner *User, id string, paths []string, by *User) error {
 	return nil
 }
 
-func (a *App) itemPaths(id string) []string {
+func (a *App) itemPaths(id string) ([]string, error) {
 	rows, err := a.st.db.Query(`SELECT path FROM share_items WHERE share_id=? ORDER BY added, path`, id)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var p string
-		_ = rows.Scan(&p)
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
 		out = append(out, p)
 	}
-	return out
+	return out, rows.Err()
 }
 
 // sources lists what sits at the collection root, with unique display names.
@@ -161,7 +169,8 @@ func (a *App) sources(s Share, owner *User) []collSource {
 		c.Name = n
 		out = append(out, c)
 	}
-	for _, p := range a.itemPaths(s.ID) {
+	items, _ := a.itemPaths(s.ID)
+	for _, p := range items {
 		abs, rel, err := a.resolve(p)
 		if err != nil || !owner.can(rel, permShare) {
 			continue
@@ -231,7 +240,7 @@ func (a *App) collResolve(s Share, owner *User, sub string) (string, string, err
 func (a *App) handleCollection(w http.ResponseWriter, r *http.Request, s Share, owner *User, action string) {
 	// recipient uploads write outside every folder grant, so they need an admin owner
 	s.AllowUp = s.AllowUp && owner != nil && owner.Admin
-	if action == "upload" || strings.HasPrefix(action, "upload-") {
+	if action == "upload" || strings.HasPrefix(action, "upload-") || strings.HasPrefix(action, "send-") {
 		if !s.AllowUp {
 			http.NotFound(w, r)
 			return
@@ -318,25 +327,22 @@ func (a *App) handleCollection(w http.ResponseWriter, r *http.Request, s Share, 
 		pg.Crumbs = append(pg.Crumbs, crumb{Name: seg, Sub: acc})
 	}
 	if info.IsDir() {
-		des, _ := os.ReadDir(abs)
-		for _, d := range des {
-			if a.idx.excluded(d.Name()) || d.Type()&os.ModeSymlink != 0 {
-				continue
-			}
-			if lib != "" && !owner.canReach(lib+"/"+d.Name(), permShare) {
-				continue
-			}
-			fi, err := d.Info()
-			if err != nil || (!fi.IsDir() && !fi.Mode().IsRegular()) {
-				continue
-			}
-			pg.Entries = append(pg.Entries, entryFromInfo(sub+"/"+d.Name(), fi))
-		}
+		pg.Entries = a.entriesFor(owner, abs, lib, sub)
 		sortEntries(pg.Entries)
 	} else {
 		e := entryFromInfo(sub, info)
 		pg.File = &e
 		pg.Preview = previewKind(e)
+		if dir := cleanRel(path.Dir(sub)); !a.netspline() {
+		} else if dir == "" {
+			var all []Entry
+			for _, c := range a.sources(s, owner) {
+				all = append(all, entryFromInfo(c.Name, c.Info))
+			}
+			pg.beside(all)
+		} else {
+			pg.beside(a.entriesFor(owner, filepath.Dir(abs), cleanRel(path.Dir(lib)), dir))
+		}
 	}
 	a.renderShare(w, 200, pg)
 }
@@ -360,7 +366,8 @@ func (a *App) collectionView(s Share) CollectionView {
 		v.Folder = ""
 	}
 	owner := a.shareOwner(s)
-	for _, p := range a.itemPaths(s.ID) {
+	items, _ := a.itemPaths(s.ID)
+	for _, p := range items {
 		abs, rel, err := a.resolve(p)
 		if err == nil && !owner.can(rel, permShare) {
 			err = errNotAllowed // the owner lost access: recipients no longer see it
@@ -454,6 +461,17 @@ func (a *App) apiOwnerUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"saved": n, "view": a.collectionView(s)})
 }
 
+// apiOwnerUploadPart is the same in pieces, for big files and proxies that limit a request.
+func (a *App) apiOwnerUploadPart(w http.ResponseWriter, r *http.Request) {
+	if !userOf(r).Admin {
+		httpErr(w, 403, errAdminsOnly.Error())
+		return
+	}
+	if s, ok := a.collectionOr404(w, r); ok {
+		a.handleDropUpload(w, r, s, a.uploadDir(s), path.Base(r.URL.Path))
+	}
+}
+
 func (a *App) apiDeleteUpload(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.collectionOr404(w, r)
 	if !ok {
@@ -511,7 +529,11 @@ func (a *App) receiveUploads(w http.ResponseWriter, r *http.Request, s Share, di
 			part.Close()
 			return n, err
 		}
-		name := safeFileName(part.FileName())
+		name := part.FileName()
+		if a.netspline() {
+			name = strangersName(name)
+		}
+		name = safeFileName(name)
 		saved, written, err := saveUpload(dir, name, &spaceReader{r: part, check: func() error { return a.checkSpaceAt(dir, 0) }})
 		part.Close()
 		if err != nil {
@@ -543,7 +565,7 @@ func saveUpload(dir, name string, src io.Reader) (string, int64, error) {
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
-		if errors.Is(err, errNoSpace) || errors.Is(err, unix.ENOSPC) {
+		if errors.Is(err, errNoSpace) || diskFull(err) {
 			return "", 0, errNoSpace
 		}
 		return "", 0, errors.New("upload interrupted")
@@ -574,14 +596,12 @@ func uploadErrCode(err error) int {
 }
 
 // freeSpace reports bytes available to Burrow and the volume size where uploads land.
-var freeSpace = func(dir string) (avail, total uint64, err error) {
-	var st unix.Statfs_t
+var freeSpace = roomOn // tests put something else here
+
+func roomOn(dir string) (avail, total uint64, err error) {
 	for p := dir; ; p = filepath.Dir(p) {
-		if err = unix.Statfs(p, &st); err == nil {
-			return st.Bavail * uint64(st.Bsize), st.Blocks * uint64(st.Bsize), nil
-		}
-		if filepath.Dir(p) == p {
-			return 0, 0, err
+		if avail, total, err = diskSpace(p); err == nil || filepath.Dir(p) == p {
+			return avail, total, err
 		}
 	}
 }
@@ -606,7 +626,8 @@ func (a *App) checkSpace(incoming int64) error {
 
 // cleanPartials removes upload leftovers older than a day (from a crash mid-upload),
 // or a week for uploads that can still be resumed.
-// Upload folders sit directly under /drop, so this only looks one level deep.
+// Upload folders sit directly under /drop, so this only looks one level deep. Sends that
+// went into a folder of the library left theirs in there.
 func (a *App) cleanPartials() {
 	day, week := time.Now().Add(-24*time.Hour), time.Now().Add(-uploadKeep-24*time.Hour)
 	dirs, _ := os.ReadDir(a.cfg.DropDir)
@@ -628,11 +649,23 @@ func (a *App) cleanPartials() {
 			}
 		}
 	}
+	for _, root := range a.strs(`SELECT DISTINCT root FROM sends`) {
+		files, _ := os.ReadDir(root)
+		for _, f := range files {
+			n, ok := strings.CutPrefix(f.Name(), partPrefix)
+			if !ok || strings.Trim(n, "0123456789") != "" || !f.Type().IsRegular() { // the others can still go on
+				continue
+			}
+			if info, err := f.Info(); err == nil && info.ModTime().Before(day) {
+				_ = os.Remove(filepath.Join(root, f.Name()))
+			}
+		}
+	}
 }
 
 // purgeUploads deletes a drop/collection upload folder unless another link uses it.
 func (a *App) purgeUploads(s Share) error {
-	if s.Mode != "drop" && s.Mode != "collection" {
+	if s.Mode != "drop" && s.Mode != "collection" || s.Mode == "drop" && s.InLibrary { // that folder is the person's own
 		return nil
 	}
 	if s.Quick {
@@ -643,7 +676,7 @@ func (a *App) purgeUploads(s Share) error {
 		return os.RemoveAll(dir)
 	}
 	var others int
-	_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE path=? AND mode IN ('drop','collection') AND id<>?`, s.Path, s.ID).Scan(&others)
+	_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE path=? AND mode IN ('drop','collection') AND in_library=0 AND id<>?`, s.Path, s.ID).Scan(&others)
 	if others > 0 {
 		return nil
 	}

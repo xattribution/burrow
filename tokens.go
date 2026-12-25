@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -42,6 +44,11 @@ type TokenScope struct {
 	// Access gives the REST API read, share or edit without offering any MCP tool:
 	// for tokens one Burrow uses to reach another. Only Burrow itself sets it.
 	Access []string `json:"access,omitempty"`
+	// Devices are other devices of the account an AI may read through this one, with
+	// the folders on each (aidevices.go).
+	Devices map[string][]string `json:"devices,omitempty"`
+	// NoneHere: no folder on this device (an empty Folders means all of them).
+	NoneHere bool `json:"none_here,omitempty"`
 }
 
 // fullScope offers every tool, asking before each call, in every folder, on the API
@@ -65,10 +72,23 @@ func parseScope(s string) TokenScope {
 	if sc.Tools == nil {
 		sc.Tools = map[string]string{}
 	}
-	if sc.Folders == nil {
+	if sc.Folders == nil || sc.NoneHere {
 		sc.Folders = []string{}
 	}
 	return sc
+}
+
+// noFolder stands in the database for no folder at all. Versions that don't know NoneHere
+// would read an empty list as every folder. Nothing can have this name (validName).
+const noFolder = ".burrow-none"
+
+// stored is the scope as it is kept in the database.
+func (sc TokenScope) stored() string {
+	if sc.NoneHere {
+		sc.Folders = []string{noFolder}
+	}
+	b, _ := json.Marshal(sc)
+	return string(b)
 }
 
 // mode is how the scope offers t to u, a user already narrowed by this scope.
@@ -85,7 +105,7 @@ func (sc TokenScope) mode(u *User, t mcpTool) string {
 // groups reports which kinds of tool the scope turns on.
 func (sc TokenScope) groups() map[string]bool {
 	on := map[string]bool{}
-	for _, t := range mcpTools {
+	for _, t := range append(slices.Clone(mcpTools), aiFilesTool) {
 		if m := sc.Tools[t.Name]; m == toolAsk || m == toolOn {
 			on[t.group] = true
 		}
@@ -158,6 +178,10 @@ func (l *tokenLimit) foldersCond(col string) (string, []any) {
 func (a *App) narrow(u *User, sc TokenScope) *User {
 	g := sc.groups()
 	n := *u
+	if sc.NoneHere { // it reaches only other devices: here it is nobody
+		n.Admin, n.Grants, n.lim = false, nil, &tokenLimit{}
+		return &n
+	}
 	if u.Admin && !g[groupAdmin] {
 		// no admin powers: act as someone who may view, edit and share every library
 		n.Admin = false
@@ -177,10 +201,14 @@ func (a *App) shareInScope(u *User, s Share) bool {
 		return true
 	}
 	switch s.Mode {
-	case "link":
+	case "link", "receive":
 		return u.lim.covers(s.Path)
 	case "collection":
-		for _, p := range a.itemPaths(s.ID) {
+		items, err := a.itemPaths(s.ID)
+		if err != nil {
+			return false
+		}
+		for _, p := range items {
 			if !u.lim.covers(p) {
 				return false
 			}
@@ -193,7 +221,7 @@ func (a *App) shareInScope(u *User, s Share) bool {
 // cleanScope checks a scope sent by u's browser and normalizes its folders.
 func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 	out := TokenScope{Tools: map[string]string{}, Folders: []string{}, API: in.API}
-	known := map[string]bool{}
+	known := map[string]bool{aiFilesTool.Name: a.ai != nil} // also while Share is off
 	for _, t := range mcpTools {
 		known[t.Name] = true
 	}
@@ -224,7 +252,12 @@ func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 			out.Folders = append(out.Folders, rel)
 		}
 	}
-	return out, nil
+	var err error
+	out.Devices, err = a.cleanDevices(u, in.Devices)
+	if out.NoneHere = in.NoneHere; out.NoneHere && (len(out.Folders) > 0 || len(out.Devices) == 0) {
+		return out, errors.New("choose at least one folder")
+	}
+	return out, err
 }
 
 // ---- token API (browser sessions only: a token can't change tokens) ----
@@ -236,10 +269,11 @@ type tokenView struct {
 	LastUsed int64      `json:"last_used"`
 	LastIP   string     `json:"last_ip"`
 	Scope    TokenScope `json:"scope"`
+	Expires  int64      `json:"expires"` // 0: never
 }
 
 func (a *App) apiTokens(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.st.db.Query(`SELECT id,name,created,last_used,last_ip,scope FROM tokens WHERE user_id=? ORDER BY id DESC`, userOf(r).ID)
+	rows, err := a.st.db.Query(`SELECT id,name,created,last_used,last_ip,scope,expires FROM tokens WHERE user_id=? AND hash NOT LIKE 'oauth:%' ORDER BY id DESC`, userOf(r).ID)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -249,9 +283,13 @@ func (a *App) apiTokens(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var t tokenView
 		var sc string
-		_ = rows.Scan(&t.ID, &t.Name, &t.Created, &t.LastUsed, &t.LastIP, &sc)
+		_ = rows.Scan(&t.ID, &t.Name, &t.Created, &t.LastUsed, &t.LastIP, &sc, &t.Expires)
 		t.Scope = parseScope(sc)
 		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		httpErr(w, 500, err.Error())
+		return
 	}
 	writeJSON(w, out)
 }
@@ -265,7 +303,7 @@ func (a *App) apiTokenTools(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 	}
 	out := []tool{}
-	for _, t := range mcpTools {
+	for _, t := range a.tools() {
 		if t.group != groupAdmin || u.Admin {
 			out = append(out, tool{t.Name, t.group, t.Description})
 		}
@@ -276,10 +314,18 @@ func (a *App) apiTokenTools(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
 	var in struct {
-		Name  string
-		Scope *TokenScope
+		Name    string
+		Scope   *TokenScope
+		Expires float64 `json:"expires_hours"` // 0: never
 	}
-	_ = readJSON(r, &in)
+	if err := readJSON(r, &in); err != nil && !errors.Is(err, io.EOF) { // half read, it could be a wider one than was asked for
+		httpErr(w, 400, "bad request")
+		return
+	}
+	exp := int64(0)
+	if in.Expires > 0 {
+		exp = now() + int64(min(in.Expires, 24*366*10)*3600)
+	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		name = "token"
@@ -292,13 +338,15 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	b, _ := json.Marshal(sc)
+	if !a.sure(w, r) { // it works on after the session has ended
+		return
+	}
 	tok := "brw_" + randToken(24)
-	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope) VALUES(?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, string(b)); err != nil {
+	if _, err := a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,expires) VALUES(?,?,?,?,?,?)`, trunc(name, 80), sha(tok), now(), u.ID, sc.stored(), exp); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"token": tok, "name": name, "mcp_url": a.baseURL(r) + "/mcp", "scope": sc})
+	writeJSON(w, map[string]any{"token": tok, "name": name, "mcp_url": a.baseURL(r) + "/mcp", "scope": sc, "expires": exp})
 }
 
 func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
@@ -312,9 +360,27 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var id int64
-	if err := a.st.db.QueryRow(`SELECT id FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), u.ID).Scan(&id); err != nil {
+	var signedIn bool // an AI that connected itself (aioauth.go)
+	if err := a.st.db.QueryRow(`SELECT id,hash LIKE 'oauth:%' FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), u.ID).Scan(&id, &signedIn); err != nil {
 		httpErr(w, 404, "no such token")
 		return
+	}
+	var sc TokenScope
+	if in.Scope != nil {
+		var err error
+		if sc, err = a.cleanScope(u, *in.Scope); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
+		if signedIn {
+			if sc.API = false; len(sc.Folders) == 0 && !sc.NoneHere { // which would mean all of them
+				httpErr(w, 400, sentence(errNoFolder)+".")
+				return
+			}
+		}
+		if !a.sure(w, r) {
+			return
+		}
 	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
@@ -325,18 +391,51 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 		_, _ = a.st.exec(`UPDATE tokens SET name=? WHERE id=?`, trunc(name, 80), id)
 	}
 	if in.Scope != nil {
-		sc, err := a.cleanScope(u, *in.Scope)
-		if err != nil {
-			httpErr(w, 400, err.Error())
-			return
-		}
-		b, _ := json.Marshal(sc)
-		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, string(b), id)
+		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, sc.stored(), id)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (a *App) apiDelToken(w http.ResponseWriter, r *http.Request) {
 	_, _ = a.st.exec(`DELETE FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), userOf(r).ID)
+	_, _ = a.st.exec(`DELETE FROM token_events WHERE token_id NOT IN (SELECT id FROM tokens)`)
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// dropTokenFolder takes a folder that is no longer shared out of every key. A key left
+// with nothing is deleted: an empty list would mean every folder.
+func (a *App) dropTokenFolder(name string) {
+	rows, err := a.st.db.Query(`SELECT id,scope FROM tokens`)
+	if err != nil {
+		return
+	}
+	scopes := map[int64]TokenScope{}
+	for rows.Next() {
+		var id int64
+		var sc string
+		if rows.Scan(&id, &sc) == nil && sc != "" {
+			scopes[id] = parseScope(sc)
+		}
+	}
+	rows.Close()
+	for id, sc := range scopes {
+		keep := []string{}
+		for _, f := range sc.Folders {
+			if f != name && !strings.HasPrefix(f, name+"/") {
+				keep = append(keep, f)
+			}
+		}
+		if len(keep) == len(sc.Folders) {
+			continue
+		}
+		sc.Folders = keep
+		if len(keep) == 0 {
+			if len(sc.Devices) == 0 {
+				_, _ = a.st.exec(`DELETE FROM tokens WHERE id=?`, id)
+				continue
+			}
+			sc.NoneHere = true
+		}
+		_, _ = a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, sc.stored(), id)
+	}
 }

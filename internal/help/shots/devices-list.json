@@ -1,0 +1,51 @@
+{
+ "open": "#/devices/d-nas",
+ "size": [
+  1120,
+  560
+ ],
+ "do": [
+  {
+   "wait": "main >> text=\"Attic NAS\""
+  }
+ ],
+ "crop": [
+  "main",
+  ".side"
+ ],
+ "pad": [
+  0,
+  0,
+  0,
+  0
+ ],
+ "marks": [
+  {
+   "target": ".side .row:has(> .row-text:has-text(\"Connection\"))",
+   "label": "How it’s connected",
+   "side": "left"
+  },
+  {
+   "target": "button:has-text(\"Remove from account\")",
+   "label": "Take it off"
+  }
+ ],
+ "css": ".nav, .bar { visibility: hidden }",
+ "narrow": {
+  "size": [
+   372,
+   560
+  ],
+  "open": "#/devices",
+  "do": [],
+  "crop": "main",
+  "pad": 0,
+  "css": ".nav, .bar { visibility: hidden }",
+  "marks": [
+   {
+    "target": "main .twig >> nth=1",
+    "label": "Its connection"
+   }
+  ]
+ }
+}

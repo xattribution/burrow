@@ -1,0 +1,35 @@
+{
+ "from": "burrow",
+ "open": "?view=shares&tab=newdrop",
+ "size": [
+  1120,
+  620
+ ],
+ "do": [
+  {
+   "fill": [
+    "#panel >> input[name=label]",
+    "Photos from Grandma"
+   ]
+  }
+ ],
+ "crop": "#panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": "#panel >> input[name=label]",
+   "n": 2
+  },
+  {
+   "target": "role=button[name=\"Create file drop\"]",
+   "n": 4
+  }
+ ],
+ "narrow": false,
+ "css": ".main { visibility: hidden }"
+}

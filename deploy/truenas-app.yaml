@@ -17,9 +17,12 @@ services:
     ports:
       - "47823:47823"   # the whole app, HTTPS: keep this one on your LAN
       - "47824:47824"   # share links and the phone app, HTTPS: point your reverse proxy here
+      # - "3478:3478/udp"   # with BURROW_SERVE_CONNECT: lets files go straight between two places outside your home
     environment:
       TZ: UTC
       BURROW_SCAN_HOURS: "6"
+      # BURROW_TRUSTED_PROXIES: 192.168.1.5                    # your reverse proxy's address
+      # BURROW_SERVE_CONNECT: https://netspline.example.com    # also be the server your computers and phones sign in to: see "All your devices" in the README
     volumes:
       - /mnt/pool/files:/data                   # your files; add :ro to make them read-only
       - /mnt/pool/files/Drop:/drop              # where uploads land; inside the library makes them searchable

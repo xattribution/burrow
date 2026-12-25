@@ -1,0 +1,45 @@
+{
+ "from": "burrow",
+ "open": "?view=settings",
+ "size": [
+  900,
+  2900
+ ],
+ "do": [
+  {
+   "click": "role=button[name=\"Set up two-factor sign-in\"]"
+  },
+  {
+   "wait": "role=button[name=\"Turn on\"]"
+  },
+  {
+   "scroll": "role=button[name=\"Turn on\"]"
+  }
+ ],
+ "crop": [
+  "#two-factor",
+  "#two-factor + .stack"
+ ],
+ "pad": [
+  16,
+  24,
+  16,
+  72
+ ],
+ "marks": [
+  {
+   "target": ".qr",
+   "n": 2
+  },
+  {
+   "target": "input[name=code]",
+   "n": 3
+  },
+  {
+   "target": "role=button[name=\"Turn on\"]",
+   "n": 4
+  }
+ ],
+ "narrow": false,
+ "css": ".side { visibility: hidden }"
+}

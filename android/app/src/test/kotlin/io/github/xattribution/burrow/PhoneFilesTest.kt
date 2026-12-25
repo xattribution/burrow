@@ -63,6 +63,20 @@ class PhoneFilesTest {
     }
 
     @Test
+    fun aNameFromElsewhereStaysInItsFolder() = runBlocking {
+        File(root, "Download").mkdirs()
+        for (bad in listOf("../out.txt", "a/b.txt", "..", ".", "", "x\\..\\y")) {
+            assertTrue(bad, runCatching { fs.put("Download", bad, 1, 0, open = { Buffer().writeUtf8("x") }) }.isFailure)
+        }
+        assertEquals(listOf("Download"), root.list()!!.toList())
+        assertEquals(0, File(root, "Download").list()!!.size)
+        // what a synced folder is told to write stays in it too
+        assertTrue(runCatching { PhoneTree(File(root, "Download"), volumeTop = false) { true }.write("../out.txt", 0) { it.writeUtf8("x") } }.isFailure)
+        assertTrue(!File(root, "out.txt").exists())
+        for (bad in listOf("content://x/home/5/..", "content://x/home/5/a%2F..%2Fb")) assertEquals(null, io.github.xattribution.burrow.data.RemoteFileProvider.parse(android.net.Uri.parse(bad)))
+    }
+
+    @Test
     fun noAccessSaysSo() = runBlocking {
         val locked = PhoneFs(Place.PHONE, root) { false }
         assertTrue(runCatching { locked.ls("") }.exceptionOrNull() is NoPhoneAccessException)

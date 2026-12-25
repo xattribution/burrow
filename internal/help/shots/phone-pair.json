@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-pair-cover",
+  "area": [
+    -56,
+    0,
+    524,
+    400
+  ],
+  "marks": [
+    {
+      "target": "button=Scan the code",
+      "n": 3
+    }
+  ]
+}

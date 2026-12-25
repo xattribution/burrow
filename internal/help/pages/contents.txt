@@ -1,0 +1,92 @@
+// The pages in order, under their sections. A line that starts with ? is a page still to
+// be written: readers don't see it, and features.txt can point to it.
+
+# Start here
+start-computer
+start-android
+app-map
+questions
+
+# Your devices
+approve-device
+join-code
+add-nas
+devices
+remove-device
+recovery-code
+lost-devices
+sign-out
+
+server-app
+server-signin
+
+# Files and folders
+share-folder
+open-files
+search
+upload
+change-files
+recently-deleted
+drive
+drive-changes
+
+# Links for other people
+make-link
+link-people
+manage-links
+open-link
+transfers
+
+# AI access
+ai-access
+ai-tools
+ai-agents
+ai-share
+
+# On your phone
+phone-app
+phone-files
+phone-share
+phone-sync
+phone-settings
+phone-pair
+
+# Account and settings
+settings
+plan
+account-page
+password
+
+# Your own server
+own-connect
+own-logins
+own-connect-settings
+
+# The self-hosted server
+burrow
+cloudflare-tunnel
+burrow-connect
+tailscale
+burrow-web
+burrow-devices
+burrow-links
+burrow-users
+burrow-nas
+burrow-settings
+
+# How it works
+how-it-works
+security
+
+# When something goes wrong
+trouble-signin
+trouble-reach
+trouble-files
+trouble-drive
+trouble-links
+trouble-server
+
+# Reference
+shortcuts
+glossary
+api

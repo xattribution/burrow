@@ -1,0 +1,29 @@
+{
+  "open": "#/files/d-lap/Recipes",
+  "size": [
+    760,
+    560
+  ],
+  "do": [
+    {
+      "wait": "text=\"Kitchen laptop is offline\""
+    }
+  ],
+  "crop": [
+    ".empty"
+  ],
+  "pad": [
+    24,
+    24,
+    24,
+    24
+  ],
+  "marks": [],
+  "css": ".nav { visibility: hidden } .top { visibility: hidden }",
+  "narrow": {
+    "size": [
+      372,
+      680
+    ]
+  }
+}

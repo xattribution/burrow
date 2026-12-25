@@ -1,0 +1,48 @@
+{
+ "from": "login",
+ "who": "google",
+ "signin": true,
+ "open": "/account",
+ "size": [
+  860,
+  800
+ ],
+ "crop": [
+  "#login",
+  "form[action=\"/account/login\"]"
+ ],
+ "pad": [
+  24,
+  20,
+  24,
+  20
+ ],
+ "marks": [
+  {
+   "target": "form[action=\"/account/login\"] #username",
+   "n": 2
+  },
+  {
+   "target": "#password",
+   "n": 2
+  },
+  {
+   "target": "role=button[name=\"Add username\"]",
+   "n": 3
+  }
+ ],
+ "narrow": {
+  "pad": [
+   24,
+   8,
+   24,
+   8
+  ],
+  "css": ".fine { visibility: hidden } .fields { gap: 22px !important }",
+  "size": [
+   372,
+   1100
+  ]
+ },
+ "css": ".fine { visibility: hidden } .fields { gap: 14px !important }"
+}

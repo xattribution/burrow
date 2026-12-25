@@ -1,0 +1,38 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "open": "#/devices",
+ "size": [
+  1120,
+  1180
+ ],
+ "do": [
+  {
+   "click": "role=button[name=\"Add device\"]"
+  },
+  {
+   "click": "role=button[name=\"Show QR code\"]"
+  },
+  {
+   "wait": "role=button[name=\"Copy join code\"]"
+  }
+ ],
+ "crop": ".panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "css": ".nav, .bar, main { visibility: hidden }",
+ "marks": [
+  {
+   "target": ".qr",
+   "n": 3
+  },
+  {
+   "target": "role=button[name=\"Copy join code\"]",
+   "n": 3
+  }
+ ]
+}

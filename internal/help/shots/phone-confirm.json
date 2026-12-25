@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "account-confirm-cover",
+  "area": [
+    -56,
+    80,
+    524,
+    500
+  ],
+  "marks": [
+    {
+      "target": "button=Yes, the same digits",
+      "n": 5
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "asking": true,
+ "open": "#/files",
+ "size": [
+  1120,
+  460
+ ],
+ "do": [
+  {
+   "wait": "role=button[name=\"Review\"]"
+  }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "role=button[name=\"Review\"]",
+   "n": 1
+  }
+ ]
+}

@@ -1,0 +1,297 @@
+name: connect
+# The consumer edition: tests on the three desktop systems with a real drive, and
+# installers. Everything runs on GitHub's own runners. The jobs preview and channel publish images.
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: connect-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  BURROW_REQUIRE_DRIVE: '1' # a missing facility fails instead of being skipped
+  VERSION: 0.1.${{ github.run_number }}
+jobs:
+  # what changed since the last run that passed decides which of the others run (ci/jobs.sh)
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { jobs: "${{ steps.jobs.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", fetch-depth: 0, filter: 'blob:none' }
+      - id: jobs
+        run: sh ci/jobs.sh | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}", WORKFLOW: connect.yml, BRANCH: "${{ github.head_ref }}" }
+  linux:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'linux')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - name: Names, from desktop/main.go
+        shell: bash
+        run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
+      - name: Packages
+        timeout-minutes: 8
+        run: | # a mirror that crawls took 22 minutes once: give up on it early and ask again
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99-impatient > /dev/null
+          get() { sudo timeout 150 apt-get update -q && sudo timeout 150 apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev; }
+          get || { sudo dpkg --configure -a; get; } || get
+      - run: go vet ./... && go test -race ./internal/...
+      - name: Whole devices against a real Connect server
+        run: ONLY='Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' RACE=1 SHARDS=4 sh ci/test-shards.sh -test.timeout 15m
+      - name: App
+        run: |
+          mkdir -p dist/linux
+          CGO_ENABLED=0 go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/linux/$APP_SLUG-node" .
+          (cd desktop && go vet ./... && go test ./send && go build -tags production -trimpath -ldflags "-s -w" -o "../dist/linux/$APP_SLUG-desktop" .)
+          desktop/package/linux.sh "$VERSION" dist/linux
+          sh desktop/package/send.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 2 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.APP_SLUG }}-send", path: dist/send/*, retention-days: 2 }
+
+  # Both web UIs in Chromium, against stand-ins for the server.
+  web:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'web')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
+      - run: node web/test/_test.mjs
+      - run: node web/app/test/_test.mjs
+      - run: node web/app/test/_real.mjs   # the real program: a server, a computer that joins it, a browser at both
+        if: success() || failure()
+      # real folders dropped on the page behind a link, against a real Burrow
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: node web/test/_share.mjs
+
+  # One state folder: a released Burrow, this one as its own Connect server, and back.
+  upgrade:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'upgrade')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - run: ci/upgrade-test.sh
+      - run: OLDER=ef82b6e ci/upgrade-test.sh   # the first one that people had as their own server
+      - run: OLDER=8168ecd ci/upgrade-test.sh
+
+  # The image from the TrueNAS settings, behind a TLS proxy as the README sets one up:
+  # a node signs in and reads a file each way.
+  container:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'container')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - run: ci/container-test.sh
+
+  windows:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'windows')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - name: Names, from desktop/main.go
+        shell: bash
+        run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
+      - run: go vet ./...
+      - name: Trust core, server and whole devices
+        if: success() || failure()
+        run: go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && { set +e; go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive|Send|Drop|Upload|Link' . 2>&1 | grep -v '^20' > out.txt; code=${PIPESTATUS[0]}; grep -B14 -A6 -E '^ *--- FAIL|^panic:' out.txt | head -120; tail -120 out.txt; exit $code; }
+      - name: The drive in Explorer
+        if: success() || failure()
+        run: sh ci/drive-test.sh
+      - name: App
+        if: success() || failure()
+        run: |
+          (cd desktop && go vet ./... && go test ./send)
+          choco install nsis -y --no-progress > /dev/null
+          sh desktop/package/windows.sh "$VERSION"
+          # the signing steps, with a stand-in for the real thing: every program gets there
+          printf '#!/bin/sh\nset -e\nbasename "$1" >> "%s/signed.txt"\n' "$PWD" > sign-check.sh && chmod +x sign-check.sh
+          cp "dist/windows/$APP_NAME-Setup.exe" plain.exe
+          SIGN="$PWD/sign-check.sh" sh desktop/package/windows.sh "$VERSION"
+          cat signed.txt; [ "$(wc -l < signed.txt)" -ge 4 ]
+          mv plain.exe "dist/windows/$APP_NAME-Setup.exe"
+          : > signed.txt
+          SIGN="$PWD/sign-check.sh" sh desktop/package/send.sh "$VERSION"
+          cat signed.txt; [ "$(wc -l < signed.txt)" -eq 2 ]
+      - name: The sending program's window
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist/send/$env:APP_SLUG-send.exe" -PassThru
+          foreach ($i in 1..40) { Start-Sleep 1; $p.Refresh(); if ($p.HasExited) { throw 'it ended' }; if ($p.MainWindowTitle -eq "$env:APP_NAME Send") { break } }
+          if ($p.MainWindowTitle -ne "$env:APP_NAME Send") { throw "no window, but '$($p.MainWindowTitle)'" }
+          Stop-Process $p
+      - name: Install, start, uninstall
+        shell: pwsh
+        run: |
+          Start-Process "dist/windows/$env:APP_NAME-Setup.exe" -ArgumentList '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\$env:APP_NAME"
+          Start-Process "$dir\$env:APP_NAME.exe" -ArgumentList '--hidden'
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            if (Test-Path "$env:LOCALAPPDATA\$env:APP_NAME\app.json") {
+              $a = Get-Content "$env:LOCALAPPDATA\$env:APP_NAME\app.json" | ConvertFrom-Json
+              try { if ((Invoke-WebRequest "http://$($a.addr)/healthz" -UseBasicParsing).Content -match 'burrow app') { $ok = $true; break } } catch {}
+            }
+          }
+          if (-not $ok) { Get-Content "$env:LOCALAPPDATA\$env:APP_NAME\$env:APP_SLUG.log" -ErrorAction SilentlyContinue; throw 'The app did not start' }
+          Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
+          foreach ($i in 1..40) { if (-not (Test-Path "$dir\$env:APP_SLUG-node.exe")) { break }; Start-Sleep 1 }
+          if (Test-Path "$dir\$env:APP_SLUG-node.exe") { throw 'the uninstaller left the program behind' }
+          if (Get-Process "$env:APP_SLUG-node" -ErrorAction SilentlyContinue) { throw 'The program is still running' }
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: "${{ env.APP_SLUG }}-windows", path: "dist/windows/${{ env.APP_NAME }}-Setup.exe", retention-days: 2 }
+
+  mac:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'mac')
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache-dependency-path: '**/go.sum' }
+      - name: Names, from desktop/main.go
+        shell: bash
+        run: sh desktop/package/names.sh | tee -a "$GITHUB_ENV"
+      - run: go vet ./... && go vet -tags applib . # that is how it goes into the iPhone app
+      - name: Trust core, server and whole devices
+        if: success() || failure()
+        run: set -o pipefail; go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && { set +e; go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive|Send|Drop|Upload|Link' . 2>&1 | grep -v '^20' > out.txt; code=${PIPESTATUS[0]}; grep -B14 -A6 -E '^ *--- FAIL|^panic:' out.txt | head -120; tail -120 out.txt; exit $code; }
+      - name: The drive in Finder
+        if: success() || failure()
+        run: sh ci/drive-test.sh
+      - name: App
+        if: success() || failure()
+        run: |
+          mkdir -p dist/mac
+          for a in arm64 amd64; do
+            CGO_ENABLED=0 GOARCH=$a go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/mac/node-$a .
+          done
+          lipo -create -output "dist/mac/$APP_SLUG-node" dist/mac/node-arm64 dist/mac/node-amd64
+          desktop/package/mac.sh "$VERSION" dist/mac
+      - name: Start
+        run: |
+          open "dist/mac/$APP_NAME.app" --args --hidden
+          for i in $(seq 60); do
+            sleep 1
+            F="$HOME/Library/Application Support/$APP_NAME/app.json"
+            [ -f "$F" ] && curl -fsS "http://$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["addr"])' "$F")/healthz" && exit 0
+          done
+          cat "$HOME/Library/Caches/$APP_NAME/$APP_SLUG.log"; exit 1
+      - name: The sending program
+        if: success() || failure()
+        run: |
+          sh desktop/package/send-mac.sh "$VERSION"
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/send "dist/send/$APP_SLUG-send.dmg"
+          open "/tmp/send/$APP_NAME Send.app"
+          sleep 8; pgrep -f "$APP_SLUG-send"
+          pkill -f "$APP_SLUG-send"
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: "${{ env.APP_SLUG }}-send-mac", path: dist/send/*.dmg, retention-days: 2 }
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 2 }
+
+  server:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'server')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/connect/Dockerfile -t burrow-connect .
+      - name: The TrueNAS app starts as it is written
+        run: |
+          docker tag burrow-connect ghcr.io/xattribution/burrow:connect-preview # this commit's, not the published one
+          app="docker compose -f deploy/connect/truenas-app.yaml"
+          $app up -d --wait --wait-timeout 90 || { $app logs; exit 1; }
+          curl -fsS http://127.0.0.1:47834/v1/config | grep -F '"providers":["password"]'
+          $app logs | grep -F 'first launch: open https://connect.example.com/setup#'
+          $app exec -T connect /burrow-connect invite | grep -F https://connect.example.com/setup#
+          $app exec -T connect /burrow-connect backup /data/backup.db
+          $app cp connect:/data/backup.db backup.db && test -s backup.db
+          $app down -v
+
+  # An image to try the Connect server with before any release. It never touches :latest.
+  preview:
+    needs: [changes, server, container]
+    if: github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON(needs.changes.outputs.jobs), 'preview')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha }}" }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: docker/build-push-action@v6
+        env: { DOCKER_BUILD_RECORD_UPLOAD: false }
+        with:
+          context: .
+          file: deploy/connect/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:connect-preview
+          build-args: VERSION=preview-${{ github.event.pull_request.head.sha }}
+      # the whole Burrow with its own Connect server, to try before it is released
+      - uses: docker/build-push-action@v6
+        env: { DOCKER_BUILD_RECORD_UPLOAD: false }
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:preview
+          build-args: VERSION=preview-${{ github.event.pull_request.head.sha }}
+          cache-from: type=gha,scope=preview
+          cache-to: type=gha,scope=preview,mode=max
+  # :netspline is the image named in deploy/netspline-image, which changes once its checks have passed
+  channel:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha }}" }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - run: |
+          want=$(grep -E '^sha256:[0-9a-f]{64}$' deploy/netspline-image)
+          docker buildx imagetools create -t "$IMAGE:netspline" "$IMAGE@$want"
+          got=$(docker buildx imagetools inspect "$IMAGE:netspline" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "$got"
+          [ "$got" = "$want" ]
+        env: { IMAGE: "ghcr.io/${{ github.repository }}" }

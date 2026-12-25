@@ -1,0 +1,40 @@
+{
+  "scene": "approve",
+  "world": {
+    "approve": {
+      "code": "",
+      "opened": false
+    }
+  },
+  "size": [
+    760,
+    560
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"I have no other device\"]"
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    56,
+    64,
+    56
+  ],
+  "marks": [
+    {
+      "target": "dialog >> role=button[name=\"Start over\"]",
+      "label": "Only without a code",
+      "side": "bottom"
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      52,
+      12
+    ]
+  }
+}

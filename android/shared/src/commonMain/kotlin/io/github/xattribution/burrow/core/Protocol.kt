@@ -56,7 +56,13 @@ data class ServerInfo(
     val ttl: Int = 3600,
     /** The tethersys id of Burrow's bridge while "Reach from anywhere" is on, else empty. */
     val tether: String = "",
+    /** The account's device list as that device has it, when it is on an account. */
+    val roster: RosterHead? = null,
 )
+
+/** How long a device list is and the hash of its last entry; equal for devices that were shown the same list. */
+@Serializable
+data class RosterHead(val seq: Int = 0, val head: String = "")
 
 @Serializable
 data class DeviceInfo(
@@ -182,7 +188,7 @@ internal object Hello {
      */
     fun finish(keys: DeviceKeys, hs: Handshake, reply: ByteArray): Session {
         val rh = 1 + Wire.ID + Wire.NONCE + Wire.CT + Wire.X + 8
-        if (reply.size <= rh || reply[0] != Wire.VERSION) throw ChannelException("Burrow sent a reply the app doesn't understand.")
+        if (reply.size <= rh || reply[0] != Wire.VERSION) throw ChannelException("The other device sent a reply this app doesn't understand.")
         val ct = reply.copyOfRange(1 + Wire.ID + Wire.NONCE, 1 + Wire.ID + Wire.NONCE + Wire.CT)
         val sx = reply.copyOfRange(rh - 8 - Wire.X, rh - 8)
         val ss = hs.offer.finish(ct, sx)
@@ -191,7 +197,7 @@ internal object Hello {
         val payload = try {
             Crypto.aesGcm(hkdfExpand(prk, "burrow-v1 hello payload")).open(ByteArray(12), reply.copyOfRange(rh, reply.size), th)
         } catch (e: ChannelException) {
-            throw ChannelException("This server couldn't prove it is your Burrow.")
+            throw ChannelException("The device that answered couldn't prove it is the right one.")
         }
         var exp = 0L
         for (i in rh - 8 until rh) exp = (exp shl 8) or (reply[i].toLong() and 0xff)

@@ -110,6 +110,7 @@ import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.common.kindIcon
 import io.github.xattribution.burrow.ui.links.LinkRow
 import io.github.xattribution.burrow.ui.links.NewLinkSheet
+import io.github.xattribution.burrow.work.SAVED_IN
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,7 +136,7 @@ fun DetailPane(
     val ctx = LocalContext.current
     val fs = remember(place) { ctx.graph.places.fs(place) }
     val burrow = fs as? BurrowFs
-    val home = place == Place.HOME
+    val home = place == Place.HOME || place.startsWith(Place.DEVICE)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var copying by remember { mutableStateOf<Boolean?>(null) } // true: move, false: copy
@@ -201,7 +202,7 @@ fun DetailPane(
                         if (d.canShare && home) Button(onClick = { sharing = true }) { Icon(Icons.Outlined.Link, null); Text("Share link", Modifier.padding(start = 8.dp)) }
                         if (fs !is PhoneFs) OutlinedButton(onClick = {
                             ctx.graph.transfers.download(path, d.entry.size, place)
-                            scope.launch { snack.showSnackbar("Saving to Downloads/Burrow") }
+                            scope.launch { snack.showSnackbar("Saving to $SAVED_IN") }
                         }) { Icon(Icons.Outlined.FileDownload, null); Text("Save to phone", Modifier.padding(start = 8.dp)) }
                         if (!d.entry.dir) OutlinedButton(onClick = {
                             runCatching { sendFiles(ctx, place, listOf(d.entry)) }.onFailure { scope.launch { snack.showSnackbar(friendly(it)) } }
@@ -223,7 +224,7 @@ fun DetailPane(
                     if (d.shares.isNotEmpty() && home) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         Text("Links", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
-                        d.shares.forEach { s -> LinkRow(s, onChanged = { reload++ }) }
+                        d.shares.forEach { s -> LinkRow(s, place, onChanged = { reload++ }) }
                     }
                 }
                 if (tabletop) {
@@ -254,7 +255,7 @@ fun DetailPane(
                             onRenamed(fs.move(path, (if (dir.isEmpty()) "" else "$dir/") + name))
                         } else {
                             ctx.graph.transfers.copy(place, i.entry, dst, dir, move)
-                            snack.showSnackbar((if (move) "Moving " else "Copying ") + "$name to ${ctx.graph.places.get(dst)?.name ?: "Burrow"}")
+                            snack.showSnackbar((if (move) "Moving " else "Copying ") + "$name to ${ctx.graph.places.nameOf(dst)}")
                         }
                     } catch (e: Exception) {
                         snack.showSnackbar(friendly(e))
@@ -263,7 +264,7 @@ fun DetailPane(
             },
         )
     }
-    if (sharing && i != null) NewLinkSheet(path = path, onDismiss = { sharing = false }, onCreated = { reload++; onChanged() })
+    if (sharing && i != null) NewLinkSheet(path = path, place = place, onDismiss = { sharing = false }, onCreated = { reload++; onChanged() })
     if (renaming && i != null) {
         var n by remember { mutableStateOf(name) }
         var err by remember { mutableStateOf<String?>(null) }
@@ -329,7 +330,7 @@ private fun Facts(d: Info) {
 }
 
 @Composable
-private fun Preview(d: Info, place: String, modifier: Modifier) {
+internal fun Preview(d: Info, place: String, modifier: Modifier) {
     val e = d.entry
     when (d.preview) {
         "image" -> ZoomableImage(e.path, e.mtime, place, modifier)
@@ -403,7 +404,7 @@ private fun PdfPreview(path: String, size: Long, place: String, modifier: Modifi
                     progress = 0f
                     try {
                         val f = fetchToCache(ctx, path, size, place) { progress = it }
-                        pages = withContext(Dispatchers.IO) { renderPdf(f, ctx.resources.displayMetrics.widthPixels) }
+                        pages = withContext(Dispatchers.IO) { try { renderPdf(f, ctx.resources.displayMetrics.widthPixels) } finally { f.delete() } }
                     } catch (e: Exception) {
                         err = friendly(e)
                     } finally {
@@ -437,10 +438,10 @@ private fun renderPdf(f: File, width: Int): List<Bitmap> {
     }
 }
 
-/** Downloads a file into the app's cache (cleared by the system as needed). */
+/** Downloads a file into the app's cache (cleared by the system as needed), under a name of its own: the file's comes from elsewhere. */
 suspend fun fetchToCache(ctx: Context, path: String, size: Long, place: String = Place.HOME, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
     val dir = File(ctx.cacheDir, "open").apply { mkdirs() }
-    val out = File(dir, path.substringAfterLast('/'))
+    val out = File(dir, java.util.UUID.randomUUID().toString())
     ctx.graph.places.fs(place).open(path).use { r ->
         out.sink().buffer().use { sink ->
             var got = 0L

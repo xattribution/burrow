@@ -52,6 +52,7 @@ func setupOn(t *testing.T, tlsOn bool) *tenv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.db.Close() }) // Windows can't remove the folder while it is open
 	app, err := newApp(cfg, st)
 	if err != nil {
 		t.Fatal(err)

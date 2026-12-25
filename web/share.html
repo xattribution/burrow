@@ -4,14 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>{{if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
+<title>{{if .Door}}This link is for certain people{{else if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/assets/base.css">
-<link rel="stylesheet" href="/assets/share.css">
+<link rel="stylesheet" href="/assets/base.css?v={{version}}">
+<link rel="stylesheet" href="/assets/share.css?v={{version}}">
 </head>
 <body>
 <main class="share">
-{{if eq .State "missing"}}
+{{if .Door}}
+  <h1>This link is for certain people</h1>
+  <p>It can't be opened right now. Ask the person who sent it.</p>
+{{else if eq .State "missing"}}
   <h1>This link doesn't exist</h1>
   <p>It may have been typed wrong, or the file it pointed to was moved or deleted. Ask the sender for a new link.</p>
 {{else if eq .State "expired"}}
@@ -37,6 +40,7 @@
   <form method="post" action="/s/{{.S.ID}}/auth" class="pw">
     <label for="pw">Password</label>
     <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+    {{if .Sub}}<input type="hidden" name="p" value="{{.Sub}}">{{end}}
     {{if .PWError}}<p class="err">That password is wrong.</p>{{end}}
     <button class="btn primary" type="submit">Open</button>
   </form>
@@ -44,16 +48,7 @@
   <h1>{{.Title}}</h1>
   {{if .S.Note}}<p class="note">{{.S.Note}}</p>{{end}}
   {{if .Uploaded}}<p class="done">Sent {{.Uploaded}} file{{if ne .Uploaded 1}}s{{end}}.</p>{{end}}
-  <form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}">
-    <label class="zone" for="files">
-      <span class="zone-main">Choose files or drop them here</span>
-      <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each. {{else}}Any size. {{end}}You won't see anything else in this folder.</span>
-    </label>
-    <input id="files" name="files" type="file" multiple>
-    <ul id="queue" class="queue"></ul>
-    <p id="up-note" class="muted" role="status" hidden></p>
-    <button class="btn primary" type="submit" id="send">Send files</button>
-  </form>
+  {{template "send" .}}
 {{else}}
   <header class="head">
     {{if .Crumbs}}
@@ -71,6 +66,7 @@
       {{else if eq .Preview "video"}}<video src="/s/{{.S.ID}}/raw{{if $p}}?p={{$p}}{{end}}" controls preload="metadata" playsinline></video>
       {{else if eq .Preview "audio"}}<audio src="/s/{{.S.ID}}/raw{{if $p}}?p={{$p}}{{end}}" controls preload="metadata"></audio>
       {{else if eq .Preview "pdf"}}<iframe src="/s/{{.S.ID}}/raw{{if $p}}?p={{$p}}{{end}}" title="{{.File.Name}}"></iframe>
+      {{else if eq .Preview "text"}}<pre tabindex="0" aria-label="{{.File.Name}}" data-text="/s/{{.S.ID}}/raw{{if $p}}?p={{$p}}{{end}}"></pre>
       {{end}}
     </div>
     <p class="actions">
@@ -90,7 +86,7 @@
         <tr>
           <td class="name">
             {{if .IsDir}}<a href="/s/{{$.S.ID}}?p={{$sub}}"><svg class="icon k-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>{{.Name}}</a>
-            {{else}}<a href="/s/{{$.S.ID}}?p={{$sub}}">{{if eq .Kind "image"}}<img class="th" loading="lazy" src="/s/{{$.S.ID}}/thumb?p={{$sub}}" alt="">{{else}}<svg class="icon" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>{{end}}{{.Name}}</a>{{end}}
+            {{else}}<a href="/s/{{$.S.ID}}?p={{$sub}}">{{if thumb .}}<img class="th" loading="lazy" src="/s/{{$.S.ID}}/thumb?p={{$sub}}" alt="">{{else}}<svg class="icon" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>{{end}}{{.Name}}</a>{{end}}
           </td>
           <td class="r num">{{if not .IsDir}}{{size .Size}}{{end}}</td>
           <td class="r num hide-s">{{date .Mtime}}</td>
@@ -105,20 +101,33 @@
   {{if and (eq .S.Mode "collection") .S.AllowUp (eq .Sub "")}}
     <h2 class="up-h">Add files</h2>
     {{if .Uploaded}}<p class="done">Sent {{.Uploaded}} file{{if ne .Uploaded 1}}s{{end}}.</p>{{end}}
-    <form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}" data-reload="1">
-      <label class="zone" for="files">
-        <span class="zone-main">Choose files or drop them here</span>
-        <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each.{{else}}Any size.{{end}}</span>
-      </label>
-      <input id="files" name="files" type="file" multiple>
-      <ul id="queue" class="queue"></ul>
-    <p id="up-note" class="muted" role="status" hidden></p>
-      <button class="btn primary" type="submit" id="send">Send files</button>
-    </form>
+    {{template "send" .}}
   {{end}}
   {{if .S.Expires}}<p class="foot muted">This link works until {{date .S.Expires}}.</p>{{end}}
 {{end}}
 </main>
-<script src="/assets/share.js"></script>
+<script type="module" src="/assets/share.js?v={{version}}"></script>
 </body>
 </html>
+{{define "send"}}<form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}"{{if eq .S.Mode "collection"}} data-reload="1"{{end}}>
+    <label class="zone" for="files">
+      <span class="zone-main" id="zone-main">Choose files or drop them here</span>
+      <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each.{{else}}Any size.{{end}}{{if eq .S.Mode "drop"}} You won't see anything else in this folder.{{end}}</span>
+    </label>
+    <input id="files" name="files" type="file" multiple>
+    <p id="pick" class="row" hidden><button class="btn" type="button" id="pick-files">Choose files</button><button class="btn" type="button" id="pick-folder">Choose folder</button></p>
+    <ul id="queue" class="queue"></ul>
+    <p id="up-rest" class="muted" hidden></p>
+    <p id="up-sum" class="sum" role="status" hidden></p>
+    <progress id="up-bar" class="whole" aria-label="Sent so far" hidden></progress>
+    <p id="up-line" class="muted" role="status" hidden></p>
+    <div id="up-pw" class="pw" hidden>
+      <label for="pw2">Password</label>
+      <input id="pw2" type="password" autocomplete="current-password" form="">
+      <p class="err" hidden>That password is wrong.</p>
+      <button class="btn" type="button">Go on</button>
+    </div>
+    <ul id="up-bad" class="bad" hidden></ul>
+    <p id="up-more" class="muted" hidden></p>
+    <p class="row"><button class="btn primary" type="submit" id="send">Send files</button><button class="btn" type="button" id="clear" hidden>Clear list</button></p>
+  </form>{{end}}

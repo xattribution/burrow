@@ -5,6 +5,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -430,19 +432,23 @@ func (a *App) finishRemoteUpload(w http.ResponseWriter, u *User, up *upload, sum
 	if up.Mtime > 0 {
 		mtime = time.UnixMilli(up.Mtime)
 	}
+	// what has arrived on a connected Burrow counts for the next try
+	src := &upSource{open: func(off int64) (io.Reader, error) { _, err := f.Seek(off, io.SeekStart); return f, err },
+		keep: func(m upMark) {
+			b, _ := json.Marshal(m)
+			_, _ = a.st.exec(`UPDATE uploads SET fwd=?, updated=? WHERE id=?`, string(b), now(), up.ID)
+		}}
+	_ = json.Unmarshal([]byte(up.Fwd), &src.mark)
+	src.mark.Size, src.mark.Mtime = up.Size, up.Mtime
 	put := func(name string) error {
-		return l.do(func(c remoteFS) error {
-			if _, err := f.Seek(0, io.SeekStart); err != nil {
-				return err
-			}
-			return c.Put(path.Join(dirInner, name), f, up.Size, mtime)
-		})
+		return l.put(context.Background(), path.Join(dirInner, name), src, mtime, time.Minute)
 	}
 	name := up.Name
 	err = put(name)
 	if errors.Is(err, fs.ErrExist) {
 		switch up.Conflict {
 		case "skip":
+			l.forget(src)
 			a.dropUpload(up.ID, up.Dir)
 			writeJSON(w, map[string]any{"skipped": true, "path": dirRel + "/" + name})
 			return
@@ -470,6 +476,6 @@ func (a *App) finishRemoteUpload(w http.ResponseWriter, u *User, up *upload, sum
 		writeErr(w, err)
 		return
 	}
-	a.dropUpload(up.ID, up.Dir)
-	writeJSON(w, map[string]any{"path": dirRel + "/" + name, "name": name, "size": up.Size, "mtime": up.Mtime, "sha256": sum})
+	_ = os.Remove(filepath.Join(pd, partName(up.ID)))
+	a.uploadDone(w, up, map[string]any{"path": dirRel + "/" + name, "name": name, "size": up.Size, "mtime": up.Mtime, "sha256": sum})
 }

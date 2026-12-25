@@ -1,0 +1,37 @@
+{
+  "open": "#/settings",
+  "size": [
+    760,
+    1500
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Sign out\"]"
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    64,
+    24,
+    64
+  ],
+  "marks": [
+    {
+      "target": "dialog >> role=button[name=\"Sign out\"]",
+      "n": 2
+    }
+  ],
+  "narrow": {
+    "size": [
+      372,
+      1700
+    ],
+    "pad": [
+      28,
+      12,
+      40,
+      12
+    ]
+  }
+}

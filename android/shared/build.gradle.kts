@@ -24,6 +24,10 @@ kotlin {
             api(libs.okhttp)
             implementation(libs.bouncycastle)
         }
+        jvmTest {
+            // a real Connect server and real nodes, shared with the app's tests
+            kotlin.srcDir("src/testWorld/kotlin")
+        }
         jvmTest.dependencies {
             implementation(kotlin("test-junit"))
             implementation(libs.coroutines.test)

@@ -1,0 +1,34 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "open": "#/devices",
+ "size": [
+  1120,
+  640
+ ],
+ "do": [
+  {
+   "click": "main >> text=\"Studio PC\""
+  },
+  {
+   "wait": "text=\"Remove from account\""
+  }
+ ],
+ "crop": [
+  "main",
+  ".side"
+ ],
+ "pad": 0,
+ "css": ".nav, .bar { visibility: hidden }",
+ "marks": [
+  {
+   "target": "main .row:has-text(\"Studio PC\")",
+   "n": 1,
+   "side": "bottom"
+  },
+  {
+   "target": "text=\"Remove from account\"",
+   "n": 2
+  }
+ ]
+}

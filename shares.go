@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,41 +24,57 @@ import (
 	"sync"
 	"time"
 
+	"burrow/internal/receive"
+
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type Share struct {
-	ID         string `json:"id"`
-	Path       string `json:"path"`
-	IsDir      bool   `json:"dir"`
-	Mode       string `json:"mode"` // link | drop
-	Label      string `json:"label"`
-	Note       string `json:"note"`
-	Created    int64  `json:"created"`
-	Expires    int64  `json:"expires"`
-	HasPW      bool   `json:"has_password"`
-	MaxDL      int64  `json:"max_downloads"`
-	DL         int64  `json:"downloads"`
-	Revoked    bool   `json:"revoked"`
-	LastAccess int64  `json:"last_access"`
-	AllowUp    bool   `json:"allow_upload"` // collection: recipients may add files
-	Quick      bool   `json:"quick"`        // made from the phone's share menu; see quick.go
-	Items      int    `json:"items,omitempty"`
-	State      string `json:"state"` // active | expired | revoked | used-up | missing | unavailable
-	URL        string `json:"url"`
-	OwnerID    int64  `json:"owner_id"`
-	Owner      string `json:"owner,omitempty"` // filled in for admins, who see everyone's links
+	ID         string   `json:"id"`
+	Path       string   `json:"path"`
+	IsDir      bool     `json:"dir"`
+	Mode       string   `json:"mode"` // link | drop | collection | receive
+	Label      string   `json:"label"`
+	Note       string   `json:"note"`
+	Created    int64    `json:"created"`
+	Expires    int64    `json:"expires"`
+	HasPW      bool     `json:"has_password"`
+	MaxDL      int64    `json:"max_downloads"`
+	DL         int64    `json:"downloads"`
+	Revoked    bool     `json:"revoked"`
+	LastAccess int64    `json:"last_access"`
+	AllowUp    bool     `json:"allow_upload"`      // collection: recipients may add files
+	InLibrary  bool     `json:"-"`                 // where files go is a folder of the library, not one below /drop
+	Tailnet    bool     `json:"tailnet,omitempty"` // it opens only in the owner's Tailscale network
+	Outside    bool     `json:"outside,omitempty"` // the opposite, said only where the app is shown
+	Sort       string   `json:"sort,omitempty"`    // of a link that takes files: "", sender or day
+	Quick      bool     `json:"quick"`             // made from the phone's share menu; see quick.go
+	Items      int      `json:"items,omitempty"`
+	State      string   `json:"state"` // active | expired | revoked | used-up | missing | unavailable
+	URL        string   `json:"url"`
+	OwnerID    int64    `json:"owner_id"`
+	Owner      string   `json:"owner,omitempty"`   // filled in for admins, who see everyone's links
+	Limited    bool     `json:"limited,omitempty"` // only for People, see sharepeople.go
+	People     []string `json:"people,omitempty"`
 	pwHash     string
+	maxDrop    int64 // a file drop's limit for all of it
+	receiveStats
 }
 
 // A share is only a database row: it points at library paths and never copies files.
-const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expires,s.pw_hash,s.max_dl,s.dl,s.revoked,s.last_access,s.allow_upload,s.owner_id,s.quick`
+const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expires,s.pw_hash,s.max_dl,s.dl,s.revoked,s.last_access,s.allow_upload,s.owner_id,s.quick,s.in_library,s.sort,s.max_bytes`
 
 func scanShare(sc interface{ Scan(...any) error }, extra ...any) (Share, error) {
 	var s Share
-	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID, &s.Quick}, extra...)...)
+	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID, &s.Quick, &s.InLibrary, &s.Sort, &s.maxDrop}, extra...)...)
+	s.pwHash, s.Limited = strings.CutPrefix(s.pwHash, peopleMark)
 	s.HasPW = s.pwHash != ""
+	if s.Mode == "drop" {
+		s.MaxBytes = s.maxDrop
+	} else if s.Mode != "collection" {
+		s.InLibrary = true
+	}
 	return s, err
 }
 
@@ -82,7 +100,7 @@ func (a *App) shareStateFor(s *Share, owner *User) string {
 	case s.MaxDL > 0 && s.DL >= s.MaxDL:
 		return "used-up"
 	}
-	if s.Mode == "link" {
+	if s.Mode == "link" || s.Mode == "receive" || s.Mode == "drop" && s.InLibrary {
 		if _, _, err := a.resolve(s.Path); err != nil {
 			return "missing"
 		}
@@ -90,7 +108,9 @@ func (a *App) shareStateFor(s *Share, owner *User) string {
 	switch {
 	case s.Mode == "link" && !owner.can(s.Path, permShare):
 		return "unavailable"
-	case s.Mode == "drop" && !owner.Admin:
+	case (s.Mode == "receive" || s.Mode == "drop" && s.InLibrary) && !canReceive(owner, s.Path):
+		return "unavailable"
+	case s.Mode == "drop" && !s.InLibrary && !owner.Admin:
 		return "unavailable"
 	}
 	return "active"
@@ -99,6 +119,12 @@ func (a *App) shareStateFor(s *Share, owner *User) string {
 func (a *App) baseURL(r *http.Request) string {
 	if u := strings.TrimRight(a.st.get("public_url"), "/"); u != "" {
 		return u
+	}
+	if a.host.on() {
+		return a.host.url
+	}
+	if h := a.acct.shareHost(); h != "" {
+		return "https://" + h
 	}
 	scheme := "http"
 	if a.isHTTPS(r) {
@@ -109,7 +135,24 @@ func (a *App) baseURL(r *http.Request) string {
 	if xf := r.Header.Get("X-Forwarded-Host"); xf != "" && a.trusted(peer) && !strings.ContainsAny(xf, "/\\@ ") {
 		host = xf
 	}
+	if host == "burrow" && a.acct != nil { // asked by another device through the Connect server, which leaves no address to use
+		if l := a.acct.lanAddrs(); len(l) > 0 {
+			return l[0]
+		}
+		return "http://127.0.0.1" // the apps say that it opens nowhere else
+	}
 	return scheme + "://" + host
+}
+
+// address fills in the link as its owner hands it out.
+func (a *App) address(r *http.Request, s *Share) {
+	s.Outside = a.hosted != nil && s.Mode == "drop" && !s.InLibrary
+	if s.Mode == "receive" {
+		a.fillReceive(s, a.baseURL(r))
+		return
+	}
+	s.URL = a.linkURL(r, s.ID)
+	s.Tailnet = a.tail.only(s.URL)
 }
 
 func (a *App) getShare(id string) (Share, error) {
@@ -132,7 +175,11 @@ func (a *App) ownedShare(u *User, id string) (Share, error) {
 
 // listShares lists u's links (every link for an admin), optionally only those for one path.
 func (a *App) listShares(r *http.Request, u *User, pathFilter string, activeOnly bool) ([]Share, error) {
-	q := `SELECT ` + shareCols + `, coalesce(o.username,'') FROM shares s LEFT JOIN users o ON o.id=s.owner_id WHERE 1`
+	return a.sharesOf(r, u, pathFilter, activeOnly, `s.mode<>'receive'`) // codes have a list of their own, /api/receives
+}
+
+func (a *App) sharesOf(r *http.Request, u *User, pathFilter string, activeOnly bool, which string) ([]Share, error) {
+	q := `SELECT ` + shareCols + `, coalesce(o.username,'') FROM shares s LEFT JOIN users o ON o.id=s.owner_id WHERE ` + which
 	var args []any
 	if !u.Admin {
 		q += ` AND s.owner_id=?`
@@ -177,7 +224,14 @@ func (a *App) listShares(r *http.Request, u *User, pathFilter string, activeOnly
 		if (activeOnly && s.State != "active") || !a.shareInScope(u, s) {
 			continue
 		}
-		s.URL = base + "/s/" + s.ID
+		s.URL, s.Outside = a.linkOn(base, s.ID), a.hosted != nil && s.Mode == "drop" && !s.InLibrary
+		if s.Mode == "receive" {
+			a.fillReceive(&s, base)
+		}
+		s.Tailnet = a.tail.only(s.URL)
+		if s.Limited {
+			s.People = a.people(s.ID)
+		}
 		if s.Mode == "collection" {
 			_ = a.st.db.QueryRow(`SELECT count(*) FROM share_items WHERE share_id=?`, s.ID).Scan(&s.Items)
 		}
@@ -197,12 +251,18 @@ type ShareInput struct {
 	MaxDownloads int64    `json:"max_downloads"`
 	Slug         string   `json:"slug"`
 	AllowUpload  bool     `json:"allow_upload"`
-	Items        []string `json:"items"` // collection: library paths to include
-	Quick        bool     `json:"quick"` // a temporary shared folder for files sent from the phone
+	MaxBytes     int64    `json:"max_bytes"`   // receive
+	Sort         string   `json:"sort"`        // receive, drop: folders by sender or by day
+	Items        []string `json:"items"`       // collection: library paths to include
+	Quick        bool     `json:"quick"`       // a temporary shared folder for files sent from the phone
+	People       []string `json:"people"`      // email addresses; left out, whoever has the link can open it
+	MailPeople   bool     `json:"mail_people"` // send them the link
 }
 
 var slugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9 ._()-]+`)
+
+var errNoReceivePW = errors.New("a code for receiving files is its own password")
 
 var errAdminsOnly = errors.New("only admins can do that")
 
@@ -222,12 +282,18 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 		in.ExpiresAt = quickExpiry(in.ExpiresAt, in.ExpiresHours)
 	}
+	if err := a.newPeople(&in); err != nil {
+		return Share{}, err
+	}
 	// held from choosing an upload folder name until the row exists, so two new
 	// shared folders can't claim the same folder
 	a.shareMu.Lock()
 	defer a.shareMu.Unlock()
 	var rel string
-	isDir := false
+	isDir, inLibrary := false, false
+	if in.Sort != "" && in.Sort != "sender" && in.Sort != "day" {
+		return Share{}, errors.New("sort must be sender or day")
+	}
 	switch in.Mode {
 	case "link":
 		if _, _, remote := a.remoteOf(in.Path); remote {
@@ -246,6 +312,17 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 		rel, isDir = cr, info.IsDir()
 	case "drop":
+		if strings.TrimSpace(in.Path) != "" && (a.hosted != nil || a.cfg.App) { // into a folder of the library
+			if in.Sort == "sender" {
+				return Share{}, errors.New("a link with a password doesn't ask who is sending; sort by day instead")
+			}
+			var err error
+			if rel, err = a.newReceive(u, in.Path); err != nil {
+				return Share{}, err
+			}
+			isDir, inLibrary = true, true
+			break
+		}
 		if !u.Admin {
 			return Share{}, errAdminsOnly
 		}
@@ -275,8 +352,17 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			return Share{}, err
 		}
 		rel = name
+	case "receive":
+		if in.Password != "" {
+			return Share{}, errNoReceivePW
+		}
+		var err error
+		if rel, err = a.newReceive(u, in.Path); err != nil {
+			return Share{}, err
+		}
+		isDir = true
 	default:
-		return Share{}, errors.New("mode must be link, drop or collection")
+		return Share{}, errors.New("mode must be link, drop, collection or receive")
 	}
 	id := randSlug(12)
 	if s := strings.TrimSpace(in.Slug); s != "" {
@@ -312,36 +398,76 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 		pw = string(h)
 	}
+	begun, made := false, false
+	defer func() {
+		if begun && !made { // half a link would be open, with the name taken
+			for _, q := range []string{`DELETE FROM share_items WHERE share_id=?`, `DELETE FROM receives WHERE share_id=?`, `DELETE FROM shares WHERE id=?`} {
+				_, _ = a.st.exec(q, id)
+			}
+			a.forgetPeople(id)
+		}
+	}()
+	if in.People != nil {
+		if in.MailPeople && !a.mayMail(u, len(in.People)) {
+			return Share{}, errPeople{errPeopleMails}
+		}
+		pw = peopleMark + pw
+	}
 	label := strings.TrimSpace(in.Label)
-	if label == "" && in.Mode == "link" {
+	if label == "" && (in.Mode == "link" || in.Mode == "receive" || inLibrary) {
 		label = path.Base(rel)
 	}
-	_, err := a.st.exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick)
+	err := a.tx(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick,in_library,sort,max_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick, inLibrary, in.Sort, max64(in.MaxBytes, 0))
+		if err == nil && in.People != nil { // only now is the name this link's
+			err = setPeople(tx, id, in.People)
+		}
+		return err
+	})
 	if err != nil {
 		return Share{}, err
+	}
+	begun = true
+	if in.Mode == "receive" {
+		if err := a.saveReceive(id, in.MaxBytes); err != nil {
+			return Share{}, err
+		}
+	}
+	if dev := authOf(r).deviceID; dev != "" { // so the person can be told if that device is removed
+		_, _ = a.st.exec(`UPDATE shares SET by_acct=coalesce((SELECT acct FROM devices WHERE id=?),'') WHERE id=?`, dev, id)
 	}
 	if in.Mode == "collection" {
 		if err := a.addItems(u, id, in.Items, u); err != nil {
 			return Share{}, err
 		}
 	}
+	made = true
 	s, err := a.getShare(id)
-	s.State = a.shareState(&s)
-	s.URL = a.baseURL(r) + "/s/" + s.ID
+	s.State, s.People = a.shareState(&s), in.People
+	a.address(r, &s)
+	if err == nil && in.MailPeople {
+		a.mailLink(u, s, in.People)
+	}
 	return s, err
 }
 
 type SharePatch struct {
-	Label        *string  `json:"label"`
-	Note         *string  `json:"note"`
-	ExpiresAt    *int64   `json:"expires_at"`
-	ExpiresHours *float64 `json:"expires_hours"`
-	Password     *string  `json:"password"` // "" removes it
-	MaxDownloads *int64   `json:"max_downloads"`
-	Revoked      *bool    `json:"revoked"`
-	AllowUpload  *bool    `json:"allow_upload"`
-	ResetCount   bool     `json:"reset_count"`
+	Label        *string   `json:"label"`
+	Note         *string   `json:"note"`
+	ExpiresAt    *int64    `json:"expires_at"`
+	ExpiresHours *float64  `json:"expires_hours"`
+	Password     *string   `json:"password"` // "" removes it
+	MaxDownloads *int64    `json:"max_downloads"`
+	Revoked      *bool     `json:"revoked"`
+	AllowUpload  *bool     `json:"allow_upload"`
+	MaxBytes     *int64    `json:"max_bytes"`
+	ResetCount   bool      `json:"reset_count"`
+	Path         *string   `json:"path"` // receive, drop: what comes from now on goes to this folder of the library
+	Move         bool      `json:"move"` // and what has arrived goes there too
+	Sort         *string   `json:"sort"`
+	People       *[]string `json:"people"` // only these can open it from now on, or nobody if it is empty
+	Anyone       bool      `json:"anyone"` // whoever has the link can open it again
 }
 
 // patchShare changes a link u may manage (see ownedShare).
@@ -352,6 +478,36 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	}
 	if p.AllowUpload != nil && *p.AllowUpload && !u.Admin {
 		return errAdminsOnly
+	}
+	pw := ""
+	if p.Password != nil && *p.Password != "" {
+		b, err := bcrypt.GenerateFromPassword([]byte(*p.Password), 10)
+		if err != nil {
+			return err
+		}
+		pw = string(b)
+	}
+	if p.Anyone || p.People != nil {
+		list := []string{}
+		if p.People != nil {
+			if list, err = cleanPeople(*p.People); err != nil {
+				return err
+			}
+		}
+		switch {
+		case p.Anyone && p.People != nil:
+			return errPeople{errors.New("choose either anyone or a list of people")}
+		case p.Anyone || s.Limited:
+		case s.Mode == "receive":
+			return errPeople{errNoReceivePeople}
+		case len(a.linkWays()) == 0:
+			return errPeople{errNoPeople}
+		}
+		if !p.Anyone { // that comes last, once the password and the rest are in place
+			if err := a.limitShare(s, list, false); err != nil {
+				return err
+			}
+		}
 	}
 	if s.Quick {
 		// always ends, so its files are always cleaned up
@@ -368,7 +524,39 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 		}
 		p.AllowUpload = nil
 	}
-	set := func(col string, v any) { _, _ = a.st.exec(`UPDATE shares SET `+col+`=? WHERE id=?`, v, id) }
+	if s.Mode == "receive" {
+		if p.Password != nil && *p.Password != "" {
+			return errNoReceivePW
+		}
+		if p.MaxBytes != nil {
+			if _, err := a.st.exec(`UPDATE receives SET max_bytes=? WHERE share_id=?`, max(*p.MaxBytes, 0), id); err != nil {
+				return err
+			}
+		}
+	}
+	// one statement, so that a change is made whole or not at all, and whoever turns a link
+	// off hears if that didn't work
+	var cols []string
+	var args []any
+	setTo := func(expr string, v any) { cols, args = append(cols, expr), append(args, v) }
+	set := func(col string, v any) { setTo(col+`=?`, v) }
+	if p.Sort != nil && (*p.Sort == "day" || *p.Sort == "sender" && s.Mode == "receive" || *p.Sort == "") {
+		set("sort", *p.Sort)
+	}
+	if s.Mode == "drop" && (p.Password != nil || p.MaxBytes != nil && *p.MaxBytes > 0) {
+		a.dropReceive(s) // the code of the sending program (programLink) would get around both
+	}
+	if s.Mode == "drop" && p.MaxBytes != nil {
+		set("max_bytes", max(*p.MaxBytes, 0))
+	}
+	if p.Path != nil && (s.Mode == "receive" || s.Mode == "drop") {
+		if err := a.redirectShare(u, s, *p.Path, p.Move); err != nil {
+			return err
+		}
+	}
+	if s.Mode == "receive" {
+		defer func() { go a.acct.announce() }() // the Connect server may have been told it ended
+	}
 	if p.Label != nil {
 		set("label", trunc(*p.Label, 200))
 	}
@@ -380,20 +568,12 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	} else if p.ExpiresHours != nil {
 		if *p.ExpiresHours < 0 {
 			set("expires", 0)
-		} else {
+		} else if *p.ExpiresHours > 0 { // 0 isn't "now": in a new link it stands for the usual time
 			set("expires", now()+int64(*p.ExpiresHours*3600))
 		}
 	}
 	if p.Password != nil {
-		h := ""
-		if *p.Password != "" {
-			b, err := bcrypt.GenerateFromPassword([]byte(*p.Password), 10)
-			if err != nil {
-				return err
-			}
-			h = string(b)
-		}
-		set("pw_hash", h)
+		setTo(`pw_hash=CASE WHEN pw_hash LIKE '`+peopleMark+`%' THEN '`+peopleMark+`' ELSE '' END||?`, pw)
 	}
 	if p.MaxDownloads != nil {
 		set("max_dl", max64(*p.MaxDownloads, 0))
@@ -407,6 +587,14 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	if p.ResetCount {
 		set("dl", 0)
 	}
+	if len(cols) > 0 {
+		if _, err = a.st.exec(`UPDATE shares SET `+strings.Join(cols, `, `)+` WHERE id=?`, append(args, id)...); err != nil {
+			return err
+		}
+	}
+	if p.Anyone {
+		return a.limitShare(s, nil, true)
+	}
 	return nil
 }
 
@@ -418,7 +606,11 @@ func max64(a, b int64) int64 {
 }
 
 func (a *App) logShare(r *http.Request, id, kind, detail string) {
-	_, _ = a.st.exec(`INSERT INTO share_events(share_id,ts,kind,ip,ua,detail) VALUES(?,?,?,?,?,?)`, id, now(), kind, a.clientIP(r), trunc(r.UserAgent(), 200), trunc(detail, 500))
+	cols, args := `share_id,ts,kind,ip,ua,detail`, []any{id, now(), kind, a.clientIP(r), trunc(r.UserAgent(), 200), trunc(detail, 500)}
+	if who := visitor(r); who != "" { // the column is only there where links can be for certain people
+		cols, args = cols+`,who`, append(args, who)
+	}
+	_, _ = a.st.exec(`INSERT INTO share_events(`+cols+`) VALUES(?`+strings.Repeat(`,?`, len(args)-1)+`)`, args...)
 	_, _ = a.st.exec(`UPDATE shares SET last_access=? WHERE id=?`, now(), id)
 }
 
@@ -429,6 +621,7 @@ type ShareEvent struct {
 	UA     string `json:"ua"`
 	Detail string `json:"detail"`
 	Share  string `json:"share,omitempty"`
+	Who    string `json:"who,omitempty"` // the address someone proved, on a link for certain people
 }
 
 // shareEvents lists link activity: one link's if id is set, otherwise all of u's links
@@ -437,25 +630,30 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 	if limit <= 0 || limit > 2000 {
 		limit = 200
 	}
-	q := `SELECT ts,kind,ip,ua,detail,share_id FROM share_events WHERE 1`
+	who := `''`
+	if a.with != nil {
+		who = `who`
+	}
+	q := `SELECT ts,kind,ip,ua,detail,share_id,` + who + ` FROM share_events WHERE 1`
 	var args []any
 	if id != "" {
 		if _, err := a.ownedShare(u, id); err != nil {
 			return nil, err
 		}
-		q += ` AND share_id=?`
+		// what is older belongs to a deleted link that had the same name
+		q += ` AND share_id=? AND ts>=(SELECT created FROM shares WHERE id=share_id) ORDER BY ts DESC, id DESC LIMIT ?`
 		args = append(args, id)
 	} else {
 		if !u.Admin {
-			q += ` AND share_id IN (SELECT id FROM shares WHERE owner_id=?)`
+			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND owner_id=? AND created<=ts)`
 			args = append(args, u.ID)
 		}
 		if fc, fargs := u.lim.foldersCond("path"); fc != "" {
-			q += ` AND share_id IN (SELECT id FROM shares WHERE mode='link' AND ` + fc + `)`
+			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND mode='link' AND ` + fc + `)`
 			args = append(args, fargs...)
 		}
+		q += ` ORDER BY id DESC LIMIT ?`
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := a.st.db.Query(q, args...)
 	if err != nil {
@@ -465,10 +663,10 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 	out := []ShareEvent{}
 	for rows.Next() {
 		var e ShareEvent
-		_ = rows.Scan(&e.TS, &e.Kind, &e.IP, &e.UA, &e.Detail, &e.Share)
+		_ = rows.Scan(&e.TS, &e.Kind, &e.IP, &e.UA, &e.Detail, &e.Share, &e.Who)
 		out = append(out, e)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func qrPNG(text string, size int) ([]byte, error) {
@@ -480,12 +678,65 @@ func qrPNG(text string, size int) ([]byte, error) {
 
 // ---- public share pages ----
 
+// assetVersion goes on the address of what a page loads, so that no browser goes on with
+// the files of the version before.
+func assetVersion() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) }
+
+func hasThumb(e Entry) bool { return !e.IsDir && thumbExts[e.Ext] }
+
 var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
-	"size":  humanSize,
-	"date":  func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
-	"join":  func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
-	"kindv": func(k string) bool { return k == "image" || k == "video" || k == "audio" },
+	"size":    humanSize,
+	"version": assetVersion,
+	"thumb":   hasThumb,
+	"date":    func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
+	"join":    func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
+	"kindv":   func(k string) bool { return k == "image" || k == "video" || k == "audio" },
 }).ParseFS(webFS, "web/share.html"))
+
+// visitTmpl is the same page in the look of the consumer edition (internal/look).
+var visitTmpl = template.Must(template.New("").Funcs(template.FuncMap{
+	"size":    sizeWords,
+	"version": assetVersion,
+	"thumb":   hasThumb,
+	"date": func(t int64) string {
+		if d := time.Unix(t, 0); time.Until(d).Abs() > 300*24*time.Hour {
+			return d.Format("Jan 2, 2006, 3:04 PM")
+		} else {
+			return d.Format("Jan 2, 3:04 PM")
+		}
+	},
+	"iso":  func(t int64) string { return time.Unix(t, 0).UTC().Format(time.RFC3339) },
+	"day":  func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006") },
+	"join": func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
+	"icon": visitIcon,
+}).ParseFS(webFS, "web/visit.html"))
+
+// the app's own icons (web/app/util.js)
+var visitIcons = map[string]string{
+	"file":     "M7 3.5h6.5L18.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM13.5 3.5v5h5",
+	"image":    "M5.5 4.5h13a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V6a1.5 1.5 0 0 1 1.5-1.5zM4 16l4.5-4.5 4 4 2.5-2.5 5 4.5M15.2 9h.01",
+	"video":    "M4.5 6h10A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5v-9A1.5 1.5 0 0 1 4.5 6zM16 10.5l5-2.5v8l-5-2.5",
+	"audio":    "M9 17.5V6l10-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+	"doc":      "M7 3.5h6.5L18.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM13.5 3.5v5h5M9 12.5h6M9 16h4",
+	"archive":  "M4 5h16v4H4zM5.5 9v9A1.5 1.5 0 0 0 7 19.5h10a1.5 1.5 0 0 0 1.5-1.5V9M10 12.5h4",
+	"code":     "M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5",
+	"3d":       "M12 3.5l7.5 4.25v8.5L12 20.5l-7.5-4.25v-8.5zM4.5 7.75L12 12l7.5-4.25M12 12v8.5",
+	"download": "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14",
+	"upload":   "M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19.5h14",
+	"back":     "M14.5 6l-6 6 6 6",
+	"chevron":  "M9.5 6l6 6-6 6",
+}
+
+func visitIcon(kind string) template.HTML {
+	if kind == "folder" {
+		return `<svg class="i folder" viewBox="0 0 24 24" aria-hidden="true"><path class="f-back" d="M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z"/><path class="f-front" d="M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z"/></svg>`
+	}
+	d := visitIcons[kind]
+	if d == "" {
+		d = visitIcons["file"]
+	}
+	return template.HTML(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="` + d + `"/></svg>`)
+}
 
 type sharePage struct {
 	S         Share
@@ -500,6 +751,80 @@ type sharePage struct {
 	PWError   bool
 	Uploaded  int
 	MaxUpload int64
+
+	Prev, Next string // the files beside this one
+	Door       *doorPage
+}
+
+// At is the address of a file or folder in the link, or of what to do with it.
+func (p sharePage) At(sub, action string) string {
+	u := "/s/" + p.S.ID
+	if action != "" {
+		u += "/" + action
+	}
+	if sub != "" {
+		u += "?p=" + url.QueryEscape(sub)
+	}
+	return u
+}
+
+func (p sharePage) Here() string { return path.Base(p.Sub) }
+
+// Above is the way back up.
+func (p sharePage) Above() []crumb { return p.Crumbs[:max(len(p.Crumbs)-1, 0)] }
+
+// Tiles: a folder of pictures is looked through, not read.
+func (p sharePage) Tiles() bool {
+	n := 0
+	for _, e := range p.Entries {
+		if thumbExts[e.Ext] {
+			n++
+		}
+	}
+	return n > 0 && n*4 >= len(p.Entries)*3
+}
+
+func (p sharePage) Holds() string {
+	dirs, files, bytes := 0, 0, int64(0)
+	for _, e := range p.Entries {
+		if e.IsDir {
+			dirs++
+		} else {
+			files, bytes = files+1, bytes+e.Size
+		}
+	}
+	count := func(n int, what string) string {
+		if n != 1 {
+			what += "s"
+		}
+		return fmt.Sprintf("%d %s", n, what)
+	}
+	switch {
+	case dirs == 0:
+		return count(files, "file") + ", " + humanSize(bytes)
+	case files == 0:
+		return count(dirs, "folder")
+	}
+	return count(dirs, "folder") + ", " + count(files, "file")
+}
+
+// beside finds the files before and after the one shown, in the order of the list.
+func (p *sharePage) beside(all []Entry) {
+	sortEntries(all)
+	dir, was, seen := strings.TrimSuffix(p.Sub, path.Base(p.Sub)), "", false
+	for _, e := range all {
+		if e.IsDir {
+			continue
+		}
+		if seen {
+			p.Next = dir + e.Name
+			return
+		}
+		if e.Name == path.Base(p.Sub) {
+			p.Prev, seen = was, true
+		}
+		was = dir + e.Name
+	}
 }
 
 type crumb struct{ Name, Sub string }
@@ -532,6 +857,11 @@ func (a *App) shareTarget(s Share, owner *User, sub string) (abs, rel string, er
 }
 
 func (a *App) pwCookieName(id string) string { return "bs_" + id }
+
+func (a *App) setSharePW(w http.ResponseWriter, r *http.Request, s Share) {
+	exp := strconv.FormatInt(now()+12*3600, 10)
+	http.SetCookie(w, &http.Cookie{Name: a.pwCookieName(s.ID), Value: exp + "." + a.sign(s.ID+"|"+s.pwHash+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+}
 
 func (a *App) sharePWOK(r *http.Request, s Share) bool {
 	if s.pwHash == "" {
@@ -578,11 +908,19 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.getShare(id)
-	if err != nil {
+	if err != nil || s.Mode == "receive" { // those have a code, not a page here
 		a.renderShare(w, http.StatusNotFound, sharePage{State: "missing", Title: "Link not found"})
 		return
 	}
 	a.limiter.refund(enumKey) // only misses count
+	if s.Limited {
+		if r = a.peopleGate(w, r, s, action); r == nil {
+			return
+		}
+	} else if a.with != nil && doorAction(action) { // the page in front is still open somewhere
+		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
+		return
+	}
 	owner := a.shareOwner(s)
 	s.State = a.shareStateFor(&s, owner)
 	// A browser that was already counted for a file may keep fetching it after the
@@ -593,7 +931,7 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "qr.png" {
-		png, err := qrPNG(a.baseURL(r)+"/s/"+s.ID, atoiDef(r.URL.Query().Get("size"), 512))
+		png, err := qrPNG(a.linkURL(r, s.ID), atoiDef(r.URL.Query().Get("size"), 512))
 		if err != nil {
 			httpErr(w, 500, err.Error())
 			return
@@ -616,21 +954,23 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-		if bcrypt.CompareHashAndPassword([]byte(s.pwHash), []byte(r.FormValue("password"))) != nil {
+		if bcrypt.CompareHashAndPassword([]byte(s.pwHash), []byte(r.PostFormValue("password"))) != nil {
 			a.logShare(r, s.ID, "password-fail", "")
-			a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, NeedPW: true, PWError: true, State: "active"})
+			a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, Sub: cleanRel(r.PostFormValue("p")), NeedPW: true, PWError: true, State: "active"})
 			return
 		}
 		a.limiter.refund(key)
 		a.limiter.refund(linkKey)
-		exp := strconv.FormatInt(now()+12*3600, 10)
-		http.SetCookie(w, &http.Cookie{Name: a.pwCookieName(s.ID), Value: exp + "." + a.sign(s.ID+"|"+s.pwHash+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
-		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
+		a.setSharePW(w, r, s)
+		http.Redirect(w, r, sharePage{S: s}.At(cleanRel(r.PostFormValue("p")), ""), http.StatusSeeOther)
 		return
 	}
 	if !a.sharePWOK(r, s) {
-		a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, NeedPW: true, State: "active"})
+		a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, Sub: cleanRel(r.URL.Query().Get("p")), NeedPW: true, State: "active"})
 		return
+	}
+	if s.pwHash != "" && action == "send-check" {
+		a.setSharePW(w, r, s) // a send may take longer than the password lasts
 	}
 
 	if s.Mode == "drop" {
@@ -701,32 +1041,45 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if info.IsDir() {
-		des, _ := os.ReadDir(abs)
-		for _, d := range des {
-			if a.idx.excluded(d.Name()) || d.Type()&os.ModeSymlink != 0 {
-				continue
-			}
-			if !owner.canReach(rel+"/"+d.Name(), permShare) {
-				continue
-			}
-			fi, err := d.Info()
-			if err != nil || (!fi.IsDir() && !fi.Mode().IsRegular()) {
-				continue
-			}
-			e := entryFromInfo(strings.TrimPrefix(strings.TrimPrefix(rel+"/"+d.Name(), s.Path), "/"), fi)
-			pg.Entries = append(pg.Entries, e)
-		}
+		pg.Entries = a.entriesFor(owner, abs, rel, pg.Sub)
 		sortEntries(pg.Entries)
 	} else {
-		e := entryFromInfo(strings.TrimPrefix(strings.TrimPrefix(rel, s.Path), "/"), info)
+		e := entryFromInfo(cmp.Or(strings.TrimPrefix(strings.TrimPrefix(rel, s.Path), "/"), info.Name()), info)
 		pg.File = &e
 		pg.Preview = previewKind(e)
+		if pg.Sub != "" && a.netspline() {
+			pg.beside(a.entriesFor(owner, filepath.Dir(abs), path.Dir(rel), cleanRel(path.Dir(pg.Sub))))
+		}
 	}
 	if pg.Sub == "" {
 		a.logShare(r, s.ID, "view", "")
 	}
 	a.renderShare(w, 200, pg)
 }
+
+// entriesFor lists the folder abs as visitors may see it. lib is its path in the library,
+// "" for an upload folder, and sub its path inside the link.
+func (a *App) entriesFor(owner *User, abs, lib, sub string) (out []Entry) {
+	des, _ := os.ReadDir(abs)
+	for _, d := range des {
+		if a.idx.excluded(d.Name()) || d.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if lib != "" && !owner.canReach(lib+"/"+d.Name(), permShare) {
+			continue
+		}
+		fi, err := d.Info()
+		if err != nil || (!fi.IsDir() && !fi.Mode().IsRegular()) {
+			continue
+		}
+		out = append(out, entryFromInfo(strings.TrimPrefix(sub+"/"+d.Name(), "/"), fi))
+	}
+	return out
+}
+
+// netspline: this is the consumer edition, on someone's computer or as a server that
+// signs in their devices. Its visitors see its look; Burrow's keep the page they know.
+func (a *App) netspline() bool { return a.cfg.App || a.showsApp() }
 
 // countsAsDownload is false for range requests that resume past byte 0.
 func countsAsDownload(r *http.Request) bool {
@@ -763,16 +1116,29 @@ func (a *App) gateDownload(w http.ResponseWriter, r *http.Request, s Share, sub 
 	return true
 }
 
-func (a *App) resumeCookie(id string) string { return "br_" + id }
+// resumeCookie has a name per file, so that opening the next one of a folder doesn't undo
+// what the first was counted for. The cookies' path is the link.
+func resumeCookie(sub string) string { return "br_" + sha(sub)[:10] }
+
+const resumeFiles = 40 // more cookies make a header some proxies refuse
 
 // grantResume lets this browser fetch the rest of a file it was counted for (6 hours).
 func (a *App) grantResume(w http.ResponseWriter, r *http.Request, s Share, sub string) {
+	var had []string
+	for _, c := range r.Cookies() {
+		if strings.HasPrefix(c.Name, "br_") {
+			had = append(had, c.Name)
+		}
+	}
+	for _, name := range had[:max(len(had)+1-resumeFiles, 0)] { // browsers send the oldest first
+		http.SetCookie(w, &http.Cookie{Name: name, Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	}
 	exp := strconv.FormatInt(now()+6*3600, 10)
-	http.SetCookie(w, &http.Cookie{Name: a.resumeCookie(s.ID), Value: exp + "." + a.sign("resume|"+s.ID+"|"+sub+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 6 * 3600})
+	http.SetCookie(w, &http.Cookie{Name: resumeCookie(sub), Value: exp + "." + a.sign("resume|"+s.ID+"|"+sub+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 6 * 3600})
 }
 
 func (a *App) resumeOK(r *http.Request, s Share, sub string) bool {
-	c, err := r.Cookie(a.resumeCookie(s.ID))
+	c, err := r.Cookie(resumeCookie(sub))
 	if err != nil {
 		return false
 	}
@@ -825,9 +1191,42 @@ func (a *App) renderShare(w http.ResponseWriter, code int, pg sharePage) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
 	w.WriteHeader(code)
-	if err := shareTmpl.ExecuteTemplate(w, "share.html", pg); err != nil {
+	t, name := shareTmpl, "share.html"
+	if a.netspline() {
+		t, name = visitTmpl, "visit.html"
+	}
+	if err := t.ExecuteTemplate(w, name, pg); err != nil {
 		log.Printf("share template: %v", err)
 	}
+}
+
+// programLink gives a visitor who has a lot to send the page with the sending program. The
+// program needs a code, so the link gets one, for the same folder and with the same end. A
+// new password or a limit ends the code (patchShare).
+func (a *App) programLink(w http.ResponseWriter, r *http.Request, s Share) {
+	server := a.codeServer(a.baseURL(r))
+	if r.Method != http.MethodPost || s.Mode != "drop" || !s.InLibrary || s.maxDrop > 0 || a.maxUploadBytes() > 0 || !a.netspline() || (server == a.baseURL(r) && !a.sendPage().Has()) {
+		http.NotFound(w, r)
+		return
+	}
+	a.shareMu.Lock()
+	defer a.shareMu.Unlock()
+	s, err := a.getShare(s.ID) // a limit may have come in the meantime
+	if err != nil || s.Limited || s.maxDrop > 0 {
+		http.NotFound(w, r)
+		return
+	}
+	c := receive.Code{Server: server}
+	get := func() error {
+		return a.st.db.QueryRow(`SELECT secret FROM receives WHERE share_id=?`, s.ID).Scan(&c.Secret)
+	}
+	if get() != nil {
+		if err := a.saveReceive(s.ID, 0); err != nil || get() != nil {
+			httpErr(w, 500, "could not make a code")
+			return
+		}
+	}
+	writeJSON(w, map[string]string{"url": c.Link()})
 }
 
 // maxUploadBytes is the size limit per uploaded file an admin has set; 0 is none.
@@ -855,6 +1254,21 @@ func (a *App) handleDrop(w http.ResponseWriter, r *http.Request, s Share, action
 			return
 		}
 		a.renderShare(w, 200, sharePage{S: s, Title: s.Label, State: "active", Uploaded: n})
+		return
+	}
+	if action == "send-program" {
+		a.programLink(w, r, s)
+		return
+	}
+	if send, ok := strings.CutPrefix(action, "send-"); ok {
+		if send == "line" && r.Method == http.MethodGet {
+			a.serveLine(w, r, func(w http.ResponseWriter, r *http.Request, action string) {
+				r.SetPathValue("action", "send-"+action)
+				a.handleShare(w, r)
+			})
+			return
+		}
+		a.handleFolderSend(w, r, a.shareDest(s, true), send)
 		return
 	}
 	if action != "" {
@@ -982,13 +1396,14 @@ func (a *App) streamZipMany(w http.ResponseWriter, zipName string, srcs []zipSou
 		}
 		hdr.Name = name
 		hdr.Method = zip.Store
-		fw, err := zw.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
 		f, err := a.openNoFollow(p)
 		if err != nil {
-			return nil
+			return nil // left out, rather than there and empty
+		}
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			f.Close()
+			return err
 		}
 		// hide os.File's WriteTo so the large buffer is used instead of 32 KB reads
 		_, err = io.CopyBuffer(fw, struct{ io.Reader }{f}, *bp)
@@ -1063,6 +1478,22 @@ func humanSize(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// sizeWords is a size as the app writes it (web/app/util.js).
+func sizeWords(n int64) string {
+	if n < 1000 {
+		return fmt.Sprintf("%d byte%s", n, map[bool]string{true: "", false: "s"}[n == 1])
+	}
+	v, i := float64(n)/1024, 0
+	for ; v >= 999.5 && i < 4; i++ {
+		v /= 1024
+	}
+	digits := 1
+	if i == 0 || v >= 99.5 {
+		digits = 0
+	}
+	return fmt.Sprintf("%.*f %cB", digits, v, "KMGTP"[i])
 }
 
 func atoiDef(s string, d int) int {

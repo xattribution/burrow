@@ -1,0 +1,35 @@
+{
+  "open": "#/files/d-desk/Documents",
+  "size": [
+    760,
+    640
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Actions for Budget.xlsx\"]"
+    }
+  ],
+  "crop": [
+    ".menu"
+  ],
+  "pad": [
+    24,
+    8,
+    24,
+    190
+  ],
+  "marks": [
+    {
+      "target": "role=menuitem[name=\"Rename\"]",
+      "label": "New name",
+      "side": "left"
+    },
+    {
+      "target": "role=menuitem[name=\"Delete\"]",
+      "label": "To the trash",
+      "side": "left"
+    }
+  ],
+  "css": "#app { visibility: hidden }",
+  "narrow": false
+}

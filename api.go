@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,15 +16,22 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"burrow/internal/edge"
+	"burrow/internal/look"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type App struct {
+	home      homeState // homeaddrs.go
 	cfg       Config
 	st        *Store
 	idx       *Indexer
@@ -43,15 +52,38 @@ type App struct {
 	dev       devState     // pairing codes and device sessions
 	devMux    http.Handler // what a paired device may call, inside the channel
 	upLocks   sync.Map     // upload id -> *sync.Mutex
-	dropConns sync.Map     // drop upload id -> *idleReader of the request sending it
+	dropConns sync.Map     // upload id -> *idleReader of the request sending it
+	lines     sync.Map     // address of a sending browser -> when it began, see moreLines
+	storing   atomic.Int64 // requests that store file data right now
+	copying   sync.Map     // *copyRun that brings files here
+	rx        rxState      // files coming in through receive links
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
+	slow      slowAnswers  // work that outlasts a request through Cloudflare
 	tether    *tether      // reach from anywhere, over tethersys
-	tlsCfg    *tls.Config  // what the listeners serve, for the tether listener too
+	certMu    sync.Mutex
+	certOwn   *tls.Certificate // see ownCert
+	tlsCfg    *tls.Config      // what the listeners serve, for the tether listener too
+	acct      *acct            // Burrow Connect, nil unless this Burrow can join an account
+	hosted    *hostedAccts     // nil unless this Burrow runs the Connect server; see acctOf
+	host      *hosting         // the Connect server, nil if none was asked for (connecthost.go)
+	with      *signinWith      // Google and Apple, nil unless hosting (signinwith.go)
+	tail      *tailnet         // this server in a Tailscale network, nil unless hosting and built in (tailnet.go)
+	mail      *mailer          // nil like with (mail.go)
+	mailed    mailCodes
+	ai        *aiServer // the servers AIs sign in to, nil unless hosting (aishare.go)
+
+	hashing, hashStrangers chan struct{} // see hashTurn
+
+	counts              sync.Map // user and folder -> folderCount
+	diskMu              sync.Mutex
+	diskAt              time.Time
+	diskFree, diskTotal int64
 }
 
 func newApp(cfg Config, st *Store) (*App, error) {
-	a := &App{cfg: cfg, st: st, limiter: newLimiter(), thumbSem: make(chan struct{}, 3), searchSem: make(chan struct{}, 4)}
+	a := &App{cfg: cfg, st: st, limiter: newLimiter(), thumbSem: make(chan struct{}, 3), searchSem: make(chan struct{}, 4),
+		hashing: make(chan struct{}, 2), hashStrangers: make(chan struct{}, 1)}
 	for _, c := range cfg.TrustedProxies {
 		if !strings.Contains(c, "/") {
 			if strings.Contains(c, ":") {
@@ -72,7 +104,7 @@ func newApp(cfg Config, st *Store) (*App, error) {
 	a.publicUI.Store(st.get("public_ui") == "1")
 	a.publicMCP.Store(st.get("public_mcp") == "1")
 	a.tether = newTether(a)
-	if !a.setupDone() {
+	if !a.setupDone() && !cfg.App {
 		a.currentSetupKey()
 	}
 	return a, nil
@@ -135,9 +167,16 @@ func (a *App) routes() http.Handler {
 		a.handleAsset(w, r)
 	})
 
+	if wiki != nil {
+		mux.Handle("GET /help", wiki)
+		mux.Handle("GET /help/", wiki)
+	}
+
 	// public shares
 	mux.HandleFunc("/s/{id}", a.handleShare)
 	mux.HandleFunc("/s/{id}/{action}", a.handleShare)
+	a.sendRoutes(mux)
+	a.sendPage().Routes(mux)
 
 	// MCP
 	mux.HandleFunc("/mcp", a.handleMCP)
@@ -156,8 +195,8 @@ func (a *App) routes() http.Handler {
 	adm := a.requireAdmin           // admins, by session or token
 	ses := a.requireSession         // account changes need a browser session, not a token
 	admSes := a.requireAdminSession // server settings and user management
-	mux.HandleFunc("POST /api/2fa/start", ses(a.api2FAStart))
-	mux.HandleFunc("POST /api/2fa/enable", ses(a.api2FAEnable))
+	mux.HandleFunc("POST /api/2fa/start", a.requireEnrolling(a.api2FAStart))
+	mux.HandleFunc("POST /api/2fa/enable", a.requireEnrolling(a.api2FAEnable))
 	mux.HandleFunc("POST /api/2fa/disable", ses(a.api2FADisable))
 	mux.HandleFunc("GET /api/ls", us(a.apiLs))
 	mux.HandleFunc("GET /api/search", us(a.apiSearch))
@@ -181,6 +220,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/tokens/{id}", ses(a.apiDelToken))
 	mux.HandleFunc("PATCH /api/tokens/{id}", ses(a.apiPatchToken))
 	mux.HandleFunc("GET /api/tokens/tools", ses(a.apiTokenTools))
+	mux.HandleFunc("GET /api/tokens/{id}/activity", ses(a.apiTokenActivity))
 	mux.HandleFunc("GET /api/remotes", admSes(a.apiRemotes))
 	mux.HandleFunc("POST /api/remotes", admSes(a.apiAddRemote))
 	mux.HandleFunc("POST /api/remotes/shares", admSes(a.apiRemoteShares))
@@ -194,6 +234,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/favorites", us(a.apiAddFavorite))
 	mux.HandleFunc("DELETE /api/favorites", us(a.apiDelFavorite))
 	mux.HandleFunc("GET /api/shares", us(a.apiShares))
+	mux.HandleFunc("GET /api/shares/people", us(a.apiLinkPeople))
 	mux.HandleFunc("POST /api/shares", us(a.apiCreateShare))
 	mux.HandleFunc("PATCH /api/shares/{id}", us(a.apiPatchShare))
 	mux.HandleFunc("DELETE /api/shares/{id}", us(a.apiDeleteShare))
@@ -201,10 +242,19 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /api/shares/{id}/items", us(a.apiAddItems))
 	mux.HandleFunc("DELETE /api/shares/{id}/items", us(a.apiRemoveItem))
 	mux.HandleFunc("POST /api/shares/{id}/upload", us(a.apiOwnerUpload))
+	for _, rt := range []string{"POST /api/shares/{id}/upload-start", "GET /api/shares/{id}/upload-state", "PUT /api/shares/{id}/upload-part"} {
+		mux.HandleFunc(rt, us(a.apiOwnerUploadPart))
+	}
 	mux.HandleFunc("DELETE /api/shares/{id}/uploads", us(a.apiDeleteUpload))
+	mux.HandleFunc("GET /api/shares/{id}/sends", us(a.apiShareSends))
+	mux.HandleFunc("GET /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
+	mux.HandleFunc("PUT /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
+	mux.HandleFunc("POST /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
 	mux.HandleFunc("GET /api/shares/{id}/events", us(a.apiShareEvents))
 	mux.HandleFunc("GET /api/events", us(a.apiEvents))
 	mux.HandleFunc("GET /api/shares/{id}/qr.png", us(a.apiShareQR))
+	mux.HandleFunc("GET /api/receives", us(a.apiReceives))
+	mux.HandleFunc("POST /api/receives/{id}/transfers/{t}", us(a.apiTransfer))
 
 	// changing the library (write grant and a writable mount)
 	for _, rt := range a.writeRoutes() {
@@ -219,6 +269,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/devices/{id}", ses(a.apiRenameDevice))
 	mux.HandleFunc("DELETE /api/devices/{id}", ses(a.apiRevokeDevice))
 	a.channelRoutes(mux)
+	a.connectRoutes(mux)
 	return a.secure(mux)
 }
 
@@ -228,6 +279,7 @@ func (a *App) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/d/pair", a.handlePair)
 	mux.HandleFunc("POST /api/d/hello", a.handleHello)
 	mux.HandleFunc("POST /api/d", a.handleTunnel)
+	mux.HandleFunc("POST /api/d/enroll", a.handleEnroll)
 }
 
 // deviceRoutes is what a paired device can call through the channel: the same
@@ -251,6 +303,7 @@ func (a *App) deviceRoutes() http.Handler {
 		{"POST /api/favorites", a.apiAddFavorite},
 		{"DELETE /api/favorites", a.apiDelFavorite},
 		{"GET /api/shares", a.apiShares},
+		{"GET /api/shares/people", a.apiLinkPeople},
 		{"POST /api/shares", a.apiCreateShare},
 		{"PATCH /api/shares/{id}", a.apiPatchShare},
 		{"DELETE /api/shares/{id}", a.apiDeleteShare},
@@ -259,15 +312,23 @@ func (a *App) deviceRoutes() http.Handler {
 		{"DELETE /api/shares/{id}/items", a.apiRemoveItem},
 		{"GET /api/shares/{id}/events", a.apiShareEvents},
 		{"GET /api/shares/{id}/qr.png", a.apiShareQR},
+		{"GET /api/receives", a.apiReceives},
+		{"POST /api/receives/{id}/transfers/{t}", a.apiTransfer},
 		{"GET /api/device/me", a.apiDeviceMe},
 		{"PATCH /api/device/me", a.apiDeviceUpdate},
 		{"DELETE /api/device/me", a.apiDeviceUnpair},
 		{"POST /api/device/link-token", a.apiDeviceLinkToken},
 		{"POST /api/device/tether", a.apiDeviceTether},
 		{"POST /api/device/report", a.apiDeviceReport},
+		{"GET /api/device/roster", a.apiDeviceRoster},
+		{"POST /api/device/roster", a.apiDeviceRoster},
 		{"GET /api/remotes", deviceAdmin(a.apiRemotes)},
 		{"POST /api/remotes", deviceAdmin(a.apiAddRemote)},
 		{"POST /api/remotes/shares", deviceAdmin(a.apiRemoteShares)},
+		{"/api/ai", a.aiForDevices("GET", (*aiServer).apiState)},
+		{"/api/ai/shares", a.aiForDevices("GET", (*aiServer).apiShares)},
+		{"/api/ai/requests", a.aiForDevices("GET", (*aiServer).apiRequests)},
+		{"/api/ai/shares/{id}", a.aiForDevices("PATCH", (*aiServer).apiPatchShare)},
 	} {
 		m.HandleFunc(r.pattern, r.h)
 	}
@@ -294,9 +355,13 @@ func (a *App) writeRoutes() []route {
 		{"DELETE /api/trash/{id}", a.apiPurge},
 		{"POST /api/uploads", a.apiUploadStart},
 		{"GET /api/uploads/{id}", a.apiUploadStatus},
+		{"PUT /api/uploads", a.apiUploadWhole},
 		{"PUT /api/uploads/{id}", a.apiUploadChunk},
-		{"POST /api/uploads/{id}/finish", a.apiUploadFinish},
+		{"POST /api/uploads/{id}/finish", a.answerInTime(finishKey, a.apiUploadFinish)},
 		{"DELETE /api/uploads/{id}", a.apiUploadCancel},
+		{"GET /api/send/{action}", a.apiSend},
+		{"PUT /api/send/{action}", a.apiSend},
+		{"POST /api/send/{action}", a.apiSend},
 		{"GET /api/jobs", a.apiJobs},
 		{"GET /api/jobs/{id}", a.apiJob},
 		{"GET /api/sync/list", a.apiSyncList},
@@ -329,7 +394,8 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	png, err := qrPNG(a.baseURL(r)+"/s/"+s.ID, atoiDef(r.URL.Query().Get("size"), 512))
+	a.address(r, &s)
+	png, err := qrPNG(s.URL, atoiDef(r.URL.Query().Get("size"), 512))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -343,17 +409,17 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 
 // secure adds baseline headers and an optional admin IP allow-list.
 func (a *App) secure(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		baseHeaders(w, r)
 		p := r.URL.Path
-		public := strings.HasPrefix(p, "/s/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
-			p == "/api/d" || strings.HasPrefix(p, "/api/d/")
+		public := strings.HasPrefix(p, "/s/") || p == "/send" || strings.HasPrefix(p, "/send/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
+			strings.HasPrefix(p, "/signin/") && strings.HasSuffix(p, "/callback") || p == "/api/d" || strings.HasPrefix(p, "/api/d/")
 		if !public && !a.adminAllowed(r) {
 			http.Error(w, "not available from this network", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
-	})
+	}))
 }
 
 func baseHeaders(w http.ResponseWriter, r *http.Request) {
@@ -379,6 +445,8 @@ func (a *App) publicRoutes() http.Handler {
 	pub := http.NewServeMux()
 	pub.HandleFunc("/s/{id}", a.handleShare)
 	pub.HandleFunc("/s/{id}/{action}", a.handleShare)
+	a.sendRoutes(pub)
+	a.sendPage().Routes(pub)
 	pub.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
 		if !publicAssets[r.PathValue("file")] {
 			http.NotFound(w, r)
@@ -404,7 +472,8 @@ func (a *App) publicRoutes() http.Handler {
 
 // publicAssets are the files share pages load; the admin UI's code isn't among them.
 var publicAssets = map[string]bool{
-	"base.css": true, "share.css": true, "share.js": true, "favicon.svg": true,
+	"page.css": true, "nunito-sans-latin-wght-normal.woff2": true, "nunito-sans-latin-ext-wght-normal.woff2": true,
+	"base.css": true, "share.css": true, "share.js": true, "send.js": true, "favicon.svg": true,
 	"atkinson-hyperlegible-latin-400-normal.woff2": true, "atkinson-hyperlegible-latin-700-normal.woff2": true,
 }
 
@@ -453,11 +522,18 @@ func badCIDR(list string) string {
 }
 
 func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if a.showsApp() {
+		w.Header().Set("Content-Security-Policy", appCSP)
+		(&appServer{a: a}).file(w, r, "index.html")
+		return
+	}
 	b, err := webFS.ReadFile("web/index.html")
 	if err != nil {
 		http.Error(w, "missing UI", 500)
 		return
 	}
+	b = bytes.ReplaceAll(b, []byte(`.js"`), []byte(`.js?v=`+assetVersion()+`"`))
+	b = bytes.ReplaceAll(b, []byte(`.css"`), []byte(`.css?v=`+assetVersion()+`"`))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'")
@@ -468,8 +544,26 @@ var startTime = time.Now()
 
 func (a *App) handleAsset(w http.ResponseWriter, r *http.Request) {
 	name := path.Base(r.PathValue("file"))
-	b, err := fs.ReadFile(webFS, "web/"+name)
-	if err != nil || name == "index.html" || name == "share.html" {
+	file := "web/" + name
+	switch {
+	case name == "page.css":
+		b, _ := webFS.ReadFile("web/app/tokens.css")
+		b = append(b, look.CSS...)
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeContent(w, r, name, startTime, bytes.NewReader(b))
+		return
+	case look.Font(w, name):
+		return
+	}
+	if a.netspline() && name == "favicon.svg" {
+		file = "web/app/icon.svg" // the consumer edition's own, on share pages too
+	}
+	b, err := fs.ReadFile(webFS, file)
+	if err != nil || strings.HasSuffix(name, ".html") {
 		http.NotFound(w, r)
 		return
 	}
@@ -495,6 +589,12 @@ func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
 		u = a.sessionUser(r)
 	}
 	out := map[string]any{"setup_done": done, "signed_in": u != nil, "version": version}
+	if c := a.connectState(u); c != nil {
+		if s := a.signinState(r); s != nil {
+			c["signin"] = s
+		}
+		out["connect"] = c
+	}
 	if !done {
 		out["needs_key"] = a.needsSetupKey(r)
 	}
@@ -523,6 +623,16 @@ func (a *App) availableRoots() []rootInfo {
 			continue
 		}
 		out = append(out, rootInfo{Name: d.Name(), Enabled: en[d.Name()]})
+	}
+	mapped := map[string]string{}
+	a.st.getJSON("folders", &mapped)
+	for name := range mapped {
+		out = append(out, rootInfo{Name: name, Enabled: en[name]})
+	}
+	for name := range en { // on a disk that isn't there right now: saving the list must not drop it
+		if !slices.ContainsFunc(out, func(r rootInfo) bool { return r.Name == name }) {
+			out = append(out, rootInfo{Name: name, Enabled: true})
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
@@ -592,6 +702,7 @@ func (a *App) apiSetup(w http.ResponseWriter, r *http.Request) {
 	a.st.set("setup_done", "1")
 	a.newSession(w, r, u.ID)
 	a.idx.Rescan()
+	a.host.follow(r.Context(), u.ID)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -649,19 +760,36 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// Guesses are limited per client (8 per 15 minutes) and per account (30 per
 	// hour, so many addresses can't share the work). A correct password is refunded.
-	ipKey := "login:" + limitIP(a.clientIP(r))
-	userKey := "login-user:" + strings.ToLower(trunc(strings.TrimSpace(in.User), 64))
+	lim := a.loginLimits(r, in.User)
+	ipKey, userKey := "login:"+lim.ip, "login-user:"+lim.user
 	if !a.limiter.take(ipKey, 8, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if !a.limiter.take(userKey, 30, time.Hour) {
+	if !a.limiter.take(userKey, lim.users, time.Hour) {
 		a.limiter.refund(ipKey)
-		httpErr(w, 429, "too many attempts for this account; wait an hour")
+		msg := "too many attempts for this account; wait an hour"
+		if a.hosted != nil && publicListener(r) {
+			msg = "Too many wrong tries for this username. Wait an hour, or use a browser that signed in here before, or this NAS's address at home."
+		}
+		httpErr(w, 429, msg)
+		return
+	}
+	done := a.hashTurn(r, in.User)
+	if done == nil {
+		a.limiter.refund(ipKey)
+		a.limiter.refund(userKey)
+		httpErr(w, 503, errBusy)
 		return
 	}
 	u, ok := a.checkPassword(in.User, in.Password)
+	done()
 	if !ok {
+		who := "an unknown user" // what was typed there can be a password
+		if u, err := a.userByName(in.User); err == nil {
+			who = u.Name
+		}
+		log.Printf("sign-in failed for %s from %s", who, a.clientIP(r))
 		httpErr(w, 401, "wrong username or password")
 		return
 	}
@@ -674,20 +802,31 @@ func (a *App) apiLogin(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"error":"enter the code from your authenticator app","need_code":true}`))
 			return
 		}
-		// codes are limited per account, wherever the guesses come from
-		codeKey := "2fa-code:" + strconv.FormatInt(u.ID, 10)
-		if !a.limiter.take(codeKey, 10, 15*time.Minute) {
-			httpErr(w, 429, "too many codes tried; wait 15 minutes")
+		if !a.codeOK(w, u, lim, in.Code) {
+			log.Printf("sign-in failed for %s from %s: the code", u.Name, a.clientIP(r))
 			return
 		}
-		if !a.checkSecondFactor(u, in.Code) {
-			httpErr(w, 401, "that code is wrong or was already used")
-			return
-		}
-		a.limiter.refund(codeKey)
 	}
 	a.newSession(w, r, u.ID)
+	a.rememberBrowser(w, r, u.ID)
+	log.Printf("sign-in: %s from %s", u.Name, a.clientIP(r))
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// codeOK checks an authenticator code, and answers for itself when it says no. Codes are
+// limited per account, wherever the guesses come from.
+func (a *App) codeOK(w http.ResponseWriter, u *User, lim loginLimit, code string) bool {
+	key := "2fa-code:" + strconv.FormatInt(u.ID, 10) + lim.code
+	if !a.limiter.take(key, lim.codes, 15*time.Minute) {
+		httpErr(w, 429, "too many codes tried; wait 15 minutes")
+		return false
+	}
+	if !a.checkSecondFactor(u, code) {
+		httpErr(w, 401, "that code is wrong or was already used")
+		return false
+	}
+	a.limiter.refund(key)
+	return true
 }
 
 // ---- browsing ----
@@ -884,7 +1023,7 @@ func (a *App) apiStats(w http.ResponseWriter, r *http.Request) {
 	for i := 6; i >= 0; i-- {
 		day := time.Date(y, m, d-i, 0, 0, 0, 0, time.Local) // local midnight, not UTC
 		var n int64
-		_ = a.st.db.QueryRow(`SELECT count(*) FROM changes WHERE ts >= ? AND ts < ? AND `+cond, append([]any{day.Unix(), day.AddDate(0, 0, 1).Unix()}, cargs...)...).Scan(&n)
+		_ = a.st.db.QueryRow(`SELECT count(*) FROM changes WHERE ts >= ? AND ts < ? AND path<>'' AND `+cond, append([]any{day.Unix(), day.AddDate(0, 0, 1).Unix()}, cargs...)...).Scan(&n)
 		week = append(week, n)
 	}
 	var activeShares int64
@@ -908,6 +1047,8 @@ type Settings struct {
 	RecoveryLeft       int        `json:"recovery_left"`
 	PublicURL          string     `json:"public_url"`
 	LanURL             string     `json:"lan_url"`
+	LanURLs            string     `json:"lan_urls"`            // all of them, one on each line
+	LanFound           []string   `json:"lan_found,omitempty"` // those that were found out
 	DefaultExpiryHours float64    `json:"default_expiry_hours"`
 	MaxUploadMB        int64      `json:"max_upload_mb"`
 	Roots              []rootInfo `json:"roots"`
@@ -920,6 +1061,10 @@ type Settings struct {
 	DataDir            string     `json:"data_dir"`
 	DropDir            string     `json:"drop_dir"`
 	ScanHours          float64    `json:"scan_hours"`
+
+	Unnamed *unnamedProxies `json:"unnamed_proxies,omitempty"`
+
+	*hostSettings // only where this is also the server for a person's devices
 }
 
 func (a *App) currentSettings(u *User) Settings {
@@ -935,9 +1080,14 @@ func (a *App) currentSettings(u *User) Settings {
 		out.Roots, out.Excludes, out.AdminCIDRs = a.availableRoots(), ex, a.st.get("admin_cidrs")
 		out.DataDir, out.DropDir, out.ScanHours = a.cfg.DataDir, a.cfg.DropDir, a.cfg.ScanInterval.Hours()
 		out.PublicUI, out.PublicMCP, out.PublicAddr = a.publicUI.Load(), a.publicMCP.Load(), a.cfg.PublicAddr
-		out.LanURL = a.st.get("lan_url")
+		out.LanURL, out.LanURLs = a.st.get("lan_url"), strings.Join(a.homeURLs(), "\n")
+		if a.hosted != nil || ownNetwork() {
+			out.LanFound = a.homesFound()
+		}
 		out.Tether = a.st.get("tether") == "1"
+		out.Unnamed = a.unnamedProxies()
 	}
+	out.hostSettings = a.hostSettingsOf(u)
 	return out
 }
 
@@ -949,6 +1099,7 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PublicURL          *string   `json:"public_url"`
 		LanURL             *string   `json:"lan_url"`
+		LanURLs            *string   `json:"lan_urls"`
 		PublicUI           *bool     `json:"public_ui"`
 		PublicMCP          *bool     `json:"public_mcp"`
 		Roots              *[]string `json:"roots"`
@@ -957,6 +1108,8 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		MaxUploadMB        *int64    `json:"max_upload_mb"`
 		AdminCIDRs         *string   `json:"admin_cidrs"`
 		Tether             *bool     `json:"tether"`
+		Stun               *string   `json:"stun"`
+		StunHelper         *string   `json:"stun_helper"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		httpErr(w, 400, "bad request")
@@ -979,6 +1132,18 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var homes []string
+	if in.LanURLs != nil {
+		var err error
+		if homes, err = parseHomeURLs(*in.LanURLs); err != nil {
+			httpErr(w, 400, strings.Replace(err.Error(), "public address", "an address at home", 1))
+			return
+		}
+		if len(homes) > homeMost {
+			httpErr(w, 400, "at most 8 addresses")
+			return
+		}
+	}
 	if in.AdminCIDRs != nil {
 		v := strings.TrimSpace(*in.AdminCIDRs)
 		if bad := badCIDR(v); bad != "" {
@@ -990,11 +1155,27 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := a.checkStun(in.Stun, in.StunHelper); err != nil {
+		httpErr(w, 400, sentence(err)+".")
+		return
+	}
+	turnsOn := func(v *bool, f *atomic.Bool) bool { return v != nil && *v && !f.Load() }
+	if (turnsOn(in.PublicUI, &a.publicUI) || turnsOn(in.PublicMCP, &a.publicMCP)) && !a.sure(w, r) {
+		return
+	}
 	if in.PublicURL != nil {
 		a.st.set("public_url", pubURL)
 	}
 	if in.LanURL != nil {
 		a.st.set("lan_url", lanURL)
+	}
+	if in.LanURLs != nil {
+		a.setHomeURLs(homes)
+	}
+	if in.LanURL != nil || in.LanURLs != nil {
+		for _, c := range a.accts() {
+			c.publishSoon()
+		}
 	}
 	setFlag := func(key string, v *bool, f *atomic.Bool) {
 		if v != nil {
@@ -1008,12 +1189,14 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		a.st.set("tether", map[bool]string{true: "1", false: ""}[*in.Tether])
 		a.tether.set(*in.Tether)
 	}
+	a.setStun(in.Stun, in.StunHelper)
 	if in.Excludes != nil {
 		a.st.set("excludes", strings.TrimSpace(*in.Excludes))
 		a.idx.reloadSettings()
 		rescan = true
 	}
 	if in.Roots != nil {
+		a.st.set("share_mounts", "0") // from here on folders are chosen here
 		a.saveRoots(*in.Roots)
 		rescan = true
 	}
@@ -1045,22 +1228,43 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if _, ok := a.checkPassword(u.Name, in.Current); !ok {
+	if u.pwHash == "" && a.with != nil { // their first one
+		a.limiter.refund(key)
+		if !a.passwordAgain(w, r, "") {
+			return
+		}
+	} else if _, ok := a.checkPassword(u.Name, in.Current); !ok {
 		httpErr(w, 401, "current password is wrong")
 		return
+	} else {
+		a.limiter.refund(key)
 	}
-	a.limiter.refund(key)
 	if err := checkNewPassword(in.New); err != nil {
 		httpErr(w, 400, "new "+err.Error())
 		return
+	}
+	way := a.sessionWay(a.sessionID(r))
+	if a.with != nil {
+		a.adminMu.Lock() // with turning passwords off
+		defer a.adminMu.Unlock()
+		if a.passwordsOff() {
+			httpErr(w, 409, errNoPasswords)
+			return
+		}
 	}
 	if err := a.setPassword(u.ID, in.New); err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
+	a.keepLinks(u.ID, u.pwHash)
 	a.dropSessions(u.ID) // sign out everywhere else
-	a.newSession(w, r, u.ID)
-	writeJSON(w, map[string]bool{"ok": true})
+	a.setSessionWay(a.newSession(w, r, u.ID), way)
+	a.rememberBrowser(w, r, u.ID)
+	out := map[string]any{"ok": true}
+	if a.hosted != nil {
+		out["note"] = "Changed. Your computers and phones stay signed in. Remove any you don't trust under Devices."
+	}
+	writeJSON(w, out)
 }
 
 // ---- favorites (per user) ----
@@ -1152,12 +1356,28 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, err.Error())
 			return
 		}
-		httpErr(w, 404, "share not found")
+		if errors.Is(err, errNoReceivePW) || errors.As(err, new(badFolder)) || errors.As(err, new(errPeople)) {
+			httpErr(w, 400, err.Error())
+			return
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			httpErr(w, 404, "share not found")
+			return
+		}
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			httpErr(w, 400, "password must be at most 72 characters")
+			return
+		}
+		log.Printf("links: %v", err)
+		httpErr(w, 500, "could not save that change")
 		return
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
-	s.URL = a.baseURL(r) + "/s/" + s.ID
+	if s.Limited {
+		s.People = a.people(s.ID)
+	}
+	a.address(r, &s)
 	writeJSON(w, s)
 }
 
@@ -1173,8 +1393,12 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.Mode == "receive" || s.Mode == "drop" {
+		a.dropReceive(s)
+	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, s.ID)
+	a.forgetPeople(s.ID)
 	// share_events are kept: who opened what stays in the admins' activity log
 	// (pruned after a year like all link activity)
 	writeJSON(w, map[string]bool{"ok": true})

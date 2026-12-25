@@ -1,0 +1,61 @@
+{
+ "open": "#/ai",
+ "world": {
+  "tokens": []
+ },
+ "do": [
+  {
+   "click": "role=button[name=\"Make a key\"]"
+  },
+  {
+   "fill": [
+    ".panel input[type=text]",
+    "Claude on Studio PC"
+   ]
+  },
+  {
+   "click": ".panel >> text=\"Documents\""
+  },
+  {
+   "click": "role=button[name=\"Make key\"]"
+  },
+  {
+   "wait": "role=button[name=\"Copy key\"]"
+  }
+ ],
+ "crop": ".panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": "role=button[name=\"Copy key\"]",
+   "n": 6
+  },
+  {
+   "target": "role=button[name=\"Copy address\"]",
+   "n": 7
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   1000
+  ],
+  "pad": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "css": ".nav, .bar { visibility: hidden }"
+ },
+ "css": "main, .nav, .bar { visibility: hidden }",
+ "size": [
+  1120,
+  1000
+ ]
+}

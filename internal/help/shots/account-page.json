@@ -1,0 +1,16 @@
+{
+  "from": "account",
+  "size": [
+    760,
+    900
+  ],
+  "crop": "main",
+  "pad": [
+    0,
+    12,
+    0,
+    12
+  ],
+  "marks": [],
+  "css": "main .box:first-of-type .grow span { visibility: hidden }"
+}

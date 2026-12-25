@@ -7,10 +7,16 @@ import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.bouncycastle.crypto.generators.MLKEMKeyPairGenerator
 import org.bouncycastle.crypto.kems.MLKEMExtractor
+import org.bouncycastle.crypto.kems.MLKEMGenerator
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.params.MLKEMKeyGenerationParameters
 import org.bouncycastle.crypto.params.MLKEMParameters
 import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters
 import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters
+import org.bouncycastle.math.ec.rfc7748.X25519
+import org.bouncycastle.math.ec.rfc8032.Ed25519
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
@@ -53,18 +59,75 @@ internal actual object Crypto {
                 val ss1 = try {
                     MLKEMExtractor(kp.private as MLKEMPrivateKeyParameters).extractSecret(ciphertext)
                 } catch (e: Exception) {
-                    throw ChannelException("Burrow's key exchange reply is malformed.")
+                    throw ChannelException("The other device's key exchange reply is malformed.")
                 }
                 val ss2 = ByteArray(32)
                 try {
                     X25519Agreement().apply { init(xp.private as X25519PrivateKeyParameters) }
                         .calculateAgreement(X25519PublicKeyParameters(serverX25519, 0), ss2, 0)
                 } catch (e: Exception) {
-                    throw ChannelException("Burrow's key exchange reply is malformed.")
+                    throw ChannelException("The other device's key exchange reply is malformed.")
                 }
                 return concat(ss1, ss2)
             }
         }
+    }
+
+    actual fun ed25519Public(seed: ByteArray): ByteArray = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
+
+    actual fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray = Ed25519Signer().run {
+        init(true, Ed25519PrivateKeyParameters(seed, 0))
+        update(message, 0, message.size)
+        generateSignature()
+    }
+
+    actual fun ed25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
+        if (publicKey.size != 32 || signature.size != 64) return false
+        return try {
+            Ed25519Signer().run {
+                init(false, Ed25519PublicKeyParameters(publicKey, 0))
+                update(message, 0, message.size)
+                verifySignature(signature)
+            }
+        } catch (e: IllegalArgumentException) {
+            false // not a point on the curve
+        }
+    }
+
+    actual fun ed25519Prime(point: ByteArray): Boolean = point.size == 32 && Ed25519.validatePublicKeyFull(point, 0)
+
+    actual fun x25519Usable(publicKey: ByteArray): Boolean = publicKey.size == 32 && X25519.calculateAgreement(ByteArray(32) { 9 }, 0, publicKey, 0, ByteArray(32), 0)
+
+    private fun mlkemKey(seed: ByteArray): MLKEMPrivateKeyParameters {
+        require(seed.size == 64)
+        return MLKEMPrivateKeyParameters(MLKEMParameters.ml_kem_768, seed)
+    }
+
+    actual fun mlkemPublic(seed: ByteArray): ByteArray = mlkemKey(seed).publicKeyParameters.encoded
+
+    actual fun mlkemEncapsulate(publicKey: ByteArray): Pair<ByteArray, ByteArray> = try {
+        val r = MLKEMGenerator(rng).generateEncapsulated(MLKEMPublicKeyParameters(MLKEMParameters.ml_kem_768, publicKey))
+        r.secret to r.encapsulation
+    } catch (e: RuntimeException) {
+        throw ChannelException("That isn't a valid device key.")
+    }
+
+    actual fun mlkemDecapsulate(seed: ByteArray, ciphertext: ByteArray): ByteArray = try {
+        MLKEMExtractor(mlkemKey(seed)).extractSecret(ciphertext)
+    } catch (e: RuntimeException) {
+        throw ChannelException("A message failed authentication.")
+    }
+
+    actual fun x25519Public(secret: ByteArray): ByteArray = X25519PrivateKeyParameters(secret, 0).generatePublicKey().encoded
+
+    actual fun x25519(secret: ByteArray, publicKey: ByteArray): ByteArray {
+        val out = ByteArray(32)
+        try {
+            X25519Agreement().apply { init(X25519PrivateKeyParameters(secret, 0)) }.calculateAgreement(X25519PublicKeyParameters(publicKey, 0), out, 0)
+        } catch (e: RuntimeException) {
+            throw ChannelException("That isn't a valid device key.")
+        }
+        return out
     }
 
     actual fun aesGcm(key: ByteArray): Aead {

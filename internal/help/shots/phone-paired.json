@@ -1,0 +1,16 @@
+{
+  "from": "android",
+  "screen": "phone-pair",
+  "area": [
+    -56,
+    0,
+    523,
+    620
+  ],
+  "marks": [
+    {
+      "target": "button=Pair",
+      "n": 4
+    }
+  ]
+}

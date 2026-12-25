@@ -1,0 +1,6 @@
+{
+  "scene": "approve",
+  "crop": ".gate-in", "pad": [24, 64, 24, 64],
+  "marks": [{ "target": ".digits-out", "label": "On the new device" }],
+  "narrow": { "pad": [24, 8, 24, 8], "marks": [] }
+}

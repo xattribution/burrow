@@ -4,6 +4,8 @@ import io.github.xattribution.burrow.core.db.BurrowDb
 import io.github.xattribution.burrow.core.db.Pair as PairRow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okio.BufferedSink
 import okio.Source
 import okio.buffer
@@ -30,6 +32,12 @@ data class LocalEntry(val path: String, val dir: Boolean, val size: Long, val mt
 
 /** The phone side of a pair: a folder (Storage Access Framework) or the photo library. */
 interface LocalTree {
+    /** Paths [list] leaves out. They stay out on both sides: not seeing a file here must not read as a delete. */
+    fun leavesOut(path: String): Boolean = false
+
+    /** Folders the last [list] couldn't look into. Nothing is known about what is in them, least of all that it is gone. */
+    val unread: Set<String> get() = emptySet()
+
     /** Everything under the root, recursively, as '/'-separated relative paths. */
     suspend fun list(): List<LocalEntry>
     suspend fun stat(path: String): LocalEntry?
@@ -91,19 +99,26 @@ class SyncEngine(
     private data class MkRemote(override val path: String) : Act
     private data class MkLocal(override val path: String) : Act
 
-    private suspend fun run(pair: PairRow, local: LocalTree, progress: (SyncProgress) -> Unit): SyncReport {
+    /** [onPhone] is the phone's side when it was already listed and something has to be done: then Burrow's is listed too. */
+    private suspend fun run(pair: PairRow, local: LocalTree, progress: (SyncProgress) -> Unit, onPhone: List<LocalEntry>? = null): SyncReport {
         val mode = SyncMode.of(pair.mode)
         val root = pair.remote
-        val base = q.baseOf(pair.id).executeAsList().associate { it.path to Base(it.dir != 0L, Stamp(it.l_size, it.l_mtime), Stamp(it.r_size, it.r_mtime), it.hash) }
+        var base = q.baseOf(pair.id).executeAsList().associate { it.path to Base(it.dir != 0L, Stamp(it.l_size, it.l_mtime), Stamp(it.r_size, it.r_mtime), it.hash) }
 
-        progress(SyncProgress("Checking Burrow", 0, 0, 0, 0, ""))
+        progress(SyncProgress("Checking the other device", 0, 0, 0, 0, ""))
         // List Burrow's side only when something changed there since last time
         // (or every few hours, in case a change slipped past the change log).
-        val fresh = now() - pair.last_full > 6 * 3600 || pair.cursor == 0L ||
+        val fresh = onPhone != null || now() - pair.last_full > 6 * 3600 || pair.cursor == 0L ||
             missingAsChanged { api.syncChanged(root, pair.cursor).changed }
         var excludes = DEFAULT_EXCLUDES
         var writable = true
         val remote: Map<String, Remote>
+        // on Burrow, but not part of this sync: a folder that holds any of it isn't empty
+        var unseen = emptySet<String>()
+        var refused = emptySet<String>()
+        var closed = emptyList<String>()
+        var cursor: Long? = null
+        fun out(path: String) = excluded(path, excludes) || unfinished(path) || local.leavesOut(path)
         if (fresh) {
             val l = try {
                 api.syncList(root)
@@ -113,33 +128,52 @@ class SyncEngine(
                 // that was there and is gone is never read as "everything was
                 // deleted": a backup puts it all back, the other modes stop.
                 if (mode == SyncMode.DOWNLOAD || (mode == SyncMode.TWO_WAY && base.isNotEmpty()))
-                    throw ApiException(404, "The folder $root isn't on Burrow any more. Nothing on the phone was changed.")
+                    throw ApiException(404, "The folder $root isn't on the other device any more. Nothing on the phone was changed.")
                 api.mkdir(root, parents = true)
                 api.syncList(root)
             }
             excludes = l.excludes
             writable = l.writable
-            remote = l.entries.filterNot { excluded(it.path, excludes) }.associate { it.path to Remote(it.dir, Stamp(it.size, it.mtime), it.hash) }
-            q.setCursor(l.cursor, now(), pair.id)
+            refused = l.refused.toSet()
+            val (out, seen) = l.entries.partition { out(it.path) }
+            closed = l.unread.filterNot(::out)
+            unseen = refused + out.map { it.path } + closed.map { "$it/" }
+            // a name this phone can't use says nothing about the file being gone: nothing is done about it on either side
+            base = base - refused
+            remote = seen.associate { it.path to Remote(it.dir, Stamp(it.size, it.mtime), it.hash) }
+            cursor = l.cursor
         } else {
-            remote = base.mapValues { Remote(it.value.dir, it.value.r, it.value.hash) }
+            remote = base.filterKeys { !out(it) }.mapValues { Remote(it.value.dir, it.value.r, it.value.hash) }
         }
 
         progress(SyncProgress("Checking the phone", 0, 0, 0, 0, ""))
-        val localList = local.list().filterNot { excluded(it.path, excludes) || it.path.split('/').any { s -> s.startsWith(".burrow-") || s.startsWith(".pending-") || s.startsWith(".trashed-") } }
-        val lmap = localList.associateBy { it.path }
+        val listed = onPhone ?: local.list()
+        val found = listed.filterNot { it.path in refused || out(it.path) }
+        // on Burrow, in a folder that couldn't be read there; the folder itself is known
+        fun shut(path: String) = closed.any { path.startsWith("$it/") || path == it && it !in remote }
+        val lmap = found.filterNot { shut(it.path) }.associateBy { it.path }
+        // a download that never got its name: the file isn't on the phone, but nobody deleted it either, so it comes again
+        base = base - listed.filter { nameOf(it.path).startsWith(DOWNLOADING) }
+            .map { parentOf(it.path).let { d -> if (d.isEmpty()) "" else "$d/" } + nameOf(it.path).removePrefix(DOWNLOADING) }.filter { it !in lmap }.toSet()
+        val unread = local.unread.filterNot(::out)
+        fun known(path: String) = unread.none { path.startsWith("$it/") } && !shut(path)
+        val dark = unread.filter { d -> base.keys.any { it.startsWith("$d/") } }
+        val darkThere = (base.keys + found.map { it.path }).filter(::shut).sorted()
+        base = base.filterKeys(::known)
 
         // where both sides have a file of the same size but different times, compare contents
-        val remoteHashed = remote.toMutableMap()
+        val remoteHashed = remote.filterKeys(::known).toMutableMap()
         for ((p, le) in lmap) {
-            val re = remote[p] ?: continue
+            val re = remoteHashed[p] ?: continue
             if (le.dir || re.dir || le.size != re.stamp.size || re.hash.isNotEmpty() || closeTimes(le.mtime, re.stamp.mtime)) continue
             val b = base[p]
             if (b != null && (b.l == le.stamp || b.r == re.stamp)) continue // only one side changed: no comparison needed
             currentCoroutineContext().ensureActive()
             runCatching { api.syncHash("$root/$p").sha256 }.getOrNull()?.let { remoteHashed[p] = re.copy(hash = it) }
         }
-        val acts = plan(mode, base, lmap, remoteHashed, local).toMutableList()
+        val acts = plan(root, mode, base, lmap, remoteHashed, unseen, local).toMutableList()
+        // what Burrow had the last time is good for seeing that nothing changed, not for changing anything
+        if (!fresh && acts.isNotEmpty()) return run(pair, local, progress, listed)
         if (!writable) acts.removeAll { it is Upload || it is DelRemote || it is MkRemote || it is MoveRemote }
 
         var rep = SyncReport(listed = fresh)
@@ -156,6 +190,10 @@ class SyncEngine(
         var bytes = 0L
         val made = mutableSetOf<String>()
         val errors = mutableListOf<String>()
+        if (refused.isNotEmpty()) errors += "${refused.first()}${if (refused.size > 1) " and ${refused.size - 1} more" else ""}: left alone, because this phone can't use such a name"
+        if (dark.isNotEmpty()) errors += "${dark.first()}${if (dark.size > 1) " and ${dark.size - 1} more" else ""}: couldn't be read on the phone, so nothing in it was synced"
+        val before = errors.size
+        if (darkThere.isNotEmpty()) errors += "${darkThere.first()}${if (darkThere.size > 1) " and ${darkThere.size - 1} more" else ""}: left alone, because the other device couldn't read it"
 
         suspend fun ensureRemoteDir(dir: String) {
             if (dir.isEmpty() || dir in made || remote[dir]?.dir == true) return
@@ -222,7 +260,7 @@ class SyncEngine(
                         progress(SyncProgress("Downloading", done, total, bytes, totalBytes, p))
                         val re = remote.getValue(p)
                         // don't overwrite a local file that changed since it was looked at
-                        if (a.replace != null && local.stat(p)?.stamp != a.replace) throw IllegalStateException("changed on the phone during the sync; next time")
+                        if (local.stat(p)?.stamp != a.replace) throw IllegalStateException("changed on the phone during the sync; next time")
                         val got = download(root, p, re, local)
                         bytes += re.stamp.size
                         done++
@@ -263,15 +301,17 @@ class SyncEngine(
                     }
                     is DelRemote -> {
                         if (a.dir) {
+                            // deleting takes everything in it along, so what the phone doesn't show keeps the folder
+                            if (!emptyOnBurrow("$root/$p")) continue
                             api.delete(listOf("$root/$p")).first().let { if (!it.ok && it.code != 404) throw IllegalStateException(it.error) }
                             q.dropBaseTree(pair.id, p, likeEscape(p) + "/%")
                         } else {
                             val r = api.deleteIfUnchanged("$root/$p", a.expect.size, a.expect.mtime)
-                            if (!r.ok && r.code == 409) throw IllegalStateException("changed on Burrow in the meantime; next time")
+                            if (!r.ok && r.code == 409) throw IllegalStateException("changed on the other device in the meantime; next time")
                             if (!r.ok && r.code != 404) throw IllegalStateException(r.error)
                             q.dropBase(pair.id, p)
                         }
-                        log("deleted on Burrow", p)
+                        log("deleted on the other device", p)
                         rep = rep.copy(deletedRemote = rep.deletedRemote + 1)
                     }
                     is DelLocal -> {
@@ -284,7 +324,7 @@ class SyncEngine(
                     }
                 }
             } catch (e: UploadConflictException) {
-                errors += "$p: changed on Burrow in the meantime; it will be sorted out next time"
+                errors += "$p: changed on the other device in the meantime; it will be sorted out next time"
             } catch (e: UnreachableException) {
                 throw e
             } catch (e: ChannelException) {
@@ -296,6 +336,8 @@ class SyncEngine(
                 log("error", p, e.message.orEmpty())
             }
         }
+        // what didn't work, or was interrupted, is only seen again when Burrow's side is listed again
+        cursor?.let { if (errors.size == before) q.setCursor(it, now(), pair.id) }
         q.trimLog(pair.id, pair.id)
         return rep.copy(errors = errors)
     }
@@ -312,6 +354,13 @@ class SyncEngine(
         return if (done.skipped) null else done
     }
 
+    private suspend fun emptyOnBurrow(path: String): Boolean = try {
+        api.syncList(path).let { it.entries.isEmpty() && it.refused.isEmpty() && it.unread.isEmpty() }
+    } catch (e: ApiException) {
+        if (e.status != 404) throw e
+        true
+    }
+
     private suspend fun download(root: String, path: String, re: Remote, local: LocalTree): LocalEntry =
         api.raw("$root/$path").use { r -> local.write(path, re.stamp.mtime) { sink -> sink.writeAll(r.body) } }
 
@@ -325,7 +374,7 @@ class SyncEngine(
 
     // ---- the decision table ----
 
-    private fun plan(mode: SyncMode, base: Map<String, Base>, local: Map<String, LocalEntry>, remote: Map<String, Remote>, tree: LocalTree): List<Act> {
+    private suspend fun plan(root: String, mode: SyncMode, base: Map<String, Base>, local: Map<String, LocalEntry>, remote: Map<String, Remote>, unseen: Set<String>, tree: LocalTree): List<Act> {
         val acts = mutableListOf<Act>()
         val paths = (base.keys + local.keys + remote.keys).toSortedSet()
         fun delta(b: Stamp?, now: Stamp?) = when {
@@ -341,7 +390,7 @@ class SyncEngine(
             val r = remote[p]
             val isDir = l?.dir ?: r?.dir ?: b?.dir ?: false
             if (isDir || (l?.dir == true) || (r?.dir == true)) {
-                planDir(mode, p, b, l, r, local, remote, acts)
+                planDir(mode, p, b, l, r, local, remote, unseen, acts)
                 continue
             }
             val ld = delta(b?.l, l?.stamp)
@@ -384,11 +433,11 @@ class SyncEngine(
                 }
             }
         }
-        if (mode != SyncMode.DOWNLOAD) detectMoves(base, local, remote, acts)
+        if (mode != SyncMode.DOWNLOAD) detectMoves(root, base, local, remote, acts, tree)
         return acts
     }
 
-    private fun planDir(mode: SyncMode, p: String, b: Base?, l: LocalEntry?, r: Remote?, local: Map<String, LocalEntry>, remote: Map<String, Remote>, acts: MutableList<Act>) {
+    private fun planDir(mode: SyncMode, p: String, b: Base?, l: LocalEntry?, r: Remote?, local: Map<String, LocalEntry>, remote: Map<String, Remote>, unseen: Set<String>, acts: MutableList<Act>) {
         val zero = Stamp(0, 0)
         when {
             l != null && r != null -> if (b == null) acts += Record(p, zero, zero, "", dir = true)
@@ -400,7 +449,7 @@ class SyncEngine(
             }
             l == null && r != null -> when {
                 b == null && mode != SyncMode.BACKUP -> acts += MkLocal(p)
-                b != null && mode == SyncMode.TWO_WAY && remoteEmptyAfter(p, remote, acts) -> acts += DelRemote(p, zero, true)
+                b != null && mode == SyncMode.TWO_WAY && unseen.none { it.startsWith("$p/") } && remoteEmptyAfter(p, remote, acts) -> acts += DelRemote(p, zero, true)
                 b != null && mode == SyncMode.DOWNLOAD -> acts += MkLocal(p)
                 b != null && mode == SyncMode.BACKUP -> acts += Forget(p)
             }
@@ -421,9 +470,10 @@ class SyncEngine(
 
     /**
      * A file that disappeared from one path on the phone and appeared, unchanged,
-     * at another is a move: move it on Burrow instead of uploading it again.
+     * at another is a move: move it on Burrow instead of uploading it again. Size
+     * and time only make it likely; its contents say so.
      */
-    private fun detectMoves(base: Map<String, Base>, local: Map<String, LocalEntry>, remote: Map<String, Remote>, acts: MutableList<Act>) {
+    private suspend fun detectMoves(root: String, base: Map<String, Base>, local: Map<String, LocalEntry>, remote: Map<String, Remote>, acts: MutableList<Act>, tree: LocalTree) {
         val gone = base.filter { (p, b) -> !b.dir && local[p] == null && remote[p]?.stamp == b.r }
         if (gone.isEmpty()) return
         val news = acts.filterIsInstance<Upload>().filter { it.expect == null && base[it.path] == null && remote[it.path] == null }
@@ -434,6 +484,9 @@ class SyncEngine(
             val cands = byStamp[le.stamp]?.filter { it.key !in used } ?: continue
             if (cands.size != 1) continue
             val from = cands.single().key
+            currentCoroutineContext().ensureActive()
+            val was = remote.getValue(from).hash.ifEmpty { runCatching { api.syncHash("$root/$from").sha256 }.getOrNull() } ?: continue
+            if (runCatching { Uploader.sha256 { tree.open(u.path) } }.getOrNull() != was) continue
             used += from
             acts.remove(u)
             acts.removeAll { (it is DelRemote && it.path == from) || (it is Forget && it.path == from) }
@@ -460,18 +513,30 @@ class SyncEngine(
         true
     }
 
-    suspend fun sync(pair: PairRow, local: LocalTree, progress: (SyncProgress) -> Unit = {}): SyncReport {
+    suspend fun sync(pair: PairRow, local: LocalTree, progress: (SyncProgress) -> Unit = {}): SyncReport = turn(pair.id).withLock {
+        // the hourly run, "Sync now" and new photos can all ask for it; each goes on from where the one before ended
+        val p = q.byId(pair.id).executeAsOneOrNull() ?: return SyncReport()
         try {
-            val rep = run(pair, local, progress)
-            q.finished(now(), rep.errors.firstOrNull().orEmpty(), pair.id)
-            return rep
+            val rep = run(p, local, progress)
+            q.finished(now(), rep.errors.firstOrNull().orEmpty(), p.id)
+            rep
         } catch (e: Exception) {
-            q.finished(pair.last_sync, e.message ?: "sync failed", pair.id)
+            q.finished(p.last_sync, e.message ?: "sync failed", p.id)
             throw e
         }
     }
 
     companion object {
+        private val turns = mutableMapOf<Long, Mutex>()
+        private val turnsLock = Mutex()
+        private suspend fun turn(id: Long) = turnsLock.withLock { turns.getOrPut(id) { Mutex() } }
+
+        /** What a file is called while it is downloaded, before its own name. */
+        const val DOWNLOADING = ".burrow-dl-"
+
+        /** Files Burrow or Android are still writing, or have in their trash. */
+        private fun unfinished(path: String) = path.split('/').any { it.startsWith(".burrow-") || it.startsWith(".pending-") || it.startsWith(".trashed-") }
+
         /** Burrow's own default hidden names, used until the server's list is known. */
         val DEFAULT_EXCLUDES = listOf(".burrow-*", ".zfs", ".hist", "@eaDir", "#recycle", "#snapshot", ".Trash-*", "\$RECYCLE.BIN", "System Volume Information", ".DS_Store", "._*", "Thumbs.db", "desktop.ini", ".ix-apps", "lost+found")
 

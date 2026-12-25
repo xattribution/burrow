@@ -1,0 +1,23 @@
+{{template "head" dict "title" (print "New password: " .Name)}}
+</head>
+<body>
+<main id="main" class="sheet small">
+<h1>Set a new password</h1>
+{{if .Error}}{{template "error" .Error}}{{end}}
+<form method="post" action="/reset">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="fields">
+{{if .Username}}<input type="hidden" name="key" value="{{.Key}}">
+<label for="username">Username</label>
+<input id="username" name="username" type="text" value="{{.Username}}" readonly autocomplete="username">
+{{template "newpassword" dict "label" "New password" "bad" (ne .Error "") "focus" true}}
+<button class="btn main full" type="submit">Save password</button>
+{{else}}<label for="key">Key</label>
+<input id="key" class="key" name="key" type="text" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" aria-describedby="key-note" data-go{{if .Error}} aria-invalid="true"{{end}} autofocus>
+<p class="hint" id="key-note">The person who runs this server gives you one. It works once, for 24 hours.</p>
+<button class="btn main full" type="submit">Continue</button>{{end}}
+</div>
+</form>
+<p class="fine">Other browsers are signed out when you save. Your devices stay connected.</p>
+</main>
+{{template "end"}}

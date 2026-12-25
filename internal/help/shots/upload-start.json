@@ -1,0 +1,33 @@
+{
+ "open": "#/files/d-desk/Documents",
+ "size": [
+  1120,
+  480
+ ],
+ "do": [
+  {
+   "wait": "text=\"Budget.xlsx\""
+  }
+ ],
+ "crop": "main",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "role=button[name=\"Upload\"]",
+   "n": 2
+  }
+ ],
+ "css": ".nav, .bar { visibility: hidden }",
+ "narrow": {
+  "size": [
+   372,
+   520
+  ],
+  "marks": [
+   {
+    "target": "main >> role=button[name=\"New\"]",
+    "n": 2
+   }
+  ]
+ }
+}

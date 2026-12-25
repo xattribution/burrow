@@ -1,0 +1,2 @@
+# run by Git Bash on Windows too, where a checkout otherwise ends lines with CR LF
+*.sh text eol=lf

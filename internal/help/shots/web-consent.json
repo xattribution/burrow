@@ -1,0 +1,27 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "open": "{signin}",
+ "size": [
+  760,
+  700
+ ],
+ "do": [
+  {
+   "wait": "role=button[name=\"Sign in this device\"]"
+  }
+ ],
+ "crop": "main",
+ "pad": [
+  0,
+  64,
+  0,
+  64
+ ],
+ "marks": [
+  {
+   "target": "role=button[name=\"Sign in this device\"]",
+   "n": 4
+  }
+ ]
+}

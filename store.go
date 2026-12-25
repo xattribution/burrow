@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -87,13 +88,18 @@ type Store struct {
 	wmu sync.Mutex // SQLite has one writer; serialize in Go instead of retrying on SQLITE_BUSY
 }
 
-func openStore(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=cache_size(-65536)"
+func openStore(path string) (*Store, error) { return openStoreWith(path, 64<<10) }
+
+// openStoreWith takes how many KB each of the connections may keep in memory. A NAS has
+// that to spare; on someone's own computer it belongs to other programs.
+func openStoreWith(path string, cacheKB int) (*Store, error) {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=cache_size(-%d)", path, cacheKB)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(8)
+	db.SetConnMaxIdleTime(5 * time.Minute)
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
@@ -107,8 +113,23 @@ func openStore(path string) (*Store, error) {
 	if err := migrateUsers(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(deviceSchema + writeSchema + dropSchema); err != nil {
+	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + receiveSchema + dropSchema + sendSchema + copiesSchema); err != nil {
 		return nil, err
+	}
+	for _, q := range []string{ // devices of an account (enroll.go); empty for paired phones
+		`ALTER TABLE devices ADD COLUMN acct TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE shares ADD COLUMN by_acct TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE uploads ADD COLUMN fwd TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE uploads ADD COLUMN done TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE devices ADD COLUMN enrolled INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE shares ADD COLUMN in_library INTEGER NOT NULL DEFAULT 0`, // a file drop into a folder of the library, not below /drop
+		`ALTER TABLE shares ADD COLUMN sort TEXT NOT NULL DEFAULT ''`,         // what comes in goes into folders by sender or by day
+		`ALTER TABLE shares ADD COLUMN max_bytes INTEGER NOT NULL DEFAULT 0`,  // of a file drop, all files together; codes have theirs in receives
+		`ALTER TABLE receive_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,   // where it arrived, once the link leads to another folder
+		`ALTER TABLE send_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE copies ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`,
+	} {
+		_, _ = db.Exec(q) // "duplicate column" means already applied
 	}
 	// 20 GB used to be the built-in limit, and saving any link default stored it.
 	// There is none now, so forget that number once; a limit set later stays.
@@ -130,6 +151,21 @@ func (s *Store) exec(q string, args ...any) (sql.Result, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	return s.db.Exec(q, args...)
+}
+
+// tx runs f in one transaction, with the write lock held.
+func (s *Store) tx(f func(tx *sql.Tx) error) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) get(k string) string {

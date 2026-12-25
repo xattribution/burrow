@@ -6,8 +6,10 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.core.safeName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Source
@@ -46,7 +48,7 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
         val c = try {
             cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId), cols, null, null, null)
         } catch (e: SecurityException) {
-            throw IOException("Burrow can't open this folder any more. Add it again.", e)
+            throw IOException("${BuildConfig.APP_NAME} can't open this folder any more. Add it again.", e)
         } ?: throw IOException("The app that holds this folder didn't answer.")
         c.use { while (it.moveToNext()) out += it.kid() }
         return out
@@ -56,7 +58,7 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
         val c = try {
             cr.query(doc(docId), cols, null, null, null)
         } catch (e: SecurityException) {
-            throw IOException("Burrow can't open this folder any more. Add it again.", e)
+            throw IOException("${BuildConfig.APP_NAME} can't open this folder any more. Add it again.", e)
         }
         return c?.use { if (it.moveToFirst()) it.kid() else null } ?: throw IOException("It isn't there any more.")
     }
@@ -72,14 +74,18 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
 
     private fun entry(path: String, k: Kid) = entryOf(path, k.name, k.dir, k.size, k.mtime / 1000)
 
-    override suspend fun ls(path: String): Listing = withContext(Dispatchers.IO) {
+    override suspend fun ls(path: String) = list(path) { !it.startsWith(".") }
+    override suspend fun lsAll(path: String) = list(path) { !it.startsWith(".") || !junk(it) }
+
+    private suspend fun list(path: String, shows: (String) -> Boolean): Listing = withContext(Dispatchers.IO) {
         val pid = idOf(path)
-        val entries = kids(pid).filter { !it.name.startsWith(".") }.map { k ->
+        val (good, bad) = kids(pid).filter { shows(it.name) }.partition { safeName(it.name) }
+        val entries = good.map { k ->
             val p = join(path, k.name)
             ids[p] = k.id
             entry(p, k)
         }.sortedWith(compareBy<Entry>({ !it.dir }, { it.name.lowercase() }))
-        Listing(path = path, entries = entries, canShare = false, canWrite = one(pid).flags and Document.FLAG_DIR_SUPPORTS_CREATE != 0)
+        Listing(path = path, entries = entries, canShare = false, canWrite = one(pid).flags and Document.FLAG_DIR_SUPPORTS_CREATE != 0, skipped = bad.size)
     }
 
     override suspend fun stat(path: String): Entry = withContext(Dispatchers.IO) { entry(path, one(idOf(path))) }
@@ -97,6 +103,7 @@ class DocFs(override val id: String, ctx: Context, val tree: Uri) : PlaceFs {
     }
 
     override suspend fun put(dir: String, name: String, size: Long, mtimeMs: Long, open: () -> Source, progress: (Long) -> Unit): String = withContext(Dispatchers.IO) {
+        if (!safeName(name)) throw IOException("A file can't have that name here.")
         val parent = doc(idOf(dir))
         val made = DocumentsContract.createDocument(cr, parent, RemoteFileProvider.mimeOf(name), name)
             ?: throw IOException("The app that holds this folder didn't make the file.")

@@ -1,0 +1,21 @@
+{
+  "scene": "nas",
+  "open": "#/files/d-nas/Photos",
+  "do": [
+    { "click": "role=button[name=\"Actions for Garden\"]" },
+    { "click": "role=menuitem[name=\"Share link\"]" },
+    { "click": "role=radio[name=\"Only these people\"]" },
+    { "fill": ["role=textbox[name=\"Email address\"]", "greta@example.com, jonas@example.com"] },
+    { "press": "Enter" }
+  ],
+  "size": [1120, 900],
+  "crop": ".panel",
+  "pad": [0, 0, 0, 72],
+  "css": "main, .nav, .bar, #status { visibility: hidden }",
+  "marks": [
+    { "target": "role=radiogroup[name=\"Who can open it\"]", "n": 2 },
+    { "target": "role=textbox[name=\"Email address\"]", "n": 3 },
+    { "target": "role=switch[name=\"Email them the link\"]", "n": 4 }
+  ],
+  "narrow": { "pad": 0, "size": [372, 900], "css": ".nav, .bar, #status { visibility: hidden }" }
+}

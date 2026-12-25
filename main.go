@@ -2,6 +2,7 @@
 package main
 
 import (
+	"burrow/internal/broker"
 	"context"
 	"crypto/tls"
 	"embed"
@@ -12,11 +13,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // zone database baked in; the image needs no tzdata package
+
+	"burrow/internal/product"
 )
 
 //go:embed web
@@ -37,7 +41,14 @@ type Config struct {
 	StateDir       string        // database, thumbnails, secrets
 	ScanInterval   time.Duration // full rescan interval
 	Watch          bool          // use inotify for live updates
+	App            bool          // someone's own computer: the app window replaces first-launch setup
 	TrustedProxies []string      // CIDRs allowed to set X-Forwarded-For / -Proto
+
+	// Inside an app on a phone (lib.go).
+	Name    string   // what the device is called until someone names it
+	Keys    keyStore // where the device's key is kept, if not in a file
+	Back    string   // the link that brings a sign-in back into the app, instead of a loopback address
+	SendDir string   // where the app puts what is to be sent; paths in it outlast an update of the app
 }
 
 func env(k, def string) string {
@@ -47,8 +58,28 @@ func env(k, def string) string {
 	return def
 }
 
+// backupStore copies the database, also while it is in use. The copy holds password hashes
+// and 2FA secrets, so it is private before the first byte is in it.
+func backupStore(s *Store, file string) error {
+	_ = os.MkdirAll(filepath.Dir(file), 0o750)
+	_ = os.Remove(file)
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // SQLite takes an empty file too
+	if err != nil {
+		return err
+	}
+	f.Close()
+	if _, err = s.db.Exec(`VACUUM INTO ?`, file); err != nil {
+		_ = os.Remove(file)
+	}
+	return err
+}
+
 func loadConfig() Config {
-	hours, _ := strconv.ParseFloat(env("BURROW_SCAN_HOURS", "6"), 64)
+	scan, watch := "6", "true"
+	if runtime.GOOS == "darwin" { // no cheap way to watch folders: see maxWatches
+		scan, watch = "0.25", "false"
+	}
+	hours, _ := strconv.ParseFloat(env("BURROW_SCAN_HOURS", scan), 64)
 	if hours <= 0 {
 		hours = 6
 	}
@@ -62,7 +93,7 @@ func loadConfig() Config {
 		DropDir:      env("BURROW_DROP", "/drop"),
 		StateDir:     env("BURROW_STATE", "/state"),
 		ScanInterval: time.Duration(hours * float64(time.Hour)),
-		Watch:        env("BURROW_WATCH", "true") != "false",
+		Watch:        env("BURROW_WATCH", watch) != "false",
 	}
 	if strings.EqualFold(c.PublicAddr, "off") {
 		c.PublicAddr = ""
@@ -110,6 +141,11 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "app":
+			if err := appMain(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
 		case "backup":
 			// burrow backup /state/backups/burrow-2026-10-11.db  (safe while running)
 			if len(os.Args) < 3 {
@@ -120,13 +156,15 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
-			_ = os.MkdirAll(filepath.Dir(os.Args[2]), 0o750)
-			_ = os.Remove(os.Args[2])
-			if _, err := s.db.Exec(`VACUUM INTO ?`, os.Args[2]); err != nil {
+			if err := backupStore(s, os.Args[2]); err != nil {
 				log.Fatal(err)
 			}
-			_ = os.Chmod(os.Args[2], 0o600) // holds password hashes and 2FA secrets
 			println("backup written to " + os.Args[2])
+			if f, err := backupConnect(cfg.StateDir, os.Args[2]); err != nil {
+				log.Fatal(err)
+			} else if f != "" {
+				println("the Connect server's accounts written to " + f + "\nThis NAS's own keys on them are only in connect/users in the state folder. A full backup is the state folder.")
+			}
 			return
 		case "reset-password":
 			// burrow reset-password <username> [--admin]: account recovery. Sets a temporary
@@ -152,12 +190,19 @@ func main() {
 			}
 			_, _ = s.exec(`UPDATE users SET totp_secret='', totp_pending='', totp_last=0, totp_recovery='[]' WHERE id=?`, u.ID)
 			_, _ = s.exec(`DELETE FROM tokens WHERE user_id=?`, u.ID)
+			a.dropAIConns(u.ID)
 			_, _ = s.exec(`DELETE FROM devices WHERE user_id=?`, u.ID)
 			a.dropSessions(u.ID)
+			a.dropLinks(u.ID)
+			_, _ = s.exec(`DELETE FROM settings WHERE k=?`, noPassKey) // passwords count again
+			expel := a.markExpel(u.ID)
 			if makeAdmin {
 				_, _ = s.exec(`UPDATE users SET admin=1, disabled=0 WHERE id=?`, u.ID)
 			}
 			println("Temporary password for " + u.Name + ": " + tmp + "\nSign in and change it under Settings. Two-factor sign-in was turned off, and API tokens and paired phones were revoked for this user.")
+			if expel {
+				println("This user's computers and phones are signed out of " + product.Connect + " too, within a few seconds, or when Burrow starts.")
+			}
 			if a.adminCount() == 0 {
 				println("There is no active admin. Run this again with --admin to make " + u.Name + " one.")
 			} else if u.Disabled && !makeAdmin {
@@ -201,15 +246,22 @@ func main() {
 	go app.idx.run(ctx)
 	go app.maintain(ctx)
 	go app.sweepQuick(ctx)
+	if err := app.serveOrJoin(ctx); err != nil {
+		log.Fatal(err)
+	}
+	defer app.acct.stop()
 
 	newServer := func(h http.Handler) *http.Server {
-		return &http.Server{
+		srv := &http.Server{
 			Handler:           h,
 			ReadHeaderTimeout: 15 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
 			ErrorLog:          quietLog,
+			HTTP2:             uploadWindow,
 		}
+		srv.RegisterOnShutdown(app.stopUploads)
+		return srv
 	}
 	type listener struct {
 		name, addr string
@@ -217,7 +269,7 @@ func main() {
 	}
 	listeners := []listener{{"LAN", cfg.Addr, newServer(app.routes())}}
 	if cfg.PublicAddr != "" {
-		listeners = append(listeners, listener{"public", cfg.PublicAddr, newServer(app.publicRoutes())})
+		listeners = append(listeners, listener{"public", cfg.PublicAddr, newServer(app.host.front(app.publicRoutes()))})
 	}
 	errc := make(chan error, len(listeners))
 	for _, l := range listeners {
@@ -226,7 +278,7 @@ func main() {
 			log.Fatalf("%s listener: %v", l.name, err)
 		}
 		log.Printf("burrow %s: %s port on %s (HTTPS only)", version, l.name, l.addr)
-		go func(l listener) { errc <- serveTLSOnly(l.srv, ln, tcfg) }(l)
+		go func(l listener) { errc <- serveTLSOnly(l.srv, ln, app.moreLines(tcfg)) }(l)
 	}
 	log.Printf("library %s", cfg.DataDir)
 	select {
@@ -236,13 +288,14 @@ func main() {
 			log.Print(err)
 		}
 	}
+	app.host.stop()
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, l := range listeners {
 		_ = l.srv.Shutdown(sctx)
 	}
 	app.tether.stop()
-	st.db.Close()
+	_ = broker.CloseDB(st.db)
 }
 
 // maintain runs daily housekeeping: leftovers from interrupted uploads, the trash
@@ -253,7 +306,9 @@ func (a *App) maintain(ctx context.Context) {
 	for {
 		a.cleanPartials()
 		a.purgeTrash()
+		a.cleanReceives()
 		a.purgeDropUps()
+		a.purgeSends()
 		a.pruneThumbs(90 * 24 * time.Hour)
 		select {
 		case <-ctx.Done():

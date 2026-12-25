@@ -8,6 +8,7 @@
 .preview img, .preview video { display: block; max-inline-size: 100%; max-block-size: 70vh; background: var(--surface); }
 .preview audio { inline-size: 100%; }
 .preview iframe { inline-size: 100%; block-size: 75vh; border: 1px solid var(--rule); background: var(--surface); }
+.preview pre { margin: 0; padding: 12px; max-block-size: 75vh; overflow: auto; border: 1px solid var(--rule); background: var(--surface); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .list { inline-size: 100%; border-collapse: collapse; margin-top: 8px; }
 .list th { text-align: start; font-size: 13px; color: var(--ink-2); font-weight: 700; border-bottom: 1px solid var(--rule); padding: 6px 8px; }
@@ -25,8 +26,15 @@
 .drop { position: relative; }
 .zone:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.queue li > :first-child { overflow-wrap: anywhere; }
 .queue li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; }
 .queue progress { grid-column: 1 / -1; inline-size: 100%; block-size: 6px; accent-color: var(--accent); }
+.sum { font-weight: 700; }
+.whole { inline-size: 100%; block-size: 10px; accent-color: var(--accent); }
+.drop p { margin: 0; overflow-wrap: anywhere; }
+.drop .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.drop [hidden] { display: none; }
+.bad { margin: 0; padding-inline-start: 18px; color: var(--bad); font-size: 13px; max-block-size: 260px; overflow: auto; overflow-wrap: anywhere; }
 .done { color: var(--ok); font-weight: 700; }
 .foot { margin-top: 28px; font-size: 13px; }
 @media (max-width: 560px) { .hide-s { display: none; } .share { padding-top: 20px; } }

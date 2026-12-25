@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,45 +46,60 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Listing
+import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.ui.files.placeIcon
 import kotlinx.coroutines.launch
 
 /**
- * Pick a folder on Burrow. With [needWrite], only folders that take uploads can
+ * Pick a folder on Burrow, or on one of the account's devices when there are several. With [needWrite], only folders that take uploads can
  * be chosen (an edit grant and a writable mount); new folders can be made there.
  */
 @Composable
-fun BurrowFolderPicker(title: String, needWrite: Boolean, confirm: String, onPick: (String) -> Unit, onCancel: () -> Unit, start: String = "") {
-    val conn = LocalContext.current.graph.connection
+fun BurrowFolderPicker(title: String, needWrite: Boolean, confirm: String, onPick: (place: String, path: String) -> Unit, onCancel: () -> Unit, start: String = "") {
+    val g = LocalContext.current.graph
+    val places by g.places.list.collectAsState()
+    val choices = places.filter { it is Place.Home || it is Place.Device }
+    var place by rememberSaveable { mutableStateOf(choices.singleOrNull()?.id) }
+    val several = choices.size != 1
+    val at = place
+    if (at == null) {
+        ChooseDevice(title, choices, onCancel) { place = it }
+        return
+    }
+    val conn = g.places.conn(at)
+    val placeName = g.places.nameOf(at)
     val scope = rememberCoroutineScope()
     var path by rememberSaveable { mutableStateOf(start) }
     var state by remember { mutableStateOf<Load<Listing>>(Load.Loading) }
     var reload by remember { mutableIntStateOf(0) }
     var making by remember { mutableStateOf(false) }
-    LaunchedEffect(path, reload) {
+    LaunchedEffect(at, path, reload) {
         state = Load.Loading
         state = try {
-            Load.Ready(conn.use { it.ls(path) })
+            Load.Ready((conn ?: throw IllegalStateException("That device isn't on your account any more.")).use { it.ls(path) })
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Load.Failed(friendly(e))
         }
     }
-    BackHandler(enabled = path.isNotEmpty()) { path = path.substringBeforeLast('/', "") }
+    val up = { if (path.isNotEmpty()) path = path.substringBeforeLast('/', "") else place = null }
+    BackHandler(enabled = path.isNotEmpty() || several) { up() }
     val listing = (state as? Load.Ready)?.value
     val usable = path.isNotEmpty() && (!needWrite || listing?.canWrite == true)
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    if (path.isEmpty()) IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, "Cancel") }
-                    else IconButton(onClick = { path = path.substringBeforeLast('/', "") }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
+                    if (path.isEmpty() && !several) IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, "Cancel") }
+                    else IconButton(onClick = up) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up") }
                 },
                 title = {
                     Column {
                         Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(path.ifEmpty { "Burrow" }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (path.isEmpty()) placeName else if (several) "$placeName / $path" else path, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 actions = { if (needWrite && listing?.canWrite == true) IconButton(onClick = { making = true }) { Icon(Icons.Outlined.CreateNewFolder, "New folder") } },
@@ -100,7 +116,7 @@ fun BurrowFolderPicker(title: String, needWrite: Boolean, confirm: String, onPic
                         },
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2,
                     )
-                    Button(enabled = usable, onClick = { onPick(path) }) { Text(confirm) }
+                    Button(enabled = usable, onClick = { onPick(at, path) }) { Text(confirm) }
                 }
             }
         },
@@ -136,7 +152,7 @@ fun BurrowFolderPicker(title: String, needWrite: Boolean, confirm: String, onPic
                 TextButton(enabled = name.isNotBlank(), onClick = {
                     scope.launch {
                         try {
-                            val e = conn.use { it.mkdir("$path/${name.trim()}") }
+                            val e = conn!!.use { it.mkdir("$path/${name.trim()}") }
                             making = false
                             path = e.path
                         } catch (x: Exception) {
@@ -147,5 +163,26 @@ fun BurrowFolderPicker(title: String, needWrite: Boolean, confirm: String, onPic
             },
             dismissButton = { TextButton(onClick = { making = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun ChooseDevice(title: String, choices: List<Place>, onCancel: () -> Unit, onPick: (String) -> Unit) {
+    Scaffold(topBar = {
+        TopAppBar(navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, "Cancel") } }, title = { Text(title, style = MaterialTheme.typography.titleMedium) })
+    }) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            if (choices.isEmpty()) EmptyState(Icons.Outlined.Folder, "No shared folders yet", "Choose folders to share in ${BuildConfig.APP_NAME} on one of your computers.")
+            else LazyColumn {
+                items(choices, key = { it.id }) { p ->
+                    ListItem(
+                        modifier = Modifier.clickable { onPick(p.id) },
+                        leadingContent = { Icon(placeIcon(p), null, tint = MaterialTheme.colorScheme.primary) },
+                        headlineContent = { Text(p.name) },
+                        supportingContent = (p as? Place.Device)?.let { seenText(it.device) }?.let { t -> { Text(t) } },
+                    )
+                }
+            }
+        }
     }
 }

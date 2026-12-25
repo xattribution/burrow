@@ -11,10 +11,24 @@ permissions:
 # runner-setup.sh, see docs/CI.md), where the SDKs and build caches stay warm.
 # Pull requests run on GitHub's runners: a fork's code never runs on that machine.
 jobs:
+  # what changed since the last run that passed decides which of the others run (ci/jobs.sh)
+  changes:
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { jobs: "${{ steps.jobs.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", fetch-depth: 0, filter: 'blob:none' }
+      - id: jobs
+        run: sh ci/jobs.sh | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}", WORKFLOW: release.yml, BRANCH: "${{ github.head_ref }}" }
   # tethersys, for Reach from anywhere: the bridge that runs next to Burrow, and
   # the app's library (Android ABIs, a host copy for the JVM tests, the Kotlin
   # bindings), all at the revision pinned in tether/Cargo.toml.
   native:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'native')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -53,10 +67,11 @@ jobs:
             tether/target/release/burrow-tether
             android/app/src/main/jniLibs
             android/tether/build/host
-          retention-days: 7
+          retention-days: 1
 
   test:
-    needs: native
+    needs: [changes, native]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'test')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -73,6 +88,11 @@ jobs:
         run: |
           command -v smbd > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q samba > /dev/null; }
           sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - name: The server in a Tailscale network, which only the image has
+        run: |
+          go vet -tags tailscale,ts_omit_debug,ts_omit_peerapiserver . && go test -c -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -o tailnet.test .
+          sudo ./tailnet.test -test.run Tailnet -test.timeout 10m
+          rm tailnet.test
       - run: go vet ./... && go test ./...
         env: { BURROW_TEST_TETHER_BIN: '${{ github.workspace }}/tether/target/release/burrow-tether' }
   image:
@@ -105,7 +125,8 @@ jobs:
   # The phone app: shared-core tests against the real server, UI tests at phone,
   # foldable and tablet sizes, lint, and a debug APK to try out.
   android:
-    needs: native
+    needs: [changes, native]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'android')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -130,13 +151,26 @@ jobs:
           sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: Test, lint and build
         working-directory: android
-        run: ./gradlew --no-daemon :shared:jvmTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: ./gradlew --no-daemon :shared:jvmTest :app:testBurrowDebugUnitTest :app:lintBurrowDebug :app:assembleBurrowDebug
+      - name: The debug APK under the name it always had
+        if: runner.environment == 'github-hosted'
+        run: cp android/app/build/outputs/apk/burrow/debug/app-burrow-debug.apk app-debug.apk
       - uses: actions/upload-artifact@v4
         if: runner.environment == 'github-hosted'
         with:
           name: burrow-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
+          path: app-debug.apk
+          retention-days: 2
+      # the consumer edition of the same app (android/app/build.gradle.kts); tested here, not published
+      - name: Test, lint and build the Netspline edition
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testNetsplineDebugUnitTest :app:lintNetsplineDebug :app:assembleNetsplineDebug
+      - uses: actions/upload-artifact@v4 # to try on a phone; never goes into a Burrow release
+        if: runner.environment == 'github-hosted'
+        with:
+          name: netspline-debug-apk
+          path: android/app/build/outputs/apk/netspline/debug/app-netspline-debug.apk
+          retention-days: 2
       - uses: actions/upload-artifact@v4
         if: failure() || (always() && runner.environment == 'github-hosted')
         with:
@@ -145,13 +179,14 @@ jobs:
             android/app/build/outputs/roborazzi
             android/app/build/reports
             android/shared/build/reports
-          retention-days: 14
+          retention-days: 2
 
   # The app on a real Android (an emulator): the device key in the Keystore, a
   # photo backup from the media library, background sync through WorkManager,
   # and the R8-shrunk release build paired and browsed through its own screens.
   android-device:
-    needs: native
+    needs: [changes, native]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'android-device')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow","emulator"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -178,7 +213,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build the app, its device tests and the release build
         working-directory: android
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleBurrowDebug :app:assembleBurrowDebugAndroidTest :app:assembleBurrowRelease :app:assembleNetsplineRelease
       - name: Start Burrow
         run: android/ci/server.sh
       - uses: reactivecircus/android-emulator-runner@v2
@@ -192,9 +227,10 @@ jobs:
 
   # A version tag (v1.2.3) builds the APK signed with the release key, which
   # only exists in the "release" environment (limited to v* tags), and
-  # attaches it to a GitHub release.
+  # attaches it to a GitHub release. Only the Burrow edition: the app installs
+  # updates from here and takes the APK it finds, so no other one may be attached.
   apk:
-    needs: [test, android, android-device]
+    needs: [test, image, android, android-device] # the release names the image
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     environment: release
@@ -228,11 +264,11 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           BURROW_VERSION: ${{ github.ref_name }}
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleBurrowRelease
       - name: Check the signature
         id: sig
         run: |
-          APK=android/app/build/outputs/apk/release/app-release.apk
+          APK=android/app/build/outputs/apk/burrow/release/app-burrow-release.apk
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --verbose --print-certs "$APK" | tee certs.txt
           if grep -q 'Android Debug' certs.txt; then echo "::error::The APK was signed with a debug key."; exit 1; fi
@@ -244,7 +280,7 @@ jobs:
         run: |
           command -v gh > /dev/null || { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q gh > /dev/null; }
           V="$GITHUB_REF_NAME"
-          cp android/app/build/outputs/apk/release/app-release.apk "burrow-$V.apk"
+          cp android/app/build/outputs/apk/burrow/release/app-burrow-release.apk "burrow-$V.apk"
           sha256sum "burrow-$V.apk" > SHA256SUMS
           {
             echo "## Phone app"

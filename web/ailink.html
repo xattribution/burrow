@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{{if eq .State "open"}}{{.Share.Title}}{{else}}Shared files{{end}}</title>
+<link rel="icon" href="/assets/netspline.svg">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/nunito-sans-latin-wght-normal.woff2">
+<link rel="stylesheet" href="/assets/page.css?v={{version}}">{{if eq .State "open"}}
+<script type="module" src="/assets/share.js?v={{version}}"></script>{{end}}
+</head>
+<body>
+{{if eq .State "open"}}{{$link := .Share.Link}}<main class="sheet">
+<h1>{{.Share.Title}}</h1>
+<p class="muted">Until <time datetime="{{iso .Share.Ends}}">{{when .Share.Ends}}</time></p>
+{{if .Share.Note}}<p class="said">{{.Share.Note}}</p>{{end}}
+<ul class="files plain">
+{{range .Share.Files}}<li><span class="pic">{{icon .Name}}</span><a href="/x/{{$link}}/{{.N}}" aria-label="Download {{.Name}}">{{.Name}}</a><span>{{size .Size}}</span><span class="get">{{icon "download"}}</span></li>
+{{end}}</ul>
+{{if gt (len .Share.Files) 1}}<a class="btn main big" href="/x/{{$link}}/all.zip">Download all</a>{{end}}
+</main>
+{{else}}<main class="sheet small">
+{{if eq .State "ended"}}<h1>This share has ended</h1>
+<p>Ask the person who sent it for a new one.</p>
+{{else if eq .State "none"}}<h1>This link doesn't work</h1>
+<p>It may be incomplete. Ask the person who sent it.</p>
+{{else if eq .State "wait"}}<h1>Too many tries</h1>
+<p>Wait 15 minutes, then open the link again.</p>
+{{else}}<h1>Someone shared files with you</h1>
+<form method="post" class="stack">
+<div class="field"><label class="name" for="secret">Secret</label>
+<input id="secret" name="secret" class="mono" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus{{if eq .State "wrong"}} aria-invalid="true" aria-describedby="wrong"{{end}}>
+{{if eq .State "wrong"}}<p class="err" id="wrong" role="alert">That secret is wrong.</p>{{end}}</div>
+<button class="btn main big" type="submit">Open</button>
+</form>
+{{end}}</main>
+{{end}}</body>
+</html>

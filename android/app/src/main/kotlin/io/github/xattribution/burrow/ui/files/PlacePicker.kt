@@ -63,8 +63,8 @@ fun PlaceTargetPicker(
     onPick: (place: String, dir: String) -> Unit,
 ) {
     val g = LocalContext.current.graph
-    val places = g.places.list.collectAsState().value.filter(only)
-    var place by remember { mutableStateOf(start) }
+    val places = g.places.list.collectAsState().value.filter { it !is Place.All && only(it) }
+    var place by remember { mutableStateOf(start.takeIf { s -> places.any { it.id == s } } ?: places.firstOrNull()?.id ?: start) }
     var path by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<Load<Listing>>(Load.Loading) }
     var reload by remember { mutableStateOf(0) }
@@ -81,7 +81,7 @@ fun PlaceTargetPicker(
     }
     val listing = (state as? Load.Ready)?.value
     val usable = (path.isNotEmpty() || !fs.isBurrow) && listing?.canWrite == true
-    val placeName = places.firstOrNull { it.id == place }?.name ?: "Burrow"
+    val placeName = g.places.nameOf(place)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = path.isNotEmpty()) { path = path.substringBeforeLast('/', "") }
         Scaffold(

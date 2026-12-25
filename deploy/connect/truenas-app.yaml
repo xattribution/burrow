@@ -1,0 +1,18 @@
+# The Connect server on TrueNAS, for your own devices. Put your address in the CHANGE line,
+# then Apps > Discover Apps > (three dots) > Install via YAML. Name it connect, paste this.
+# Point your reverse proxy at port 47834 of the NAS and open the address. It asks for a setup
+# key: that is in the app's log. README.md next to this file has the proxy's settings.
+services:
+  connect:
+    image: ghcr.io/xattribution/burrow:connect-preview
+    restart: unless-stopped
+    ports:
+      - "47834:47834"
+    environment:
+      BURROW_CONNECT_URL: https://connect.example.com  # CHANGE. The proxy's address for this server, no port, no path
+      BURROW_CONNECT_HTTP_ADDR: ":47834"
+      BURROW_CONNECT_TRUSTED_PROXIES: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10  # home networks, Docker, Tailscale
+    volumes:
+      - data:/data
+volumes:
+  data:

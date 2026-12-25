@@ -96,7 +96,8 @@ fun deleteNote(place: Place?, many: Boolean = true): String {
     val subj = if (many) "They" else "It"
     val are = if (many) "they're" else "it's"
     return when (place) {
-        is Place.Home, is Place.Peer, null -> "$subj go${if (many) "" else "es"} to Burrow's trash and can be restored for 30 days."
+        is Place.Home, is Place.Peer, is Place.All, null -> "$subj go${if (many) "" else "es"} to Burrow's trash and can be restored for 30 days."
+        is Place.Device -> "$subj go${if (many) "" else "es"} to the trash on ${place.name} and can be restored for 30 days."
         is Place.Phone -> "$subj${if (many) "'re" else "'s"} deleted from " + (if (place.removable) "the ${place.name}" else "this phone") + " for good."
         is Place.Smb -> "This share has no trash, so $are gone for good."
         is Place.Folder -> "The app that holds ${if (many) "them" else "it"} decides; most delete for good."

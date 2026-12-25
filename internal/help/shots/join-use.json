@@ -1,0 +1,44 @@
+{
+  "scene": "welcome",
+  "size": [
+    760,
+    460
+  ],
+  "do": [
+    {
+      "click": "role=button[name=\"Use a join code\"]"
+    },
+    {
+      "fill": [
+        "dialog input",
+        "BJ-7Q2M-XK9D-4TWA-HN5R-C8VE-30PZ-6JYB@a4f19c02d7e8"
+      ]
+    }
+  ],
+  "crop": "dialog",
+  "pad": [
+    24,
+    56,
+    24,
+    56
+  ],
+  "marks": [
+    {
+      "target": "dialog input",
+      "n": 1,
+      "side": "top"
+    },
+    {
+      "target": "dialog >> role=button[name=\"Join\"]",
+      "n": 2
+    }
+  ],
+  "narrow": {
+    "pad": [
+      28,
+      12,
+      40,
+      12
+    ]
+  }
+}

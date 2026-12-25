@@ -1,0 +1,54 @@
+{
+ "from": "burrow",
+ "open": "?view=users&tab=newuser",
+ "size": [
+  1180,
+  490
+ ],
+ "do": [
+  {
+   "fill": [
+    "#panel >> input[name=username]",
+    "lena"
+   ]
+  },
+  {
+   "fill": [
+    "#panel >> input[name=pw]",
+    "only-for-pictures"
+   ]
+  },
+  {
+   "click": "role=button[name=\"Add folder\"]"
+  },
+  {
+   "fill": [
+    "role=combobox[name=\"Folder\"]",
+    "Photos"
+   ]
+  }
+ ],
+ "crop": "#panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": "#panel >> input[name=username]",
+   "n": 2
+  },
+  {
+   "target": ".grant",
+   "n": 4
+  },
+  {
+   "target": "role=button[name=\"Create user\"]",
+   "n": 5
+  }
+ ],
+ "narrow": false,
+ "css": ".main { visibility: hidden }"
+}

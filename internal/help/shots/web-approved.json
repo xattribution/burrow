@@ -1,0 +1,34 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "asking": true,
+ "answer": {
+  "/api/app/joins/*/open": {},
+  "/api/app/joins/*/approve": {}
+ },
+ "open": "#/files",
+ "size": [
+  1120,
+  560
+ ],
+ "do": [
+  {
+   "click": "role=button[name=\"Review\"]"
+  },
+  {
+   "fill": [
+    "input.digits",
+    "482913"
+   ]
+  },
+  {
+   "click": "role=button[name=\"Approve\"]"
+  },
+  {
+   "wait": "text=\"Approved\""
+  }
+ ],
+ "crop": ".panel",
+ "pad": 0,
+ "css": ".nav, .bar, main { visibility: hidden }"
+}

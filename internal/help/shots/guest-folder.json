@@ -1,0 +1,37 @@
+{
+ "from": "guest",
+ "size": [
+  860,
+  640
+ ],
+ "crop": "main",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "role=link[name=\"Red cabin.jpg\"]",
+   "n": 2
+  },
+  {
+   "target": "role=link[name=\"Download all\"]",
+   "n": 3,
+   "side": "left"
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   680
+  ],
+  "marks": [
+   {
+    "target": "role=link[name=\"Red cabin.jpg\"]",
+    "n": 2
+   },
+   {
+    "target": "role=link[name=\"Download all\"]",
+    "n": 3,
+    "side": "top"
+   }
+  ]
+ }
+}

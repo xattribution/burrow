@@ -1,0 +1,33 @@
+{
+ "from": "burrow",
+ "size": [
+  1120,
+  760
+ ],
+ "crop": ".shell",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#q",
+   "label": "Search everything"
+  },
+  {
+   "target": "#content >> text=\"Documents\"",
+   "label": "A folder"
+  }
+ ],
+ "narrow": {
+  "size": [
+   380,
+   700
+  ],
+  "marks": [],
+  "crop": ".shell",
+  "pad": 0
+ },
+ "do": [
+  {
+   "wait": "#content >> text=\"Films\""
+  }
+ ]
+}

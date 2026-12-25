@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.SmbSettings
@@ -98,7 +99,7 @@ fun ConnectionRow(p: Place, homeIsAdmin: Boolean, onMessage: (String) -> Unit) {
             Text(
                 when (p) {
                     is Place.Peer -> "This phone is removed from that Burrow too. Files there stay where they are."
-                    is Place.Folder -> "Burrow lets go of the folder. Its files stay where they are."
+                    is Place.Folder -> "${BuildConfig.APP_NAME} lets go of the folder. Its files stay where they are."
                     else -> "The sign-in is forgotten. Files on the share stay where they are."
                 },
             )
@@ -110,7 +111,7 @@ fun ConnectionRow(p: Place, homeIsAdmin: Boolean, onMessage: (String) -> Unit) {
 
 /** Add another Burrow (pair with its code) or an SMB share. */
 @Composable
-fun AddConnectionDialog(onDismiss: () -> Unit, onAdded: (Place) -> Unit) {
+fun AddConnectionDialog(onDismiss: () -> Unit, onAdded: (Place) -> Unit, initialLink: String = "") {
     val ctx = LocalContext.current
     val g = ctx.graph
     val scope = rememberCoroutineScope()
@@ -119,7 +120,7 @@ fun AddConnectionDialog(onDismiss: () -> Unit, onAdded: (Place) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // another Burrow
-    var link by remember { mutableStateOf("") }
+    var link by remember { mutableStateOf(initialLink) }
     var scanning by remember { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) scanning = true else error = "Scanning needs the camera. Paste the link instead." }
     // a folder from another app (a cloud drive app, Termux, a USB drive the system shows)
@@ -199,7 +200,7 @@ fun AddConnectionDialog(onDismiss: () -> Unit, onAdded: (Place) -> Unit) {
                 error = null
                 scope.launch {
                     try {
-                        val p = if (kind == "burrow") g.places.pairPeer(parsed!!, name.trim(), g.device.current?.info?.deviceName?.ifBlank { null } ?: Build.MODEL)
+                        val p = if (kind == "burrow") g.places.pairPeer(parsed!!, name.trim(), g.device.current?.info?.deviceName?.ifBlank { null } ?: g.account.state.value.name.ifBlank { Build.MODEL })
                         else g.places.addSmb(name.trim(), SmbSettings(host = host, port = port.toIntOrNull() ?: 445, share = share.trim('/', '\\'), user = user, password = pass, domain = domain, folder = folder.trim('/', '\\')))
                         onAdded(p)
                     } catch (e: Exception) {

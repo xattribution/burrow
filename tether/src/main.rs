@@ -11,19 +11,19 @@
 //!
 //! Invites are never logged. Logs go to stderr.
 
-use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::HashMap, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tethersys::{Config, Discovery, LinkKind, Node, NodeId, Profile};
+use tethersys::{Config, Discovery, Forward, LinkKind, Node, NodeId, Peer, Profile, Relays};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     sync::Mutex,
 };
 
 const USAGE: &str = "usage:
-  burrow-tether serve --target 127.0.0.1:PORT --data DIR [--port UDP] [--local]
+  burrow-tether serve --target 127.0.0.1:PORT --data DIR [--port UDP] [--local] [--relay URL]...
   burrow-tether connect --data DIR [--listen 127.0.0.1:0] [--local]
       then write {\"invite\":\"...\"} or {\"peer\":\"<id>\"} on stdin";
 
@@ -34,6 +34,7 @@ struct Args {
     port: Option<u16>,
     listen: SocketAddr,
     local: bool,
+    relays: Vec<String>,
 }
 
 fn args() -> Result<Args> {
@@ -46,6 +47,7 @@ fn args() -> Result<Args> {
         port: None,
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
         local: false,
+        relays: Vec::new(),
     };
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or_else(|| anyhow!("{k} needs a value"));
@@ -55,6 +57,7 @@ fn args() -> Result<Args> {
             "--port" => a.port = Some(v()?.parse().context("--port")?),
             "--listen" => a.listen = v()?.parse().context("--listen")?,
             "--local" => a.local = true,
+            "--relay" => a.relays.push(v()?),
             _ => bail!("unknown argument {k}\n{USAGE}"),
         }
     }
@@ -66,7 +69,9 @@ fn args() -> Result<Args> {
 
 /// Public: relays, DNS, DHT and LAN discovery. `--local` is for tests on one machine:
 /// no relays and no discovery, the invite carries the addresses.
-fn config(name: &str, a: &Args) -> Config {
+/// `--relay` is for devices on a Burrow account: only the named relays, and addresses
+/// from the account's sealed notes in place of public DNS and the DHT.
+fn config(name: &str, a: &Args) -> Result<Config> {
     let profile = if a.local {
         Profile::Local
     } else {
@@ -80,8 +85,20 @@ fn config(name: &str, a: &Args) -> Config {
             dht: false,
         };
     }
+    if !a.relays.is_empty() {
+        let mut rs = Vec::new();
+        for r in &a.relays {
+            rs.push((r.parse().context("--relay")?, None));
+        }
+        cfg.relays = Relays::Custom(rs);
+        cfg.discovery = Discovery {
+            n0_dns: false,
+            mdns: false,
+            dht: false,
+        };
+    }
     cfg.port = a.port;
-    cfg
+    Ok(cfg)
 }
 
 #[tokio::main]
@@ -114,6 +131,11 @@ struct Cmd {
     tag: String,
     #[serde(default)]
     ttl: u64,
+    /// trust and forward: the peer's address as `status` gave it over there, in JSON
+    #[serde(default)]
+    addr: String,
+    #[serde(default)]
+    peer: String,
 }
 
 #[derive(Serialize)]
@@ -132,6 +154,9 @@ fn link_name(l: LinkKind) -> &'static str {
     }
 }
 
+/// Local ports that lead to other devices of the account, by peer.
+type Forwards = Arc<Mutex<HashMap<NodeId, Forward>>>;
+
 type Out = Arc<Mutex<tokio::io::Stdout>>;
 
 async fn emit(out: &Out, v: Value) {
@@ -146,13 +171,14 @@ async fn serve(a: Args) -> Result<()> {
     let target = a
         .target
         .ok_or_else(|| anyhow!("--target is required\n{USAGE}"))?;
-    let node = Node::builder(config("Burrow", &a))
+    let node = Node::builder(config("Burrow", &a)?)
         .serve_tcp(target)
         .spawn()
         .await?;
     let out: Out = Arc::new(Mutex::new(tokio::io::stdout()));
     emit(&out, json!({"ready": true, "id": node.id().to_string()})).await;
 
+    let fwds = Forwards::default();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {
@@ -167,9 +193,10 @@ async fn serve(a: Args) -> Result<()> {
         };
         let node = node.clone();
         let out = out.clone();
+        let fwds = fwds.clone();
         tokio::spawn(async move {
             let id = cmd.id;
-            let mut reply = match handle(&node, cmd).await {
+            let mut reply = match handle(&node, &fwds, cmd).await {
                 Ok(v) => v,
                 Err(e) => json!({"error": format!("{e:#}")}),
             };
@@ -181,7 +208,7 @@ async fn serve(a: Args) -> Result<()> {
     node.shutdown().await
 }
 
-async fn handle(node: &Node, cmd: Cmd) -> Result<Value> {
+async fn handle(node: &Node, fwds: &Forwards, cmd: Cmd) -> Result<Value> {
     match cmd.op.as_str() {
         // One device, one use, a short life. The tag ties the peer to that device, so
         // revoking the device on Burrow removes it here too.
@@ -197,6 +224,7 @@ async fn handle(node: &Node, cmd: Cmd) -> Result<Value> {
             let mut n = 0;
             for p in node.peers() {
                 if p.tags.contains(&cmd.tag) && node.remove_peer(p.id)? {
+                    fwds.lock().await.remove(&p.id);
                     n += 1;
                 }
             }
@@ -214,7 +242,46 @@ async fn handle(node: &Node, cmd: Cmd) -> Result<Value> {
                 })
                 .collect();
             let online = node.online(Duration::from_millis(200)).await;
-            Ok(json!({"id": node.id().to_string(), "online": online, "peers": peers}))
+            let addr = serde_json::to_string(&node.addr())?;
+            Ok(json!({"id": node.id().to_string(), "online": online, "peers": peers, "addr": addr}))
+        }
+        // Both devices are on one account's signed list, which says more than an
+        // invite would: each trusts the other's id, taken from its sealed note.
+        "trust" => {
+            if cmd.tag.is_empty() {
+                bail!("trust needs a tag");
+            }
+            let addr: tethersys::EndpointAddr = serde_json::from_str(&cmd.addr).context("addr")?;
+            let id = addr.id;
+            node.trust_peer(Peer {
+                id,
+                name: cmd.tag.clone(),
+                box_pub: None,
+                last_addr: Some(addr),
+                added_ms: 0,
+                tags: vec![cmd.tag],
+            })?;
+            Ok(json!({"peer": id.to_string()}))
+        }
+        // A loopback port that leads to a trusted peer's Burrow; the same one each time.
+        "forward" => {
+            let peer: NodeId = cmd.peer.parse().map_err(|e| anyhow!("peer id: {e}"))?;
+            if !node.peers().iter().any(|p| p.id == peer) {
+                bail!("not a trusted peer");
+            }
+            tokio::time::timeout(
+                Duration::from_secs(8),
+                node.connect(peer, tethersys::FORWARD_ALPN),
+            )
+            .await
+            .context("no answer")??;
+            let mut m = fwds.lock().await;
+            if let std::collections::hash_map::Entry::Vacant(e) = m.entry(peer) {
+                let any = SocketAddr::from(([127, 0, 0, 1], 0));
+                e.insert(node.forward_tcp(peer, any).await?);
+            }
+            let direct = matches!(node.link(peer), Some((LinkKind::Direct, _)));
+            Ok(json!({"port": m[&peer].local_addr().port(), "direct": direct}))
         }
         op => bail!("unknown op {op}"),
     }
@@ -230,7 +297,7 @@ struct ConnectIn {
 
 async fn connect(a: Args) -> Result<()> {
     let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "computer".into());
-    let node = Node::spawn(config(&host, &a)).await?;
+    let node = Node::spawn(config(&host, &a)?).await?;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let first = lines
         .next_line()

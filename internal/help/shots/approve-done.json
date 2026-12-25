@@ -1,0 +1,65 @@
+{
+ "world": {
+  "joins": [
+   {
+    "id": "j1",
+    "kind": "mac",
+    "created": 1791987780,
+    "ip": "192.168.1.34"
+   }
+  ]
+ },
+ "do": [
+  {
+   "click": "role=button[name=\"Review\"]"
+  },
+  {
+   "wait": "input.digits:enabled"
+  },
+  {
+   "fill": [
+    "input.digits",
+    "482913"
+   ]
+  },
+  {
+   "click": "role=button[name=\"Approve\"]"
+  },
+  {
+   "wait": "h2:text-is(\"Approved\")"
+  }
+ ],
+ "crop": ".panel",
+ "pad": [
+  0,
+  0,
+  0,
+  72
+ ],
+ "marks": [
+  {
+   "target": "h2:text-is(\"Approved\")",
+   "label": "The word to look for"
+  }
+ ],
+ "narrow": {
+  "pad": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "size": [
+   372,
+   620
+  ],
+  "crop": ".panel",
+  "css": ".nav, .bar { visibility: hidden }",
+  "marks": []
+ },
+ "size": [
+  1120,
+  620
+ ],
+ "css": "main, .nav, .bar { visibility: hidden }"
+}

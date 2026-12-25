@@ -13,26 +13,123 @@ CREATE TABLE transfer (
   state TEXT NOT NULL DEFAULT 'queued',
   result TEXT NOT NULL DEFAULT '',
   created INTEGER NOT NULL,
-  updated INTEGER NOT NULL
+  updated INTEGER NOT NULL,
+  -- an edit of a file on a device: the version it replaces (-1 for none), and the
+  -- version last sent without hearing whether it arrived
+  base_size INTEGER NOT NULL DEFAULT -1,
+  base_mtime INTEGER NOT NULL DEFAULT -1,
+  tried_size INTEGER NOT NULL DEFAULT -1,
+  tried_mtime INTEGER NOT NULL DEFAULT -1,
+  -- what the file held when another app opened it to change it ('' when emptied first)
+  seed TEXT NOT NULL DEFAULT '',
+  tries INTEGER NOT NULL DEFAULT 0,
+  -- not to be tried again before this (unix seconds)
+  due INTEGER NOT NULL DEFAULT 0,
+  -- 1: the app writing it stopped halfway, so this is never taken for the file's newest version
+  incomplete INTEGER NOT NULL DEFAULT 0,
+  -- which Burrow 'home' was when this was queued: the phone may be paired with another one by now
+  burrow TEXT NOT NULL DEFAULT ''
 );
+
+-- The version each app last saw of a document: what it writes next builds on that one,
+-- however often Android stops Burrow in between.
+CREATE TABLE seen (
+  uid INTEGER NOT NULL,
+  place TEXT NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mtime INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (uid, place, path)
+);
+
+saw:
+INSERT OR REPLACE INTO seen(uid, place, path, size, mtime, at) VALUES (?, ?, ?, ?, ?, ?);
+
+seenBy:
+SELECT size, mtime FROM seen WHERE uid = ? AND place = ? AND path = ?;
+
+-- The device keeps a version under another time than the one it was sent with.
+seenAs:
+UPDATE seen SET size = :size, mtime = :mtime WHERE place = :place AND path = :path AND size = :was_size AND mtime = :was_mtime;
+
+forget:
+DELETE FROM seen WHERE place = :place AND (path = :path OR substr(path, 1, length(:path) + 1) = :path || '/');
+
+trimSeen:
+DELETE FROM seen WHERE at < (SELECT at FROM seen ORDER BY at DESC LIMIT 1 OFFSET 2000);
 
 queue:
 INSERT INTO transfer(direction, local_uri, remote_dir, name, size, mtime, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
-next:
-SELECT * FROM transfer WHERE state IN ('queued', 'running') ORDER BY id LIMIT 1;
+-- States: 'writing' (another app has it open), 'queued', 'running', 'done', 'failed', 'cancelled'.
+waiting:
+SELECT * FROM transfer WHERE state IN ('queued', 'running') ORDER BY id;
+
+byId:
+SELECT * FROM transfer WHERE id = ?;
+
+-- The Burrow the row just added is meant for.
+meantFor:
+UPDATE transfer SET burrow = ? WHERE id = last_insert_rowid();
+
+setBurrow:
+UPDATE transfer SET burrow = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
 
 recent:
-SELECT * FROM transfer ORDER BY id DESC LIMIT ?;
+SELECT * FROM transfer WHERE state != 'writing' ORDER BY id DESC LIMIT ?;
 
+-- local_uri tells which version of an edit is meant: it may be replaced while the one before is on its way.
 progress:
-UPDATE transfer SET done_bytes = ?, upload_id = ?, state = 'running', updated = ? WHERE id = ?;
+UPDATE transfer SET done_bytes = ?, upload_id = ?, state = 'running', updated = ? WHERE id = ? AND local_uri = ?;
 
 finish:
-UPDATE transfer SET state = ?, result = ?, done_bytes = ?, updated = ? WHERE id = ?;
+UPDATE transfer SET state = ?, result = ?, done_bytes = ?, updated = ? WHERE id = ? AND local_uri = ?;
 
+later:
+UPDATE transfer SET state = 'queued', result = ?, tries = ?, due = ?, updated = ? WHERE id = ? AND local_uri = ?;
+
+due:
+UPDATE transfer SET due = ? WHERE id = ?;
+
+-- Finished ones, but never a file that is only here and didn't get where it belongs.
 clearDone:
-DELETE FROM transfer WHERE state IN ('done', 'failed', 'cancelled');
+DELETE FROM transfer WHERE state IN ('done', 'cancelled') OR (state = 'failed' AND direction != 'put' AND local_uri NOT LIKE 'file:%');
 
-cancel:
-UPDATE transfer SET state = 'cancelled', updated = ? WHERE id = ? AND state IN ('queued', 'running');
+remove:
+DELETE FROM transfer WHERE id = ?;
+
+-- Files kept in the app until a device has them, failed ones included.
+kept:
+SELECT * FROM transfer WHERE state IN ('queued', 'running', 'failed') AND (direction = 'put' OR local_uri LIKE 'file:%') ORDER BY id;
+
+-- Edits of files on devices that the devices don't have yet, the newest last.
+edits:
+SELECT * FROM transfer WHERE direction = 'put' AND state IN ('writing', 'queued', 'running', 'failed') ORDER BY id;
+
+draft:
+INSERT INTO transfer(direction, local_uri, remote_dir, name, state, base_size, base_mtime, seed, burrow, created, updated) VALUES ('put', ?, ?, ?, 'writing', ?, ?, ?, ?, ?, ?);
+
+-- An edit is complete, or takes the place of the one before it.
+edited:
+UPDATE transfer SET local_uri = ?, size = ?, mtime = ?, state = ?, result = ?, done_bytes = 0, upload_id = '', tries = 0, due = 0, updated = ? WHERE id = ?;
+
+-- The app writing it stopped halfway. It replaces nothing: sent anyway, it becomes a file of its own.
+broke:
+UPDATE transfer SET size = ?, mtime = ?, state = 'failed', result = ?, incomplete = 1, base_size = -1, base_mtime = -1, updated = ? WHERE id = ?;
+
+tried:
+UPDATE transfer SET base_size = ?, base_mtime = ?, tried_size = ?, tried_mtime = ? WHERE id = ?;
+
+-- What an edit builds on has another version, or another name, now.
+rebase:
+UPDATE transfer SET name = ?, base_size = ?, base_mtime = ?, tried_size = -1, tried_mtime = -1, upload_id = '' WHERE id = ?;
+
+place:
+UPDATE transfer SET remote_dir = ?, name = ?, upload_id = '' WHERE id = ?;
+
+again:
+UPDATE transfer SET state = 'queued', result = '', tries = 0, due = 0, updated = ? WHERE id = ? AND state IN ('queued', 'running', 'failed');

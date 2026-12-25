@@ -13,7 +13,11 @@ CREATE TABLE pair (
   last_full INTEGER NOT NULL DEFAULT 0,
   last_sync INTEGER NOT NULL DEFAULT 0,
   last_error TEXT NOT NULL DEFAULT '',
-  created INTEGER NOT NULL
+  created INTEGER NOT NULL,
+  -- the place its folder is in: 'home', or a device of the account ('dev-<id>')
+  place TEXT NOT NULL DEFAULT 'home',
+  -- which Burrow 'home' was when the pair was made; empty: the one paired now
+  burrow TEXT NOT NULL DEFAULT ''
 );
 
 all:
@@ -25,11 +29,21 @@ SELECT * FROM pair WHERE id = ?;
 insert:
 INSERT INTO pair(name, local_uri, local_label, remote, mode, wifi_only, charging_only, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
+insertAt:
+INSERT INTO pair(name, local_uri, local_label, remote, mode, wifi_only, charging_only, created, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
 lastId:
 SELECT last_insert_rowid();
 
 update:
 UPDATE pair SET name = ?, mode = ?, wifi_only = ?, charging_only = ?, enabled = ? WHERE id = ?;
+
+-- Says which Burrow the pairs that don't name one belong to.
+claim:
+UPDATE pair SET burrow = ? WHERE place = 'home' AND burrow = '';
+
+setBurrow:
+UPDATE pair SET burrow = ? WHERE id = ?;
 
 setCursor:
 UPDATE pair SET cursor = ?, last_full = ? WHERE id = ?;

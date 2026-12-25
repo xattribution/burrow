@@ -19,10 +19,12 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import io.github.xattribution.burrow.core.JoinCode
 import io.github.xattribution.burrow.ui.files.rememberPhoneAccessRequest
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -59,9 +61,13 @@ import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.ui.UpdatePrompt
 import io.github.xattribution.burrow.core.TrashItem
 import io.github.xattribution.burrow.data.Link
+import io.github.xattribution.burrow.data.Paired
 import io.github.xattribution.burrow.data.RoutePreference
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.ui.common.helpAddress
+import io.github.xattribution.burrow.ui.common.openPage
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.work.SAVED_IN
 import io.github.xattribution.burrow.work.unplace
 import androidx.compose.material.icons.outlined.Lan
 import io.github.xattribution.burrow.ui.common.Load
@@ -73,12 +79,15 @@ import uniffi.tethersys_ffi.FfiLink
 
 @Composable
 fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
-    val g = LocalContext.current.graph
+    val ctx = LocalContext.current
+    val g = ctx.graph
     val scope = rememberCoroutineScope()
     val paired by g.device.state.collectAsState()
     val status by g.connection.status.collectAsState()
+    val account by g.account.state.collectAsState()
     val transfersChanged by g.transfers.changed.collectAsState()
-    val transfers = remember(transfersChanged) { g.db.transferQueries.recent(20).executeAsList() }
+    val waiting = remember(transfersChanged) { g.db.transferQueries.kept().executeAsList().sortedBy { it.state != "failed" } }
+    val transfers = remember(transfersChanged) { g.db.transferQueries.recent(20).executeAsList().filter { t -> waiting.none { it.id == t.id } } }
     var trash by remember { mutableStateOf<Load<List<TrashItem>>>(Load.Loading) }
     var trashTick by remember { mutableStateOf(0) }
     var unpairing by remember { mutableStateOf(false) }
@@ -94,11 +103,12 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
         phoneAccess = g.phoneAccess()
         onPauseOrDispose { }
     }
-    val p = paired ?: return
-    val tetherLink = tetherLinks[p.info.tether]
+    val p = paired
+    val tetherLink = p?.let { tetherLinks[it.info.tether] }
     if (addingPlace) AddConnectionDialog(onDismiss = { addingPlace = false }, onAdded = { pl -> addingPlace = false; message = "Connected to ${pl.name}. Pick it at the top of Files." })
 
-    LaunchedEffect(trashTick) {
+    LaunchedEffect(trashTick, p == null) {
+        if (p == null) return@LaunchedEffect
         trash = try {
             Load.Ready(g.connection.use { it.trash() })
         } catch (e: Exception) {
@@ -111,7 +121,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }, snackbarHost = { androidx.compose.material3.SnackbarHost(snack) }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                item {
+                if (p != null) item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,15 +174,15 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         )
                     }
                 }
-                item { HorizontalDivider() }
-                item {
+                if (p != null) item { HorizontalDivider() }
+                if (p != null) item {
                     ListItem(
                         headlineContent = { Text("This phone") },
                         supportingContent = { Text(p.info.deviceName.ifBlank { android.os.Build.MODEL }) },
                         trailingContent = { TextButton(onClick = { renaming = true }) { Text("Rename") } },
                     )
                 }
-                item { HorizontalDivider() }
+                if (p != null) item { HorizontalDivider() }
                 item {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Lan, null)
@@ -180,11 +190,11 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         TextButton(onClick = { addingPlace = true }) { Text("Add") }
                     }
                 }
-                val others = places.filter { it.id != Place.HOME && it !is Place.Phone }
+                val others = places.filter { it.id != Place.HOME && it !is Place.Phone && it !is Place.Device && it !is Place.All }
                 if (others.isEmpty()) item {
-                    Text("Other Burrows and SMB shares you add stay on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Text((if (p != null) "Other Burrows" else "Burrow servers") + " and SMB shares you add stay on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
-                items(others, key = { "p${it.id}" }) { pl -> ConnectionRow(pl, homeIsAdmin = p.info.admin) { message = it } }
+                items(others, key = { "p${it.id}" }) { pl -> ConnectionRow(pl, homeIsAdmin = p?.info?.admin == true) { message = it } }
                 item {
                     ListItem(
                         colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -193,6 +203,19 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                         supportingContent = { Text(if (phoneAccess) "Every folder, memory cards and USB drives" else "Off") },
                         trailingContent = if (phoneAccess) null else ({ TextButton(onClick = requestAccess) { Text("Allow") } }),
                     )
+                }
+                if (waiting.isNotEmpty()) {
+                    item { HorizontalDivider() }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Schedule, null)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text("Not on the other device yet", style = MaterialTheme.typography.titleSmall)
+                                Text("These files stay on this phone until the other device has them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    items(waiting, key = { "w${it.id}" }) { t -> WaitingRow(t) { message = it } }
                 }
                 if (transfers.isNotEmpty()) {
                     item { HorizontalDivider() }
@@ -209,13 +232,13 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                             supportingContent = {
                                 Column {
                                     val (dst, dir) = unplace(t.remote_dir)
-                                    val placeName = g.places.get(dst)?.name ?: "Burrow"
+                                    val placeName = g.places.nameOf(dst)
                                     val where = when (t.direction) {
-                                        "down" -> "to Downloads/Burrow"
+                                        "down" -> "to $SAVED_IN"
                                         else -> if (dir.startsWith("@share/")) "for a QR link" else "to $placeName" + if (dir.isNotEmpty()) "/$dir" else ""
                                     }
                                     val (doing, did) = when (t.direction) {
-                                        "up" -> "Sending" to "Sent"
+                                        "up", "put" -> "Sending" to "Sent"
                                         "copy" -> "Copying" to "Copied"
                                         "move" -> "Moving" to "Moved"
                                         else -> "Saving" to "Saved"
@@ -233,13 +256,13 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                     }
                     item { HorizontalDivider() }
                 }
-                item {
+                if (p != null) item {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Delete, null)
                         Text("Recently deleted on Burrow", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
-                when (val t = trash) {
+                if (p != null) when (val t = trash) {
                     is Load.Loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
                     is Load.Failed -> item { Text(t.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                     is Load.Ready -> {
@@ -267,23 +290,32 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                 item {
                     message?.let { Text(it, modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary) }
                     HorizontalDivider(Modifier.padding(top = 8.dp))
-                    ListItem(
+                    if (p != null) ListItem(
                         headlineContent = { Text("Remove this phone from Burrow", color = MaterialTheme.colorScheme.error) },
                         supportingContent = { Text("Deletes this phone's key and stops all syncing. Files stay where they are.") },
                         modifier = Modifier.padding(bottom = 8.dp),
                         trailingContent = { TextButton(onClick = { unpairing = true }) { Text("Remove") } },
                     )
+                    val help = helpAddress(account.server, p, status)
+                    if (help != null) ListItem(
+                        headlineContent = { Text("Help") },
+                        supportingContent = { Text("Every feature, with pictures. Opens in the browser, from ${help.substringAfter("://").removeSuffix("/help")}.") },
+                        trailingContent = { TextButton(onClick = { runCatching { openPage(ctx, help) }.onFailure { message = it.message } }) { Text("Open") } },
+                    )
                     ListItem(
-                        headlineContent = { Text("Burrow ${BuildConfig.VERSION_NAME}") },
-                        supportingContent = { Text("Your files only go to your own server. New versions come from the project's GitHub releases.") },
-                        trailingContent = { TextButton(onClick = { checkingUpdate = true }) { Text("Check for updates") } },
+                        headlineContent = { Text("${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}") },
+                        supportingContent = { Text((if (p != null) "Your files only go to your own server." else "Your files only go to your own devices.") + if (BuildConfig.SELF_UPDATE) " New versions come from the project's GitHub releases." else "") },
+                        trailingContent = if (BuildConfig.SELF_UPDATE) ({ TextButton(onClick = { checkingUpdate = true }) { Text("Check for updates") } }) else null,
                     )
                 }
             }
         }
     }
-    if (checkingUpdate) UpdatePrompt(force = true, onDone = { checkingUpdate = false })
-    if (pairLink != null) {
+    if (BuildConfig.SELF_UPDATE && checkingUpdate) UpdatePrompt(force = true, onDone = { checkingUpdate = false })
+    if (pairLink != null && p == null) {
+        // no Burrow of its own to pair with here: it goes beside the account's devices
+        AddConnectionDialog(onDismiss = onLinkUsed, onAdded = { pl -> onLinkUsed(); message = "Connected to ${pl.name}. Pick it at the top of Files." }, initialLink = pairLink)
+    } else if (pairLink != null && p != null) {
         AlertDialog(
             onDismissRequest = onLinkUsed,
             title = { Text("Already paired") },
@@ -291,7 +323,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
             confirmButton = { TextButton(onClick = onLinkUsed) { Text("OK") } },
         )
     }
-    if (renaming) {
+    if (renaming && p != null) {
         var n by remember { mutableStateOf(p.info.deviceName) }
         AlertDialog(
             onDismissRequest = { renaming = false },
@@ -315,7 +347,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
                 TextButton(onClick = {
                     unpairing = false
                     scope.launch {
-                        g.db.pairQueries.all().executeAsList().forEach { g.scheduler.cancel(it.id); g.db.pairQueries.remove(it.id) }
+                        g.db.pairQueries.all().executeAsList().filter { it.place == Place.HOME }.forEach { g.scheduler.cancel(it.id); g.db.pairQueries.remove(it.id) }
                         g.scheduler.reschedule()
                         g.connection.unpair()
                     }

@@ -4,6 +4,7 @@ package main
 // 30-second steps) plus single-use recovery codes. API tokens are unaffected.
 
 import (
+	"burrow/internal/product"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
@@ -115,6 +116,9 @@ func (a *App) api2FAStart(w http.ResponseWriter, r *http.Request) {
 	if pu, err := url.Parse(a.st.get("public_url")); err == nil && pu.Host != "" {
 		issuer = "Burrow (" + pu.Host + ")"
 	}
+	if a.showsApp() {
+		issuer = product.Name
+	}
 	uri := fmt.Sprintf("otpauth://totp/%s:%s?secret=%s&issuer=%s&algorithm=SHA1&digits=6&period=30",
 		url.PathEscape(issuer), url.PathEscape(u.Name), secret, url.QueryEscape(issuer))
 	png, err := qrPNG(uri, 400)
@@ -140,7 +144,13 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if _, ok := a.checkPassword(u.Name, in.Password); !ok {
+	if a.enrolling(r) != nil && !a.enrollPassword(r, u) { // they showed who they are a moment ago
+	} else if u.pwHash == "" && a.with != nil {
+		if !a.passwordAgain(w, r, "") {
+			a.limiter.refund(key)
+			return
+		}
+	} else if _, ok := a.checkPassword(u.Name, in.Password); !ok {
 		httpErr(w, 401, "password is wrong")
 		return
 	}
@@ -157,6 +167,10 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 	plain, hashed := newRecoveryCodes()
 	b, _ := json.Marshal(hashed)
 	_, _ = a.st.exec(`UPDATE users SET totp_secret=?, totp_pending='', totp_last=?, totp_recovery=? WHERE id=?`, u.pending, step, string(b), u.ID)
+	if a.stepRequired() { // whoever else knew the password waits in a session without a code
+		_, _ = a.st.exec(`DELETE FROM sessions WHERE user_id=? AND id<>?`, u.ID, a.sessionID(r))
+	}
+	a.rememberBrowser(w, r, u.ID)
 	writeJSON(w, map[string]any{"recovery_codes": plain})
 }
 
@@ -168,16 +182,29 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "bad request")
 		return
 	}
+	if a.stepRequired() {
+		httpErr(w, 409, "Everyone on this server needs an authenticator app.")
+		return
+	}
+	if u.TwoFA && a.with != nil && a.onlyCode(u) { // or nothing they do could be confirmed any more
+		httpErr(w, 409, "You need the code to confirm changes here. "+map[bool]string{true: "Google or Apple can't do that for this server.", false: "Set a password first."}[a.passwordsOff()])
+		return
+	}
 	key := "2fa-off:" + strconv.FormatInt(u.ID, 10)
 	if !a.limiter.take(key, 8, 15*time.Minute) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if _, ok := a.checkPassword(u.Name, in.Password); !ok || !a.checkSecondFactor(u, in.Code) {
+	ok := u.pwHash == "" && a.with != nil // the code alone, which is what such a user is asked for elsewhere
+	if !ok {
+		_, ok = a.checkPassword(u.Name, in.Password)
+	}
+	if !ok || !a.checkSecondFactor(u, in.Code) {
 		httpErr(w, 401, "password or code is wrong")
 		return
 	}
 	a.limiter.refund(key)
 	_, _ = a.st.exec(`UPDATE users SET totp_secret='', totp_pending='', totp_last=0, totp_recovery='[]' WHERE id=?`, u.ID)
+	a.rememberBrowser(w, r, u.ID)
 	writeJSON(w, map[string]bool{"ok": true})
 }

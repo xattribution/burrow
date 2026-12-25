@@ -1,0 +1,51 @@
+{
+  "open": "#/files",
+  "size": [
+    900,
+    640
+  ],
+  "do": [
+    {
+      "wait": "text=\"Films\""
+    }
+  ],
+  "crop": [
+    ".nav a >> nth=0",
+    ".top",
+    ".homes .group >> nth=1"
+  ],
+  "pad": [
+    12,
+    24,
+    0,
+    12
+  ],
+  "marks": [
+    {
+      "target": ".nav a[data-view=files]",
+      "n": 1
+    },
+    {
+      "target": ".homes .group >> nth=0 >> .file >> nth=0",
+      "n": 2
+    }
+  ],
+  "narrow": {
+    "size": [
+      372,
+      760
+    ],
+    "crop": "body",
+    "pad": 0,
+    "marks": [
+      {
+        "target": ".nav a[data-view=files]",
+        "n": 1
+      },
+      {
+        "target": ".homes .group >> nth=0 >> .file >> nth=0",
+        "n": 2
+      }
+    ]
+  }
+}

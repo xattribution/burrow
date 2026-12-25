@@ -30,7 +30,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.xattribution.burrow.core.AccountDisabledException
+import io.github.xattribution.burrow.core.AccountDevice
+import io.github.xattribution.burrow.core.AccountException
 import io.github.xattribution.burrow.core.ApiException
+import io.github.xattribution.burrow.core.DeviceAsleepException
 import io.github.xattribution.burrow.core.NotPairedException
 import io.github.xattribution.burrow.core.UnreachableException
 import java.util.Locale
@@ -43,6 +46,7 @@ sealed interface Load<out T> {
 }
 
 fun friendly(e: Throwable): String = when (e) {
+    is DeviceAsleepException, is AccountException -> e.message.orEmpty()
     is UnreachableException -> "Can't reach Burrow. Check your connection."
     is NotPairedException -> "This phone was removed from Burrow."
     is AccountDisabledException -> e.message ?: "Your Burrow account is turned off."
@@ -64,6 +68,13 @@ fun formatWhen(seconds: Long): String = when {
     seconds <= 0 -> "never"
     kotlin.math.abs(System.currentTimeMillis() / 1000 - seconds) < 60 -> "just now"
     else -> DateUtils.getRelativeTimeSpanString(seconds * 1000, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+}
+
+/** How a device that isn't there is described, or null while it is: "Asleep, last seen 2 hours ago". */
+fun seenText(d: AccountDevice): String? = when {
+    !d.asleep || d.isThis -> null
+    d.lastSeen <= 0 -> "Asleep"
+    else -> "Asleep, last seen ${formatWhen(d.lastSeen)}"
 }
 
 /** "Oct 7, 12:56 AM" this year, "Jun 19, 2025, 11:24 PM" otherwise, in the phone's own format. */

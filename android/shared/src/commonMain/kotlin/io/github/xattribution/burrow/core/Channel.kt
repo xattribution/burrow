@@ -12,18 +12,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
+import okio.IOException
 import okio.buffer
+import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
+import kotlin.time.TimeSource
 
 /** Moves bytes to and from Burrow over HTTPS; the platform supplies it (OkHttp). */
 interface Transport {
@@ -39,7 +45,7 @@ class IncomingResponse(val code: Int, val body: BufferedSource, private val rele
 }
 
 /** The connection couldn't be made at all, so the request never left; another address may work. */
-class UnreachableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class UnreachableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Which base addresses to try, best first, and what happened when they were tried. */
 interface Routes {
@@ -81,7 +87,7 @@ private data class InnerRequest(val m: String, val u: String, val h: Map<String,
 private data class InnerReply(val s: Int, val h: Map<String, String> = emptyMap())
 
 @Serializable
-internal data class ErrorBody(val error: String = "")
+internal data class ErrorBody(val error: String = "", val code: String = "")
 
 internal fun nowSeconds(): Long = Clock.System.now().epochSeconds
 
@@ -95,12 +101,14 @@ class BurrowChannel(
     private val keys: DeviceKeys,
     private val now: () -> Long = ::nowSeconds,
     private val onServerInfo: (ServerInfo) -> Unit = {},
+    /** Runs on every new session before it is used; throwing keeps it from being used. */
+    private val check: suspend (ServerInfo) -> Unit = {},
 ) {
     private class Live(val session: Session, val counter: AtomicLong = AtomicLong(0))
 
     private val lock = Mutex()
     private var live: Live? = null
-    private var base: String? = null
+    @Volatile private var base: String? = null
 
     /** The address the last request went to. */
     val activeBase: String? get() = base
@@ -115,15 +123,17 @@ class BurrowChannel(
         val resp = postFirst("/api/d/hello", OutgoingBody(hs.request.size.toLong()) { it.write(hs.request) })
         val reply = resp.use { r ->
             val bytes = r.body.readByteArray()
+            if (!fromBurrow(r.code, bytes)) base = null // the other addresses may still lead there
             when (r.code) {
                 200 -> bytes
-                401 -> throw NotPairedException("This phone was removed from Burrow. Pair it again.")
-                403 -> throw AccountDisabledException(errorText(bytes, "Your Burrow account is turned off."))
+                401 -> throw refused(errorText(bytes, ""))
+                403 -> throw turnedOff(errorText(bytes, ""))
                 429 -> throw ChannelException("Too many attempts. Try again in 15 minutes.")
-                else -> throw ChannelException(errorText(bytes, "Burrow answered ${r.code}."))
+                else -> throw ChannelException(errorText(bytes, "The other device answered with error ${r.code}."))
             }
         }
         val s = Hello.finish(keys, hs, reply)
+        check(s.server)
         onServerInfo(s.server)
         Live(s).also { live = it }
     }
@@ -134,6 +144,17 @@ class BurrowChannel(
     /** Forgets which address worked (the phone changed networks); the next request tries them in order. */
     fun forgetRoute() {
         base = null
+    }
+
+    /** What answers at this address isn't Burrow: the next request looks for it at all of them. */
+    private suspend fun searchAgain() {
+        reset()
+        forgetRoute()
+    }
+
+    /** Sends what comes next to [b]. The session goes on: it doesn't depend on the path. */
+    fun useRoute(b: String) {
+        base = b
     }
 
     /**
@@ -161,12 +182,12 @@ class BurrowChannel(
                 if (winner.isCompleted) return@launch
                 try {
                     val r = transport.post(b.trimEnd('/') + path, body)
-                    if (r.code in burrowCodes) {
-                        if (winner.complete(b to r)) return@launch
-                    } else {
-                        last = ChannelException("$b answered ${r.code}, which isn't Burrow.")
+                    val bytes = r.use { it.body.readByteArray() }
+                    if (fromBurrow(r.code, bytes)) {
+                        winner.complete(b to IncomingResponse(r.code, Buffer().write(bytes)) {})
+                        return@launch
                     }
-                    r.close()
+                    last = if (r.code == 401) refused("") else ChannelException("$b answered ${r.code}, which isn't Burrow.")
                 } catch (e: UnreachableException) {
                     routes.failed(b)
                     last = e
@@ -214,10 +235,33 @@ class BurrowChannel(
     suspend fun call(method: String, pathAndQuery: String, headers: Map<String, String> = emptyMap(), body: RequestBody? = null): Response =
         withContext(ioDispatcher) { callIO(method, pathAndQuery, headers, body) }
 
-    private suspend fun callIO(method: String, pathAndQuery: String, headers: Map<String, String>, body: RequestBody?): Response {
+    /** How long the smallest request takes over [b], which stays unused otherwise; null without an answer or a session. */
+    suspend fun ping(b: String, pathAndQuery: String): Duration? = withContext(ioDispatcher) {
+        val l = live?.takeIf { it.session.expiresAt - 120 > now() } ?: return@withContext null
+        try {
+            withTimeoutOrNull(5.seconds) {
+                (1..3).minOf { // the first one may have to connect
+                    val began = TimeSource.Monotonic.markNow()
+                    callIO("GET", pathAndQuery, emptyMap(), null, l) { transport.post(b.trimEnd('/') + "/api/d", it) }.use { r -> r.body.readByteArray() }
+                    began.elapsedNow()
+                }
+            }
+        } catch (e: IOException) {
+            null
+        } catch (e: UnreachableException) {
+            null
+        } catch (e: ChannelException) {
+            null
+        }
+    }
+
+    private suspend fun callIO(
+        method: String, pathAndQuery: String, headers: Map<String, String>, body: RequestBody?,
+        only: Live? = null, post: suspend (OutgoingBody) -> IncomingResponse = { postAnywhere("/api/d", it) },
+    ): Response {
         var renew = false
         while (true) {
-            val l = current(renew)
+            val l = only ?: current(renew)
             val s = l.session
             val n = l.counter.incrementAndFetch()
             val head = concat(byteArrayOf(Wire.VERSION), s.id, msgBytes(n))
@@ -233,12 +277,12 @@ class BurrowChannel(
                 body?.write?.invoke(w)
                 w.close()
             }
-            val resp = postAnywhere("/api/d", out)
+            val resp = post(out)
             when (resp.code) {
                 200 -> {
                     if (resp.body.readByte() != Wire.VERSION) {
                         resp.close()
-                        throw ChannelException("Burrow sent a reply the app doesn't understand.")
+                        throw ChannelException("The other device sent a reply this app doesn't understand.")
                     }
                     val s2c = hkdfExpand(s.key, concat("burrow-v1 s2c ".encodeToByteArray(), msgBytes(n)))
                     val reader = SegmentReader(resp.body, s2c, head).buffer()
@@ -248,20 +292,26 @@ class BurrowChannel(
                         json.decodeFromString(InnerReply.serializer(), reader.readUtf8(len.toLong()))
                     } catch (e: Exception) {
                         resp.close()
-                        throw if (e is ChannelException) e else ChannelException("The reply is malformed.")
+                        // one that ends early was cut off on its way, and asking again is worth it
+                        throw if (e is ChannelException || e is IOException) e else ChannelException("The reply is malformed.")
                     }
                     return Response(ir.s, ir.h, reader) { resp.close() }
                 }
                 401 -> {
                     val msg = resp.use { errorText(it.body.readByteArray(), "") }
-                    if (msg == "session" && !renew) {
+                    if (msg == "session" && !renew && only == null) {
                         renew = true // the server restarted or the session ran out: new handshake, same request
                         continue
                     }
-                    throw NotPairedException("This phone was removed from Burrow. Pair it again.")
+                    if (msg != NOT_PAIRED && only == null) searchAgain()
+                    throw refused(msg)
                 }
-                403 -> throw AccountDisabledException(resp.use { errorText(it.body.readByteArray(), "Your Burrow account is turned off.") })
-                else -> throw ChannelException(resp.use { errorText(it.body.readByteArray(), "Burrow answered ${it.code}.") })
+                403 -> {
+                    val msg = resp.use { errorText(it.body.readByteArray(), "") }
+                    if (msg.isEmpty() && only == null) searchAgain()
+                    throw turnedOff(msg)
+                }
+                else -> throw ChannelException(resp.use { errorText(it.body.readByteArray(), "The other device answered with error ${it.code}.") })
             }
         }
     }
@@ -300,5 +350,19 @@ internal fun BufferedSource.drain(): Buffer = Buffer().also { readAll(it) }
 /** Head start the preferred address gets before the next one is tried too. */
 internal const val STAGGER_MS = 300L
 
-/** What a Burrow answers a handshake with; anything else at that address isn't Burrow. */
-private val burrowCodes = setOf(200, 401, 403, 429)
+/** Whether a Burrow answered the handshake that way, and not a sign-in page or something else at that address. */
+private fun fromBurrow(code: Int, body: ByteArray) = when (code) {
+    200 -> body.firstOrNull() == Wire.VERSION
+    401 -> errorText(body, "") == NOT_PAIRED
+    403, 429 -> errorText(body, "").isNotEmpty()
+    else -> false
+}
+
+private const val NOT_PAIRED = "this device isn't paired"
+
+/** What a 401 means. Only Burrow's own word ends the pairing: whoever hears that throws the keys away. */
+private fun refused(msg: String) =
+    if (msg == NOT_PAIRED) NotPairedException("This phone was removed from Burrow. Pair it again.")
+    else ChannelException("Something between this phone and the other device asks for a sign-in.")
+
+private fun turnedOff(msg: String) = if (msg.isNotEmpty()) AccountDisabledException(msg) else ChannelException("Something between this phone and the other device refused the connection.")

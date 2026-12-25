@@ -19,6 +19,7 @@ data class AppRelease(val version: String, val apkUrl: String, val apkName: Stri
  * Finds new versions of the phone app on the project's GitHub releases and installs
  * them. The APK is checked against the release's SHA256SUMS before Android sees it,
  * and Android only installs it over this app when it is signed with the same key.
+ * Only for the edition those releases are of (BuildConfig.SELF_UPDATE).
  */
 object AppUpdates {
     private const val LATEST = "https://api.github.com/repos/xattribution/burrow/releases/latest"
@@ -81,7 +82,7 @@ object AppUpdates {
     suspend fun download(ctx: Context, r: AppRelease, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val want = sumFor(get(r.sumsUrl).decodeToString(), r.apkName) ?: throw IOException("The release has no checksum for the app.")
         val dir = File(ctx.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
-        val out = File(dir, "burrow-${r.version}.apk")
+        val out = File(dir, "burrow.apk")
         val md = MessageDigest.getInstance("SHA-256")
         open(r.apkUrl).let { c ->
             val total = c.contentLengthLong

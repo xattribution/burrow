@@ -1,0 +1,12 @@
+{
+  "scene": "welcome",
+  "world": { "phase": "ready", "win": true },
+  "store": { "setup": { "step": "code" } },
+  "do": [{ "wait": "role=button[name=\"I saved it\"]" }],
+  "crop": ".gate-in", "pad": [24, 56, 24, 56],
+  "marks": [
+    { "target": ".code-big", "label": "Your code" },
+    { "target": "role=button[name=\"I saved it\"]", "n": 7 }
+  ],
+  "narrow": { "pad": [24, 8, 24, 8] }
+}

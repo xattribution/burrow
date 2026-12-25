@@ -1,0 +1,43 @@
+{
+ "from": "burrow",
+ "open": "",
+ "size": [
+  1120,
+  700
+ ],
+ "do": [
+  {
+   "click": "#content >> text=\"Documents\""
+  },
+  {
+   "click": "#content >> text=\"Packing list Norway.txt\""
+  },
+  {
+   "wait": "#panel >> role=link[name=\"Download\"]"
+  }
+ ],
+ "crop": [
+  ".sub",
+  "#panel"
+ ],
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#panel >> role=link[name=\"Download\"]",
+   "label": "Save it here"
+  },
+  {
+   "target": ".crumbs >> text=\"Documents\"",
+   "label": "Where you are"
+  }
+ ],
+ "narrow": {
+  "crop": "#panel",
+  "marks": [
+   {
+    "target": "#panel >> role=link[name=\"Download\"]",
+    "label": "Save it here"
+   }
+  ]
+ }
+}

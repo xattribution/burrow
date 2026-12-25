@@ -1,0 +1,14 @@
+{{template "head" dict "title" "Shared with you"}}
+<meta name="robots" content="noindex">
+<script src="/site/link.js" defer></script>
+</head>
+<body>
+<main id="main" class="sheet small" data-links-domain="{{.LinksDomain}}">
+<div class="stack" role="status" aria-live="polite">
+<h1 id="title">Opening the link</h1>
+<p id="body">Checking that the device with the file is on.</p>
+</div>
+<noscript><p>This page needs JavaScript. Turn it on for this site and reload the page.</p></noscript>
+<p id="again" hidden><button class="btn main big" type="button">Try again</button></p>
+</main>
+{{template "end"}}

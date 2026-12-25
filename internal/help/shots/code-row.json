@@ -1,0 +1,39 @@
+{
+  "open": "#/settings",
+  "size": [
+    860,
+    1300
+  ],
+  "do": [
+    {
+      "wait": "text=\"Recovery code\""
+    }
+  ],
+  "crop": [
+    ".group:has(> h2:text-is(\"Account\"))"
+  ],
+  "pad": [
+    12,
+    40,
+    12,
+    40
+  ],
+  "marks": [
+    {
+      "target": "role=button[name=\"Make recovery code\"]",
+      "n": 1
+    }
+  ],
+  "narrow": {
+    "size": [
+      372,
+      1500
+    ],
+    "pad": [
+      12,
+      8,
+      12,
+      8
+    ]
+  }
+}

@@ -1,0 +1,78 @@
+{
+ "open": "#/files/d-desk/Documents",
+ "size": [
+  1120,
+  620
+ ],
+ "world": {
+  "putDelay": 4000
+ },
+ "do": [
+  {
+   "files": [
+    "role=button[name=\"Upload\"]",
+    [
+     "Interview, uncut.wav",
+     9400000
+    ],
+    [
+     "Floor plan.pdf",
+     2300000
+    ],
+    [
+     "Paint colors.txt",
+     900
+    ]
+   ]
+  },
+  {
+   "wait": "text=/Uploading 3 files/ >> visible=true"
+  }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": ".tray",
+   "label": "On its way"
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   640
+  ],
+  "marks": [
+   {
+    "target": ".tray",
+    "label": "On its way",
+    "side": "top"
+   }
+  ],
+  "do": [
+   {
+    "click": "role=button[name=\"New\"]"
+   },
+   {
+    "files": [
+     "role=menuitem[name=\"Upload files\"]",
+     [
+      "Interview, uncut.wav",
+      9400000
+     ],
+     [
+      "Floor plan.pdf",
+      2300000
+     ],
+     [
+      "Paint colors.txt",
+      900
+     ]
+    ]
+   },
+   {
+    "wait": "text=/Uploading 3 files/ >> visible=true"
+   }
+  ]
+ }
+}

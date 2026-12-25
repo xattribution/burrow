@@ -18,6 +18,7 @@ import io.github.xattribution.burrow.core.PairResult
 import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.core.Routes
 import io.github.xattribution.burrow.core.UnreachableException
+import io.github.xattribution.burrow.core.Way
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +32,7 @@ import kotlin.coroutines.cancellation.CancellationException
 sealed interface Link {
     data object Unknown : Link
     /** [tethered]: through Burrow's tethersys bridge rather than one of its addresses. */
-    data class Online(val atHome: Boolean, val base: String, val tethered: Boolean = false) : Link
+    data class Online(val atHome: Boolean, val base: String, val tethered: Boolean = false, val way: Way = if (atHome) Way.HOME else Way.RELAY) : Link
     data class Offline(val message: String) : Link
     data class Disabled(val message: String) : Link
     data object Removed : Link
@@ -98,10 +99,13 @@ class NetworkRoutes(
     }
 }
 
-class Connection(context: Context, private val device: DeviceStore, private val tether: Tether? = null) {
+/** The Burrow this phone is paired with by a QR code, or another one paired the same way. */
+class Connection(context: Context, private val device: DeviceStore, private val tether: Tether? = null) : BurrowConn {
+    /** Called while the pairing that is about to go is still known. */
+    var leaving: () -> Unit = {}
     private val transport = OkHttpTransport(BurrowTls.client({ device.current?.info?.pins?.toSet().orEmpty() }))
     private val _status = MutableStateFlow<Link>(Link.Unknown)
-    val status: StateFlow<Link> = _status
+    override val status: StateFlow<Link> = _status
     private var cached: Pair<DeviceKeys, BurrowApi>? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val enrolling = AtomicBoolean(false)
@@ -125,7 +129,7 @@ class Connection(context: Context, private val device: DeviceStore, private val 
     }
 
     /** Runs [block] against Burrow, keeping [status] current. */
-    suspend fun <T> use(block: suspend (BurrowApi) -> T): T {
+    override suspend fun <T> use(block: suspend (BurrowApi) -> T): T {
         val api = api() ?: throw NotPairedException("This phone isn't paired with Burrow.")
         try {
             val r = block(api)
@@ -178,6 +182,7 @@ class Connection(context: Context, private val device: DeviceStore, private val 
         val tr = OkHttpTransport(BurrowTls.client({ setOfNotNull(link.pin) }))
         val res = BurrowChannel.pair(tr, link, DeviceInfo(name.ifBlank { Build.MODEL }, "android", "${Build.MANUFACTURER} ${Build.MODEL}".trim(), BuildConfig.VERSION_NAME))
         synchronized(this) { cached = null }
+        leaving()
         device.save(res)
         _status.value = Link.Unknown
         return res
@@ -192,6 +197,7 @@ class Connection(context: Context, private val device: DeviceStore, private val 
     private fun forget() {
         synchronized(this) { cached = null }
         bridge()?.let { id -> tether?.let { t -> scope.launch { t.forget(id) } } }
+        leaving()
         device.clear()
         _status.value = Link.Removed
     }

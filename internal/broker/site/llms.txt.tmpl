@@ -1,0 +1,164 @@
+# {{.Name}}: instructions for AI agents
+
+{{.Name}} makes the folders on a person's own devices available on their other devices. Files are not uploaded to a cloud. This file tells an AI agent how to set {{.Name}} up on a server or NAS for a person, and how to self-host the Connect server.
+
+Connect server: {{.Origin}}
+
+The server part of {{.Name}} is the open-source program `burrow`. That's why the container, its image and its settings have that name.
+
+## Before you start
+
+Get these from the person. Don't guess any of them.
+
+1. **A join code.** On a computer or phone that already has {{.Name}}, they choose to add a device and create a join code. It starts with `BJ-` and continues with `@` and an account ID. If they use their own Connect server, it ends with `#` and the server's address. Use the whole text. It adds one device, once, until it expires.
+2. **The folders to share**, as exact paths on the server. Everything you mount under `/data` is shared with all devices on the person's account as soon as the server joins, so mount only what they named.
+3. **Read-only or read-write**, for each folder. If they don't say, mount read-only (`:ro`).
+4. **Where {{.Name}} may keep its own data**, for example `/srv/burrow/state`. This must be on a local disk that survives a restart, not inside a shared folder.
+5. **The server's address on the home network**, for example `192.168.1.20`. With it, devices at home connect to it directly. Without it they may have to go the long way around.
+
+A join code is a secret, like a password. Don't put it in a repository, a log, a ticket, a chat summary, or on a command line that a shell will save.
+
+You need Docker on Linux, amd64 or arm64, and outgoing HTTPS (port 443) to the Connect server. Don't open any port on the router: it isn't needed.
+
+## Install with Docker Compose
+
+Prefer this. It survives restarts and is easy to update.
+
+1. Find the user and group that own the files: `stat -c '%u:%g' /path/to/folder`. The container runs as that user, so it can read only what that account can read.
+
+2. Create the folders and the file for the code. The state folder must belong to that same user:
+
+```sh
+sudo mkdir -p /srv/burrow/state /srv/burrow/drop
+sudo chown -R 1000:1000 /srv/burrow/state /srv/burrow/drop
+sudo install -m 600 /dev/null /srv/burrow/join.env
+```
+
+3. Have the person put the code in `/srv/burrow/join.env` themselves, or write it with an editor or file tool, not with `echo`:
+
+```
+BURROW_JOIN=BJ-...
+```
+
+(The person's app can also show a setup file with the code already in it. Move the code from there to `join.env`.)
+
+4. Write `/srv/burrow/compose.yaml`. Add one line under `volumes` for each folder. The name after `/data/` is what the person sees:
+
+```yaml
+services:
+  burrow:
+    image: {{.Image}}
+    container_name: burrow
+    hostname: nas
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "47823:47823"
+    environment:
+      BURROW_NAME: NAS                             # what the person sees
+      BURROW_LAN_URL: https://192.168.1.20:47823   # this server's own address
+    env_file:
+      - path: join.env
+        required: false
+    volumes:
+      - /srv/burrow/state:/state
+      - /srv/burrow/drop:/drop
+      - /mnt/tank/photos:/data/Photos:ro
+      - /mnt/tank/documents:/data/Documents:ro
+```
+
+5. Start it:
+
+```sh
+cd /srv/burrow && sudo docker compose up -d
+```
+
+`required: false` needs Docker Compose 2.24 or newer. On an older one, write `env_file: join.env` and remove those lines in the last step below.
+
+## Install with docker run
+
+The same thing without Compose:
+
+```sh
+sudo docker run -d --name burrow --hostname nas --restart unless-stopped \
+  --user 1000:1000 -p 47823:47823 \
+  -e BURROW_NAME=NAS -e BURROW_LAN_URL=https://192.168.1.20:47823 \
+  --env-file /srv/burrow/join.env \
+  -v /srv/burrow/state:/state \
+  -v /srv/burrow/drop:/drop \
+  -v /mnt/tank/photos:/data/Photos:ro \
+  -v /mnt/tank/documents:/data/Documents:ro \
+  {{.Image}}
+```
+
+Docker keeps the variables of a container made this way for as long as the container exists. The code in it no longer works after it has been used.
+
+## Check that it worked
+
+Run all of these and read the results. Don't report success until the last one is confirmed.
+
+1. `sudo docker ps --filter name=burrow` shows the container as `Up`, and not restarting.
+2. `sudo docker exec burrow burrow healthcheck` ends with exit code 0.
+3. `sudo docker logs --tail 50 burrow` has no line that says `could not join`, and no error about the Connect server or a folder.
+4. `sudo docker exec burrow ls /data/Photos` lists files, for each folder. If it says "Permission denied", the user in `user:` can't read the folder. Fix the user, not the permissions of the files.
+5. Ask the person to open {{.Name}} on their computer or phone. The server should be in the list of devices as on, with the folders you mounted. Ask them to open one file.
+
+Then delete the code: `sudo rm /srv/burrow/join.env`. The server stays on the account, because its identity is in the state folder.
+
+## If something fails
+
+| What you see | What to do |
+|---|---|
+| The join code is refused, used or expired | Ask the person for a new one, put it in `join.env`, then run `sudo docker compose up -d --force-recreate` |
+| It can't reach the Connect server | Check outgoing HTTPS: `curl -sS {{.Origin}}/v1/config`. Check the clock with `date -u`; a wrong clock breaks it too |
+| "Permission denied" on `/state` | The state folder must belong to the user in `user:` |
+| Port 47823 is in use | Look for an existing copy first: `sudo docker ps -a`. Don't start a second one on the same state folder |
+| {{.Name}} is already installed here | Don't replace it. Tell the person and ask what they want |
+
+## Update
+
+```sh
+cd /srv/burrow && sudo docker compose pull && sudo docker compose up -d
+```
+
+The state folder keeps everything. Run the checks again afterward.
+
+## Add or remove a folder later
+
+Only the folders that are mounted when the server first joins are shared by themselves, so get the full list before you start. A folder you mount later isn't shared automatically. Tell the person that, and don't reset the server to get around it.
+
+To remove a folder, delete its line under `volumes` and run `sudo docker compose up -d`. The files stay where they are.
+
+## Never do these
+
+- Don't delete, move, rename or change the owner of the person's files. {{.Name}} reads them where they are.
+- Don't delete the state folder to fix a problem. It holds the device's identity, and without it the server has to join again.
+- Don't mount `/`, a home folder, `/etc`, `~/.ssh`, the Docker socket or a password store. Mount only the folders the person named.
+- Don't run the container as root or with `--privileged` to get past a permission error.
+- Don't make port 47823 reachable from the internet, forward it on the router, or turn off a firewall.
+- Don't ask for the person's recovery code (it starts with `BR-`), or for the password they sign in with. You never need them.
+- Don't use one state folder for two containers, and don't copy it to another machine.
+- Don't tell the person this is a backup. It isn't: a file is only on the disk it was on before.
+
+## Self-host the Connect server
+
+The Connect server signs people in, keeps the signed list of devices, helps devices find each other, and passes sealed data along when there's no direct way. It never holds files. Running your own is free. On a computer or phone, choose "Use my own server" on the first screen and type its address. A container uses it when `BURROW_CONNECT_URL=https://your-server` is set. A join code made on that server carries the address, so devices added with one need nothing else.
+
+{{if .SourceURL}}Follow `deploy/connect/README.md` in the source: {{.SourceURL}}
+{{else}}Follow `deploy/connect/README.md` in the `burrow` source code.
+{{end}}
+Ask the person for these before you start:
+
+- A server that is on all the time and reachable from the internet on port 443
+- A domain name for the server, and a separate one for the links people send
+- How people should sign in. A username and password needs nothing else, and the first one is made with the setup key from the server's log. Google or Apple needs credentials the person creates in their own account
+
+Don't make or ask for the person's password, don't put credentials in the repository, and don't switch off certificate checks to get past an error.
+
+## More
+
+- How to use it, with pictures: {{.Origin}}/help
+- What the service can and can't see: {{.Origin}}/privacy
+- How it is protected: {{.Origin}}/security
+{{if .Contact}}- Contact: {{.Contact}}
+{{end}}

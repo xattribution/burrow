@@ -1,0 +1,54 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+<title>{{.title}}</title>
+<link rel="icon" href="/site/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site/tokens.css">
+<link rel="stylesheet" href="/site/site.css">
+<script src="/site/site.js" defer></script>
+{{end}}
+
+{{define "nav"}}<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<nav aria-label="Site">
+{{if not .SelfHosted}}<a href="/#how">How it works</a><a href="/#price">Price</a><a href="/#questions">Questions</a>{{else}}<a href="/">Start</a>{{end}}<a class="end" href="/help">Help</a><a href="/account">Account</a>
+</nav>
+</header>{{end}}
+
+{{define "foot"}}<footer>
+<nav aria-label="Legal">
+<a href="/">{{.Name}}</a><a href="/help">Help</a>{{if not .Hosted}}<a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/security">Security</a>{{if .SourceURL}}<a href="{{.SourceURL}}">Source code</a>{{end}}<a href="/account#delete">Delete account</a>{{if .Contact}}<a href="mailto:{{.Contact}}">Email us</a>{{end}}{{end}}
+</nav>
+</footer>
+</body>
+</html>{{end}}
+
+{{define "i-check"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8.2"/></svg>{{end}}
+{{define "i-cross"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9m0-9l-9 9"/></svg>{{end}}
+{{define "i-alert"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2L18 16.8H2z"/><path d="M10 8.4v3.6m0 2.2v.1"/></svg>{{end}}
+{{define "i-lock"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="7.5" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>{{end}}
+{{define "i-moon"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 11.8A6.6 6.6 0 0 1 8.2 4a6.6 6.6 0 1 0 7.8 7.8z"/></svg>{{end}}
+{{define "i-on"}}<svg class="i solid" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4.5"/></svg>{{end}}
+{{define "i-folder"}}<svg class="i folder" viewBox="0 0 24 24" aria-hidden="true"><path class="f-back" d="M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z"/><path class="f-front" d="M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z"/></svg>{{end}}
+{{define "mark"}}<img class="mark" src="/site/favicon.svg" alt="" width="48" height="48">{{end}}
+{{define "end"}}</body>
+</html>{{end}}
+{{define "i-file"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15"/></svg>{{end}}
+{{define "i-device"}}{{if eq . "android" "phone" "iphone" "ios"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2"/><path d="M9 15h2"/></svg>{{else if eq . "nas"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="5.5" rx="1.5"/><rect x="3" y="11" width="14" height="5.5" rx="1.5"/><path d="M6 6.2h.1M6 13.8h.1"/></svg>{{else}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5"/><path d="M7 17h6"/></svg>{{end}}{{end}}
+
+{{define "photo"}}<svg class="photo" viewBox="0 0 160 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="p1" width="160" height="120"/><circle class="p4" cx="94" cy="30" r="11"/><path class="p2" d="M0 78l38-34 27 24 22-17 73 46v23H0z"/><path class="p3" d="M0 96c34-12 60-9 88 1s50 9 72 2v21H0z"/></svg>{{end}}
+
+{{define "error"}}<p class="error" role="alert">{{template "i-alert"}}<span>{{.}}</span></p>{{end}}
+
+
+{{define "newpassword"}}<label for="password">{{.label}}</label>
+<input id="password" name="password" type="password" required autocomplete="new-password" minlength="10" aria-describedby="password-note"{{if .bad}} aria-invalid="true"{{end}}{{if .focus}} autofocus{{end}}>
+<p class="hint" id="password-note">At least 10 characters. A few words together work well.</p>
+{{template "show" "password"}}{{end}}
+
+{{define "show"}}<label class="check wait"><input type="checkbox" data-show="{{.}}">Show password</label>{{end}}

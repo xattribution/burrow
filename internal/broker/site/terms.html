@@ -1,0 +1,53 @@
+{{template "head" dict "title" (print "Terms: " .Name)}}
+</head>
+<body>
+{{template "nav" .}}
+<main id="main" class="mid">
+<h1>Terms</h1>
+
+<h2>The service</h2>
+<div class="box prose">
+<p>{{.Name}} Connect helps your devices find each other and passes sealed data between them when they can't connect directly. It doesn't store your files.{{if .Operator}} It is run by {{.Operator}}.{{else if .SelfHosted}} This server is run by the person who gave you its address.{{end}}</p>
+<ul>
+<li>{{.Name}} isn't a backup. You are responsible for keeping copies of files that matter to you.</li>
+<li>Files can be opened only while the device they're on is on and connected.</li>
+<li>The service can be unavailable at times. We don't promise that it always works.</li>
+</ul>
+</div>
+
+<h2>Your account</h2>
+<div class="box prose">
+<ul>
+<li>An account is for one household. Everyone whose device is on it can reach the folders shared on it.</li>
+<li>Keep your recovery code somewhere safe. Without it, and without a device on the account, we can't let you back in to the same list of devices.</li>
+<li>You can delete the account at any time on the <a href="/account#delete">account page</a>.</li>
+</ul>
+</div>
+
+{{if not .SelfHosted}}<h2>Payment</h2>
+<div class="box prose">
+<ul>
+<li>The price is {{.Price.Monthly}} a month or {{.Price.Yearly}} a year{{if .Price.TrialDays}}, after a free trial of {{.Price.TrialDays}} days{{end}}. Taxes may be added where the law requires it.</li>
+<li>A plan renews until you cancel it. When you cancel, it runs to the end of the time you've paid for.</li>
+<li>If a plan ends, reaching devices from outside your home network stops. Your files and your home network keep working as before.</li>
+<li>If we change the price, we'll email you before it applies to you.</li>
+</ul>
+</div>{{end}}
+
+<h2>What isn't allowed</h2>
+<div class="box prose">
+<ul>
+<li>Sharing files that are illegal, that you have no right to share, or that are meant to harm or deceive people.</li>
+<li>Attacking the service, getting around its limits, or using someone else's account.</li>
+</ul>
+<p>We can turn off a link's web address or close an account that does this. We can't see what is in your files, so we act on reports.{{if .Contact}} Send them to <a href="mailto:{{.Contact}}">{{.Contact}}</a>.{{end}}</p>
+</div>
+
+<h2>If something goes wrong</h2>
+<div class="box prose">
+<p>The service is provided as it is. As far as the law allows, we aren't liable for lost files, lost profit or other indirect damage. Nothing here takes away rights that the law in your country gives you.</p>
+<p>If we change these terms in a way that matters, we'll email you first.</p>
+</div>
+{{if .LegalDate}}<p class="fine">Last changed {{.LegalDate}}.</p>{{end}}
+</main>
+{{template "foot" .}}

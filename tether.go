@@ -27,9 +27,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"burrow/internal/product"
 )
 
 const tetherTagPrefix = "device:"
@@ -77,10 +82,10 @@ type tether struct {
 	next     uint64
 	lastErr  string
 	restarts int
+	relays   []string // set for an account: use these and nothing public
 
-	lnOnce sync.Once
+	lnMu   sync.Mutex
 	lnAddr string
-	lnErr  error
 }
 
 // tetherBinary finds burrow-tether: BURROW_TETHER_BIN, the PATH, or next to burrow.
@@ -92,9 +97,15 @@ func tetherBinary() string {
 		return p
 	}
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "burrow-tether")
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
+		ext := ""
+		if runtime.GOOS == "windows" {
+			ext = ".exe"
+		}
+		for _, name := range []string{product.ID + "-tether", "burrow-tether"} { // the desktop installers use the first
+			p := filepath.Join(filepath.Dir(exe), name+ext)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p
+			}
 		}
 	}
 	return ""
@@ -135,24 +146,28 @@ func (t *tether) stop() {
 	}
 }
 
-// listener starts, once, the loopback TLS listener the bridge forwards to.
+// listener starts the loopback TLS listener the bridge forwards to, unless it runs. A
+// failure isn't kept: the next start tries again.
 func (t *tether) listener() (string, error) {
-	t.lnOnce.Do(func() {
-		cfg := t.a.tlsCfg
-		if cfg == nil {
-			t.lnErr = errors.New("no TLS configuration")
-			return
-		}
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.lnErr = err
-			return
-		}
-		t.lnAddr = ln.Addr().String()
-		srv := &http.Server{Handler: t.a.tetherRoutes(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
-		go func() { _ = serveTLSOnly(srv, ln, cfg) }()
-	})
-	return t.lnAddr, t.lnErr
+	t.lnMu.Lock()
+	defer t.lnMu.Unlock()
+	if t.lnAddr != "" {
+		return t.lnAddr, nil
+	}
+	cfg := t.a.tlsCfg
+	if cfg == nil {
+		return "", errors.New("no TLS configuration")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	t.lnAddr = ln.Addr().String()
+	cfg = cfg.Clone()
+	cfg.GetCertificate = t.a.tetherCert
+	srv := &http.Server{Handler: t.a.tetherRoutes(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
+	go func() { _ = serveTLSOnly(srv, ln, cfg) }()
+	return t.lnAddr, nil
 }
 
 func (t *tether) supervise(ctx context.Context, done chan struct{}) {
@@ -197,6 +212,11 @@ func (t *tether) run(ctx context.Context) error {
 	if p := strings.TrimSpace(os.Getenv("BURROW_TETHER_PORT")); p != "" {
 		args = append(args, "--port", p)
 	}
+	t.mu.Lock()
+	for _, r := range t.relays {
+		args = append(args, "--relay", r)
+	}
+	t.mu.Unlock()
 	if os.Getenv("BURROW_TETHER_LOCAL") == "1" { // tests: no relays, no discovery
 		args = append(args, "--local")
 	}
@@ -214,19 +234,23 @@ func (t *tether) run(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	var exit error
+	exited := make(chan struct{})
+	go func() { exit = cmd.Wait(); close(exited) }()
+	end := func() {
+		_ = stdin.Close() // asks it to shut down
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			_ = cmd.Process.Kill()
+		}
+	}
 	rctx, rcancel := context.WithCancel(ctx)
 	defer rcancel()
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = stdin.Close() // asks it to shut down
-			select {
-			case <-exited:
-			case <-time.After(5 * time.Second):
-				_ = cmd.Process.Kill()
-			}
+			end()
 		case <-exited:
 		}
 	}()
@@ -257,13 +281,20 @@ func (t *tether) run(ctx context.Context) error {
 		}
 	}
 	t.mu.Lock()
-	t.stdin, t.id = nil, ""
-	for k, ch := range t.pending {
-		close(ch)
-		delete(t.pending, k)
+	if t.stdin == stdin { // turned off and on, the next one may be there already
+		t.stdin, t.id = nil, ""
+		for k, ch := range t.pending {
+			close(ch)
+			delete(t.pending, k)
+		}
 	}
 	t.mu.Unlock()
-	return <-exited
+	if err := sc.Err(); err != nil && ctx.Err() == nil { // it runs on, and nobody hears it
+		log.Printf("tether: reading what the bridge says: %v", err)
+		end()
+	}
+	<-exited
+	return exit
 }
 
 var errTetherOff = errors.New("reach from anywhere is off on this Burrow")
@@ -448,4 +479,81 @@ func (a *App) apiDeviceTether(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"id": id, "invite": inv})
+}
+
+// ---- account devices (docs/CONNECT.md): a direct path without an invite ----
+
+const accountTagPrefix = "account:"
+
+// setRelays makes the bridge serve this device's account: it runs whenever the
+// Connect server names relays, and then uses only those. Turned on by hand in
+// Settings (a Burrow without an account), it works as it always did.
+func (t *tether) setRelays(relays []string) {
+	t.mu.Lock()
+	same := slices.Equal(t.relays, relays)
+	t.relays = relays
+	t.mu.Unlock()
+	if same || t.bin == "" {
+		return
+	}
+	t.stop()
+	t.set(len(relays) > 0 || t.a.st.get("tether") == "1")
+}
+
+// address is this bridge's address for the sealed note other devices read.
+func (t *tether) address() string {
+	t.mu.Lock()
+	ours := len(t.relays) > 0
+	t.mu.Unlock()
+	if !ours || t.running() == "" {
+		return ""
+	}
+	m, err := t.call("status", nil)
+	if err != nil {
+		return ""
+	}
+	s, _ := m["addr"].(string)
+	return s
+}
+
+// trustAccount makes the bridge accept exactly these devices of the account:
+// id -> address.
+func (t *tether) trustAccount(devs map[string]string) {
+	if t.running() == "" {
+		return
+	}
+	ps, _, err := t.peers()
+	if err != nil {
+		return
+	}
+	for _, p := range ps {
+		for _, tag := range p.Tags {
+			if id, ok := strings.CutPrefix(tag, accountTagPrefix); ok && devs[id] == "" {
+				_, _ = t.call("forget", map[string]any{"tag": tag})
+			}
+		}
+	}
+	for id, addr := range devs {
+		if addr != "" {
+			_, _ = t.call("trust", map[string]any{"tag": accountTagPrefix + id, "addr": addr})
+		}
+	}
+}
+
+// forward returns a local address that leads straight to another device of the
+// account, or "" when there is no direct path (yet: the first try starts looking).
+func (t *tether) forward(ctx context.Context, addr string) string {
+	var a struct{ ID string }
+	if json.Unmarshal([]byte(addr), &a) != nil || a.ID == "" || t.running() == "" {
+		return ""
+	}
+	m, err := t.call("forward", map[string]any{"peer": a.ID})
+	if err != nil || ctx.Err() != nil || m["direct"] != true {
+		return ""
+	}
+	port, _ := m["port"].(float64)
+	if port < 1 || port > 65535 {
+		return ""
+	}
+	return "https://127.0.0.1:" + strconv.Itoa(int(port))
 }

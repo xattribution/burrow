@@ -6,11 +6,14 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -71,28 +74,43 @@ type Indexer struct {
 	status   IndexStatus
 	excludes []string
 	roots    map[string]bool
+	mapped   map[string]string // library folders that live outside DataDir: name -> absolute path
 
 	kick    chan struct{}
+	missed  chan struct{} // a watch couldn't keep up
 	dirtyMu sync.Mutex
 	dirty   map[string]bool
 
 	w       *fsnotify.Watcher
 	watched map[string]bool
+	trees   map[string]context.CancelFunc // where one watch covers all below a folder
+	ctx     context.Context
+	soon    chan struct{} // something is in dirty
 	wFull   bool
 
-	refreshMu sync.Mutex // one shallow rescan at a time
+	uncounted atomic.Bool // files changed since the totals were added up
+	countedAt time.Time
+	countTook time.Duration
+
+	quietNew  atomic.Bool // on a server that shows the app: folders newly shown are no news
+	loadMu    sync.Mutex  // one reloadSettings at a time
+	refreshMu sync.Mutex  // one shallow rescan at a time
 }
 
 func newIndexer(cfg Config, st *Store) *Indexer {
-	ix := &Indexer{cfg: cfg, st: st, kick: make(chan struct{}, 1), dirty: map[string]bool{}, watched: map[string]bool{}}
+	ix := &Indexer{cfg: cfg, st: st, kick: make(chan struct{}, 1), missed: make(chan struct{}, 1), soon: make(chan struct{}, 1), dirty: map[string]bool{}, watched: map[string]bool{}, trees: map[string]context.CancelFunc{}}
 	ix.reloadSettings()
 	return ix
 }
 
 // reloadSettings reads enabled roots and exclude patterns.
 func (ix *Indexer) reloadSettings() {
+	ix.loadMu.Lock() // reading and using it is one step, or a scan could bring back an older list
+	defer ix.loadMu.Unlock()
 	var roots []string
 	ix.st.getJSON("roots", &roots)
+	mapped := map[string]string{}
+	ix.st.getJSON("folders", &mapped)
 	excl := defaultExcludes
 	if v := ix.st.get("excludes"); v != "" {
 		excl = nil
@@ -108,7 +126,38 @@ func (ix *Indexer) reloadSettings() {
 		ix.roots[r] = true
 	}
 	ix.excludes = excl
+	ix.mapped = mapped
 	ix.mu.Unlock()
+}
+
+// baseOf splits a library path into the directory on disk it hangs from and the
+// path below that. Most libraries are the top folders of DataDir; the desktop app
+// shares folders from anywhere, each under its own name.
+func (ix *Indexer) baseOf(rel string) (base, inner string) {
+	top, rest, _ := strings.Cut(rel, "/")
+	ix.mu.Lock()
+	dir, ok := ix.mapped[top]
+	ix.mu.Unlock()
+	if ok {
+		return dir, rest
+	}
+	return ix.cfg.DataDir, rel
+}
+
+// abs is where a library path is on disk.
+func (ix *Indexer) abs(rel string) string {
+	base, inner := ix.baseOf(rel)
+	return filepath.Join(base, filepath.FromSlash(inner))
+}
+
+func (ix *Indexer) mappedDirs() []string {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	out := make([]string, 0, len(ix.mapped))
+	for _, d := range ix.mapped {
+		out = append(out, d)
+	}
+	return out
 }
 
 func (ix *Indexer) excluded(name string) bool {
@@ -194,7 +243,6 @@ func (ix *Indexer) Refresh(rels ...string) {
 	for _, r := range rels {
 		_ = ix.scanDir(r, false, true)
 	}
-	ix.refreshCounts()
 }
 
 // Touch marks a directory for a quick shallow rescan (used when someone browses it).
@@ -202,16 +250,24 @@ func (ix *Indexer) Touch(rel string) {
 	ix.dirtyMu.Lock()
 	ix.dirty[rel] = true
 	ix.dirtyMu.Unlock()
+	poke(ix.soon)
 }
 
 func (ix *Indexer) run(ctx context.Context) {
-	if ix.cfg.Watch {
+	ix.mu.Lock()
+	ix.ctx = ctx
+	ix.mu.Unlock()
+	if ix.cfg.Watch && watchTree != nil {
+		ix.mu.Lock()
+		ix.status.Watching = true
+		ix.mu.Unlock()
+	} else if ix.cfg.Watch {
 		w, err := fsnotify.NewWatcher()
 		if err != nil {
 			ix.setWatchNote("live updates unavailable: " + err.Error())
 		} else {
-			ix.w = w
 			ix.mu.Lock()
+			ix.w = w // requests are read already, and may add folders to it
 			ix.status.Watching = true
 			ix.mu.Unlock()
 			go ix.watchLoop(ctx)
@@ -221,6 +277,7 @@ func (ix *Indexer) run(ctx context.Context) {
 	ix.fullScan()
 	t := time.NewTicker(ix.cfg.ScanInterval)
 	defer t.Stop()
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -231,6 +288,14 @@ func (ix *Indexer) run(ctx context.Context) {
 		case <-t.C:
 			ix.fullScan()
 		case <-ix.kick:
+			ix.fullScan()
+		case <-ix.missed:
+			if s := ix.Status(); again == nil { // it happens in bursts, and a scan reads everything
+				rest := max(missedRest, 10*time.Duration(s.LastDuration)*time.Millisecond)
+				again = time.After(max(2*time.Second, time.Until(time.Unix(s.LastEnd, 0).Add(rest))))
+			}
+		case <-again:
+			again = nil
 			ix.fullScan()
 		}
 	}
@@ -268,6 +333,10 @@ func (ix *Indexer) fullScan() {
 	if rows != nil {
 		rows.Close()
 	}
+	if watchTree != nil {
+		ix.setWatchNote("")
+	}
+	ix.dropTrees()
 	enabled := ix.enabledRoots()
 	on := map[string]bool{}
 	for _, r := range enabled {
@@ -281,16 +350,21 @@ func (ix *Indexer) fullScan() {
 
 	var scanErr error
 	for _, r := range enabled {
-		abs := filepath.Join(ix.cfg.DataDir, filepath.FromSlash(r))
+		abs := ix.abs(r)
 		info, err := os.Stat(abs)
 		if err != nil || !info.IsDir() {
 			ix.deleteTree(r)
 			continue
 		}
-		b := ix.newBatch(logChanges)
+		// a folder that is shown for the first time was there before: nothing arrived
+		logs := logChanges
+		if ix.quietNew.Load() && !slices.Contains(topRows, r) {
+			logs = false
+		}
+		b := ix.newBatch(logs)
 		b.upsert(r, "", r, info, true)
 		b.flush()
-		if err := ix.scanDir(r, true, logChanges); err != nil {
+		if err := ix.scanDir(r, true, logs); err != nil {
 			scanErr = err
 		}
 	}
@@ -312,16 +386,30 @@ func (ix *Indexer) fullScan() {
 	log.Printf("index: full scan finished in %s", time.Since(start).Round(time.Millisecond))
 }
 
+// countIn is how long to wait before the totals are added up again. That reads every row,
+// which takes seconds in a large library: at most 1% of the time goes into it.
+func (ix *Indexer) countIn() time.Duration {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return max(0, max(30*time.Second, 100*ix.countTook)-time.Since(ix.countedAt))
+}
+
 func (ix *Indexer) refreshCounts() {
+	ix.uncounted.Store(false)
+	start := time.Now()
 	var files, dirs, bytes int64
 	_ = ix.st.db.QueryRow(`SELECT coalesce(sum(is_dir=0),0), coalesce(sum(is_dir=1),0), coalesce(sum(size),0) FROM files`).Scan(&files, &dirs, &bytes)
 	ix.mu.Lock()
 	ix.status.Files, ix.status.Dirs, ix.status.Bytes = files, dirs, bytes
+	ix.countedAt, ix.countTook = time.Now(), time.Since(start)
 	ix.mu.Unlock()
 }
 
 func (ix *Indexer) pruneChanges() {
-	_, _ = ix.st.exec(`DELETE FROM changes WHERE ts < ?`, now()-180*86400)
+	// The log never ends up empty: phones ask what came after the last number they saw, and
+	// SQLite would start over at 1. Without a path the first entry is shown to nobody.
+	_, _ = ix.st.exec(`INSERT INTO changes(ts,kind,path) SELECT ?,'scan','' WHERE NOT EXISTS (SELECT 1 FROM changes)`, now())
+	_, _ = ix.st.exec(`DELETE FROM changes WHERE ts < ? AND id < (SELECT max(id) FROM changes)`, now()-180*86400)
 	_, _ = ix.st.exec(`DELETE FROM changes WHERE id <= (SELECT id FROM changes ORDER BY id DESC LIMIT 1 OFFSET 500000)`)
 	_, _ = ix.st.exec(`DELETE FROM share_events WHERE ts < ?`, now()-365*86400)
 }
@@ -337,16 +425,21 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 	if !ix.allowed(rel) {
 		return nil
 	}
-	abs := filepath.Join(ix.cfg.DataDir, filepath.FromSlash(rel))
+	abs := ix.abs(rel)
+	ix.addWatch(abs) // before it is read, or what is saved in between would be missed
 	entries, err := os.ReadDir(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			ix.deleteTree(rel)
+			// Its parent's turn may come after this and find nothing to report any more.
+			var known bool
+			_ = ix.st.db.QueryRow(`SELECT 1 FROM files WHERE path=? AND parent!=''`, rel).Scan(&known)
+			b := ix.newBatch(logChanges && known)
+			b.remove(rel, true, 0)
+			b.flush()
 			return nil
 		}
 		return nil // permission errors etc.: keep what we have
 	}
-	ix.addWatch(abs)
 
 	existing := map[string]existingRow{}
 	rows, err := ix.st.db.Query(`SELECT name,size,mtime,is_dir FROM files WHERE parent=?`, rel)
@@ -366,6 +459,7 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 	seen := map[string]bool{}
 	for _, e := range entries {
 		name := e.Name()
+		ix.dropLeftover(abs, e)
 		if ix.excluded(name) || e.Type()&fs.ModeSymlink != 0 {
 			continue
 		}
@@ -421,7 +515,28 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 	return nil
 }
 
+// naming holds the parts that are whole and about to get their names. They have the age of
+// their originals already.
+var naming sync.Map
+
+// dropLeftover deletes the hidden part of a file that was being written into dir when
+// Burrow was killed. A copy goes on after a restart, so its part is kept for a week.
+func (ix *Indexer) dropLeftover(dir string, e fs.DirEntry) {
+	keep := 24 * time.Hour
+	switch {
+	case strings.HasPrefix(e.Name(), partName("cp-")):
+		keep += uploadKeep
+	case !strings.HasPrefix(e.Name(), partPrefix+"text-"):
+		return
+	}
+	info, err := e.Info()
+	if _, busy := naming.Load(e.Name()); err == nil && !busy && info.Mode().IsRegular() && time.Since(info.ModTime()) > keep {
+		_ = os.Remove(filepath.Join(dir, e.Name()))
+	}
+}
+
 func (ix *Indexer) deleteTree(rel string) {
+	defer ix.uncounted.Store(true)
 	_, _ = ix.st.exec(`DELETE FROM files WHERE path=? OR (path >= ? AND path < ?)`, rel, rel+"/", rel+"0")
 }
 
@@ -505,22 +620,107 @@ func (b *batch) flush() {
 	if err := tx.Commit(); err != nil {
 		log.Printf("index: commit: %v", err)
 	}
+	b.ix.uncounted.Store(true)
 	b.ops = b.ops[:0]
 }
 
 // ---- live updates ----
 
+var missedRest = 5 * time.Minute // between scans because a watch couldn't keep up; shorter in tests
+
+// addTree watches a folder and everything below it, unless one above it is watched.
+func (ix *Indexer) addTree(abs string) {
+	ix.mu.Lock()
+	if ix.ctx == nil { // not running yet; the first scan comes by here again
+		ix.mu.Unlock()
+		return
+	}
+	for d := abs; ; d = filepath.Dir(d) {
+		if ix.trees[d] != nil {
+			ix.mu.Unlock()
+			return
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	ctx, cancel := context.WithCancel(ix.ctx)
+	ix.trees[abs], ix.watched[abs] = cancel, true
+	ix.mu.Unlock()
+	begun := make(chan struct{})
+	began := sync.OnceFunc(func() { close(begun) })
+	go func() {
+		defer cancel()
+		defer began()
+		err := watchTree(ctx, abs, began, func(p string) {
+			if p == abs { // too much changed at once to say what
+				poke(ix.missed)
+			} else if rel, ok := ix.relFromAbs(filepath.Dir(p)); ok {
+				ix.Touch(rel)
+			}
+		})
+		if ctx.Err() == nil {
+			log.Printf("watch: %v", err) // the next scan tries again
+			ix.setWatchNote("Some folders can't be watched: they update on the periodic rescan and when you open them.")
+		}
+		ix.mu.Lock()
+		delete(ix.trees, abs)
+		delete(ix.watched, abs)
+		ix.mu.Unlock()
+	}()
+	select {
+	case <-begun:
+	case <-time.After(10 * time.Second): // a disk that is slow to answer; it is read anyway
+	}
+}
+
+// dropTrees ends the watches on folders that aren't shared any more.
+func (ix *Indexer) dropTrees() {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for abs, cancel := range ix.trees {
+		ix.mu.Unlock()
+		rel, ok := ix.relFromAbs(abs)
+		on := ok && ix.allowed(rel)
+		ix.mu.Lock()
+		if !on {
+			cancel()
+		}
+	}
+}
+
 func (ix *Indexer) addWatch(abs string) {
-	if ix.w == nil {
+	ix.mu.Lock()
+	on := ix.watched[abs]
+	ix.mu.Unlock()
+	if on {
+		return
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return
+	}
+	if ix.cfg.Watch && watchTree != nil {
+		if rel, ok := ix.relFromAbs(abs); ok && !strings.Contains(rel, "/") { // that covers all below it
+			ix.addTree(abs)
+		}
 		return
 	}
 	ix.mu.Lock()
+	w := ix.w
+	if w == nil {
+		ix.mu.Unlock()
+		return
+	}
+	if !ix.wFull && maxWatches > 0 && len(ix.watched) >= maxWatches {
+		ix.wFull = true
+		ix.status.WatchNote = "Many folders: some update on the periodic rescan and when you open them."
+	}
 	if ix.watched[abs] || ix.wFull {
 		ix.mu.Unlock()
 		return
 	}
 	ix.mu.Unlock()
-	if err := ix.w.Add(abs); err != nil {
+	if err := w.Add(abs); err != nil {
 		ix.mu.Lock()
 		if errors.Is(err, syscall.ENOSPC) {
 			ix.wFull = true
@@ -535,6 +735,14 @@ func (ix *Indexer) addWatch(abs string) {
 }
 
 func (ix *Indexer) relFromAbs(abs string) (string, bool) {
+	ix.mu.Lock()
+	for name, dir := range ix.mapped {
+		if r, err := filepath.Rel(dir, abs); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
+			ix.mu.Unlock()
+			return strings.TrimSuffix(name+"/"+filepath.ToSlash(r), "/."), true
+		}
+	}
+	ix.mu.Unlock()
 	r, err := filepath.Rel(ix.cfg.DataDir, abs)
 	if err != nil || r == "." || strings.HasPrefix(r, "..") {
 		return "", false
@@ -569,23 +777,37 @@ func (ix *Indexer) watchLoop(ctx context.Context) {
 				return
 			}
 			log.Printf("watch: %v", err)
+			if errors.Is(err, fsnotify.ErrEventOverflow) {
+				ix.Rescan() // nobody knows which folders the lost ones were about
+			}
 		}
 	}
 }
 
 func (ix *Indexer) dirtyLoop(ctx context.Context) {
-	t := time.NewTicker(2 * time.Second)
-	defer t.Stop()
+	const settle = 2 * time.Second
+	var count <-chan time.Time
 	for {
+		if count == nil && ix.uncounted.Load() {
+			count = time.After(ix.countIn())
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-count:
+			count = nil
+			ix.refreshCounts()
+			continue
+		case <-ix.soon:
+		}
+		if !sleep(ctx, settle) { // more is likely to follow
+			return
 		}
 		ix.mu.Lock()
 		busy := ix.status.Scanning
 		ix.mu.Unlock()
 		if busy {
+			poke(ix.soon)
 			continue // a full scan is reconciling everything; keep the queue for after
 		}
 		ix.dirtyMu.Lock()
@@ -593,20 +815,16 @@ func (ix *Indexer) dirtyLoop(ctx context.Context) {
 			ix.dirtyMu.Unlock()
 			continue
 		}
-		list := make([]string, 0, len(ix.dirty))
-		for d := range ix.dirty {
-			list = append(list, d)
-		}
+		list := ix.dirty
 		ix.dirty = map[string]bool{}
 		ix.dirtyMu.Unlock()
 		if ix.st.get("initial_scan_done") != "1" {
 			continue // the first full scan will pick these up
 		}
 		ix.refreshMu.Lock()
-		for _, d := range list {
+		for _, d := range slices.Sorted(maps.Keys(list)) { // a folder before what is in it, so one that went is one change
 			_ = ix.scanDir(d, false, true)
 		}
 		ix.refreshMu.Unlock()
-		ix.refreshCounts()
 	}
 }

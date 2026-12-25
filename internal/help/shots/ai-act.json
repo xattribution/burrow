@@ -1,0 +1,45 @@
+{
+ "open": "#/ai/1",
+ "size": [
+  1120,
+  900
+ ],
+ "do": [
+  {
+   "wait": "text=\"Listed a folder\""
+  },
+  {
+   "scroll": ".row:has(.bad)"
+  }
+ ],
+ "crop": ".side",
+ "pad": [
+  0,
+  0,
+  0,
+  100
+ ],
+ "marks": [
+  {
+   "target": ".row:has(.bad)",
+   "label": "Not allowed"
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   1200
+  ],
+  "crop": [
+   "h2:text-is(\"Activity\")",
+   ".row:has(.bad)"
+  ],
+  "pad": [
+   24,
+   8,
+   56,
+   8
+  ]
+ },
+ "css": "main { visibility: hidden }"
+}

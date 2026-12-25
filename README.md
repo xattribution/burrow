@@ -2,6 +2,16 @@
 
 Burrow indexes a NAS for instant search and turns any file or folder into a share link. Links can have an expiry, a password, a download limit and a QR code. It also keeps a log of every file change and every link visit. One Go binary, one SQLite file, an MCP endpoint for LLM clients, and an Android app that browses, shares, backs up and syncs, at home and away, end-to-end encrypted.
 
+> **On this branch: Netspline**, the consumer edition. Install an app, sign in, choose folders, and every device's folders show up as one drive on the others. Files go from device to device and are never stored on a server. The self-hosted Burrow below works as before and needs none of it.
+>
+> | To | Read |
+> |---|---|
+> | Understand how it works and what it promises | [`docs/CONNECT.md`](docs/CONNECT.md) |
+> | See who it is for and what is still to decide | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
+> | Run your own Connect server | [`deploy/connect/README.md`](deploy/connect/README.md) |
+> | Help people use it, or write a help page | [`internal/help/README.md`](internal/help/README.md). The pages are at `/help` in every server; the apps link there |
+> | Try all of it on one computer | [Try Netspline](#try-netspline) |
+
 ## Quick start
 
 **TrueNAS:** Apps → Discover Apps → ⋮ → **Install via YAML**, paste [`deploy/truenas-app.yaml`](deploy/truenas-app.yaml), set `user:` to the output of `id <username>` and the host paths to your own, and install. The app name must be lowercase. Then open `https://<truenas-ip>:47823`. The template puts the drop folder inside the library so uploads are searchable, which also means anyone with access to its parent folder can see them. Give those users **No access** on the drop folder if that's not what you want.
@@ -88,7 +98,7 @@ The first version with per-token MCP settings keeps every existing API token wor
 
 - **Search** matches every word as a substring of the full path, across every enabled library, as you type. `-word` excludes, `ext:pdf` and `type:video` filter. You can narrow by type, by library, or sort by newest or largest.
 - **Browse** reads folders straight from disk, so listings are never stale. Images get cached thumbnails, with phone photos rotated correctly. PDFs, video, audio and text preview in place.
-- **Share links** work for files or folders. Each link can have an expiry (1 hour to never, or a date), a password, a download limit, a note to the recipient, an optional custom name (`/s/taxes-for-mom`) and a QR code you can show or download as a PNG. Folder links let recipients browse subfolders and download everything as a .zip. Links can be turned off, turned back on or deleted.
+- **Share links** work for files or folders. Each link can have an expiry (1 hour to never, or a date), a password, a download limit, a note to the recipient, an optional custom name (`/s/taxes-for-mom`) and a QR code you can show or download as a PNG. Where [Burrow is the server for your devices](#all-your-devices-with-this-burrow-as-the-server) and Google or Apple sign-in is set up, a link can be limited to up to 50 email addresses, which people prove with that sign-in or a code by mail. Folder links let recipients browse subfolders and download everything as a .zip. Links can be turned off, turned back on or deleted.
 - **Shared folders** are one link whose contents you keep changing. Add any file or folder from the library to it, and admins can also upload new files straight into it. Library items are linked live, not copied. The link, password and history stay the same, so the recipient just reopens it to see what's new. Admins can optionally let recipients add files too. Turn it off or let it expire when you're done, and deleting it can also delete its uploads.
 - **File drops** (admins only) are upload-only links, like Nextcloud's file drop. Someone can send you files without seeing anything on the NAS. Uploads land in `/drop/<name>`, and duplicate names are renamed rather than overwritten. Files can be any size (**Settings → Link defaults** can set a limit), and an upload that breaks off, is paused or loses its page carries on from where it stopped for up to a week.
 - **Nothing is copied.** A link or shared folder is a database row that points at library paths. A drop's or shared folder's upload folder is only created when the first file arrives, so making links never adds folders to your NAS.
@@ -130,7 +140,7 @@ Everything else answers 404 on 47824: the web UI, the API, sign-in, setup, MCP a
 
 No reverse proxy? The phone app doesn't need one: see [Reach from anywhere](#reach-from-anywhere). Share links for people without the app still need the public port.
 
-Nothing travels in plain text on any hop. Burrow terminates TLS 1.3 itself, preferring the hybrid post-quantum key exchange (X25519MLKEM768), so the hop from the proxy to Burrow is encrypted too. Plain HTTP on either port only ever gets a redirect to HTTPS (or, from a proxy, an error), never content. Pick one of these two Nginx Proxy Manager setups.
+Nothing travels in plain text on any hop. Burrow terminates TLS 1.3 itself, preferring the hybrid post-quantum key exchange (X25519MLKEM768), so the hop from the proxy to Burrow is encrypted too. Plain HTTP on either port only ever gets a redirect to HTTPS (or, from a proxy, an error), never content. Pick one of the two Nginx Proxy Manager setups, or a Cloudflare tunnel.
 
 ### Option A: proxy host (recommended)
 
@@ -150,7 +160,7 @@ Nginx Proxy Manager holds the public certificate and re-encrypts to Burrow. Visi
    proxy_ssl_server_name on;
    proxy_ssl_protocols TLSv1.3;
    ```
-5. Tell Burrow which address the proxy connects from, so it trusts the proxy's `X-Forwarded-For`: `BURROW_TRUSTED_PROXIES=<proxy address>` (loopback is trusted by default, nothing else). If you skip this, Burrow logs a reminder the first time the proxy connects.
+5. Tell Burrow which address the proxy connects from, so it trusts the proxy's `X-Forwarded-For`: `BURROW_TRUSTED_PROXIES=<proxy address>` (loopback is trusted by default, nothing else). If you skip this, Settings shows the address and the line to add once the proxy has connected, and the log has a reminder.
 
 The proxy decrypts and re-encrypts, so the proxy machine handles plaintext in memory. Post-quantum key exchange at the proxy needs an Nginx built with OpenSSL 3.5 or newer; with older builds the proxy's hops use X25519, which is strong but classical.
 
@@ -163,6 +173,42 @@ Nginx Proxy Manager forwards raw TCP and never sees plaintext. TLS runs end to e
 3. Set the public address in Burrow to `https://share.example.com:8443`.
 
 With a stream Burrow sees every visitor as the proxy's address, so its guessing limits apply to everyone together: someone hammering random links can block link pages for everyone for 15 minutes.
+
+### Option C: Cloudflare tunnel
+
+`cloudflared` runs beside Burrow and keeps a connection to Cloudflare open, so no port has to be forwarded. One tunnel takes both names: the one for share links, and the one in `BURROW_SERVE_CONNECT` if [this Burrow is the server for your devices](#all-your-devices-with-this-burrow-as-the-server).
+
+1. In the Cloudflare dashboard, **Networking → Tunnels → Create a tunnel**, and copy its token.
+2. Copy `state/tls/burrow.crt` (only this file, the key lies beside it) into a folder for `cloudflared`, and run it as a second app:
+   ```yaml
+   services:
+     cloudflared:
+       image: cloudflare/cloudflared:latest
+       restart: unless-stopped
+       command: tunnel --no-autoupdate run
+       environment:
+         TUNNEL_TOKEN: <your token>
+       volumes:
+         - /mnt/pool/apps/cloudflared:/certs:ro
+   ```
+3. **Routes → Add route → Published application**, once for each name, both with the service URL `https://<NAS address>:47824`. Set **Origin Server Name** to `burrow` and **CA Pool** to `/certs/burrow.crt`, so `cloudflared` checks Burrow's certificate. Leave **HTTP Host Header** empty: the name decides what Burrow serves. In a `config.yml` the same is:
+   ```yaml
+   ingress:
+     - hostname: share.example.com
+       service: https://192.168.1.20:47824
+       originRequest: { originServerName: burrow, caPool: /certs/burrow.crt }
+     - hostname: netspline.example.com
+       service: https://192.168.1.20:47824
+       originRequest: { originServerName: burrow, caPool: /certs/burrow.crt }
+     - service: http_status:404
+   ```
+   `noTLSVerify` works too. The connection stays encrypted, but `cloudflared` then believes whoever answers at that address. With both on one machine that traffic never leaves it; on two machines, use the check.
+4. Open one of the names once. **Settings → Name your proxy** on the LAN port then shows the address `cloudflared` comes from and the line for `BURROW_TRUSTED_PROXIES`. Add it and start the container again. Without it all visitors count as one.
+5. At Cloudflare, keep **WebSockets** on, **Bot Fight Mode** off (it can take the apps for robots), and put no Access login and no "cache everything" rule on these names.
+
+**What Cloudflare can see:** it ends TLS, so it can read what is opened in a browser or through a link, and the passwords typed there. What goes between devices and the NAS in the apps, and everything from a paired phone, is sealed end to end and stays unreadable as it passes. But whoever has your password or browser session can sign in as you and open your devices' files in the web UI, and Cloudflare sees both when you use a browser under these names. Burrow marks every private answer so that Cloudflare keeps no copy and doesn't change it.
+
+Computers need an app version that opens its tunnel as a WebSocket. Version 0.1.1 doesn't, so it can't be reached through Cloudflare; it still works through a proxy like Option A. Cloudflare refuses requests over 100 MB, which Burrow's uploads stay below, and its [terms](https://www.cloudflare.com/service-specific-terms-application-services/) ask for a paid service for video and other large files. More in the wiki, under **Reach your server through a Cloudflare tunnel**.
 
 ### Check it from the outside
 
@@ -242,6 +288,77 @@ volumes:
   - /mnt/pool/files/Photos:/data/Photos       # writable: phone backups land here
 ```
 
+## All your devices, with this Burrow as the server
+
+One more line in the container's settings makes this Burrow your own Netspline server too:
+
+```yaml
+      BURROW_SERVE_CONNECT: https://netspline.example.com
+```
+
+Your computers and phones then sign in there with your Burrow username, password and two-factor code. The web UI at that address shows the folders of all of them beside the NAS's, and search covers those that are on. Each user has devices of their own and sees no one else's. Share links, paired phones, tokens and the LAN port stay as they are.
+
+1. Give that name a proxy host like the one in [Option A](#option-a-proxy-host-recommended): scheme `https`, port **47824**, the same **Advanced** lines. Also turn on **Websockets Support**. Use a name of its own, not the one your share links have. A [Cloudflare tunnel](#option-c-cloudflare-tunnel) can lead both in.
+2. Check that the proxy's address is in `BURROW_TRUSTED_PROXIES`. The limits on wrong passwords count visitors by it.
+3. Add the line and start the container again. The browser now shows the Netspline app instead of Burrow's own page, at home and under the new name; old bookmarks lead to the same places. **Settings → Addresses** shows the name. If you still see Burrow's page, **Settings → Connect** there says why it didn't start.
+4. Under **Settings**, set the home address (for example `https://192.168.1.20:47823`), so devices at home don't go through the proxy. Turn on two-factor sign-in: this address takes sign-ins from the internet.
+5. On a computer, choose **Use my own server** in the app, type the address and sign in. Then open the address in any browser and approve it there. Or use a code from **Add device**.
+
+Good to know:
+
+- **Straight from device to device:** without anything else, files between two places outside your home go through this server. Publish UDP port **3478** (`3478:3478/udp`) and forward it, and many go straight from one side to the other. If you'd rather open nothing, an admin can name a public STUN server under **Settings → Direct connections**; it sees the public addresses of the two sides, never files or codes. `BURROW_CONNECT_STUN_ADDR: off` turns it off.
+- **Signing in, one's own way:** several Google and Apple accounts on one username, an authenticator app required for everyone, passwords turned off, and a recovery email once a mail server is set up. All under **Settings**, **Signing in** and **Email**, and all off until you choose it.
+- **Lost a device, or think someone has your password?** Remove a device under **Devices**. To sign out everything at once, have an admin set a new password under **Users**, or run `burrow reset-password <username>` in the container. That also ends the user's sign-ins, tokens, paired phones and open codes. Changing your own password under Settings leaves your devices signed in.
+- **Your password again:** adding a device or a phone, making a token, changing users and opening the web UI or MCP to the internet ask for it when you signed in more than ten minutes ago.
+- **Back up** the state folder. `burrow backup x.db` also writes `x.connect.db`, but the NAS's own keys are only in `connect/users` in the state folder. After putting an older copy back, look through **Devices**: one you removed since then can be on the list again until a device that knows better connects.
+- **Another name for it:** change the line and start the container again. Devices that signed in at the old name go on there by themselves, so let it keep leading to port 47824. You sign in again in the browser, Google needs the new redirect address, and AIs have to be connected at the new address.
+- **Going back to an older version** works. A version that doesn't know the line ignores it. Computers and phones that were on your account then show up as paired phones; remove the ones you don't want there.
+- Whoever runs the NAS can reach the folders its users share from their computers. [docs/CONNECT.md](docs/CONNECT.md#8-a-burrow-that-is-its-own-server) says how this differs from a server run by someone else.
+
+## Connecting Claude, ChatGPT and coding agents
+
+A Burrow that is its own Netspline server (the section above) has two addresses for AIs. You sign in to each with your Burrow username, so there is no token to copy:
+
+| Address | What the AI can do there |
+|---|---|
+| `https://netspline.example.com/mcp` | **Files:** look at the folders you choose, and share or change files if you allow it |
+| `https://netspline.example.com/share/mcp` | **Share:** hand files to your other AIs or, with a link and a secret, to anyone. It can't see your files. A share lasts 24 hours at most, and only you can extend it |
+
+**Turn them on.** Both are off at first. As an admin, open **Settings → AIs** at `https://netspline.example.com` and turn on the one you want. The addresses to copy are on the same page.
+
+**Claude** (web, desktop and phone)
+
+1. On claude.ai, open **Customize → Connectors** and add a custom connector. In a team, an owner adds it in the organization's settings.
+2. Enter one of the two addresses, then choose **Connect**.
+3. Sign in to Netspline, check that the page says **claude.ai** asks, and choose **Connect**. For Files, choose the folders first.
+
+So that Claude can send and get larger files by itself, add `netspline.example.com` to the allowed websites under **Settings → Capabilities**. It counts for new chats.
+
+**ChatGPT** (web)
+
+1. Turn on **Developer mode** in the settings, under **Apps → Advanced settings**. In a workspace, an admin has to allow it.
+2. Create an app there with one of the two addresses and **OAuth**.
+3. Sign in to Netspline, check that the page says **chatgpt.com** asks, and choose **Connect**.
+
+The names of these menus change, and some plans let ChatGPT only read: it can then get files that were shared with it, but not share any.
+
+**A coding agent**, on the computer it runs on
+
+```bash
+# Claude Code. Then type /mcp in it, choose netspline-share and sign in
+claude mcp add --scope user --transport http netspline-share https://netspline.example.com/share/mcp
+
+# Codex
+codex mcp add netspline-share --url https://netspline.example.com/share/mcp
+codex mcp login netspline-share
+```
+
+For Files, use the name `netspline-files` and the address ending in `/mcp`. Other programs that take a remote MCP server with OAuth need only the address. On each further computer, choose **A new agent** on Netspline's page; continuing as an earlier one signs that one out.
+
+**Try it.** Tell one AI "Share plan.md with ChatGPT on Netspline", and give the other the sentence it answers with. Nobody is notified, so the receiver has to be told. For someone who isn't connected, ask for a link.
+
+What another AI sends can be wrong or meant to trick yours. Netspline marks it as data, but look at what your AI wants to do with it. How it all works is in [docs/CONNECT.md](docs/CONNECT.md#9-servers-for-ais-on-it).
+
 ## Connecting an LLM
 
 Create a token in **Settings → MCP and API tokens → New token**. Burrow shows the token once, together with a ready-made client config:
@@ -306,6 +423,10 @@ Everything you'd normally change is set in the app. Environment variables cover 
 | `BURROW_SCAN_HOURS` | `6` | Full rescan interval; live updates cover the time between |
 | `BURROW_WATCH` | `true` | Live updates through inotify |
 | `BURROW_TRUSTED_PROXIES` | loopback | Proxies allowed to set `X-Forwarded-For`; add your reverse proxy's address |
+| `BURROW_SERVE_CONNECT` | unset | The address at which this Burrow is also your Netspline server: [All your devices](#all-your-devices-with-this-burrow-as-the-server) |
+| `BURROW_TAILSCALE_KEY` | unset | A Tailscale auth key: with `BURROW_SERVE_CONNECT`, the server joins that network by itself. Without it, an admin connects it under Settings, Tailscale |
+| `BURROW_AI_SHARE_DIR` | `aishare` in the state folder | With the line above: where files wait that one AI hands to another. An empty folder outside the library |
+| `BURROW_NAME` | host name, or `NAS` with the line above | What your other devices call this one |
 | `BURROW_TETHER_PORT` | random | UDP port for the Reach from anywhere bridge, if you want to forward one |
 | `BURROW_TETHER_BIN` | found | Path to `burrow-tether` when it isn't on the `PATH` or next to `burrow` |
 
@@ -347,12 +468,12 @@ go test ./...
 BURROW_DATA=./testdata BURROW_STATE=./state BURROW_DROP=./drop go run .   # then https://localhost:47823
 ```
 
-The phone app is in `android/`: a Kotlin Multiplatform core (`shared`: the encrypted channel, API client and sync engine) and the Jetpack Compose app (`app`). Its tests start the Go server and talk to it for real.
+The phone app is in `android/`: a Kotlin Multiplatform core (`shared`: the encrypted channel, API client and sync engine) and the Jetpack Compose app (`app`). Its tests start the Go server and talk to it for real. It builds in two editions: `burrow` for a self-hosted Burrow, and `netspline`, the consumer edition with accounts (`:app:assembleNetsplineDebug`); `android/app/build.gradle.kts` says how they differ.
 
 ```bash
 cd android
-./gradlew :shared:jvmTest :app:testDebugUnitTest   # protocol, sync and UI tests, with screenshots
-./gradlew :app:assembleDebug                       # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :shared:jvmTest :app:testBurrowDebugUnitTest   # protocol, sync and UI tests, with screenshots
+./gradlew :app:assembleBurrowDebug                       # app/build/outputs/apk/burrow/debug/app-burrow-debug.apk
 ```
 
 Reach from anywhere needs Rust. The tests that use it are skipped without these builds:
@@ -364,3 +485,31 @@ ANDROID_NDK_HOME=/path/to/ndk android/tether/build.sh                           
 ```
 
 Pushing a `v*` tag builds the release APK, signed with the key stored in the repository's `release` environment, and attaches it to a GitHub release. CI runs on self-hosted runners for pushes and tags; [docs/CI.md](docs/CI.md) explains the setup.
+
+## Try Netspline
+
+This runs a Connect server that anyone on this computer can sign in to without a password, for trying things out only.
+
+1. Start the server:
+   ```bash
+   BURROW_CONNECT_DEV=1 BURROW_CONNECT_DATA=./connect-data go run ./cmd/burrow-connect
+   ```
+2. Start the app in another terminal. It opens in your browser:
+   ```bash
+   BURROW_CONNECT_URL=http://127.0.0.1:47834 go run . app --open
+   ```
+   Without the variable, choose **Use my own server** on the first screen and type `http://127.0.0.1:47834`. That is also how the app is pointed at [your own Connect server](deploy/connect/README.md).
+3. Add a second "device" on the same computer, with its own folder for keys:
+   ```bash
+   BURROW_CONNECT_URL=http://127.0.0.1:47834 BURROW_STATE=/tmp/netspline-two BURROW_ADDR=:47923 go run . app --open
+   ```
+
+**A NAS or server** runs the Burrow image and joins with a code from **Devices > Add device** in the app, no browser needed. Every folder mounted under `/data` is shared with your other devices:
+
+```bash
+docker run -d --name burrow --restart unless-stopped --network host --user "$(id -u):$(id -g)" -e BURROW_JOIN='BJ-...' -e BURROW_NAME='Attic NAS' -v burrow-state:/state -v /path/to/Photos:/data/Photos ghcr.io/xattribution/burrow:latest
+```
+
+`BURROW_LAN_URL=https://192.168.1.20:47823` tells other devices the address at home when the container doesn't use the host's network. Until this branch is released, build the image yourself with `docker build -t burrow .`.
+
+The desktop app and its installers are in [`desktop/`](desktop); the `connect` workflow builds them for Windows, macOS and Linux on every pull request. They aren't signed yet, so Windows and macOS warn before opening them.

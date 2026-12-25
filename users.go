@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
-	"golang.org/x/sys/unix"
 )
 
 // AUTOINCREMENT so a deleted user's id is never handed to a new user, who would
@@ -64,6 +63,8 @@ func migrateUsers(db *sql.DB) error {
 		`ALTER TABLE tokens ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE tokens ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE tokens ADD COLUMN scope TEXT NOT NULL DEFAULT ''`, // '' = made before scopes: every tool, the API too
+		`ALTER TABLE tokens ADD COLUMN expires INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tokens ADD COLUMN device_id TEXT NOT NULL DEFAULT ''`, // the paired phone that made it, and takes it along
 		`ALTER TABLE shares ADD COLUMN owner_id INTEGER NOT NULL DEFAULT 1`,
 	} {
 		_, _ = db.Exec(q) // "duplicate column" means already applied
@@ -148,6 +149,12 @@ type User struct {
 	pending  string
 	recovery []string
 	lim      *tokenLimit // set when the request came through a scoped API token
+
+	// only for the list of users, and only when hosting
+	Ways    []string `json:"ways,omitempty"`    // what they can sign in with: password, google, apple
+	Invited bool     `json:"invited,omitempty"` // hasn't chosen their Google or Apple account yet
+	Google  string   `json:"google,omitempty"`  // the address linked, or "Linked"
+	Apple   string   `json:"apple,omitempty"`
 }
 
 type perm int
@@ -223,7 +230,7 @@ var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("burrow-timing-equalizer")
 
 func (a *App) checkPassword(name, pass string) (*User, bool) {
 	u, err := a.userByName(name)
-	if err != nil || u.Disabled {
+	if err != nil || u.Disabled || u.pwHash == "" {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pass))
 		return nil, false
 	}
@@ -253,9 +260,9 @@ func (a *App) setPassword(id int64, pass string) error {
 }
 
 func (a *App) createUser(name, pass string, admin bool) (*User, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 64 || strings.ContainsAny(name, "/\\:@ \t\r\n") {
-		return nil, errors.New("username: 1-64 characters, no spaces, slashes, colons or @")
+	name, err := cleanUsername(name)
+	if err != nil {
+		return nil, err
 	}
 	if err := checkNewPassword(pass); err != nil {
 		return nil, err
@@ -264,7 +271,20 @@ func (a *App) createUser(name, pass string, admin bool) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := a.st.exec(`INSERT INTO users(username,pw_hash,admin,created) VALUES(?,?,?,?)`, name, string(h), admin, now())
+	return a.insertUser(name, string(h), admin)
+}
+
+func cleanUsername(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 || strings.ContainsAny(name, "/\\:@ \t\r\n") {
+		return "", errors.New("username: 1-64 characters, no spaces, slashes, colons or @")
+	}
+	return name, nil
+}
+
+// insertUser: an empty hash is a user no password signs in, not under an older version either.
+func (a *App) insertUser(name, hash string, admin bool) (*User, error) {
+	res, err := a.st.exec(`INSERT INTO users(username,pw_hash,admin,created) VALUES(?,?,?,?)`, name, hash, admin, now())
 	if err != nil {
 		return nil, errors.New("that username is taken")
 	}
@@ -424,7 +444,7 @@ var mountWritable = func(abs string) bool {
 	p := abs
 	for {
 		if _, err := os.Stat(p); err == nil {
-			return unix.Access(p, unix.W_OK) == nil
+			return accessWrite(p)
 		}
 		parent := filepath.Dir(p)
 		if parent == p {
@@ -452,6 +472,11 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 	out := []*User{}
 	for _, id := range ids {
 		if u, err := a.loadUser(id); err == nil {
+			if a.with != nil {
+				u.Ways = a.waysIn(u, "")
+				u.Invited = u.pwHash == "" && len(a.linksOf(u)) == 0
+				u.Google, u.Apple = a.linkedAs(u)
+			}
 			out = append(out, u)
 		}
 	}
@@ -463,6 +488,7 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		Username, Password string
 		Admin              bool
 		Grants             []Grant
+		Invite             bool // no password: they sign in with Google or Apple
 	}
 	if err := readJSON(r, &in); err != nil {
 		httpErr(w, 400, "bad request")
@@ -473,7 +499,30 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err.Error())
 		return
 	}
-	u, err := a.createUser(in.Username, in.Password, in.Admin)
+	if in.Invite && len(a.with.on()) == 0 {
+		httpErr(w, 400, noProvider)
+		return
+	}
+	if a.with != nil {
+		a.adminMu.Lock() // with turning passwords off
+		defer a.adminMu.Unlock()
+		if !in.Invite && a.passwordsOff() {
+			httpErr(w, 409, errNoPasswords)
+			return
+		}
+	}
+	if !a.sure(w, r) {
+		return
+	}
+	var u *User
+	if in.Invite {
+		var name string
+		if name, err = cleanUsername(in.Username); err == nil {
+			u, err = a.insertUser(name, "", in.Admin)
+		}
+	} else {
+		u, err = a.createUser(in.Username, in.Password, in.Admin)
+	}
 	if err != nil {
 		httpErr(w, 400, err.Error())
 		return
@@ -482,7 +531,20 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err.Error())
 		return
 	}
+	a.host.follow(r.Context(), u.ID)
 	u, _ = a.loadUser(u.ID)
+	if in.Invite {
+		inv, err := a.invite(u.ID)
+		if err != nil {
+			httpErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, struct {
+			*User
+			Invitation *invitation `json:"invitation"`
+		}{u, inv})
+		return
+	}
 	writeJSON(w, u)
 }
 
@@ -528,20 +590,28 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	losingAdmin := u.Admin && !u.Disabled && ((in.Admin != nil && !*in.Admin) || (in.Disabled != nil && *in.Disabled))
-	if losingAdmin && a.adminCount() <= 1 {
+	losingAdmin := (in.Admin != nil && !*in.Admin) || (in.Disabled != nil && *in.Disabled)
+	if losingAdmin && a.lastAdmin(u) {
 		httpErr(w, 400, "keep at least one active admin")
 		return
 	}
+	if a.hosted != nil && id == userOf(r).ID && (in.Password != nil || in.Reset2FA) {
+		httpErr(w, 400, "Change your own password and two-factor sign-in under Settings.") // which asks for the current ones
+		return
+	}
+	if in.Password != nil && a.passwordsOff() {
+		httpErr(w, 409, "Passwords are off on this server. Make a new invitation for them.")
+		return
+	}
+	if !a.sure(w, r) {
+		return
+	}
 	if in.Password != nil {
-		// an admin reset is account recovery: end every session and API token
 		if err := a.setPassword(id, *in.Password); err != nil {
 			httpErr(w, 500, err.Error())
 			return
 		}
-		a.dropSessions(id)
-		_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
-		a.revokeDevices(id)
+		a.endEverything(id)
 	}
 	if in.Admin != nil {
 		_, _ = a.st.exec(`UPDATE users SET admin=? WHERE id=?`, *in.Admin, id)
@@ -563,49 +633,73 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.Password != nil || in.Disabled != nil {
+		a.host.follow(r.Context(), id)
+	}
 	u, _ = a.loadUser(id)
 	writeJSON(w, u)
 }
 
+// endEverything is what an admin's reset does besides the new way in: it is account recovery,
+// so every session, token, link and device ends.
+func (a *App) endEverything(id int64) {
+	a.dropSessions(id)
+	a.dropLinks(id)
+	_, _ = a.st.exec(`DELETE FROM tokens WHERE user_id=?`, id)
+	a.dropAIConns(id)
+	a.revokeDevices(id)
+	a.markExpel(id)
+}
+
 func (a *App) apiDeleteUser(w http.ResponseWriter, r *http.Request) {
+	// after deleteUser has let go of the database, which ending the account needs too
+	if u := a.deleteUser(w, r); u != nil {
+		a.dropLinks(u.ID)
+		a.host.off(u, true)
+		writeJSON(w, map[string]bool{"ok": true})
+	}
+}
+
+// deleteUser answers for itself when it returns nil.
+func (a *App) deleteUser(w http.ResponseWriter, r *http.Request) *User {
 	a.adminMu.Lock()
 	defer a.adminMu.Unlock()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	u, err := a.loadUser(id)
 	if err != nil {
 		httpErr(w, 404, "user not found")
-		return
+		return nil
 	}
 	if id == userOf(r).ID {
 		httpErr(w, 400, "you can't delete yourself")
-		return
+		return nil
 	}
-	if u.Admin && !u.Disabled && a.adminCount() <= 1 {
+	if a.lastAdmin(u) {
 		httpErr(w, 400, "keep at least one active admin")
-		return
+		return nil
 	}
 	a.st.wmu.Lock()
 	defer a.st.wmu.Unlock()
 	tx, err := a.st.db.Begin()
 	if err != nil {
 		httpErr(w, 500, err.Error())
-		return
+		return nil
 	}
 	defer tx.Rollback()
 	// Links are turned off rather than deleted so their history stays visible to admins.
 	for _, q := range []string{`DELETE FROM grants WHERE user_id=?`, `DELETE FROM favs WHERE user_id=?`, `DELETE FROM sessions WHERE user_id=?`, `DELETE FROM tokens WHERE user_id=?`, `DELETE FROM devices WHERE user_id=?`, `UPDATE shares SET revoked=1 WHERE owner_id=?`, `DELETE FROM users WHERE id=?`} {
 		if _, err := tx.Exec(q, id); err != nil {
 			httpErr(w, 500, err.Error())
-			return
+			return nil
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		httpErr(w, 500, err.Error())
-		return
+		return nil
 	}
 	a.dropDeviceSessions("", id)
 	go a.tether.reconcile()
-	writeJSON(w, map[string]bool{"ok": true})
+	return u
 }
 
 // cleanGrants normalizes grant paths and checks each one is a real library path,

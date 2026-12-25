@@ -46,6 +46,11 @@ const ICONS = {
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
   plus: 'M12 5v14M5 12h14',
+  desk: 'M4 4h16v12H4zM12 16v4M8 20h8',
+  laptop: 'M5 5h14v11H5zM2 19h20',
+  devices: 'M18 8V5H3v10h9M7 19h5M15 11h6v9h-6z',
+  key: 'M8 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 13l9-9M16 8l3 3',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
 };
 function icon(name, cls = '') {
@@ -58,24 +63,39 @@ function icon(name, cls = '') {
   s.append(p);
   return s;
 }
+// browserOf says in two words what someone opened a link with.
+const browserOf = ua => {
+  const b = /curl|wget|bot|python/i.exec(ua)?.[0] || (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '');
+  const on = /iPhone|iPad/.exec(ua)?.[0] || (/Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '');
+  return b || on ? h('small', {}, [b, on].filter(Boolean).join(', ')) : null;
+};
 // put replaces el's children, skipping null and false (replaceChildren would print "null").
 function put(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); }
-function info(text) {
-  return h('button', { type: 'button', class: 'info', 'aria-label': 'More about this' }, 'i', h('span', { class: 'tip', role: 'tooltip' }, text));
-}
-addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.info').forEach(b => b.dataset.dismissed = ''); });
-addEventListener('pointerover', e => { const b = e.target.closest?.('.info'); if (b) delete b.dataset.dismissed; });
 
 async function api(path, opts = {}) {
-  const o = { method: opts.method || 'GET', headers: { 'X-Burrow': '1' } };
+  const o = { method: opts.method || 'GET', headers: { 'X-Burrow': '1' }, signal: opts.signal };
   if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers['Content-Type'] = 'application/json'; }
   const r = await fetch(path, o);
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
-  if (r.status === 401 && !opts.quiet) { boot(); throw new Error('Signed out'); }
-  if (!r.ok) throw new Error((data && data.error) || `Request failed (${r.status})`);
+  // with guess the request carries a password, and a 401 can also mean that one was wrong
+  if (r.status === 401 && !opts.quiet && !(opts.guess && data?.error !== 'sign in required')) { boot(); throw new Error('Signed out'); }
+  if (o.method !== 'GET' && path.startsWith('/api/peer/')) searchAgain();
+  // what outlasts this sign-in needs the password again; asks: the caller has a field for it
+  if (data?.code === 'password' && !opts.asks && hosting() && await confirmPassword(data.need)) return api(path, { ...opts, asks: true });
+  // behind Cloudflare a request can't take minutes, so the server says when to ask again
+  if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
+  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, code: data?.code, need: data?.need, folder: data?.folder });
   return data;
 }
+
+// With hosting on, this server is also a Connect server and the page shows the person's
+// other devices too (connect.js). They answer the same calls, one level further down.
+const hosting = () => !!ME?.connect?.name;
+const appName = () => (hosting() ? ME.connect.name : 'Burrow');
+const appIcon = () => (hosting() ? '/assets/netspline.svg' : '/favicon.svg');
+const at = (dev, path) => (dev ? '/api/peer/' + encodeURIComponent(dev) + path : path);
+const browseHref = (path, dev) => '?path=' + encodeURIComponent(path) + (dev ? '&dev=' + encodeURIComponent(dev) : '');
 
 const fmtSize = n => {
   if (n == null) return '';
@@ -110,6 +130,26 @@ async function copy(text, btn) {
   }
   if (btn) { const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = old), 1400); }
 }
+// sure: what can't be taken back happens on a second click, which the button's new words ask
+// for. It forgets the first one after a while, or a click much later would count as the yes.
+function sure(b, words) {
+  if (b.dataset.armed) return true;
+  const at = b.lastChild, was = at.textContent;
+  b.dataset.armed = '1'; at.textContent = words;
+  setTimeout(() => { delete b.dataset.armed; if (at.textContent === words) at.textContent = was; }, 10000);
+  return false;
+}
+// what a form says about itself, also to someone who hears the page
+const errLine = (tag = 'p') => h(tag, { class: 'err', role: 'alert' });
+const savedLine = () => h('span', { class: 'saved', role: 'status' });
+// once: a second click or Enter while the form is still being sent does nothing.
+const once = (f, send) => async e => {
+  e.preventDefault();
+  const b = f.querySelector('button[type=submit]');
+  if (b.disabled) return;
+  b.disabled = true;
+  try { await send(e); } finally { b.disabled = false; }
+};
 function shareState(s) {
   if (s.state === 'active' && s.expires && s.expires - Date.now() / 1000 < 86400) return 'expiring';
   return s.state;
@@ -119,10 +159,12 @@ const STATE_TEXT = { active: 'Active', expiring: 'Expires soon', expired: 'Expir
 // ---------- URL state ----------
 function getState() {
   const p = new URLSearchParams(location.search);
-  return { view: p.get('view') || 'browse', path: p.get('path') || '', q: p.get('q') || '', kind: p.get('kind') || '', sort: p.get('sort') || '', sel: p.get('sel') || '', share: p.get('share') || '', tab: p.get('tab') || '', within: p.get('within') || '', add: p.get('add') || '', user: p.get('user') || '' };
+  return { view: p.get('view') || 'browse', path: p.get('path') || '', q: p.get('q') || '', kind: p.get('kind') || '', sort: p.get('sort') || '', sel: p.get('sel') || '', share: p.get('share') || '', tab: p.get('tab') || '', within: p.get('within') || '', add: p.get('add') || '', user: p.get('user') || '',
+    dev: (hosting() && p.get('dev')) || '', on: (hosting() && p.get('on')) || '' }; // dev: the device being looked at; on: the one the selected item is on; empty means this server
 }
 function nav(patch, replace = false) {
-  const s = { ...getState(), ...patch };
+  const s = { ...getState(), ...('sel' in patch ? { on: '' } : null), ...patch };
+  if (!['browse', 'search', 'trash', 'devices'].includes(s.view)) s.dev = s.on = '';
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(s)) if (v && !(k === 'view' && v === 'browse')) p.set(k, v);
   const url = '?' + p.toString();
@@ -130,16 +172,30 @@ function nav(patch, replace = false) {
   history[replace ? 'replaceState' : 'pushState'](null, '', url || '?');
   route();
 }
+const selDev = s => s.on || (s.view === 'browse' ? s.dev : '');
 addEventListener('popstate', () => route());
 
 // ---------- boot / gate screens ----------
 let ME = null;
 async function boot() {
-  const st = await fetch('/api/state').then(r => r.json());
+  let st;
+  try { st = await fetch('/api/state').then(r => r.json()); } catch {
+    gate(h('form', { onsubmit: e => { e.preventDefault(); boot(); } }, h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()),
+      h('p', { role: 'alert' }, `${appName()} doesn’t answer. It may be starting, or there is no connection to it.`), h('button', { class: 'btn primary', type: 'submit' }, 'Try again')));
+    return;
+  }
   ME = st;
+  if (hosting()) dressUp(); else delete document.documentElement.dataset.connect;
   if (!st.setup_done) return setupScreen(st);
-  if (!st.signed_in) return loginScreen();
+  const next = hosting() ? nextStep() : null;
+  if (hosting() && location.hash.startsWith('#invite=')) return inviteScreen(location.hash.slice(8));
+  if (!st.signed_in || next?.again) {
+    if (hosting()) { stopConnect(); if ($('.gate .where-to')) return; } // a late 401 doesn't empty the form someone is typing in
+    return loginScreen(next);
+  }
+  if (next && goNext(next)) return;
   shell();
+  if (hosting()) await startConnect();
   route();
 }
 
@@ -148,23 +204,29 @@ function gate(form) {
   app.replaceChildren(h('div', { class: 'gate' }, form));
 }
 
-function loginScreen() {
-  const err = h('p', { class: 'err', role: 'alert' });
-  const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code', info('The 6-digit code from your authenticator app, or one of your recovery codes.')),
-    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }));
+function loginScreen(next) {
+  const others = hosting() ? ME.connect.signin : null;
+  if (others?.code_for) return codeScreen(next, others.code_for);
+  const err = errLine();
+  const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code'),
+    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.'));
   const f = h('form', {},
-    h('h1', {}, h('img', { src: '/favicon.svg', alt: '' }), 'Burrow'),
+    h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()),
+    hosting() ? signInWhere(next) : null,
     h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'user', autocomplete: 'username', required: true, autofocus: true })),
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })),
     codeField,
     err,
-    h('button', { class: 'btn primary', type: 'submit' }, 'Sign in'));
+    h('button', { class: 'btn primary', type: 'submit' }, 'Sign in'),
+    others ? providerButtons(others.providers, { for: 'login', next: next?.url || '/' }, err) : null);
+  if (others?.note) err.textContent = others.note;
   f.addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
-    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Burrow': '1' }, body: JSON.stringify({ user: f.user.value, password: f.password.value, code: f.code.value }) });
+    let r;
+    try { r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Burrow': '1' }, body: JSON.stringify({ user: f.user.value, password: f.password.value, code: f.code.value }) }); } catch { err.textContent = `${appName()} doesn’t answer. Check your connection and try again.`; return; }
     const d = await r.json().catch(() => ({}));
-    if (r.ok) { boot(); return; }
+    if (r.ok) { if (next) location.replace(next.url); else boot(); return; }
     if (d.need_code) { codeField.hidden = false; f.code.required = true; f.code.focus(); return; }
     err.textContent = d.error || 'Sign-in failed';
   });
@@ -173,10 +235,10 @@ function loginScreen() {
 
 async function setupScreen(st, key = '') {
   if (st.needs_key && !key) {
-    const err = h('p', { class: 'err', role: 'alert' });
+    const err = errLine();
     const f = h('form', {},
-      h('h1', {}, h('img', { src: '/favicon.svg', alt: '' }), 'Set up Burrow'),
-      h('label', { class: 'field' }, h('span', {}, 'Setup key', info('Printed in the container log on first start. Only needed when setting up from outside your local network.')), h('input', { name: 'key', required: true, class: 'mono', autofocus: true })),
+      h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
+      h('label', { class: 'field' }, h('span', {}, 'Setup key, from the container\u2019s log'), h('input', { name: 'key', required: true, class: 'mono', autofocus: true })),
       err, h('button', { class: 'btn primary', type: 'submit' }, 'Continue'));
     f.addEventListener('submit', async e => {
       e.preventDefault();
@@ -187,15 +249,15 @@ async function setupScreen(st, key = '') {
     return;
   }
   const roots = await fetch('/api/roots/available?key=' + encodeURIComponent(key)).then(r => r.ok ? r.json() : []).catch(() => []);
-  const err = h('p', { class: 'err', role: 'alert' });
+  const err = errLine();
   const checks = h('div', { class: 'checks' }, roots.length ? roots.map(r => h('label', {}, h('input', { type: 'checkbox', value: r.name, checked: true }), r.name))
     : h('p', { class: 'muted' }, 'No folders found. Check the container\u2019s /data mount.'));
   const f = h('form', {},
-    h('h1', {}, h('img', { src: '/favicon.svg', alt: '' }), 'Set up Burrow'),
+    h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
     h('label', { class: 'field' }, h('span', {}, 'Admin username'), h('input', { name: 'user', autocomplete: 'username', required: true, value: 'admin' })),
-    h('label', { class: 'field' }, h('span', {}, 'Password', info('At least 10 characters. If you forget it: docker exec burrow burrow reset-password <username>')), h('input', { name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })),
-    h('label', { class: 'field' }, h('span', {}, 'Public address', info('The https address people will open, for example https://share.example.com. Links and QR codes use it. Leave empty to use whatever address you open Burrow on.')), h('input', { name: 'url', placeholder: 'https://share.example.com', inputmode: 'url' })),
-    h('div', { class: 'field' }, h('span', {}, 'Folders to index and share', info('Top-level folders of the library mount. Unchecked folders are invisible to search, browsing, links and MCP.')), checks),
+    h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true, placeholder: '10 characters or more' })),
+    h('label', { class: 'field' }, h('span', {}, 'Public address'), h('input', { name: 'url', placeholder: 'https://share.example.com', inputmode: 'url' })),
+    h('div', { class: 'field' }, h('span', {}, 'Folders to index and share'), checks),
     err,
     h('button', { class: 'btn primary', type: 'submit' }, 'Finish setup'));
   f.addEventListener('submit', async e => {
@@ -211,10 +273,10 @@ async function setupScreen(st, key = '') {
 }
 
 // ---------- shell ----------
-let LIBS = [];
+let LIBS = [], footTimer = 0;
 function shell() {
   const app = $('#app');
-  const searchInput = h('input', { type: 'text', enterkeyhint: 'search', id: 'q', placeholder: 'Search every file and folder', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search' });
+  const searchInput = h('input', { type: 'text', enterkeyhint: 'search', id: 'q', placeholder: hosting() ? 'Search the files on every device' : 'Search every file and folder', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search' });
   let t = null;
   searchInput.addEventListener('input', () => {
     clearTimeout(t);
@@ -226,24 +288,31 @@ function shell() {
     }, 110);
   });
   searchInput.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); moveSel(1); }
-    if (e.key === 'Enter') { e.preventDefault(); openSel(); }
+    if (e.key !== 'ArrowDown' && e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = searchInput.value.trim(), s = getState();
+    if (v && (routing || s.view !== 'search' || s.q !== v)) { // the list is still the one from before
+      clearTimeout(t);
+      if (s.view !== 'search' || s.q !== v) nav({ view: 'search', q: v, sel: '' }, s.view === 'search');
+    } else if (e.key === 'Enter') openSel(); else moveSel(1);
   });
   app.replaceChildren(
     h('div', { class: 'shell' },
       h('aside', { class: 'side' },
-        h('div', { class: 'brand' }, h('img', { src: '/favicon.svg', alt: '' }), h('span', {}, 'Burrow')),
+        hosting() ? null : h('div', { class: 'brand' }, h('img', { src: appIcon(), alt: '' }), h('span', {}, appName())),
         h('nav', { class: 'nav', id: 'nav', 'aria-label': 'Sections' }),
+        hosting() ? h('div', { class: 'nav more-menu', id: 'more-menu', hidden: true }) : null,
         h('div', { class: 'side-foot', id: 'foot' })),
       h('section', { class: 'main' },
         h('div', { class: 'bar' },
           h('label', { class: 'search' }, icon('search'), searchInput, h('kbd', { class: 'hide-s' }, '/'))),
+        hosting() ? h('div', { id: 'notice' }) : null,
         h('div', { class: 'sub', id: 'sub' }),
         h('div', { class: 'content', id: 'content' })),
       h('aside', { class: 'panel', id: 'panel', hidden: true, 'aria-label': 'Details' })));
-  loadNav();
   refreshFoot();
-  setInterval(refreshFoot, 15000);
+  clearInterval(footTimer);
+  footTimer = setInterval(refreshFoot, 15000);
 }
 
 async function loadNav() {
@@ -251,23 +320,32 @@ async function loadNav() {
   LIBS = libs.entries;
   const s = getState();
   const navEl = $('#nav');
+  const name = a => a.getAttribute('aria-label') || a.getAttribute('href');
+  const focused = hosting() && navEl.contains(document.activeElement) ? name(document.activeElement) : null; // devices redraw this at any time
   const link = (label, ic, patch, current, extra) =>
     h('a', { href: '?' + new URLSearchParams(Object.entries(patch).filter(([, v]) => v)).toString(), 'aria-current': current ? 'page' : null,
-      onclick: e => { e.preventDefault(); nav({ q: '', sel: '', share: '', tab: '', kind: '', sort: '', within: '', path: '', add: '', user: '', ...patch }); } }, icon(ic), h('span', {}, label), extra);
-  const inLib = s.view === 'browse';
-  navEl.replaceChildren(...[
-    h('h3', {}, 'Library'),
-    link('All libraries', 'folder', { view: 'browse', path: '' }, inLib && !s.path),
-    LIBS.map(l => h('div', { class: 'lib' }, link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))))),
-    favs.length ? h('h3', { class: 'lib' }, 'Favorites') : null,
-    favs.map(f => h('div', { class: 'lib' }, link(f.name, f.dir ? 'folder' : f.kind || 'file', f.dir ? { view: 'browse', path: f.path } : { view: 'browse', path: parentOf(f.path), sel: f.path }, inLib && s.path === f.path))),
-    link('Recently deleted', 'trash', { view: 'trash' }, s.view === 'trash'),
-    h('h3', {}, 'Sharing'),
-    link('Links', 'link', { view: 'shares' }, s.view === 'shares'),
-    link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
+      onclick: e => { e.preventDefault(); nav({ q: '', sel: '', share: '', tab: '', kind: '', sort: '', within: '', path: '', add: '', user: '', dev: '', ...patch }); } }, icon(ic), h('span', {}, label), extra);
+  const inLib = s.view === 'browse' && !s.dev;
+  // on a phone the ones that don't fit are behind More (connect.js)
+  const rest = [link('Recently deleted', 'trash', { view: 'trash' }, s.view === 'trash')];
+  const later = [link('Activity', 'activity', { view: 'activity' }, s.view === 'activity'),
     link('Overview', 'chart', { view: 'overview' }, s.view === 'overview'),
     ME.admin ? link('Users', 'user', { view: 'users' }, s.view === 'users') : null,
-    link('Settings', 'gear', { view: 'settings' }, s.view === 'settings')].flat(Infinity).filter(Boolean));
+    link('Settings', 'gear', { view: 'settings' }, s.view === 'settings'),
+    h('a', { href: '/help', target: '_blank', rel: 'noopener' }, icon('info'), h('span', {}, 'Help'))];
+  navEl.replaceChildren(...[
+    h('h3', {}, 'Library'),
+    link(hosting() ? 'All files' : 'All libraries', 'folder', { view: 'browse', path: '' }, inLib && !s.path),
+    LIBS.map(l => h('div', { class: 'lib' }, takesDrops(link(l.name, l.remote ? 'nas' : 'folder', { view: 'browse', path: l.path }, inLib && (s.path === l.path || s.path.startsWith(l.path + '/'))), l.path))),
+    favs.length ? h('h3', { class: 'lib' }, 'Favorites') : null,
+    favs.map(f => h('div', { class: 'lib' }, link(f.name, f.dir ? 'folder' : f.kind || 'file', f.dir ? { view: 'browse', path: f.path } : { view: 'browse', path: parentOf(f.path), sel: f.path }, inLib && s.path === f.path))),
+    rest,
+    hosting() ? deviceNav(link, s) : null,
+    h('h3', {}, 'Sharing'),
+    link('Links', 'link', { view: 'shares' }, s.view === 'shares'),
+    later,
+    hosting() ? moreNav([...rest, ...later]) : null].flat(Infinity).filter(Boolean));
+  if (focused) [...navEl.querySelectorAll('a, button')].find(a => name(a) === focused)?.focus({ preventScroll: true });
 }
 
 async function refreshFoot() {
@@ -282,14 +360,30 @@ async function refreshFoot() {
 // ---------- routing ----------
 let CURRENT = [];      // entries in the current list (for keyboard navigation)
 let routeSeq = 0;
+let SHOWN = '';        // where the current list is from
+const placeOf = s => JSON.stringify([s.view, s.dev, s.path]);
+let routing = false, lastView = '';
+// select opens what is chosen in the list beside it. The list stays as it is.
+function select(sel, on) {
+  if (routing || SHOWN !== placeOf(getState())) { nav({ sel, on }, true); return; }
+  const p = new URLSearchParams(location.search);
+  p.set('sel', sel);
+  if (on) p.set('on', on); else p.delete('on');
+  history.replaceState(null, '', '?' + p);
+  openPanelFor(sel, selDev(getState()));
+}
 async function route() {
   if (!$('#content')) return;
   const s = getState();
+  routing = true;
   const seq = ++routeSeq;
   const q = $('#q');
   if (q && document.activeElement !== q) q.value = s.view === 'search' ? s.q : '';
   delete $('#content').dataset.drop;
-  loadNav();
+  delete $('#content').dataset.dev;
+  if (s.view !== 'search' || lastView !== 'search') loadNav(); // not again for every letter
+  lastView = s.view;
+  const wait = hosting() && s.dev ? setTimeout(() => showWaiting(s, seq), 400) : 0;
   try {
     if (s.view === 'search') await viewSearch(s, seq);
     else if (s.view === 'shares') await viewShares(s, seq);
@@ -298,40 +392,52 @@ async function route() {
     else if (s.view === 'settings') await viewSettings(s, seq);
     else if (s.view === 'users' && ME.admin) await viewUsers(s, seq);
     else if (s.view === 'trash') await viewTrash(s, seq);
+    else if (s.view === 'devices' && hosting()) await viewDevices(s, seq);
+    else if (hosting() && !s.path && !s.dev) await viewEverything(s, seq);
     else await viewBrowse(s, seq);
+    if (seq === routeSeq) SHOWN = placeOf(s);
   } catch (e) {
     if (seq !== routeSeq) return;
+    SHOWN = '';
+    if (hosting() && s.dev && s.view !== 'devices') { deviceAway(s, e); return; }
     put($('#sub'), );
     put($('#content'), h('div', { class: 'empty' }, h('b', {}, 'Couldn’t load this view.'), e.message, ' ', h('a', { href: '#', onclick: ev => { ev.preventDefault(); route(); } }, 'Retry')));
-  }
+  } finally { clearTimeout(wait); if (seq === routeSeq) routing = false; }
   if (seq !== routeSeq) return;
-  if (s.sel) openPanelFor(s.sel); else if (s.share) openSharePanel(s.share); else if (s.tab === 'newdrop' && s.view === 'shares') openDropPanel(); else if (s.tab === 'newfolder' && s.view === 'shares') openFolderPanel(s.add); else if (s.view === 'users' && ME.admin && (s.user || s.tab === 'newuser')) openUserPanel(s.user); else closePanel(false);
+  if (s.sel) openPanelFor(s.sel, selDev(s)); else if (s.view === 'devices' && hosting() && (s.dev || s.tab === 'add')) openDevicePanel(s); else if (s.share) openSharePanel(s.share); else if (s.tab === 'newdrop' && s.view === 'shares') openDropPanel(); else if (s.tab === 'newfolder' && s.view === 'shares') openFolderPanel(s.add); else if (s.view === 'users' && ME.admin && (s.user || s.tab === 'newuser')) openUserPanel(s.user); else closePanel(false);
 }
 
 // ---------- browse ----------
 async function viewBrowse(s, seq) {
-  const data = await api('/api/ls?path=' + encodeURIComponent(s.path));
+  const data = await api(at(s.dev, '/api/ls?path=' + encodeURIComponent(s.path)));
   if (seq !== routeSeq) return;
+  data.entries.forEach(e => { e.dev = s.dev; });
+  const actions = s.path && (data.can_share || data.can_write) ? h('div', { class: 'row' },
+    data.can_write ? uploadButton(s.path, s.dev) : null,
+    data.can_write ? newFolderControl(s.path, s.dev) : null,
+    data.can_share && !s.dev ? h('button', { class: 'btn', onclick: () => nav({ sel: s.path }) }, icon('link'), 'Share this folder') : null) : null;
+  put($('#sub'), crumbBar(s), h('span', { class: 'grow' }), actions);
+  CURRENT = data.entries;
+  if (data.can_write && s.path) { $('#content').dataset.drop = s.path; if (s.dev) $('#content').dataset.dev = s.dev; }
+  put($('#content'), fileTable(data.entries, { search: false }) || (s.path ? emptyState('This folder is empty.')
+    : s.dev ? emptyState('No folders are shared on this device.', 'Choose them in the app on it.')
+    : ME.admin ? emptyState('No libraries are enabled.', 'Pick folders in Settings.') : emptyState('No folders are shared with you yet.', 'Ask an admin for access.')));
+}
+
+function crumbBar(s) {
   const crumbs = h('nav', { class: 'crumbs', 'aria-label': 'Folder path' });
-  const home = [icon('home', 'home'), h('span', { class: 'home-label' }, 'Libraries')];
-  crumbs.append(s.path ? h('a', { href: '?', 'aria-label': 'Libraries', onclick: e => { e.preventDefault(); nav({ path: '', sel: '' }); } }, home) : h('b', { 'aria-current': 'page' }, home));
+  const home = [icon('home', 'home'), h('span', { class: 'home-label' }, hosting() ? 'All files' : 'Libraries')];
+  crumbs.append(s.path || s.dev ? h('a', { href: '?', 'aria-label': hosting() ? 'All files' : 'Libraries', onclick: e => { e.preventDefault(); nav({ path: '', sel: '', dev: '' }); } }, home) : h('b', { 'aria-current': 'page' }, home));
+  if (s.dev) crumbs.append(icon('chevron', 'sep'), deviceCrumb(s));
   let acc = '';
   const segs = s.path ? s.path.split('/') : [];
   segs.forEach((seg, i) => {
     acc = acc ? acc + '/' + seg : seg;
     const p = acc;
     crumbs.append(icon('chevron', 'sep'));
-    crumbs.append(i === segs.length - 1 ? h('b', { 'aria-current': 'page' }, seg) : h('a', { href: '?path=' + encodeURIComponent(p), 'data-drop': p, onclick: e => { e.preventDefault(); nav({ path: p, sel: '' }); } }, seg));
+    crumbs.append(i === segs.length - 1 ? h('b', { 'aria-current': 'page' }, seg) : h('a', { href: browseHref(p, s.dev), 'data-drop': p, 'data-dev': s.dev || null, onclick: e => { e.preventDefault(); nav({ path: p, sel: '' }); } }, seg));
   });
-  const actions = s.path && (data.can_share || data.can_write) ? h('div', { class: 'row' },
-    data.can_write ? uploadButton(s.path) : null,
-    data.can_write ? newFolderControl(s.path) : null,
-    data.can_share ? h('button', { class: 'btn', onclick: () => nav({ sel: s.path }) }, icon('link'), 'Share this folder') : null) : null;
-  put($('#sub'), crumbs, h('span', { class: 'grow' }), actions);
-  CURRENT = data.entries;
-  if (data.can_write && s.path) $('#content').dataset.drop = s.path;
-  put($('#content'), fileTable(data.entries, { search: false }) || (s.path ? emptyState('This folder is empty.')
-    : ME.admin ? emptyState('No libraries are enabled.', 'Pick folders in Settings.') : emptyState('No folders are shared with you yet.', 'Ask an admin for access.')));
+  return crumbs;
 }
 
 function emptyState(title, body) { return h('div', { class: 'empty' }, h('b', {}, title), body || ''); }
@@ -360,7 +466,7 @@ function highlight(text, terms) {
 function kindIcon(e) {
   if (e.remote) return icon('nas', 'k-folder');
   if (e.dir) return icon('folder', 'k-folder');
-  if (e.kind === 'image' && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(e.ext)) return h('img', { class: 'th', loading: 'lazy', alt: '', src: '/api/thumb?path=' + encodeURIComponent(e.path) });
+  if (e.kind === 'image' && ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(e.ext)) return h('img', { class: 'th', loading: 'lazy', alt: '', src: at(e.dev, '/api/thumb?path=' + encodeURIComponent(e.path)) });
   return icon(e.kind || 'file');
 }
 
@@ -370,14 +476,14 @@ function fileTable(entries, { search, terms = [] }) {
   const tb = h('tbody');
   for (const e of entries) {
     const name = search ? highlight(e.name, terms) : [e.name];
-    const tr = h('tr', { 'aria-selected': s.sel === e.path ? 'true' : 'false', 'data-path': e.path, tabindex: '-1',
-      'data-drop': e.dir ? e.path : null, draggable: e.path.includes('/') ? 'true' : null, ondragstart: ev => dragOut(ev, e),
-      onclick: ev => { if (ev.target.closest('a')) return; nav({ sel: e.path }, true); },
+    const tr = h('tr', { 'aria-selected': s.sel === e.path && selDev(s) === (e.dev || '') ? 'true' : 'false', 'data-path': e.path, 'data-dev': e.dev || null, tabindex: '-1',
+      'data-drop': e.dir ? e.path : null, draggable: e.path.includes('/') || hosting() ? 'true' : null, ondragstart: ev => dragOut(ev, e),
+      onclick: ev => { if (ev.target.closest('a')) return; select(e.path, e.dev || ''); },
       ondblclick: () => openEntry(e) },
       h('td', { class: 'name' },
         h('span', {}, kindIcon(e),
-          e.dir ? h('a', { class: 'label', href: '?path=' + encodeURIComponent(e.path), onclick: ev => { ev.preventDefault(); openEntry(e); } }, name) : h('span', { class: 'label' }, name),
-          h('span', { class: 'flags' }, e.shared ? h('span', { title: `${e.shared} active link${e.shared > 1 ? 's' : ''}` }, icon('link')) : null, e.fav ? h('span', { title: 'Favorite' }, icon('star')) : null)),
+          e.dir ? h('a', { class: 'label', href: browseHref(e.path, e.dev), onclick: ev => { ev.preventDefault(); openEntry(e); } }, name) : h('span', { class: 'label' }, name),
+          h('span', { class: 'flags' }, e.shared ? h('span', { role: 'img', 'aria-label': `${e.shared} active link${e.shared > 1 ? 's' : ''}` }, icon('link')) : null, e.fav ? h('span', { role: 'img', 'aria-label': 'Favorite' }, icon('star')) : null)),
         search ? h('span', { class: 'where' }, highlight(parentOf(e.path) || '/', terms)) : h('span', { class: 'where phone-meta' }, e.dir ? fmtDate(e.mtime) : `${fmtSize(e.size)}, ${fmtDate(e.mtime)}`)),
       h('td', { class: 'r num muted' }, e.dir ? '' : fmtSize(e.size)),
       h('td', { class: 'r num muted hide-s' }, fmtDate(e.mtime)));
@@ -388,35 +494,40 @@ function fileTable(entries, { search, terms = [] }) {
 }
 
 function openEntry(e) {
-  if (e.dir) nav({ view: 'browse', path: e.path, q: '', sel: '' });
-  else nav({ sel: e.path }, true);
+  if (e.dir) nav({ view: 'browse', path: e.path, dev: e.dev || '', q: '', sel: '' });
+  else nav({ sel: e.path, on: e.dev || '' }, true);
 }
 function moveSel(d) {
   if (!CURRENT.length) return;
   const s = getState();
-  let i = CURRENT.findIndex(e => e.path === s.sel);
+  const same = e => e.path === s.sel && (e.dev || '') === selDev(s);
+  let i = CURRENT.findIndex(same);
   i = Math.max(0, Math.min(CURRENT.length - 1, i + d));
-  nav({ sel: CURRENT[i].path }, true);
-  setTimeout(() => document.querySelector(`tr[data-path="${CSS.escape(CURRENT[i].path)}"]`)?.scrollIntoView({ block: 'nearest' }), 30);
+  const to = CURRENT[i];
+  select(to.path, to.dev || '');
+  setTimeout(() => rowOf(to.path, to.dev)?.scrollIntoView({ block: 'nearest' }), 30);
 }
+const rowOf = (path, dev) => [...document.querySelectorAll('.files tr[data-path]')].find(tr => tr.dataset.path === path && (tr.dataset.dev || '') === (dev || ''));
 function openSel() {
   const s = getState();
-  const e = CURRENT.find(x => x.path === s.sel) || CURRENT[0];
+  const e = CURRENT.find(x => x.path === s.sel && (x.dev || '') === selDev(s)) || CURRENT[0];
   if (e) openEntry(e);
 }
 addEventListener('keydown', e => {
+  if ($('dialog[open]')) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
   if (e.key === '/' && !typing) { e.preventDefault(); $('#q')?.focus(); $('#q')?.select(); return; }
   if (e.key === 'Escape') {
-    if (!$('#panel')?.hidden) { closePanel(); return; }
-    if (typing) document.activeElement.blur();
+    if (typing) document.activeElement.blur(); // closing the panel would lose what is typed there
+    else if (!$('#panel')?.hidden) closePanel();
     return;
   }
   if (typing) return;
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); moveSel(1); }
   if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); moveSel(-1); }
-  if (e.key === 'Enter') { e.preventDefault(); openSel(); }
+  if (e.key === 'Enter' && !document.activeElement?.closest('a, button, summary')) { e.preventDefault(); openSel(); }
   if (e.key === 'Backspace' && getState().view === 'browse' && getState().path) { e.preventDefault(); nav({ path: parentOf(getState().path), sel: '' }); }
+  else if (e.key === 'Backspace' && getState().view === 'browse' && getState().dev) { e.preventDefault(); nav({ dev: '', sel: '' }); }
 });
 
 // ---------- search ----------
@@ -436,18 +547,21 @@ async function viewSearch(s, seq) {
     h('span', { class: 'timing num' }, `${res.total.toLocaleString()}${res.total >= 10000 ? '+' : ''} result${res.total === 1 ? '' : 's'}${more} in ${res.took_ms.toFixed(1)} ms`));
   const terms = s.q.toLowerCase().split(/\s+/).filter(w => w && !w.startsWith('-') && !w.includes(':'));
   CURRENT = res.entries;
-  put($('#content'), fileTable(res.entries, { search: true, terms }) ||
+  const own = fileTable(res.entries, { search: true, terms });
+  if (hosting()) { searchDevices(s, seq, terms, own, res.total); return; }
+  put($('#content'), own ||
     emptyState(`Nothing matches “${s.q}”.`, s.kind || s.within ? 'Try Everything and All libraries, or fewer words.' : 'Every word has to appear somewhere in the path. Try fewer words.'));
 }
 
 // ---------- side panel: file or folder ----------
 function panelEl() { return $('#panel'); }
 function closePanel(updateUrl = true) {
+  panelFor = ''; // an answer still on its way doesn't open it again
   const p = panelEl();
   if (!p || p.hidden) return;
   p.hidden = true;
   p.replaceChildren();
-  if (updateUrl) nav({ sel: '', share: '', add: '', user: '', tab: ['newdrop', 'newfolder', 'newuser'].includes(getState().tab) ? '' : getState().tab }, true);
+  if (updateUrl) nav({ sel: '', ...(getState().view === 'devices' ? { dev: '' } : null), share: '', add: '', user: '', tab: ['newdrop', 'newfolder', 'newuser', 'add'].includes(getState().tab) ? '' : getState().tab }, true);
 }
 function panelShell(title, ...body) {
   const p = panelEl();
@@ -458,23 +572,26 @@ function panelShell(title, ...body) {
 }
 
 let panelFor = '';
-async function openPanelFor(path) {
-  document.querySelectorAll('.files tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.path === path ? 'true' : 'false'));
-  if (panelFor === path && !panelEl().hidden) return;
-  panelFor = path;
+async function openPanelFor(path, dev = '') {
+  const key = dev ? dev + ':' + path : path;
+  document.querySelectorAll('.files tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.path === path && (tr.dataset.dev || '') === dev ? 'true' : 'false'));
+  if (panelFor === key && !panelEl().hidden) return;
+  panelFor = key;
   let d;
-  try { d = await api('/api/info?path=' + encodeURIComponent(path)); } catch (e) { panelShell('Not available', h('p', { class: 'muted' }, e.message)); return; }
-  if (panelFor !== path) return;
+  const wait = dev ? setTimeout(() => { if (panelFor === key) panelWaiting(path); }, 400) : 0;
+  try { d = await api(at(dev, '/api/info?path=' + encodeURIComponent(path))); } catch (e) { if (panelFor !== key) return; panelShell('Not available', h('p', { class: 'muted' }, e.message)); return; } finally { clearTimeout(wait); }
+  if (panelFor !== key) return;
   const e = d.entry;
-  const raw = '/api/raw?path=' + encodeURIComponent(e.path);
+  if (dev) { e.dev = dev; d.can_share = false; d.shares = []; } // links, favorites and shared folders are for files on this server
+  const raw = at(dev, '/api/raw?path=') + encodeURIComponent(e.path);
   let pv = null;
   if (d.preview === 'image') pv = h('img', { src: raw, alt: e.name });
   else if (d.preview === 'video') pv = h('video', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'audio') pv = h('audio', { src: raw, controls: true, preload: 'metadata' });
   else if (d.preview === 'pdf') pv = h('iframe', { src: raw, title: e.name });
-  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => r.text()).then(t => pv.textContent = t.slice(0, 20000)); }
+  else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw, { headers: { Range: 'bytes=0-79999' } }).then(async r => { pv.textContent = r.ok ? (await r.text()).slice(0, 20000) : 'This can’t be shown right now.'; }).catch(() => { pv.textContent = 'This can’t be shown right now.'; }); }
 
-  const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite', title: 'Favorite',
+  const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite',
     onclick: async () => {
       const on = favBtn.getAttribute('aria-pressed') !== 'true';
       if (on) await api('/api/favorites', { method: 'POST', body: { path: e.path } }); else await api('/api/favorites?path=' + encodeURIComponent(e.path), { method: 'DELETE' });
@@ -483,18 +600,22 @@ async function openPanelFor(path) {
     } }, icon('star'));
   const copyBtn = h('button', { class: 'btn', onclick: ev => copy(e.path, ev.currentTarget) }, icon('copy'), 'Copy path');
   const s = getState();
+  const save = dev ? { onclick: ev => downloadFrom(ev, e) } : null;
   panelShell(e.name,
     pv ? h('div', { class: 'pv' }, pv) : null,
     h('dl', { class: 'facts' },
-      h('dt', {}, 'Folder'), h('dd', {}, h('a', { href: '?path=' + encodeURIComponent(parentOf(e.path)), onclick: ev => { ev.preventDefault(); nav({ view: 'browse', path: parentOf(e.path), q: '', sel: e.path }); } }, parentOf(e.path) || 'Libraries')),
+      hosting() ? onDevice(dev) : null,
+      h('dt', {}, 'Folder'), h('dd', {}, h('a', { href: browseHref(parentOf(e.path), dev), onclick: ev => { ev.preventDefault(); nav({ view: 'browse', path: parentOf(e.path), dev, q: '', sel: e.path, on: dev }); } }, parentOf(e.path) || (hosting() ? 'All folders' : 'Libraries'))),
       e.dir ? [h('dt', {}, 'Contains'), h('dd', { class: 'num' }, `${(d.items || 0).toLocaleString()} items, ${fmtSize(d.total_size || 0)}`)] : [h('dt', {}, 'Size'), h('dd', { class: 'num' }, `${fmtSize(e.size)} (${e.size.toLocaleString()} bytes)`)],
       h('dt', {}, 'Modified'), h('dd', {}, fullDate(e.mtime))),
     h('div', { class: 'row' },
-      e.dir ? h('a', { class: 'btn', href: '/api/zip?path=' + encodeURIComponent(e.path) }, icon('download'), 'Download .zip')
-        : h('a', { class: 'btn', href: raw + '&dl=1' }, icon('download'), 'Download'),
-      e.dir && s.path !== e.path ? h('button', { class: 'btn', onclick: () => nav({ view: 'browse', path: e.path, q: '', sel: '' }) }, 'Open') : null,
-      copyBtn, favBtn),
-    d.can_change ? h('div', { class: 'row' }, renameControl(e), deleteControl(e)) : null,
+      e.dir ? h('a', { class: 'btn', href: at(dev, '/api/zip?path=' + encodeURIComponent(e.path)), ...save }, icon('download'), 'Download .zip')
+        : h('a', { class: 'btn', href: raw + '&dl=1', ...save }, icon('download'), 'Download'),
+      e.dir && (s.path !== e.path || s.dev !== dev) ? h('button', { class: 'btn', onclick: () => openEntry(e) }, 'Open') : null,
+      copyBtn, dev ? null : favBtn),
+    d.can_change ? h('div', { class: 'row' }, renameControl(e), dev ? null : moveControl(e), deleteControl(e)) : null,
+    hosting() ? copyControl(e) : null,
+    dev ? h('p', { class: 'muted' }, 'Links are made for files on the NAS.') : null,
     d.can_share || d.shares.length ? h('h3', {}, 'Share links') : null,
     d.can_share || d.shares.length ? linksList(d.shares, () => { panelFor = ''; openPanelFor(path); route(); }) : null,
     d.can_share ? h('div', { class: 'row' }, newLinkForm(e, () => { panelFor = ''; openPanelFor(path); route(); }), addToFolderControl(e, () => { panelFor = ''; openPanelFor(path); route(); })) : null);
@@ -506,7 +627,7 @@ function addToFolderControl(e, done) {
     const all = (await api('/api/shares')).filter(x => x.mode === 'collection' && x.state === 'active');
     const sel = h('select', { 'aria-label': 'Shared folder' },
       all.map(x => h('option', { value: x.id }, x.label)), h('option', { value: '__new' }, 'New shared folder\u2026'));
-    const err = h('span', { class: 'err' });
+    const err = errLine('span');
     wrap.replaceChildren(sel,
       h('button', { class: 'btn primary', onclick: async () => {
         try {
@@ -526,12 +647,16 @@ function addToFolderControl(e, done) {
 function expiryControl(defHours) {
   const opts = [['1', '1 hour'], ['24', '1 day'], ['168', '7 days'], ['720', '30 days'], ['-1', 'Never'], ['date', 'Pick a date']];
   const sel = h('select', { name: 'exp' }, opts.map(([v, l]) => h('option', { value: v }, l)));
-  const def = String(defHours || 168);
+  const def = defHours === 0 ? '-1' : String(defHours || 168); // 0 in the settings is never
   sel.value = opts.some(o => o[0] === def) ? def : (defHours > 0 ? '168' : '-1');
   const date = h('input', { type: 'datetime-local', name: 'expdate', hidden: true });
-  sel.addEventListener('change', () => { date.hidden = sel.value !== 'date'; });
+  sel.addEventListener('change', () => { date.required = sel.value === 'date'; date.hidden = !date.required; });
   const read = () => {
-    if (sel.value === 'date') { const t = Date.parse(date.value); return t ? { expires_at: Math.floor(t / 1000) } : { expires_hours: -1 }; }
+    if (sel.value === 'date') {
+      const t = Date.parse(date.value);
+      if (!t) throw new Error('Pick the date this link ends.'); // never a link without an end
+      return { expires_at: Math.floor(t / 1000) };
+    }
     return { expires_hours: Number(sel.value) };
   };
   return { el: h('div', { class: 'row' }, sel, date), read };
@@ -545,24 +670,23 @@ function newLinkForm(e, done) {
   const openBtn = h('button', { class: 'btn primary', onclick: async () => {
     const st = await settings();
     const exp = expiryControl(st.default_expiry_hours);
-    const err = h('p', { class: 'err' });
+    const err = errLine();
     const f = h('form', { class: 'stack' },
       h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
       h('div', { class: 'grid2' },
         h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', type: 'text', autocomplete: 'off', placeholder: 'None' })),
-        h('label', { class: 'field' }, h('span', {}, 'Download limit', info('Each browser counts once per file, whether it previews or downloads it. Download all counts once.')), h('input', { name: 'max', type: 'number', min: 0, placeholder: 'None' }))),
+        h('label', { class: 'field' }, h('span', {}, 'Download limit'), h('input', { name: 'max', type: 'number', min: 0, placeholder: 'None' }))),
       h('label', { class: 'field' }, h('span', {}, 'Note to recipient'), h('textarea', { name: 'note', rows: 2 })),
-      h('label', { class: 'field' }, h('span', {}, 'Custom link name', info('Optional. Replaces the random part of the link, e.g. /s/taxes-for-mom. Random links are much harder to guess.')), h('input', { name: 'slug', class: 'mono', autocomplete: 'off', placeholder: 'Random' })),
+      h('label', { class: 'field' }, h('span', {}, 'Custom link name'), h('input', { name: 'slug', class: 'mono', autocomplete: 'off', placeholder: 'Random, or taxes-for-mom' })),
       err,
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Create link'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(openBtn) }, 'Cancel')));
-    f.addEventListener('submit', async ev => {
-      ev.preventDefault();
+    f.addEventListener('submit', once(f, async () => {
       try {
         const s = await api('/api/shares', { method: 'POST', body: { path: e.path, mode: 'link', password: f.pw.value, max_downloads: Number(f.max.value || 0), note: f.note.value, slug: f.slug.value, ...exp.read() } });
         copy(s.url);
         done();
       } catch (x) { err.textContent = x.message; }
-    });
+    }));
     wrap.replaceChildren(f);
     f.querySelector('select').focus();
   } }, icon('link'), 'New link');
@@ -578,7 +702,7 @@ function linksList(shares, changed) {
 function linkCard(s, changed) {
   const st = shareState(s);
   const qrBox = h('div', { class: 'qr', hidden: true });
-  const qrBtn = h('button', { class: 'iconbtn', title: 'QR code', 'aria-label': 'QR code', 'aria-pressed': 'false', onclick: () => {
+  const qrBtn = h('button', { class: 'iconbtn', 'aria-label': 'QR code', 'aria-pressed': 'false', onclick: () => {
     const on = qrBox.hidden;
     qrBox.hidden = !on;
     qrBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -619,7 +743,7 @@ async function viewShares(s, seq) {
   for (const x of rows) {
     const st = shareState(x);
     tb.append(h('tr', { 'aria-selected': s.share === x.id ? 'true' : 'false', onclick: () => nav({ share: x.id }, true) },
-      h('td', { class: 'name' }, h('span', {}, icon(x.mode === 'drop' ? 'inbox' : x.dir ? 'folder' : 'file', x.dir && x.mode !== 'drop' ? 'k-folder' : ''), h('span', { class: 'label' }, x.label || x.path)),
+      h('td', { class: 'name' }, h('span', {}, icon(x.mode === 'drop' ? 'inbox' : x.dir ? 'folder' : 'file', x.dir && x.mode !== 'drop' ? 'k-folder' : ''), h('a', { class: 'label', href: '?view=shares&share=' + x.id, onclick: ev => ev.preventDefault() }, x.label || x.path)), // the row's own click opens it
         h('span', { class: 'where' }, x.mode === 'drop' ? 'File drop into drop/' + x.path : x.mode === 'collection' ? `Shared folder, ${x.items || 0} item${x.items === 1 ? '' : 's'} plus uploads${x.allow_upload ? ', recipients can add files' : ''}` : x.path)),
       h('td', {}, h('span', { class: 'state ' + st }, STATE_TEXT[st])),
       ME.admin ? h('td', { class: 'muted hide-s' }, x.owner) : null,
@@ -633,56 +757,42 @@ async function viewShares(s, seq) {
 
 async function collectionEditor(x, changed) {
   const v = await api(`/api/shares/${x.id}/items`);
-  const fileIn = h('input', { type: 'file', multiple: true, hidden: true });
-  const status = h('span', { class: 'muted' });
-  fileIn.addEventListener('change', async () => {
-    if (!fileIn.files.length) return;
-    const fd = new FormData();
-    for (const f of fileIn.files) fd.append('files', f, f.name);
-    status.textContent = `Uploading ${fileIn.files.length} file${fileIn.files.length === 1 ? '' : 's'}…`;
-    const r = await fetch(`/api/shares/${x.id}/upload`, { method: 'POST', headers: { 'X-Burrow': '1' }, body: fd });
-    status.textContent = r.ok ? '' : 'Upload failed';
-    changed();
-  });
+  const take = read => upload(read, { share: x.id }).then(changed), fileIn = fileInput(take), folderIn = fileInput(take, true);
   const row = (e, actions, missing) => h('tr', {},
     h('td', { class: 'name' }, h('span', {}, kindIcon(e), h('span', { class: 'label' }, e.name)), e.path !== e.name ? h('span', { class: 'where' }, missing ? 'Missing or no longer shared: ' + e.path : parentOf(e.path)) : null),
     h('td', { class: 'r num muted' }, e.dir ? '' : fmtSize(e.size)),
     h('td', { class: 'r' }, actions));
   const items = v.items.map(it => row(it, h('button', { class: 'btn', onclick: async () => { await api(`/api/shares/${x.id}/items?path=${encodeURIComponent(it.path)}`, { method: 'DELETE' }); changed(); } }, 'Remove'), it.missing));
   const ups = v.uploads.map(u => row({ ...u, path: u.name, kind: u.dir ? 'folder' : u.kind, ext: '' }, h('button', { class: 'btn danger', onclick: async ev => {
-    const b = ev.currentTarget;
-    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Delete file'; return; }
+    if (!sure(ev.currentTarget, 'Delete file')) return;
     await api(`/api/shares/${x.id}/uploads?name=${encodeURIComponent(u.name)}`, { method: 'DELETE' }); changed();
   } }, 'Delete')));
   return h('div', {},
     h('h3', {}, 'Contents'),
     items.length || ups.length ? h('table', { class: 'files' }, h('tbody', {}, items, ups)) : h('p', { class: 'muted' }, 'Empty.'),
-    h('div', { class: 'row', style: 'margin-top:8px' }, ME.admin ? [h('button', { class: 'btn', onclick: () => fileIn.click() }, icon('up'), 'Upload files'), fileIn, status] : null,
-      info(ME.admin ? `Add files from any folder with Add to shared folder, or upload new ones here. Uploads are saved to ${v.upload_folder}, which is created with the first upload. Library items are linked, not copied, so changes to them show up for recipients right away.`
-        : 'Add files from any folder you can share with Add to shared folder. Items are linked, not copied, so changes to them show up for recipients right away.')));
+    h('div', { class: 'row', style: 'margin-top:8px' }, ME.admin ? [h('button', { class: 'btn', onclick: () => fileIn.click() }, icon('up'), 'Upload files'), fileIn, h('button', { class: 'btn', onclick: () => pickFolder(take, folderIn) }, icon('folder'), 'Upload folder')] : null));
 }
 
 async function openFolderPanel(addPath) {
   const st = await settings();
   const exp = expiryControl(st.default_expiry_hours);
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'label', required: true, placeholder: 'Trip photos for Dad' })),
     addPath ? h('p', { class: 'muted' }, 'Starts with ', h('b', {}, addPath)) : null,
-    h('div', { class: 'field' }, h('span', {}, 'Expires', info('The link and everything in it stop working at this time. You can extend it later.')), exp.el),
+    h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', autocomplete: 'off', placeholder: 'None' })),
     h('label', { class: 'field' }, h('span', {}, 'Note to recipient'), h('textarea', { name: 'note', rows: 2 })),
     ME.admin ? h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'up' }), 'Recipients can add files')) : null,
     err,
     h('button', { class: 'btn primary', type: 'submit' }, 'Create shared folder'));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     try {
       const s = await api('/api/shares', { method: 'POST', body: { mode: 'collection', label: f.label.value, password: f.pw.value, note: f.note.value, allow_upload: !!f.up?.checked, items: addPath ? [addPath] : [], ...exp.read() } });
       copy(s.url);
       nav({ tab: '', add: '', share: s.id });
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   panelShell('New shared folder', f);
   f.label.focus();
 }
@@ -695,8 +805,8 @@ async function openSharePanel(id) {
   const changed = () => { openSharePanel(id); if (getState().view === 'shares') viewShares(getState(), routeSeq); };
   const exp = expiryControl(-1);
   const purge = x.mode !== 'link' ? h('div', { class: 'checks', hidden: true }, h('label', {}, h('input', { type: 'checkbox' }), 'Also delete the files uploaded to it')) : null;
-  const editErr = h('p', { class: 'err' });
-  const saved = h('span', { class: 'saved' });
+  const editErr = errLine();
+  const saved = savedLine();
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Label'), h('input', { name: 'label', value: x.label })),
     h('div', { class: 'field' }, h('span', {}, 'Change expiry'), exp.el),
@@ -716,8 +826,8 @@ async function openSharePanel(id) {
     if (f.max) body.max_downloads = Number(f.max.value || 0);
     if (f.up) body.allow_upload = f.up.checked;
     const sel = exp.el.querySelector('select').value;
-    if (sel !== 'keep') Object.assign(body, exp.read());
-    try { await api('/api/shares/' + id, { method: 'PATCH', body }); saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); changed(); } catch (e) { editErr.textContent = e.message; }
+    editErr.textContent = '';
+    try { if (sel !== 'keep') Object.assign(body, exp.read()); await api('/api/shares/' + id, { method: 'PATCH', body }); saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); changed(); } catch (e) { editErr.textContent = e.message; }
   });
   const contents = x.mode === 'collection' ? await collectionEditor(x, changed) : null;
   const target = x.mode === 'drop' || x.mode === 'collection'
@@ -731,42 +841,59 @@ async function openSharePanel(id) {
       h('dt', {}, 'Created'), h('dd', {}, fullDate(x.created)),
       h('dt', {}, 'Link id'), h('dd', { class: 'mono' }, x.id)),
     contents,
+    x.mode === 'drop' || x.mode === 'collection' ? sendsList(x) : null,
     h('h3', {}, 'Edit'), f,
     h('div', { class: 'row' },
       x.state !== 'active' && x.state !== 'missing' ? h('button', { class: 'btn', onclick: async () => { await api('/api/shares/' + id, { method: 'PATCH', body: { revoked: false, reset_count: x.state === 'used-up' } }); changed(); } }, x.state === 'used-up' ? 'Reset download count' : 'Turn back on') : null,
       h('button', { class: 'btn danger', onclick: async ev => {
-        const b = ev.currentTarget;
-        if (b.dataset.armed) { await api('/api/shares/' + id + (purge && purge.querySelector('input').checked ? '?purge=1' : ''), { method: 'DELETE' }); nav({ share: '' }, true); return; }
-        b.dataset.armed = '1'; b.textContent = `Delete “${x.label || x.id}”`;
         if (purge) purge.hidden = false;
+        if (!sure(ev.currentTarget, `Delete “${x.label || x.id}”`)) return;
+        await api('/api/shares/' + id + (purge && purge.querySelector('input').checked ? '?purge=1' : ''), { method: 'DELETE' }); nav({ share: '' }, true);
       } }, 'Delete link'), purge),
     h('h3', {}, 'Activity'),
     events.length ? h('table', { class: 'files' }, h('tbody', {}, events.map(ev => h('tr', {},
       h('td', { class: 'num muted' }, fmtDate(ev.ts)),
       h('td', {}, EVENT_TEXT[ev.kind] || ev.kind, ev.detail ? h('span', { class: 'where' }, ev.detail) : null),
-      h('td', { class: 'r mono muted', title: ev.ua }, ev.ip))))) : h('p', { class: 'muted' }, 'Nobody has opened this link yet.'));
+      h('td', { class: 'r muted' }, h('span', { class: 'mono' }, ev.ip), browserOf(ev.ua)))))) : h('p', { class: 'muted' }, 'Nobody has opened this link yet.'));
 }
-const EVENT_TEXT = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded .zip', upload: 'Uploaded', 'password-fail': 'Wrong password' };
+// what others are sending through a link, or have sent: looked at again while it is on screen
+function sendsList(x) {
+  const box = h('div', {});
+  const look = async first => {
+    if (!first && !box.isConnected) return;
+    let l;
+    try { l = await api(`/api/shares/${x.id}/sends`); } catch { l = null; }
+    if (l?.length) put(box, h('h3', {}, 'Received'), h('ul', { class: 'sends' }, l.map(s => {
+      const of = `${s.got_files.toLocaleString('en-US')} of ${s.files.toLocaleString('en-US')} files, ${fmtSize(s.got_bytes)} of ${fmtSize(s.bytes)}`;
+      return h('li', {}, h('b', { class: s.state === 'stopped' ? 'err' : '' }, s.state === 'done' ? `Complete: ${s.files.toLocaleString('en-US')} file${s.files === 1 ? '' : 's'}, ${fmtSize(s.bytes)}` : (s.state === 'sending' ? 'Arriving: ' : 'Incomplete: ') + of),
+        s.state === 'done' ? null : h('progress', { max: s.bytes || 1, value: s.got_bytes }),
+        h('span', { class: 'muted' }, [s.state === 'sending' && s.rate && `${fmtSize(s.rate)} a second`, s.skipped && `${s.skipped} that the sender\u2019s browser couldn\u2019t send`, s.retries && `${s.retries} request${s.retries === 1 ? '' : 's'} repeated${s.waited > 60 ? `, ${Math.round(s.waited / 60)} min spent waiting` : ''}`, s.problem && s.state !== 'done' && `last problem: ${s.problem}`, `last heard from ${fmtDate(s.updated)}`].filter(Boolean).join(', ')));
+    })));
+    setTimeout(look, l?.some(s => s.state === 'sending') ? 3000 : 15000);
+  };
+  look(true);
+  return box;
+}
+const EVENT_TEXT = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded .zip', upload: 'Uploaded', incomplete: 'Upload incomplete', 'password-fail': 'Wrong password' };
 
 async function openDropPanel() {
   const st = await settings();
   const exp = expiryControl(st.default_expiry_hours);
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   const f = h('form', { class: 'stack' },
-    h('label', { class: 'field' }, h('span', {}, 'Name', info('Also the folder name the uploads are saved in, inside the drop folder.')), h('input', { name: 'label', required: true, placeholder: 'Photos from Mom' })),
+    h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'label', required: true, placeholder: 'Photos from Mom' })),
     h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', autocomplete: 'off', placeholder: 'None' })),
     h('label', { class: 'field' }, h('span', {}, 'Note on the upload page'), h('textarea', { name: 'note', rows: 2 })),
     err,
     h('button', { class: 'btn primary', type: 'submit' }, 'Create file drop'));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     try {
       const s = await api('/api/shares', { method: 'POST', body: { mode: 'drop', label: f.label.value, password: f.pw.value, note: f.note.value, ...exp.read() } });
       copy(s.url);
       nav({ tab: '', share: s.id });
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   panelShell('New file drop', f);
   f.label.focus();
 }
@@ -787,8 +914,8 @@ async function viewActivity(s, seq) {
       h('tbody', {}, ev.map(e => h('tr', { onclick: () => nav({ view: 'shares', share: e.share, tab: 'all' }) },
         h('td', { class: 'num muted' }, fmtDate(e.ts)),
         h('td', {}, EVENT_TEXT[e.kind] || e.kind, e.detail ? h('span', { class: 'where' }, e.detail) : null),
-        h('td', { class: 'mono' }, e.share),
-        h('td', { class: 'r mono muted hide-s', title: e.ua }, e.ip))))));
+        h('td', { class: 'mono' }, h('a', { href: '?view=shares&tab=all&share=' + e.share, onclick: ev => ev.preventDefault() }, e.share)),
+        h('td', { class: 'r muted hide-s' }, h('span', { class: 'mono' }, e.ip), browserOf(e.ua)))))));
     return;
   }
   const since = { '': 7, '1': 1, '30': 30, '180': 180 }[s.sort] || 7;
@@ -807,7 +934,7 @@ async function viewActivity(s, seq) {
   put($('#content'), h('table', { class: 'files' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Item'), h('th', {}, 'Change'), h('th', { class: 'r' }, 'Size'), h('th', { class: 'r hide-s' }, 'When'))),
     h('tbody', {}, rows.map(c => h('tr', { onclick: () => c.kind !== 'deleted' && nav({ view: 'browse', path: parentOf(c.path), sel: c.path, tab: '', sort: '', kind: '', within: '' }) },
-      h('td', { class: 'name' }, h('span', {}, icon(c.dir ? 'folder' : 'file', c.dir ? 'k-folder' : ''), h('span', { class: 'label' }, c.path.split('/').pop())), h('span', { class: 'where' }, parentOf(c.path))),
+      h('td', { class: 'name' }, h('span', {}, icon(c.dir ? 'folder' : 'file', c.dir ? 'k-folder' : ''), c.kind === 'deleted' ? h('span', { class: 'label' }, c.path.split('/').pop()) : h('a', { class: 'label', href: '?' + new URLSearchParams({ path: parentOf(c.path), sel: c.path }), onclick: ev => ev.preventDefault() }, c.path.split('/').pop())), h('span', { class: 'where' }, parentOf(c.path))),
       h('td', { class: c.kind === 'deleted' ? 'err' : '' }, verb[c.kind]),
       h('td', { class: 'r num muted' }, c.dir || c.kind === 'deleted' ? '' : fmtSize(c.size)),
       h('td', { class: 'r num muted hide-s' }, fmtDate(c.ts)))))));
@@ -821,7 +948,7 @@ async function viewOverview(s, seq) {
   CURRENT = [];
   const ix = st.status;
   put($('#sub'), h('b', {}, 'Overview'), h('span', { class: 'grow' }),
-    ME.admin ? h('button', { class: 'btn', onclick: async e => { await api('/api/rescan', { method: 'POST' }); e.currentTarget.textContent = 'Rescan started'; } }, 'Rescan now') : null);
+    ME.admin ? h('button', { class: 'btn', onclick: async e => { const b = e.currentTarget; await api('/api/rescan', { method: 'POST' }); b.textContent = 'Rescan started'; } }, 'Rescan now') : null);
   const sum = k => st.by_root.reduce((a, r) => a + r[k], 0); // non-admins: totals of the folders they can read
   const bars = (rows, label) => {
     const max = Math.max(1, ...rows.map(r => r.bytes));
@@ -874,7 +1001,7 @@ async function viewUsers(s, seq) {
   put($('#content'), h('table', { class: 'files' },
     h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Role'), h('th', { class: 'hide-s' }, 'Two-factor'), h('th', {}, 'State'))),
     h('tbody', {}, users.map(u => h('tr', { 'aria-selected': s.user === String(u.id) ? 'true' : 'false', onclick: () => nav({ user: String(u.id), tab: '' }, true) },
-      h('td', { class: 'name' }, h('span', {}, icon('user'), h('span', { class: 'label' }, u.username)), h('span', { class: 'where' }, accessSummary(u))),
+      h('td', { class: 'name' }, h('span', {}, icon('user'), h('a', { class: 'label', href: '?view=users&user=' + u.id, onclick: ev => ev.preventDefault() }, u.username)), h('span', { class: 'where' }, accessSummary(u))),
       h('td', {}, u.admin ? 'Admin' : 'User'),
       h('td', { class: 'hide-s muted' }, u.two_factor ? 'On' : 'Off'),
       h('td', {}, h('span', { class: 'state ' + (u.disabled ? 'revoked' : 'active') }, u.disabled ? 'Turned off' : 'Active')))))));
@@ -910,7 +1037,7 @@ function grantsEditor(grants) {
     access.addEventListener('change', check);
     path.addEventListener('change', check);
     check();
-    const row = h('div', { class: 'grant' }, path, access, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', title: 'Remove', onclick: () => row.remove() }, icon('x')), note);
+    const row = h('div', { class: 'grant' }, path, access, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', onclick: () => row.remove() }, icon('x')), note);
     list.append(row);
     return path;
   };
@@ -920,7 +1047,7 @@ function grantsEditor(grants) {
     return { path: r.querySelector('input').value.trim(), read: a !== 'none', share: a === 'share' || a === 'all', write: a === 'write' || a === 'all' };
   }).filter(g => g.path);
   const el = h('div', { class: 'field' },
-    h('span', {}, 'Folder access', info('Each folder includes everything inside it. The most specific folder wins, so No access on a subfolder hides it inside a folder they can view. Edit (upload, new folders, rename, delete to trash) also needs the folder mounted writable. Links a user made stop working if they lose share access.')),
+    h('span', {}, 'Folder access'),
     list, options,
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => addRow().focus() }, 'Add folder')));
   return { el, read };
@@ -933,54 +1060,63 @@ async function openUserPanel(id) {
     try { u = (await api('/api/users')).find(x => String(x.id) === String(id)); } catch { u = null; }
     if (!u) { panelShell('User not found', h('p', { class: 'muted' }, 'It may have been deleted.')); return; }
   }
-  const err = h('p', { class: 'err' });
-  const saved = h('span', { class: 'saved' });
+  const err = errLine();
+  const saved = savedLine();
   const grants = grantsEditor(u.grants);
   const role = h('select', { name: 'role' }, h('option', { value: 'user' }, 'User'), h('option', { value: 'admin' }, 'Admin'));
   role.value = u.admin ? 'admin' : 'user';
   const grantsBox = h('div', { hidden: u.admin }, grants.el);
   role.addEventListener('change', () => { grantsBox.hidden = role.value === 'admin'; });
+  const invites = isNew && hosting() ? h('select', { name: 'how' }, h('option', { value: '' }, 'A password'), h('option', { value: 'invite' }, 'Google or Apple, with an invitation link')) : null;
+  const own = hosting() && u.username === ME.user; // the server refuses these two for oneself there
   const f = h('form', { class: 'stack' },
     isNew ? h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'username', required: true, autocomplete: 'off', spellcheck: 'false' })) : null,
-    h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere.')),
-      h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '' : 'Unchanged' })),
-    h('label', { class: 'field' }, h('span', {}, 'Role', info('Admins see every folder and manage users and settings.')), role),
+    invites ? h('label', { class: 'field' }, h('span', {}, 'Signs in with'), invites) : null,
+    own ? h('p', { class: 'muted' }, 'This is you. Change your password and two-factor sign-in in ', h('a', { href: '?view=settings', onclick: e => { e.preventDefault(); nav({ view: 'settings', user: '' }); } }, 'Settings'), '.')
+      : h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password, signs them out everywhere'),
+      h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '10 characters or more' : 'Unchanged' })),
+    h('label', { class: 'field' }, h('span', {}, 'Role'), role),
     grantsBox,
     isNew ? null : h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'off', checked: u.disabled }), 'Account turned off')),
     err,
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Create user' : 'Save changes'), saved));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     err.textContent = ''; saved.textContent = '';
     const body = { admin: role.value === 'admin', grants: grants.read() };
     try {
       if (isNew) {
-        const nu = await api('/api/users', { method: 'POST', body: { ...body, username: f.username.value.trim(), password: f.pw.value } });
+        const how = invites?.value ? { invite: true } : { password: f.pw.value };
+        const nu = await api('/api/users', { method: 'POST', body: { ...body, username: f.username.value.trim(), ...how } });
+        if (nu.invitation) { viewUsers(getState(), routeSeq); panelShell(nu.username, invitationBox(nu.invitation)); return; }
         nav({ tab: '', user: String(nu.id) });
         return;
       }
-      if (f.pw.value) body.password = f.pw.value;
+      if (f.pw?.value) body.password = f.pw.value;
       body.disabled = f.off.checked;
       await api('/api/users/' + u.id, { method: 'PATCH', body });
-      f.pw.value = '';
+      if (f.pw) f.pw.value = '';
       saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false });
       viewUsers(getState(), routeSeq);
     } catch (x) { err.textContent = x.message; }
-  });
-  const actErr = h('p', { class: 'err' });
+  }));
+  invites?.addEventListener('change', () => { f.pw.closest('.field').hidden = !!invites.value; f.pw.required = !invites.value; });
+  const actErr = errLine();
   const account = isNew ? null : [
     h('h3', {}, 'Account'),
-    h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off')),
+    h('dl', { class: 'facts' }, h('dt', {}, 'Created'), h('dd', {}, fullDate(u.created)), h('dt', {}, 'Two-factor'), h('dd', {}, u.two_factor ? 'On' : 'Off'),
+      u.ways || u.invited ? [h('dt', {}, 'Signs in with'), h('dd', {}, u.invited ? 'Nothing yet. The invitation is open.' : u.ways.map(w => ({ password: 'Password', google: 'Google', apple: 'Apple' })[w]).join(', '))] : null),
     h('div', { class: 'row' },
-      u.two_factor ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+      u.two_factor && !own ? h('button', { class: 'btn', type: 'button', onclick: async ev => {
+        if (!sure(ev.currentTarget, `Turn off two-factor for ${u.username}`)) return;
         try { await api('/api/users/' + u.id, { method: 'PATCH', body: { reset_2fa: true } }); openUserPanel(id); viewUsers(getState(), routeSeq); } catch (x) { actErr.textContent = x.message; }
       } }, 'Turn off two-factor') : null,
+      u.invited ? h('button', { class: 'btn', type: 'button', onclick: async ev => {
+        try { ev.target.closest('.row').after(invitationBox(await api(`/api/users/${u.id}/invite`, { method: 'POST' }))); } catch (x) { actErr.textContent = x.message; }
+      } }, 'New invitation link') : null,
       u.username !== ME.user ? h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-        const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Delete ${u.username}`; return; }
+        if (!sure(ev.currentTarget, `Delete ${u.username} and all their links`)) return;
         try { await api('/api/users/' + u.id, { method: 'DELETE' }); nav({ user: '' }); } catch (x) { actErr.textContent = x.message; }
-      } }, 'Delete user') : null,
-      u.username !== ME.user ? info('Deleting turns off every link this user made. Files are never touched.') : null),
+      } }, 'Delete user') : null),
     actErr,
     h('h3', {}, 'Phones'),
     devicesList(true, d => d.user_id === u.id)];
@@ -1002,7 +1138,8 @@ function scopeSummary(sc, tools) {
   const preset = TOKEN_PRESETS.find(([, gs]) => tools.every(t => gs.includes(t.group) === (toolMode(sc, t.name) !== 'off')));
   const asks = on.filter(t => toolMode(sc, t.name) === 'ask').length;
   return [preset ? preset[0] : `${on.length} of ${tools.length} tools`,
-    sc.folders.length ? sc.folders.join(', ') : 'every folder',
+    sc.none_here ? null : sc.folders.length ? sc.folders.join(', ') : 'every folder',
+    hosting() ? deviceScopes(sc) : null,
     asks === on.length ? 'asks before every call' : asks ? 'asks before some calls' : 'doesn’t ask',
     sc.api ? 'REST API too' : null].filter(Boolean).join(' · ');
 }
@@ -1015,7 +1152,7 @@ function folderListEditor(paths) {
   const add = (p = '') => {
     const input = h('input', { value: p, list: 'token-folder-options', class: 'mono', placeholder: 'Folder, e.g. DOCUMENTS/Taxes', 'aria-label': 'Folder', autocomplete: 'off', spellcheck: 'false',
       oninput: e => { clearTimeout(t); t = setTimeout(() => folderSuggest(options, e.target.value.trim()), 150); }, onfocus: e => folderSuggest(options, e.target.value.trim()) });
-    const row = h('div', { class: 'grant folder' }, input, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', title: 'Remove', onclick: () => row.remove() }, icon('x')));
+    const row = h('div', { class: 'grant folder' }, input, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', onclick: () => row.remove() }, icon('x')));
     list.append(row);
     return input;
   };
@@ -1029,8 +1166,8 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   const isNew = !tok;
   const sc = isNew ? { tools: {}, folders: [], api: false } : { ...tok.scope, tools: { ...tok.scope.tools } };
   if (isNew) tools.forEach(t => { if (t.group === 'read' || t.group === 'share') sc.tools[t.name] = 'ask'; });
-  const err = h('p', { class: 'err' });
-  const saved = h('span', { class: 'saved' });
+  const err = errLine();
+  const saved = savedLine();
   const name = h('input', { name: 'name', value: isNew ? '' : tok.name, placeholder: 'e.g. Claude Code', required: true, autocomplete: 'off' });
 
   const redraw = {};
@@ -1049,11 +1186,13 @@ function tokenPanel(tok, tools, mcpURL, changed) {
       h('div', {}, h('div', { class: 'mono' }, t.name), h('div', { class: 'muted' }, t.description.split(/(?<=\.) /)[0])), modeSeg(t)))]));
 
   const folders = folderListEditor(sc.folders);
-  const whereAll = h('input', { type: 'radio', name: 'where', value: 'all', checked: !sc.folders.length });
+  const whereAll = h('input', { type: 'radio', name: 'where', value: 'all', checked: !sc.folders.length && !sc.none_here });
   const whereSome = h('input', { type: 'radio', name: 'where', value: 'some', checked: sc.folders.length > 0 });
+  const whereNone = hosting() || sc.none_here ? h('input', { type: 'radio', name: 'where', value: 'none', checked: !!sc.none_here }) : null;
+  const others = hosting() ? devicePicks(sc.devices || {}) : null;
   const folderBox = h('div', { hidden: !sc.folders.length }, folders.el);
-  [whereAll, whereSome].forEach(r => r.addEventListener('change', () => {
-    folderBox.hidden = whereAll.checked;
+  [whereAll, whereSome, whereNone].filter(Boolean).forEach(r => r.addEventListener('change', () => {
+    folderBox.hidden = !whereSome.checked;
     if (whereSome.checked && !folders.read().length) folders.add().focus();
   }));
   const apiBox = h('input', { type: 'checkbox', name: 'api', checked: sc.api });
@@ -1061,20 +1200,21 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), name),
     h('div', { class: 'field' },
-      h('span', {}, 'Tools', info('Ask: Claude Code asks you before every call, in every permission mode, and offers no “don’t ask again”. Other MCP clients may treat it like On. On: the client’s own permission settings decide. Off: the token doesn’t offer the tool at all.')),
+      h('span', {}, 'Tools'),
       presets, toolList),
     h('div', { class: 'field' },
-      h('span', {}, 'Folders', info('A token never reaches further than your account. Limited to some folders, it searches, reads, shares and edits only inside them, and sees only the links that point there.')),
-      h('div', { class: 'checks' }, h('label', {}, whereAll, 'Every folder your account can see'), h('label', {}, whereSome, 'Only these folders')),
+      h('span', {}, 'Folders'),
+      h('div', { class: 'checks' }, h('label', {}, whereAll, 'Every folder your account can see'), h('label', {}, whereSome, 'Only these folders'),
+        whereNone ? h('label', {}, whereNone, 'None on the NAS') : null),
       folderBox),
-    h('div', { class: 'field' }, h('span', {}, 'REST API', info('Off: the token works only at the MCP endpoint. On: it also works for the REST API, with the same folders, and with sharing and editing only if it offers a share or edit tool.')),
+    others ? others.el : null,
+    h('div', { class: 'field' }, h('span', {}, 'REST API'),
       h('div', { class: 'checks' }, h('label', {}, apiBox, 'Scripts can also use this token on the REST API'))),
     err,
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Create token' : 'Save changes'), saved));
-  f.addEventListener('submit', async ev => {
-    ev.preventDefault();
+  f.addEventListener('submit', once(f, async () => {
     err.textContent = ''; saved.textContent = '';
-    const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked };
+    const scope = { tools: sc.tools, folders: whereSome.checked ? folders.read() : [], api: apiBox.checked, ...(others || sc.devices || whereNone ? { devices: others ? others.read() : sc.devices || {}, none_here: !!whereNone?.checked } : null) }; // without none_here an empty list means every folder
     try {
       if (isNew) {
         const t = await api('/api/tokens', { method: 'POST', body: { name: name.value.trim(), scope } });
@@ -1086,7 +1226,7 @@ function tokenPanel(tok, tools, mcpURL, changed) {
       saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false });
       changed();
     } catch (x) { err.textContent = x.message; }
-  });
+  }));
   panelShell(isNew ? 'New token' : tok.name, f);
   if (isNew) name.focus();
 }
@@ -1116,13 +1256,20 @@ function tokenList(initial, tools, mcpURL) {
       h('td', { class: 'muted hide-s' }, t.last_used ? `Used ${fmtWhen(t.last_used)}${t.last_ip ? ' from ' + t.last_ip : ''}` : 'Never used'),
       h('td', { class: 'r' }, h('div', { class: 'row end' },
         h('button', { class: 'btn', type: 'button', onclick: () => tokenPanel(t, tools, mcpURL, reload) }, 'Edit'),
-        h('button', { class: 'btn danger', type: 'button', onclick: async () => { await api('/api/tokens/' + t.id, { method: 'DELETE' }); closePanel(false); reload(); } }, 'Delete'))))))) : null,
+        h('button', { class: 'btn danger', type: 'button', onclick: async ev => { if (!sure(ev.currentTarget, `Delete ${t.name}`)) return; await api('/api/tokens/' + t.id, { method: 'DELETE' }); closePanel(false); reload(); } }, 'Delete'))))))) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => tokenPanel(null, tools, mcpURL, reload) }, icon('plus'), 'New token')));
   draw(initial);
   return box;
 }
 
 // ---------- settings ----------
+// Until a proxy is named, everyone who comes through it looks like one visitor.
+const proxyNote = ({ addresses, line }) => [h('h2', {}, 'Name your proxy'),
+  h('p', {}, `Requests come through a proxy at ${addresses.join(' and ')} that isn’t named in the container’s settings. Until it is, all visitors count as one, so someone who keeps guessing passwords can lock everyone out.`),
+  h('p', {}, 'If that is your own proxy or Cloudflare tunnel, add this line under environment and start the container again:'),
+  h('pre', { class: 'code' }, line),
+  h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'btn', type: 'button', onclick: ev => copy(line, ev.currentTarget) }, 'Copy line'))];
+
 async function viewSettings(s, seq) {
   SETTINGS = null;
   const st = await settings();
@@ -1130,80 +1277,84 @@ async function viewSettings(s, seq) {
   if (seq !== routeSeq) return;
   CURRENT = [];
   put($('#sub'), h('b', {}, 'Settings'));
-  const section = (title, help, body, save) => {
-    const saved = h('span', { class: 'saved' });
-    const err = h('span', { class: 'err' });
+  const section = (title, body, save) => {
+    const saved = savedLine();
+    const err = errLine('span');
     const f = h('form', { class: 'stack' }, body, save ? h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'), saved, err) : null);
     f.addEventListener('submit', e => e.preventDefault());
     if (save) f.addEventListener('submit', async e => {
       e.preventDefault(); err.textContent = ''; saved.textContent = '';
-      try { await save(f); SETTINGS = null; saved.textContent = 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
+      try { const note = await save(f); SETTINGS = null; saved.textContent = typeof note === 'string' ? note : 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
     });
-    return [h('h2', {}, title, help ? [' ', info(help)] : null), f];
+    return [h('h2', { id: title.startsWith('Home address') ? 'home-address' : null }, title), f];
   };
   const themeSel = h('select', { onchange: e => setTheme(e.target.value) }, [['', 'Match system'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localGet('theme') || '') === v }, l)));
   const mcpURL = (st.public_url || location.origin) + '/mcp';
   const admin = st.admin;
   put($('#content'), h('div', { class: 'page' },
-    admin ? [section('Public address', 'Share links and QR codes are built from this address.',
+    st.unnamed_proxies ? proxyNote(st.unnamed_proxies) : null,
+    admin && ME.connect ? connectSection(ME.connect) : null,
+    admin && hosting() ? providersSection() : null,
+    admin ? [section('Public address',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { public_url: f.url.value } })),
-    section('Home address for phones', 'Paired phones use this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
-      h('input', { name: 'lan', value: st.lan_url, placeholder: location.origin, inputmode: 'url' }),
-      f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } })),
-    section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. It always serves share links, and nothing else unless you turn it on here.`,
+    section(hosting() ? 'Home address for phones and computers' : 'Home address for phones',
+      h('input', { name: 'lan', value: st.lan_url, placeholder: hosting() ? ME.connect.home || 'https://192.168.1.10:47823' : location.origin, inputmode: 'url' }),
+      f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } }).then(() => { if (hosting()) ME.connect.home = f.lan.value || ME.connect.home; })),
+    section(`Public port ${st.public_addr || '(off)'}`,
       h('div', { class: 'checks' },
-        h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), 'Also serve the web UI and its API'),
+        h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), hosting() ? 'Serve the web UI under every name, and take API tokens from the internet' : 'Also serve the web UI and its API'),
         h('label', {}, h('input', { type: 'checkbox', name: 'pmcp', checked: st.public_mcp }), 'Also serve MCP (still needs an API token)')),
       f => api('/api/settings', { method: 'PUT', body: { public_ui: f.pui.checked, public_mcp: f.pmcp.checked } })),
-    section('Reach from anywhere', 'Paired phones reach Burrow away from home over tethersys, with no port forwarded on your router: directly when the two networks allow it, through an encrypted relay when they don\u2019t. It carries what the public port serves (the phone app and share links), still end-to-end encrypted, and only for phones paired here. Removing a phone cuts it off.',
+    section('Reach from anywhere',
       [h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'tether', checked: st.tether }), 'Let paired phones reach Burrow without a port forward')), tetherStatus()],
       f => api('/api/settings', { method: 'PUT', body: { tether: f.tether.checked } }).then(() => setTimeout(() => viewSettingsTether(), 1500))),
-    section('Libraries', `Top-level folders inside ${st.data_dir}. Only checked folders can be searched, browsed or shared.`,
+    section('Libraries',
       h('div', { class: 'checks' }, st.roots.map(r => h('label', {}, h('input', { type: 'checkbox', name: 'root', value: r.name, checked: r.enabled }), r.name))),
       f => api('/api/settings', { method: 'PUT', body: { roots: [...f.querySelectorAll('input[name=root]:checked')].map(i => i.value) } })),
-    section('Connected NAS', 'Other Burrow servers and SMB shares this Burrow reaches for you. Each shows up as a library; give people access to it in Users like any folder. Passwords and tokens are stored encrypted and never shown again. Search and share links cover this NAS only, for now.',
+    section('Connected NAS',
       remotesEditor(), null),
-    section('Hidden names', 'One name or pattern per line, matched against each file and folder name. * and ? work as wildcards. Matching items are skipped everywhere.',
-      h('textarea', { name: 'ex', rows: 6, class: 'mono' }, st.excludes),
+    section('Hidden names',
+      h('textarea', { name: 'ex', rows: 6, 'aria-label': 'Hidden names', placeholder: '*.tmp\n@eaDir', class: 'mono' }, st.excludes),
       f => api('/api/settings', { method: 'PUT', body: { excludes: f.ex.value } })),
-    section('Link defaults', null,
+    section('Link defaults',
       h('div', { class: 'grid2' },
-        h('label', { class: 'field' }, h('span', {}, 'Default expiry (hours)', info('Used when a link is created without choosing an expiry. 0 means links never expire by default.')), h('input', { name: 'exp', type: 'number', min: 0, value: st.default_expiry_hours })),
-        h('label', { class: 'field' }, h('span', {}, 'File drop size limit (MB per file)', info('Files other people send you through drops and shared folders. 0 means no limit. Burrow always stops before the disk is full.')), h('input', { name: 'mb', type: 'number', min: 0, value: st.max_upload_mb }))),
+        h('label', { class: 'field' }, h('span', {}, 'Default expiry (hours, 0 for never)'), h('input', { name: 'exp', type: 'number', min: 0, value: st.default_expiry_hours })),
+        h('label', { class: 'field' }, h('span', {}, 'File drop size limit (MB per file, 0 for none)'), h('input', { name: 'mb', type: 'number', min: 0, value: st.max_upload_mb }))),
       f => api('/api/settings', { method: 'PUT', body: { default_expiry_hours: Number(f.exp.value), max_upload_mb: Number(f.mb.value) } })),
-    section('Admin access', 'Optional. Comma-separated IPs or CIDR ranges allowed to open this admin page and the API, e.g. 192.168.1.0/24, 100.64.0.0/10. Share links keep working from anywhere. Leave empty to allow any network.',
-      h('input', { name: 'cidrs', value: st.admin_cidrs, placeholder: 'Any network', class: 'mono' }),
+    section('Admin access',
+      h('input', { name: 'cidrs', value: st.admin_cidrs, placeholder: 'Any, or 192.168.1.0/24, 100.64.0.0/10', class: 'mono' }),
       f => api('/api/settings', { method: 'PUT', body: { admin_cidrs: f.cidrs.value } }))] : null,
-    section('Phones', 'The Burrow app browses, shares, backs up and syncs your files. A paired phone acts as you, with your folder access, and talks to Burrow end-to-end encrypted, so even your reverse proxy only sees scrambled data. Remove a phone to cut it off at once.',
+    section('Phones',
       (() => { const devs = devicesList(false); return [devs, pairPhone(() => devs.reload())]; })(), null),
-    section('MCP and API tokens', 'Tokens let an LLM client (or a script) work with your files through the MCP endpoint. A token reaches no further than your account, and only as far as you set: which tools, which folders, and whether Claude Code asks you before each call. Tokens can\u2019t change account settings. Delete one to cut its access.',
+    section('MCP and API tokens',
       [h('dl', { class: 'facts' }, h('dt', {}, 'MCP endpoint'), h('dd', { class: 'mono' }, mcpURL)), tokenList(tokens, tools, mcpURL)], null),
-    section('Password', null,
+    hosting() ? linkedSection() : null,
+    section('Password',
       h('div', { class: 'grid2' },
-        h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
-        h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true }))),
-      async f => { await api('/api/password', { method: 'POST', body: { current: f.cur.value, new: f.nw.value } }); f.reset(); }),
+        ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
+        h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true, placeholder: '10 characters or more' }))),
+      async f => { const r = await api('/api/password', { guess: true, method: 'POST', body: { current: f.cur?.value || '', new: f.nw.value } }); f.reset(); if (ME.connect?.no_password) boot(); return r.note; }),
     twoFactorSection(st),
-    section('Appearance', null, h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
+    section('Appearance', h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
     h('h2', {}, 'Account'),
     h('p', {}, `Signed in as ${st.user}${admin ? ', an admin' : ''}.${admin ? ` Index rescans every ${st.scan_hours} hours.` : ''} Version ${ME.version}.`),
-    h('button', { class: 'btn', onclick: async () => { await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
+    h('button', { class: 'btn', onclick: async () => { if (hosting()) stopConnect(); await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
 }
 
 function twoFactorSection(st) {
   const box = h('div', { class: 'stack' });
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   if (st.two_factor) {
     const f = h('form', { class: 'stack' },
       h('p', {}, `On. ${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.`),
       h('div', { class: 'grid2' },
-        h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true })),
+        ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true })),
         h('label', { class: 'field' }, h('span', {}, 'Current code'), h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', required: true }))),
       err, h('div', { class: 'row' }, h('button', { class: 'btn danger', type: 'submit' }, 'Turn off two-factor sign-in')));
     f.addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('/api/2fa/disable', { method: 'POST', body: { password: f.pw.value, code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
+      try { await api('/api/2fa/disable', { guess: true, method: 'POST', body: { password: f.pw?.value || '', code: f.code.value } }); route(); } catch (x) { err.textContent = x.message; }
     });
     box.append(f);
   } else {
@@ -1215,12 +1366,12 @@ function twoFactorSection(st) {
         h('details', {}, h('summary', {}, 'Enter the key by hand'), h('div', { class: 'secret' }, d.secret)),
         h('div', { class: 'grid2' },
           h('label', { class: 'field' }, h('span', {}, 'Code from the app'), h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono', required: true, maxlength: 6 })),
-          h('label', { class: 'field' }, h('span', {}, 'Your password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true }))),
+          ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Your password'), h('input', { name: 'pw', type: 'password', autocomplete: 'current-password', required: true }))),
         err, h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Turn on')));
       f.addEventListener('submit', async e => {
         e.preventDefault();
         try {
-          const r = await api('/api/2fa/enable', { method: 'POST', body: { code: f.code.value, password: f.pw.value } });
+          const r = await api('/api/2fa/enable', { guess: true, method: 'POST', body: { code: f.code.value, password: f.pw?.value || '' } });
           const txt = r.recovery_codes.join('\n');
           box.replaceChildren(
             h('p', {}, h('b', {}, 'Two-factor sign-in is on. Save these recovery codes now. Each works once if you lose your phone, and they won’t be shown again.')),
@@ -1233,7 +1384,7 @@ function twoFactorSection(st) {
       f.code.focus();
     } }, 'Set up two-factor sign-in')));
   }
-  return [h('h2', {}, 'Two-factor sign-in', ' ', info('After your password, sign-in asks for a code from an authenticator app. API tokens for MCP are not affected; delete a token to cut its access.')), box];
+  return [h('h2', { id: 'two-factor' }, 'Two-factor sign-in'), box];
 }
 
 function localGet(k) { try { return localStorage.getItem('burrow.' + k); } catch { return null; } }
@@ -1241,7 +1392,8 @@ function localSet(k, v) { try { if (v) localStorage.setItem('burrow.' + k, v); e
 function setTheme(v) { localSet('theme', v); if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }
 setTheme(localGet('theme') || '');
 
-boot();
+// after connect.js, which is loaded behind this file
+addEventListener('DOMContentLoaded', boot);
 
 // ---------- phones ----------
 function devicesList(all, keep = () => true) {
@@ -1252,11 +1404,11 @@ function devicesList(all, keep = () => true) {
     if (!ds.length) { put(box, h('p', { class: 'muted' }, 'No phones paired.')); return; }
     put(box, h('table', { class: 'files' }, h('tbody', {}, ds.map(d => h('tr', {},
       h('td', { class: 'name' }, h('span', {}, icon('phone'), h('span', { class: 'label' }, d.name)), h('span', { class: 'where' }, [d.model, d.app_version && 'app ' + d.app_version].filter(Boolean).join(', ') || d.platform)),
-      h('td', { class: 'muted' }, d.last_seen ? `${fmtWhen(d.last_seen)}, ${{ public: 'away', tether: 'over tethersys' }[d.last_via] || 'at home'}` : 'Not yet', d.last_ip && d.last_via !== 'tether' ? h('span', { class: 'where' }, d.last_ip) : null),
+      h('td', { class: 'muted' }, d.last_seen ? `${fmtWhen(d.last_seen)}, ${{ public: 'away', tether: 'over tethersys', tailscale: 'over Tailscale' }[d.last_via] || 'at home'}` : 'Not yet', d.last_ip && d.last_via !== 'tether' ? h('span', { class: 'where' }, d.last_ip) : null),
       h('td', { class: 'muted hide-s' }, 'Paired ' + fmtDate(d.created)),
       h('td', { class: 'r' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
         const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Remove ' + d.name; return; }
+        if (!sure(b, 'Remove ' + d.name)) return;
         try { await api('/api/devices/' + d.id, { method: 'DELETE' }); load(); } catch (x) { b.textContent = x.message; }
       } }, 'Remove')))))));
   };
@@ -1309,67 +1461,97 @@ function pairPhone(onPaired) {
 }
 
 // ---------- changing files ----------
-const CHUNK = 8 << 20;
-function uploadButton(dir) {
-  const input = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { if (input.files.length) uploadFiles(dir, [...input.files]); input.value = ''; } });
-  return h('span', {}, input, h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, icon('upload'), 'Upload'));
+// Files and folders go up through send.js, as on the pages behind links.
+const mine = new URL(document.currentScript.src).search; // the version, so old and new files never mix
+const sending = () => import('/assets/send.js' + mine);
+function fileInput(take, folder) {
+  const i = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { const l = [...i.files]; i.value = ''; if (l.length) take(m => m.readFiles(l)); } });
+  if (folder) i.webkitdirectory = true;
+  return i;
+}
+// Only the browser's folder picker knows about empty folders; the other way is for the rest.
+function pickFolder(take, input) {
+  if (!window.showDirectoryPicker) { input.click(); return; }
+  window.showDirectoryPicker().then(d => take(m => m.readFolder(d)), e => { if (e.name !== 'AbortError') input.click(); });
+}
+function uploadButton(dir, dev = '') {
+  const take = read => upload(read, { dir, dev }), input = fileInput(take), folder = fileInput(take, true);
+  return [input, h('button', { class: 'btn', type: 'button', onclick: () => input.click() }, icon('upload'), 'Upload'),
+    h('button', { class: 'btn', type: 'button', onclick: () => pickFolder(take, folder) }, icon('folder'), 'Upload folder')];
 }
 
 function uploadTray() {
   let t = $('#tray');
   if (!t) {
     t = h('div', { class: 'tray', id: 'tray', role: 'status' },
-      h('div', { class: 'row' }, h('b', {}, 'Transfers'), h('span', { class: 'grow' }), h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => t.remove() }, icon('x'))),
+      h('div', { class: 'row' }, h('b', {}, 'Transfers'), h('span', { class: 'grow' }), h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => { t.remove(); if (hosting()) trayClosed(); } }, icon('x'))),
       h('ul', {}));
     document.body.append(t);
   }
   return $('ul', t);
 }
 
-// files are File objects for dir itself, or { f, dir } for files inside dropped folders
-async function uploadFiles(dir, files) {
-  const list = uploadTray();
-  const rows = files.map(x => {
-    const f = x instanceof File ? x : x.f;
-    const d = x instanceof File ? dir : x.dir;
-    const bar = h('progress', { max: f.size || 1, value: 0 });
-    const st = h('span', { class: 'muted' }, 'Waiting');
-    list.append(h('li', {}, h('span', { class: 'label' }, d === dir ? f.name : d.slice(dir.length + 1) + '/' + f.name), bar, st));
-    return { f, dir: d, bar, st };
-  });
-  for (const { f, dir, bar, st } of rows) {
-    try {
-      st.textContent = 'Sending';
-      const up = await api('/api/uploads', { method: 'POST', body: { dir, name: f.name, size: f.size, mtime: f.lastModified } });
-      let off = 0, tries = 0;
-      while (off < f.size) {
-        try {
-          const r = await fetch(`/api/uploads/${up.id}?offset=${off}`, { method: 'PUT', headers: { 'X-Burrow': '1' }, body: f.slice(off, Math.min(off + CHUNK, f.size)) });
-          const d = await r.json().catch(() => ({}));
-          if (r.status === 409 && d.offset != null) { off = d.offset; continue; }
-          if (!r.ok) throw Object.assign(new Error(d.error || `Upload failed (${r.status})`), { final: true });
-          off = d.offset; bar.value = off; tries = 0;
-        } catch (x) {
-          // a dropped connection: ask where the upload got to and carry on
-          if (x.final || ++tries > 5) throw x;
-          await new Promise(r => setTimeout(r, 1500 * tries));
-          off = (await api('/api/uploads/' + up.id)).offset;
-        }
-      }
-      const done = await api(`/api/uploads/${up.id}/finish`, { method: 'POST', body: {} });
-      bar.value = f.size || 1;
-      st.textContent = done.name !== f.name ? `Saved as ${done.name}` : 'Done';
-    } catch (x) { st.textContent = x.message; st.className = 'err'; }
+// upload sends what read(send.js) gives to a folder, here or on another device, or into a
+// shared folder. It goes on after a break for as long as the page is open, and what is
+// there already isn't sent again.
+const uploads = new Map(); // where to -> the last upload there; the next one waits for it
+async function upload(read, { dir = '', dev = '', share = '' }) {
+  const label = h('span', { class: 'label' }), st = h('span', { class: 'muted' }, 'Reading'), bar = h('progress', { max: 1, value: 0 }), note = h('span', { class: 'note' }), bad = h('ul', { class: 'up-bad', hidden: true }), stop = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Pause');
+  const li = h('li', {}, label, st, bar, note, stop, bad);
+  uploadTray().append(li);
+  let m, list;
+  try { m = await sending(); list = await read(m); } catch (x) { label.textContent = 'Couldn’t read the files'; st.textContent = x.message; st.className = 'err'; return; }
+  let who = localStorage.getItem('burrow-who');
+  if (!who) localStorage.setItem('burrow-who', who = Math.random().toString(36).slice(2));
+  const q = x => { const p = new URLSearchParams(x); return p.size ? '?' + p : ''; };
+  const s = new m.Send({ who, headers: { 'X-Burrow': '1' }, changed: () => { raf ||= setTimeout(paint, 100); },
+    url: (a, x) => (share ? `/api/shares/${share}/send/${a}${q(x)}` : at(dev, `/api/send/${a}${q({ dir, ...x })}`)),
+    single: share ? null : { dev: dev || 'here', dir, url: (p, x) => at(dev, '/api' + p + q(x)) } });
+  s.add(list);
+  const tops = [...new Set([...s.items.map(i => i.path), ...s.dirs, ...s.lost.map(l => l.path)].map(p => p.split('/')[0]))];
+  label.textContent = tops.length === 1 ? tops[0] : m.count(s.items.length, 'file');
+  st.textContent = 'Waiting';
+  let raf = 0;
+  function paint() {
+    raf = 0;
+    const n = s.items.length, failed = s.failed, named = s.items.filter(i => i.state === 'done' && i.saved), there = s.items.filter(i => i.skipped).length;
+    bar.max = s.bytes || 1; bar.value = s.state === 'done' ? bar.max : s.sent;
+    st.className = s.state === 'failed' ? 'err' : 'muted';
+    st.textContent = s.running ? (s.trouble ? (s.trouble.text.startsWith('The connection') ? 'Reconnecting' : 'Waiting') : 'Sending')
+      : s.state === 'done' ? (named.length === 1 ? `Saved as ${named[0].saved}` : there && there === n ? 'Already there' : 'Done') : s.state === 'paused' ? 'Paused' : s.fail || `${s.arrived} of ${m.count(n + s.lost.length, 'file')} sent`;
+    note.textContent = s.running ? (s.trouble && !s.trouble.text.startsWith('The connection') ? s.trouble.text : [`${m.size(s.sent)} of ${m.size(s.bytes)}`, n > 1 && `${s.arrived} of ${n} files`, s.rate && `${m.size(s.rate)} a second, ${m.time(s.left)} left`].filter(Boolean).join(', '))
+      : [there && there < n && `${m.count(there, 'file')} ${there === 1 ? 'was' : 'were'} there already.`, named.length > 1 && `${named.length} files got a number, because the name was taken.`].filter(Boolean).join(' ');
+    bad.hidden = !failed.length || s.running;
+    if (!bad.hidden) put(bad, failed.slice(0, 50).map(f => h('li', {}, `${f.path}: ${f.error}`)), failed.length > 50 ? h('li', {}, `and ${failed.length - 50} more`) : null);
+    stop.hidden = s.state === 'done';
+    stop.textContent = s.running ? 'Pause' : s.state === 'paused' ? 'Resume' : 'Retry';
   }
-  route();
+  const go = async () => { await s.run(); paint(); route(); };
+  stop.onclick = () => (s.running ? s.pause() : go());
+  const key = share || dev + '|', before = uploads.get(key);
+  const turn = (async () => { await before; running.add(s); const end = go(); await end; })();
+  uploads.set(key, turn.catch(() => {}));
+  return turn.finally(() => { if (!s.running && s.state === 'done') running.delete(s); });
 }
+const running = new Set();
+addEventListener('beforeunload', e => { if ([...running].some(s => s.running)) e.preventDefault(); });
+addEventListener('online', () => running.forEach(s => s.hurry()));
+let wake = null; // a computer that sleeps stops sending
+setInterval(async () => {
+  const on = [...running].some(s => s.running);
+  try {
+    if (on && !wake && !document.hidden) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => { wake = null; }); }
+    if (!on && wake) await wake.release();
+  } catch { wake = null; }
+}, 5000);
 
 // ---------- drag and drop ----------
 // Anything with data-drop="<folder>" takes drops: the folder you're in, folder
 // rows and the path bar. Files from the computer are uploaded there; rows
-// dragged inside Burrow are moved there; a file dragged out of the window to
-// the desktop is downloaded (Chrome and Edge).
+// dragged inside Burrow are moved there, or copied if it is on another device; a
+// file dragged out of the window to the desktop is downloaded (Chrome and Edge).
 const MOVE_TYPE = 'application/x-burrow-path';
+const FROM_TYPE = 'application/x-burrow-device'; // only on files of another device
 let dragging = null;
 let marked = null;
 
@@ -1379,8 +1561,9 @@ function dragOut(ev, e) {
   const dt = ev.dataTransfer;
   dt.effectAllowed = 'copyMove';
   dt.setData(MOVE_TYPE, e.path);
+  if (e.dev) dt.setData(FROM_TYPE, e.dev);
   dt.setData('text/plain', e.name);
-  if (!e.dir) dt.setData('DownloadURL', `application/octet-stream:${e.name.replaceAll(':', '_')}:${location.origin}/api/raw?dl=1&path=${encodeURIComponent(e.path)}`);
+  if (!e.dir) dt.setData('DownloadURL', `application/octet-stream:${e.name.replaceAll(':', '_')}:${location.origin}${at(e.dev, '/api/raw?dl=1&path=' + encodeURIComponent(e.path))}`);
 }
 
 function dropKind(dt) {
@@ -1390,7 +1573,14 @@ function dropKind(dt) {
   return null;
 }
 
-function canMove(src, dest) { return !src || (dest !== parentOf(src) && dest !== src && !dest.startsWith(src + '/')); }
+function canMove(src, dest) { return !src || (src.includes('/') && dest !== parentOf(src) && dest !== src && !dest.startsWith(src + '/')); }
+
+// takesDrops makes a side bar entry a target, which is how a file gets to a device that
+// isn't on screen.
+function takesDrops(a, path, dev = '') {
+  if (hosting()) { a.dataset.drop = path; if (dev) a.dataset.dev = dev; }
+  return a;
+}
 
 function markDrop(el, text) {
   if (marked !== el) {
@@ -1415,9 +1605,10 @@ document.addEventListener('dragover', ev => {
   ev.preventDefault(); // otherwise the browser opens a file dropped next to a target
   const t = ev.target.closest?.('[data-drop]');
   const dest = t?.dataset.drop;
-  const ok = !!dest && (kind === 'upload' || canMove(dragging?.path, dest));
-  ev.dataTransfer.dropEffect = ok ? (kind === 'move' ? 'move' : 'copy') : 'none';
-  if (ok) markDrop(t, `${kind === 'move' ? 'Move' : 'Upload'} to ${dest.split('/').pop()}`);
+  const across = kind === 'move' && dragging && (dragging.dev || '') !== (t?.dataset.dev || '');
+  const ok = !!dest && (kind === 'upload' || across || canMove(dragging?.path, dest));
+  ev.dataTransfer.dropEffect = ok ? (kind === 'move' && !across ? 'move' : 'copy') : 'none';
+  if (ok) markDrop(t, `${across ? 'Copy' : kind === 'move' ? 'Move' : 'Upload'} to ${dest.split('/').pop()}${across ? ' on ' + nameOf(t.dataset.dev) : ''}`);
   else clearDropMark();
 });
 document.addEventListener('dragleave', ev => { if (!ev.relatedTarget) clearDropMark(); });
@@ -1426,60 +1617,41 @@ document.addEventListener('drop', ev => {
   const kind = dropKind(ev.dataTransfer);
   if (!kind) return;
   ev.preventDefault();
-  const dest = ev.target.closest?.('[data-drop]')?.dataset.drop;
+  const t = ev.target.closest?.('[data-drop]');
+  const dest = t?.dataset.drop, dev = t?.dataset.dev || '';
   clearDropMark();
   if (!dest) return;
   if (kind === 'move') {
     const src = ev.dataTransfer.getData(MOVE_TYPE);
     dragging = null;
-    if (src && canMove(src, dest)) moveInto(src, dest);
+    const from = ev.dataTransfer.getData(FROM_TYPE);
+    if (src && from !== dev) copyInto({ device: from, path: src }, { device: dev, path: dest + '/' + src.split('/').pop() }); // between devices nothing is moved
+    else if (src && canMove(src, dest)) moveInto(src, dest, dev);
     return;
   }
-  // folder entries have to be taken before this handler returns
-  const items = [...ev.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile());
-  uploadDropped(dest, items);
+  // the entries have to be taken before this handler returns, and send.js may not be here yet
+  const taken = [...ev.dataTransfer.items].filter(i => i.kind === 'file').map(i => { const en = i.webkitGetAsEntry?.(), f = i.getAsFile(); return { kind: 'file', webkitGetAsEntry: () => en, getAsFile: () => f }; });
+  upload(m => m.readDrop({ items: taken }), { dir: dest, dev });
 });
 
-async function uploadDropped(dest, items) {
-  const files = [], dirs = [];
-  const read = r => new Promise((res, rej) => r.readEntries(res, rej));
-  const walk = async (entry, dir) => {
-    if (entry instanceof File) { files.push({ f: entry, dir }); return; }
-    if (entry.isFile) { files.push({ f: await new Promise((res, rej) => entry.file(res, rej)), dir }); return; }
-    if (!entry.isDirectory) return;
-    const sub = dir + '/' + entry.name;
-    dirs.push(sub);
-    const r = entry.createReader();
-    for (let batch; (batch = await read(r)).length;) for (const c of batch) await walk(c, sub);
-  };
-  try {
-    for (const it of items) if (it) await walk(it, dest);
-    for (const d of dirs) await api('/api/fs/mkdir', { method: 'POST', body: { path: d, parents: true } });
-  } catch (x) {
-    uploadTray().append(h('li', {}, h('span', { class: 'label' }, 'Couldn’t read the dropped folders'), h('span', { class: 'err' }, x.message)));
-    return;
-  }
-  if (files.length) uploadFiles(dest, files); else route();
-}
-
-async function moveInto(src, dest) {
+async function moveInto(src, dest, dev) {
   const name = src.split('/').pop();
   const st = h('span', { class: 'muted' }, 'Moving');
   uploadTray().append(h('li', {}, h('span', { class: 'label' }, `${name} to ${dest.split('/').pop()}`), st));
   try {
-    const r = await api('/api/fs/move', { method: 'POST', body: { from: src, to: dest + '/' + name } });
-    if (r.job) await followJob(r.job, st);
+    const r = await api(at(dev, '/api/fs/move'), { method: 'POST', body: { from: src, to: dest + '/' + name } });
+    if (r.job) await followJob(r.job, st, dev);
     else st.textContent = 'Moved';
   } catch (x) { st.textContent = x.message; st.className = 'err'; }
   if (getState().sel === src) nav({ sel: '' }, true); else route();
 }
 
 // followJob shows a copy between libraries until it ends.
-async function followJob(id, st) {
+async function followJob(id, st, dev) {
   const bar = h('progress', { max: 1, value: 0 });
   st.before(bar);
   for (;;) {
-    const j = await api('/api/jobs/' + id);
+    const j = await api(at(dev, '/api/jobs/' + id));
     bar.max = j.total || 1; bar.value = j.done;
     st.textContent = j.state === 'counting' ? 'Counting' : j.state === 'cleaning' ? 'Deleting the original'
       : j.state === 'copying' ? `${fmtSize(j.done)} of ${fmtSize(j.total)}` : j.state === 'done' ? 'Moved' : '';
@@ -1517,14 +1689,13 @@ function remotesEditor() {
         h('span', { class: 'where' }, r.config.kind === 'smb' ? `SMB ${r.config.host}/${r.config.share}${r.config.folder ? '/' + r.config.folder : ''}` : `Burrow ${r.config.url}${r.config.folder ? ' / ' + r.config.folder : ''}`)),
       h('td', { class: r.error ? 'err' : 'muted' }, r.error || 'Connected'),
       h('td', { class: 'r' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-        const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Remove ' + r.name; return; }
+        if (!sure(ev.currentTarget, 'Remove ' + r.name)) return;
         await api('/api/remotes/' + r.id, { method: 'DELETE' }); load(); loadNav();
       } }, 'Remove')))))) : h('p', { class: 'muted' }, 'Nothing connected.'));
   };
   load();
   const kind = h('select', { name: 'kind', 'aria-label': 'Kind' }, h('option', { value: 'smb' }, 'SMB share'), h('option', { value: 'burrow' }, 'Another Burrow'));
-  const field = (label, attrs, help) => h('label', { class: 'field' }, h('span', {}, label, help ? [' ', info(help)] : null), h('input', { autocomplete: 'off', spellcheck: 'false', ...attrs }));
+  const field = (label, attrs) => h('label', { class: 'field' }, h('span', {}, label), h('input', { autocomplete: 'off', spellcheck: 'false', ...attrs }));
   const shares = h('datalist', { id: 'smb-shares' });
   const smb = h('div', { class: 'grid2' },
     field('Address', { name: 'host', placeholder: '192.168.1.20', class: 'mono' }),
@@ -1539,11 +1710,11 @@ function remotesEditor() {
     field('Domain', { name: 'domain', placeholder: 'Optional' }));
   const bur = h('div', { class: 'grid2', hidden: true },
     field('Address', { name: 'url', placeholder: 'https://burrow.example.com', inputmode: 'url', class: 'mono' }),
-    field('API token', { name: 'token', type: 'password', autocomplete: 'off' }, 'Make one on that Burrow in Settings, MCP and API tokens, with API access on. It decides which of its folders this one reaches.'),
-    field('Certificate fingerprint', { name: 'pin', class: 'mono', placeholder: 'Only for a self-signed certificate' }, 'The SHA-256 fingerprint that Burrow prints in its log at startup.'));
-  const err = h('span', { class: 'err' });
+    field('API token', { name: 'token', type: 'password', autocomplete: 'off', placeholder: 'From Settings, MCP and API tokens there' }),
+    field('Certificate fingerprint', { name: 'pin', class: 'mono', placeholder: 'Only for a self-signed certificate' }));
+  const err = errLine('span');
   const f = h('form', { class: 'stack' },
-    h('div', { class: 'grid2' }, field('Name', { name: 'name', required: true, placeholder: 'Office NAS' }, 'The library name people see. It can\u2019t be changed later.'), h('label', { class: 'field' }, h('span', {}, 'Kind'), kind)),
+    h('div', { class: 'grid2' }, field('Name, for good', { name: 'name', required: true, placeholder: 'Office NAS' }), h('label', { class: 'field' }, h('span', {}, 'Kind'), kind)),
     smb, bur, field('Start in folder', { name: 'folder', placeholder: 'Optional, e.g. Projects/2026', class: 'mono' }),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Connect'), err));
   const smbBody = () => ({ host: f.host.value.trim(), port: Number(f.port.value) || 0, user: f.user.value, password: f.password.value, domain: f.domain.value });
@@ -1560,14 +1731,14 @@ function remotesEditor() {
   return [list, f];
 }
 
-function newFolderControl(dir) {
+function newFolderControl(dir, dev = '') {
   const wrap = h('span', { class: 'row' });
   const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
     const input = h('input', { placeholder: 'Folder name', 'aria-label': 'New folder name', autocomplete: 'off' });
-    const err = h('span', { class: 'err' });
+    const err = errLine('span');
     const go = async () => {
       if (!input.value.trim()) return;
-      try { const e = await api('/api/fs/mkdir', { method: 'POST', body: { path: dir + '/' + input.value.trim() } }); nav({ path: e.path, sel: '' }); } catch (x) { err.textContent = x.message; }
+      try { const e = await api(at(dev, '/api/fs/mkdir'), { method: 'POST', body: { path: dir + '/' + input.value.trim() } }); nav({ path: e.path, sel: '' }); } catch (x) { err.textContent = x.message; }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') wrap.replaceChildren(btn); });
     wrap.replaceChildren(input, h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Create'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(btn) }, 'Cancel'), err);
@@ -1581,13 +1752,13 @@ function renameControl(e) {
   const wrap = h('span', { class: 'row' });
   const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
     const input = h('input', { value: e.name, 'aria-label': 'New name', autocomplete: 'off', spellcheck: 'false' });
-    const err = h('span', { class: 'err' });
+    const err = errLine('span');
     const go = async () => {
       const name = input.value.trim();
       if (!name || name === e.name) { wrap.replaceChildren(btn); return; }
       try {
-        const r = await api('/api/fs/move', { method: 'POST', body: { from: e.path, to: parentOf(e.path) + '/' + name } });
-        panelFor = ''; nav({ sel: r.path }, true);
+        const r = await api(at(e.dev, '/api/fs/move'), { method: 'POST', body: { from: e.path, to: parentOf(e.path) + '/' + name } });
+        panelFor = ''; nav({ sel: r.path, on: e.dev || '' }, true);
       } catch (x) { err.textContent = x.message; }
     };
     input.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); if (ev.key === 'Escape') wrap.replaceChildren(btn); });
@@ -1600,13 +1771,36 @@ function renameControl(e) {
   return wrap;
 }
 
+// moveControl is for whoever can't drag: on a phone, or with a keyboard.
+function moveControl(e) {
+  const wrap = h('span', { class: 'row' });
+  const btn = h('button', { class: 'btn', type: 'button', onclick: () => {
+    let t = null;
+    const options = h('datalist', { id: 'move-options' }), err = errLine('span');
+    const to = h('input', { list: 'move-options', class: 'mono', 'aria-label': 'Move to', placeholder: 'Folder, e.g. DOCUMENTS/Taxes', autocomplete: 'off', spellcheck: 'false',
+      oninput: () => { clearTimeout(t); t = setTimeout(() => folderSuggest(options, to.value.trim()), 150); } });
+    const go = async () => {
+      const dest = to.value.trim().replace(/^\/+|\/+$/g, '');
+      if (!dest) return;
+      if (!canMove(e.path, dest)) { err.textContent = 'It can’t be moved there.'; return; }
+      wrap.replaceChildren(btn);
+      await moveInto(e.path, dest);
+    };
+    to.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); if (ev.key === 'Escape') wrap.replaceChildren(btn); });
+    wrap.replaceChildren(to, options, h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Move'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(btn) }, 'Cancel'), err);
+    folderSuggest(options, '');
+    to.focus();
+  } }, icon('folder'), 'Move');
+  wrap.append(btn);
+  return wrap;
+}
+
 function deleteControl(e) {
-  const err = h('span', { class: 'err' });
+  const err = errLine('span');
   return h('span', { class: 'row' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-    const b = ev.currentTarget;
-    if (!b.dataset.armed) { b.dataset.armed = '1'; b.lastChild.textContent = 'Move to trash'; return; }
+    if (!sure(ev.currentTarget, 'Move to trash')) return;
     try {
-      const [r] = await api('/api/fs/delete', { method: 'POST', body: { paths: [e.path] } });
+      const [r] = await api(at(e.dev, '/api/fs/delete'), { method: 'POST', body: { paths: [e.path] } });
       if (!r.ok) throw new Error(r.error);
       panelFor = ''; nav({ sel: '' }, true);
     } catch (x) { err.textContent = x.message; }
@@ -1614,15 +1808,15 @@ function deleteControl(e) {
 }
 
 async function viewTrash(s, seq) {
-  const all = ME.admin && s.tab === 'all';
-  const items = await api('/api/trash' + (all ? '?all=1' : ''));
+  const all = ME.admin && !s.dev && s.tab === 'all';
+  const items = await api(at(s.dev, '/api/trash') + (all ? '?all=1' : ''));
   if (seq !== routeSeq) return;
   CURRENT = [];
-  const seg = ME.admin ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Whose' },
+  const seg = ME.admin && !s.dev ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Whose' },
     [['', 'Mine'], ['all', 'Everyone’s']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': (s.tab || '') === k ? 'true' : 'false', onclick: () => nav({ tab: k }, true) }, l))) : null;
-  put($('#sub'), h('b', {}, 'Recently deleted'), seg, h('span', { class: 'grow' }), h('span', { class: 'muted hide-s' }, 'Kept for 30 days'));
+  put($('#sub'), h('b', {}, 'Recently deleted'), hosting() ? trashDevice(s) : null, seg, h('span', { class: 'grow' }), h('span', { class: 'muted hide-s' }, 'Kept for 30 days'));
   if (!items.length) { put($('#content'), emptyState('Nothing deleted in the last 30 days.', 'Deleted files and folders, and older versions replaced by uploads, wait here for 30 days.')); return; }
-  const err = h('p', { class: 'err' });
+  const err = errLine();
   put($('#content'), err, h('table', { class: 'files' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', { class: 'r hide-s' }, 'Size'), h('th', {}, 'Deleted'), all ? h('th', { class: 'hide-s' }, 'By') : null, h('th', {}))),
     h('tbody', {}, items.map(t => h('tr', {},
@@ -1632,11 +1826,10 @@ async function viewTrash(s, seq) {
       all ? h('td', { class: 'muted hide-s' }, t.user) : null,
       h('td', { class: 'r' }, h('div', { class: 'row' },
         h('button', { class: 'btn', type: 'button', onclick: async () => {
-          try { const r = await api(`/api/trash/${t.id}/restore`, { method: 'POST' }); nav({ view: 'browse', path: parentOf(r.path), sel: r.path, tab: '' }); } catch (x) { err.textContent = x.message; }
+          try { const r = await api(at(s.dev, `/api/trash/${t.id}/restore`), { method: 'POST' }); nav({ view: 'browse', path: parentOf(r.path), sel: r.path, on: s.dev, tab: '' }); } catch (x) { err.textContent = x.message; }
         } }, 'Restore'),
         h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
-          const b = ev.currentTarget;
-          if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Delete forever'; return; }
-          try { await api('/api/trash/' + t.id, { method: 'DELETE' }); route(); } catch (x) { err.textContent = x.message; }
+          if (!sure(ev.currentTarget, 'Delete forever')) return;
+          try { await api(at(s.dev, '/api/trash/' + t.id), { method: 'DELETE' }); route(); } catch (x) { err.textContent = x.message; }
         } }, 'Delete'))))))));
 }
