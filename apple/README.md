@@ -5,8 +5,9 @@ One SwiftUI code base in Apple's own controls. iOS 26, iPadOS 26 and macOS 26 or
 | | |
 |---|---|
 | `NetsplineKit/` | The calls of the app (the same that `web/app` makes) as Swift functions. `Netspline` is what screens use. Below it is a `Wire`: `Inside` or `Program` |
-| `App/` | The screens and the model. `Engine.swift` is the only file that knows which of the two it is |
-| `Netspline.xcodeproj` | The targets **Netspline** (iPhone and iPad, `com.netspline.app`), **Netspline Mac** (`com.netspline.desktop`) and **UITests**. New files in `App/` belong to it by themselves |
+| `App/` | The screens and the model. `Engine.swift` is the only file that knows which of the two it is. `Desk.swift` is what one window shows and where it can go. `Phone/` is only for iPhone and iPad: photo backup, notifications, time in the background, Quick Look and the player |
+| `Share/`, `Handover/` | Netspline in the share sheet of other apps, and what it and the app leave for each other |
+| `Netspline.xcodeproj` | The targets **Netspline** (iPhone and iPad, `com.netspline.app`), **Netspline Share** (`com.netspline.app.share`, inside it), **Netspline Mac** (`com.netspline.desktop`) and **UITests**. New files in these folders belong to them by themselves |
 | `../lib.go` | The program as a library, only in builds with the tag `applib` |
 
 **iPhone and iPad** have the program inside the app (`Inside`). A call goes straight to the handler, without a port that other apps could reach and that would die whenever the system suspends the app.
@@ -33,10 +34,24 @@ go test -tags applib -run TestLib . # the library alone, on any system
 
 `simulator.sh` leaves a picture of each step in `apple/build/pictures-of-tests`. It puts the certificate of its test server on that simulator, and nothing on the Mac.
 
+To look at the screens rather than test them:
+
+```
+apple/tour.sh "iPhone 18 Pro" light dark large solid   # a picture of every screen, in build/tour
+apple/tour.sh "iPhone Duo" folded open
+apple/more.sh "iPhone 18 Pro" photos share approve "iPad Pro 11-inch (M5)"
+```
+
+`tour.sh` starts its own server with links, visits and two AIs on it (`test-server.sh scene`) and signs in once for each simulator. `more.sh` tests photo backup, sharing from the Photos app and approving a second simulator.
+
+Before the first build for a real iPhone, `com.netspline.app`, `com.netspline.app.share` and the App Group `group.com.netspline.app` have to be registered at Apple. Without the group the share sheet says that nobody is signed in.
+
 ## What iOS doesn't allow, and what is done instead
 
 - **Nothing runs while the app is suspended.** The phone isn't reachable for other devices then, and is shown as off to them. That is why it shares no folders. Coming back, `wake` looks for every connection afresh, and calls wait up to eight seconds for that, so a tap in the first second doesn't say that a device is off.
-- **A transfer stops with the app.** It gets the half minute the system gives, then waits and goes on from the same piece when the app is back, also after it was ended. Uploads by the system itself (background `URLSession`) don't fit: they send a finished file to a web address, while ours are sealed piece by piece with keys that change with each session. For long uploads a person starts there is `BGContinuedProcessingTask`, for photos at night `BGProcessingTask`. Neither is built yet, and the system decides when the second one runs.
+- **A transfer stops with the app, unless the system gives it time.** What a person sends asks for that (`BGContinuedProcessingTask`): the system shows the progress and a way to stop it. If it says no, there is half a minute. Then the transfer waits and goes on from the same piece when the app is back, also after it was ended. Uploads by the system itself (background `URLSession`) don't fit: they send a finished file to a web address, while ours are sealed piece by piece with keys that change with each session.
+- **Photos are backed up while the app is open, and when the system lets it** (`BGProcessingTask`), often at night while charging. Simulators run no background tasks, so this has to be tried on a real iPhone.
+- **The share sheet can't send by itself.** The program runs once, in the app. The share extension puts the files in the App Group's folder with the folder they are for, and leaves a notification that opens the app, which sends them. The system also lets the app do it in its own time.
 - **No direct connection from outside the home.** `burrow-tether` is a program of its own, and iOS starts none. At home the phone reaches devices directly, elsewhere through Netspline Connect. The way there is the library of tethersys, as Android has it.
-- **No push.** Without Apple's push service nobody can wake the app to ask for an approval. Notifications come only while it runs.
+- **No push.** Without Apple's push service nobody can wake the app to ask for an approval. Notifications come while it runs and when the system lets it look for news, at most every quarter of an hour and often much later.
 - **A backup doesn't bring the account along.** The device's key is in the Keychain for this device only. A new iPhone signs in and is approved like any other.
