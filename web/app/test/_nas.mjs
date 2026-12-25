@@ -41,7 +41,7 @@ export function nas(w, dev, put, t, receive) {
   w.favorites = [['Photos', 'Canada 2026'], ['Documents'], ['Family'], ['House']].map(p => ({ path: p.join('/'), name: p.at(-1), dir: true }));
   const gift = (id, who, o) => ({ id, who, state: 'done', files: 0, files_done: 0, bytes: 0, bytes_done: 0, failed: 0, speed: 0, left: 0, link: '', started: t - 3000, updated: t, saved: [], ...o });
   receive(atlas, 'Mom9xK2vT4Lq', 'Family/Christmas', { label: 'Photos from Mom', expires: 0, sort: 'day', created: t - 60 * DAY, ev: [ev('upload', 49, '93.184.12.8', '12 files')] }, [
-    gift('t2', 'Mom', { files: 12, files_done: 12, bytes: 61e6, bytes_done: 61e6, link: 'relay', saved: ['Christmas market', 'b'], updated: t - 49 * 3600 })]);
+    gift('t2', 'Mom', { files: 12, files_done: 12, bytes: 61e6, bytes_done: 61e6, link: 'relay', saved: ['Old cars, Sunday.jpg', 'The one Dad wanted.jpg'], updated: t - 49 * 3600 })]);
   receive(atlas, 'Jon8rF3cB6Nd', 'Films/Weddings', { label: 'Films from Jonas', max_bytes: 300 * GB, created: t - DAY, expires: t + 6 * DAY }, [
     gift('t1', 'Jonas', { state: 'sending', files: 6, files_done: 4, bytes: 212e9, bytes_done: 124.6e9, speed: 41.7e6, link: 'direct', saved: ['Wedding, full cut.mov', 'b', 'c'] })]);
   w.copies = [
@@ -59,6 +59,22 @@ export function nas(w, dev, put, t, receive) {
   w.remotes = [{ id: 1, name: 'Office', config: { kind: 'smb', host: '192.168.1.20', share: 'Media' }, error: '' }];
   w.stats = { status: { files: 184203, dirs: 11214, bytes: 13.4e12, last_end: t - 2 * 3600, watching: true }, by_root: [['Films', 6.1e12, 1204], ['Backups', 3.4e12, 88], ['Photos', 2.2e12, 121880], ['Projects', 9.1e11, 20411], ['Archive', 5.2e11, 31020], ['Documents', 4.1e10, 9600]].map(([name, bytes, files]) => ({ name, bytes, files })), by_kind: [['video', 7.6e12, 6210], ['archive', 3.6e12, 402], ['image', 2.0e12, 133900], ['other', 1.4e11, 30200], ['doc', 6.1e10, 13491]].map(([name, bytes, files]) => ({ name, bytes, files })) };
   w.google = [{ id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true }, { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '' }];
+  const H = 3600, agent = (id, name, o) => ({ id, name, state: 'on', created: t - 9 * DAY, last_used: t - H, last_ip: '84.210.14.9', sent: 0, got: 0, held: 0, connected: true, ...o });
+  const claude = { id: 'claude-7k3m9q', name: 'Claude' }, desk = { id: 'desk-2p8x4v', name: 'Claude Code on Studio PC' }, gpt = { id: 'chatgpt-5r1n8c', name: 'ChatGPT' };
+  const net = 'https://netspline.example.com';
+  w.ai = { servers: { files: { on: true, address: net + '/mcp' }, share: { on: true, address: net + '/share', problem: '' } }, max_hours: 24, used: { bytes: 3.3e9, of: 20 * GB },
+    agents: [agent(claude.id, claude.name, { sent: 48e6, got: 3.2e9, held: 41e6 }), agent(desk.id, desk.name, { last_used: t - 300, last_ip: '192.168.1.44', sent: 3.6e9, got: 41e6, held: 3.2e9 }), agent(gpt.id, gpt.name, { last_used: t - 50 * H, got: 2.1e6, state: 'off' })],
+    connections: [{ id: 31, server: 'files', client: 'Claude', host: 'claude.ai', token: 901, name: 'Claude, documents', created: t - 8 * DAY, last_used: t - 2 * H, scope: { tools: { search_files: 'on', list_directory: 'on', read_text_file: 'on', create_folder: 'ask' }, folders: ['Documents', 'Projects/Lamp'], devices: { 'd-desk': ['Documents'] }, api: false } },
+      { id: 32, server: 'share', client: 'Claude', host: 'claude.ai', agent: claude.id, name: claude.name, created: t - 9 * DAY, last_used: t - H }, { id: 33, server: 'share', client: 'Claude Code', host: 'localhost', agent: desk.id, name: desk.name, created: t - 9 * DAY, last_used: t - 300 }],
+    groups: [{ name: 'reviewers', agents: [claude.id, gpt.id] }], settings: { files_on: true, share_on: true, links: true, approve: true, max_hours: 24, total_mb: 20480, share_mb: 5120, agent_mb: 10240, agent_day_mb: 20480 },
+    others: [agent('claude-9w2k6h', 'Claude', { user: 'jonas', last_used: t - 26 * H, last_ip: undefined })] };
+  const lent = (id, title, from, to, files, o) => ({ id, title, note: '', from, to: to.map(x => ({ ...x, got: 0 })), files: files.map(([name, bytes, received = bytes], i) => ({ n: i + 1, name, bytes, received, complete: received === bytes })), bytes: files.reduce((n, f) => n + f[1], 0), link: false, end_when_received: to.length === 1, state: 'ready', created: t - H, ends: t + H, ended: 0, why: '', ...o });
+  w.lent = [
+    lent('sh-4mz8tq2w', 'Kitchen render, all angles', desk, [claude], [['render-front.exr', 1.6e9], ['render-window.exr', 1.5e9], ['notes.md', 4100]], { note: 'The window side has the new worktop. Please compare the two and list what differs.', ends: t + 2.4 * H, request: { share: 'sh-4mz8tq2w', title: 'Kitchen render, all angles', bytes: 3.1e9, from: desk, by: claude, why: 'Still comparing the second file, the first took 40 minutes', hours: 24, asked: t - 240, ends: t + 2.4 * H } }),
+    lent('sh-9kd3vb7n', 'Budget 2027, checked', claude, [], [['Budget 2027.xlsx', 41e6]], { link: true, ends: t + 21 * H }),
+    lent('sh-1pc6xr5j', 'Site photos', desk, [claude, gpt], [['site-photos.zip', 212e6, 96e6]], { state: 'waiting_for_files', ends: t + .8 * H })];
+  const did = (h, kind, who, detail = '', o = {}) => ({ ts: t - Math.floor(h * H), kind, agent: who?.id || '', name: who?.name || '', share: '', detail, bytes: 0, ip: who ? '84.210.14.9' : '', ...o });
+  w.ailog = [did(.07, 'asked', claude, 'Kitchen render, all angles'), did(.8, 'shared', desk, 'Site photos'), did(1, 'got', claude, 'render-front.exr'), did(1.2, 'ready', desk, 'Kitchen render, all angles'), did(3, 'got', null, 'Budget 2027.xlsx', { ip: '51.174.2.8' }), did(3.1, 'wrong_secret', null, 'Budget 2027, checked', { bytes: 3, ip: '51.174.2.8' }), did(20, 'extended', null, 'Lamp base'), did(50, 'turned_off', gpt), did(190, 'renamed', desk, desk.name), did(191, 'connected', claude)].map((e, i) => ({ id: 100 - i, ...e }));
   w.recovery = true; w.moving = 3;
   w.folders = [['Archive', 31020, 5.2e11], ['Backups', 88, 3.4e12], ['Books', 412, 3.1e9], ['Camera uploads', 18204, 9.6e10], ['Documents', 9600, 4.1e10], ['Family', 6120, 6.4e10], ['Films', 1204, 6.1e12], ['House', 318, 2.2e9], ['Music', 14210, 1.1e11], ['Photos', 103676, 2.1e12], ['Projects', 20411, 9.1e11], ['Recipes', 240, 3.2e8], ['Scans', 1880, 1.6e10], ['Work', 3910, 2.4e10]].map(([name, files, bytes]) => ({ name, path: '/data/' + name, ok: true, files, bytes }));
   return w;
@@ -80,6 +96,7 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p.startsWith('/api/signin')) return send(200, { providers: [{ id: 'google', name: 'Google' }], linked: w.settings.google ? [{ id: 'google', name: 'Google', email: w.settings.google, on: true, trusted: false }] : [], password: true, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '' });
   if (app === 'confirm') { if (body.password !== 'correct horse') return err(403, 'That password is wrong.', { code: 'password' }); w.old = false; return send(200, { ok: true }); }
   if (w.old && m !== 'GET' && (/^\/api\/users/.test(p) || app === 'invites' || /approve$/.test(app))) return err(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
+  if (p.startsWith('/api/ai') || p === '/api/tokens/901') return aiAnswer(w, { p, m, body, u, send, err, poke });
   if (p === '/api/devices') return send(200, w.paired || []);
   if (p === '/api/tether') return send(200, { available: true, running: true, online: true, devices: 1, id: 'x' });
   if (app === 'stun') { w.settings.stun_ok = true; return send(200, { stun_ok: true, stun_note: '' }); }
@@ -108,4 +125,22 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/stats') return send(200, w.stats);
   if (p === '/api/rescan' || p === '/api/password') return send(200, { ok: true });
   return false;
+}
+
+const requests = w => w.lent.filter(s => s.request && s.state !== 'ended').map(s => s.request);
+const idle = w => [...w.ai.agents.map(a => ({ id: a.id, name: a.name, state: a.state })), ...w.ai.others].filter(a => a.state === 'waiting');
+export const aiState = w => w.ai && { files: w.ai.settings.files_on, share: w.ai.settings.share_on, requests: requests(w).length + idle(w).length, asks: requests(w), agents: idle(w) };
+function aiAnswer(w, { p, m, body, u, send, err, poke }) {
+  const v = w.ai, [, what, id] = p.slice(5).split('/').map(decodeURIComponent), a = [...v.agents, ...v.others].find(x => x.id === id), s = w.lent.find(x => x.id === id), done = x => { send(200, x); poke(); };
+  if (p === '/api/tokens/901') { Object.assign(v.connections[0], body); return send(200, { ok: true }); }
+  if (!what) return send(200, { ...v, requests: requests(w) });
+  if (what === 'log') return send(200, w.ailog.filter(e => (!u.searchParams.get('agent') || e.agent === u.searchParams.get('agent')) && e.id < (+u.searchParams.get('before') || 1e9)));
+  if (what === 'requests') return send(200, { max_hours: 24, requests: requests(w) });
+  if (what === 'shares' && !id) return send(200, w.lent);
+  if (what === 'settings') { if (body.max_hours > 24 || body.max_hours < 1) return err(400, 'The longest time is 1 to 24 hours. You can extend a share yourself.'); Object.assign(v.settings, body); v.servers.files.on = v.settings.files_on; v.servers.share.on = v.settings.share_on; v.max_hours = v.settings.max_hours; return done(v.settings); }
+  if (what === 'shares') { if (!s || s.state === 'ended') return err(404, 'This share has ended.'); if (m === 'DELETE') Object.assign(s, { state: 'ended', ended: Math.floor(Date.now() / 1000) }); else { if (body.hours) s.ends += body.hours * 3600; s.answered = body; delete s.request; } return done(s); }
+  if (what === 'agents') { if (!a) return err(404, 'There is no such agent.'); if (m === 'DELETE') v.agents = v.agents.filter(x => x !== a); else { if (body.name) a.name = body.name; if (body.state) a.state = body.state; w.ended = body.end_shares; if (body.end_shares) w.lent.forEach(x => { if (x.from.id === a.id) x.state = 'ended'; }); } return done(a); }
+  if (what === 'connections') { v.connections = v.connections.filter(c => String(c.id) !== id); return done({ ok: true }); }
+  if (what === 'groups') { v.groups = v.groups.filter(g => g.name !== id); if (m === 'PUT') { if (!body.agents.length) return err(400, 'Choose at least one agent.'); v.groups.push({ name: id, agents: body.agents }); } return done(v.groups); }
+  return err(404, 'not found');
 }

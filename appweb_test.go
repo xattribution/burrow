@@ -120,6 +120,17 @@ func TestLinkGetsAnotherFolder(t *testing.T) {
 	if l := list(len(big), "clip.mov"); !l.Items[0].Done {
 		t.Fatal("it would come twice", l)
 	}
+	// a name that is taken gets a number, and that is the name the app is told
+	h.write("Music/note.txt", "mine")
+	l = list(5, "note.txt")
+	piece(0, []byte("yours"))
+	var vs struct {
+		Receives []struct{ Transfers []struct{ Saved []string } }
+	}
+	b.want(200, "GET", netURL+"/api/app/receives?here=1", nil).into(t, &vs)
+	if got := fmt.Sprint(vs); !strings.Contains(got, "[note (2).txt]") {
+		t.Fatal(got)
+	}
 	if g := v.send("POST", at+"list", map[string]any{"files": 1, "bytes": 25 << 20, "last": true, "items": []sendItem{{Path: "more.mov", Size: 25 << 20, Mtime: 1.6e12}}}); g.code != 400 || !strings.Contains(g.body, "30.0 MB in all") {
 		t.Fatal(g.code, g.body)
 	}

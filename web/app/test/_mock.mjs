@@ -10,7 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { nas as household, answer } from './_nas.mjs';
+import { nas as household, answer, aiState } from './_nas.mjs';
 
 const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const MEDIA = process.env.MOCK_MEDIA || '';
@@ -114,7 +114,7 @@ export function serve(w, port = 0) {
   const kids = (d, dir) => [...d.tree.keys()].filter(p => (dir ? inside(p, dir) && !p.slice(dir.length + 1).includes('/') : !p.includes('/'))).map(p => entry(d, p)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
   const state = () => ({ version: w.version || '2.0.0', platform: 'windows', online: w.online, phase: w.phase, leaving: !!w.leaving, alerts: [w.alert && { about: w.about || (/recovery code/i.test(w.alert) ? 'recovery' : 'list'), text: w.alert }, w.links && { about: 'links', text: w.links }].filter(Boolean), device: { id: 'd-desk', name: w.name, kind: 'windows' }, signin: w.signin, approve: w.approve,
     account: { email: w.email, provider: w.provider || 'google', plan: w.plan, relay: w.relay, recovery_saved: w.recovery, recovery_exists: w.recovery || !!w.elsewhere, manager: w.manager, last_manager: w.manager && w.ds.length > 1 && !w.ds.some(d => !d.this && d.manager), new_code: w.newCode || '', url: w.server.address ? `https://${w.server.address}/account` : '' }, server: { ...w.server, help: w.server.address ? `https://${w.server.address}/help` : '' },
-    shell: !!w.shell, ...(w.host && { host: { ...w.host, favorites: w.favorites.length, link_hours: 168, ways: ['google'], folders: w.folders }, moving: w.moving }), saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders, free, total }) => ({ id, name: me && !w.host ? w.name : name, ...(total && { free, total }), kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
+    shell: !!w.shell, ...(w.host && { host: { ...w.host, favorites: w.favorites.length, link_hours: 168, ai: aiState(w), ways: ['google'], folders: w.folders }, moving: w.moving }), saves: w.saves || [], devices: ['ready', 'check'].includes(w.phase) ? w.ds.map(({ id, name, kind, manager, this: me, online, last_seen, link, folders, free, total }) => ({ id, name: me && !w.host ? w.name : name, ...(total && { free, total }), kind, manager, this: me, online, last_seen, link, folders })) : [], joins: w.joins,
     folders: w.host ? undefined : w.folders || Object.entries(w.folderPaths).map(([name, p]) => ({ name, path: p, ok: true, files: [...w.ds[0].tree].filter(([q, f]) => inside(q, name) && !f.dir).length, bytes: [...w.ds[0].tree].filter(([q]) => inside(q, name)).reduce((n, [, f]) => n + f.size, 0) })), drive: w.drive });
   const shareState = s => (s.revoked ? 'revoked' : s.expires && s.expires < now() ? 'expired' : s.max_downloads && s.downloads >= s.max_downloads ? 'used-up' : 'active');
   const shareOut = ({ ev, ...s }) => ({ ...s, state: shareState(s), url: w.host ? `https://netspline.example.com/s/${s.id}` : `https://connect.example/l#quiet-otter-41.links.example/${s.id}` });
@@ -264,7 +264,7 @@ export function serve(w, port = 0) {
     if (c === 'shares') { const f = d.tree.get(body.path); if (!f) return err(400, 'can\u2019t share that'); const s = { id: Math.random().toString(36).slice(2, 14), path: body.path, dir: f.dir, mode: body.mode || 'link', label: body.label || body.path.split('/').pop(), note: body.note || '', sort: body.sort, max_bytes: body.max_bytes, created: now(), expires: body.expires_at || (body.expires_hours < 0 ? 0 : now() + body.expires_hours * 3600), has_password: !!body.password, max_downloads: body.max_downloads, downloads: 0, revoked: false, last_access: 0, ev: [] }; d.shares.unshift(s); return send(200, shareOut(s)); }
     if (c.startsWith('shares/')) {
       const [, id, what] = c.split('/'), code = d.receives.find(x => x.id === id), s = code || d.shares.find(x => x.id === id); if (!s) return err(404, 'share not found');
-      if (m === 'DELETE') { d.receives = d.receives.filter(x => x !== s); d.shares = d.shares.filter(x => x !== s); return send(200, { ok: true }); }
+      if (m === 'DELETE') { if (u.searchParams.get('purge')) w.purged = id; d.receives = d.receives.filter(x => x !== s); d.shares = d.shares.filter(x => x !== s); return send(200, { ok: true }); }
       if (code) for (const k of ['label', 'note', 'max_bytes']) if (body[k] != null) s[k] = body[k];
       if (what === 'events') return send(200, s.ev);
       if (what === 'qr.png') { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(qr()); }

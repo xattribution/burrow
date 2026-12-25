@@ -104,7 +104,9 @@ func (s *appServer) hostState(u *User, out map[string]any, devices []map[string]
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM favs WHERE user_id=?`, u.ID).Scan(&favs)
 	host := map[string]any{"favorites": favs, "user": u.Name, "admin": u.Admin, "link_hours": a.currentSettings(u).DefaultExpiryHours, "folders": fs, "ways": a.with.on()}
 	if a.ai != nil {
-		host["ai"] = a.ai.state(u) // which of the two servers is on, and how much waits for this person
+		ai := a.ai.state(u) // which of the two servers is on, and how much waits for this person
+		ai["asks"], ai["agents"] = a.ai.requests(u.ID), a.ai.waiting(u)
+		host["ai"] = ai
 	}
 	out["host"] = host
 	out["moving"] = s.moving(u)
@@ -180,9 +182,12 @@ func (a *App) dropViews(r *http.Request) ([]receiveView, error) {
 			} else if t.Speed > 0 {
 				t.Left = max(t.Bytes-t.BytesDone, 0)/t.Speed + 1
 			}
-			for _, p := range a.strs(`SELECT DISTINCT CASE WHEN instr(path,'/')>0 THEN substr(path,1,instr(path,'/')-1) ELSE path END FROM send_files WHERE send=? AND done=1 LIMIT 20`, x.id) {
-				t.Saved = append(t.Saved, p)
+			// the names they have here, which is another one when theirs was taken
+			from := 1
+			if s.Sort == "day" {
+				from = len("2006-01-02/") + 1
 			}
+			t.Saved = append(t.Saved, a.strs(`SELECT DISTINCT substr(n,1,instr(n||'/','/')-1) FROM (SELECT substr(saved,?) n FROM send_files WHERE send=? AND done=1) LIMIT ?`, from, x.id, rxNames)...)
 			v.Received += int(x.GotFiles)
 			v.ReceivedBytes += x.GotBytes
 			v.Transfers = append(v.Transfers, t)

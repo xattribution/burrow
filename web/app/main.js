@@ -7,15 +7,17 @@ import { transfersScreen, show } from './transfers.js';
 import { news, newsLine, announce, sawIt, onMoves } from './moves.js';
 import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
+import { aisScreen } from './agents.js';
+import { A, askButtons, onAsks } from './asks.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { activityScreen } from './activity.js';
 import { signIn, nextStep, goNext, againForm } from './signin.js';
-import { navEl, navState, drawTree, readFavorites } from './nav.js';
+import { navEl, navState, drawTree, readFavorites, host } from './nav.js';
 import { sideEl, closeForms, formOpen } from './side.js';
 import { welcome, codeForm } from './welcome.js';
 import { guardDrops, busyUploads } from './uploads.js';
 
-const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, activity: activityScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
+const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, activity: activityScreen, devices: devicesScreen, ai: main => (host() ? aisScreen(main) : aiScreen(main)), settings: settingsScreen };
 const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', transfers: 'Transfers', activity: 'Activity', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
 
 // Addresses of the page that was here before, kept as bookmarks and in links of the apps.
@@ -78,6 +80,7 @@ function notices() {
     if (!s.online && others) out.push(notice('warn', `${CONNECT} can\u2019t be reached.`, 'Devices on the same network still work.'));
     // everywhere else the number beside Devices says it
     if (route().view === 'files' && !route().parts.length) for (const j of s.joins || []) out.push(notice('devices', `A new ${kindOf(j.kind).word} wants to join.`, '', btn('Review', () => reviewJoin(j))));
+    if (route().view === 'files' && !route().parts.length) for (const x of A.list) out.push(notice('clock', `${x.title}.`, x.text, askButtons(x)));
   }
   arrivals();
   const key = out.map(n => n.textContent).join('|');
@@ -92,7 +95,7 @@ function arrivals() {
   const st = $('#status'), out = [];
   if (!st) return;
   const got = S.state && !S.down ? news() : [];
-  announce(got, () => go(href('transfers')));
+  announce([...got, ...(S.down ? [] : A.list.map(x => ({ id: x.id, ask: x })))], n => go(href(n.ask ? 'ai' : 'transfers')));
   const all = route().view !== 'transfers' ? got : [], { r, t } = all[0] || {};
   if (all.length) { // one line, however much it was
     const say = all.length > 1 ? (all.some(n => n.still) ? `${all.length} transfers ended or stand still` : `${all.length} transfers ended`) : newsLine(all[0]);
@@ -173,6 +176,7 @@ addEventListener('hashchange', () => {
 });
 onState(() => draw(true));
 onMoves(() => { if (mode === 'app') notices(); });
+onAsks(() => { if (mode === 'app') { navState(route().view); notices(); } });
 
 document.addEventListener('keydown', e => {
   if (mode !== 'app' || e.defaultPrevented || $('dialog[open]')) return;

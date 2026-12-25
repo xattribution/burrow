@@ -7,6 +7,7 @@ import { signingPage } from './account.js';
 import { renameThis } from './devices.js';
 import { peoplePage } from './people.js';
 import { panel, beside } from './side.js';
+import { A } from './asks.js';
 import { canNotify, notifies, setNotify } from './moves.js';
 
 const theme = () => document.documentElement.dataset.theme || 'system';
@@ -22,7 +23,7 @@ const PAGES = [
     ...(canNotify() ? [['notices', 'Notifications', 'bell', () => (notifies() ? 'On in this browser' : 'Off'), 'alerts messages transfers']] : [])]],
   ['People and access', [
     ['people', 'People', 'person', c => plural(c.users.length, 'person', 'people'), 'users accounts folder access rights invite admin', true],
-    ['ai', 'AI access', 'key', c => n(c.tokens.length, 'key'), 'mcp token api claude scripts scopes'],
+    ['ai', 'AIs', 'key', c => (A.list.length ? `${plural(A.list.length, 'question')} for you` : [S.state.host.ai?.files && 'Files on', S.state.host.ai?.share && 'Share on', c.tokens.length && plural(c.tokens.length, 'key')].filter(Boolean).join(', ') || 'Off'), 'ai access mcp token api key claude chatgpt agents groups share scripts scopes limits'],
     ['networks', 'Allowed networks', 'shield', c => c.st.admin_cidrs || 'Any network', 'ip range cidr admin access', true]]],
   ['This server', [
     ['folders', 'Folders', 'files', c => `${c.st.roots.filter(r => r.enabled).length} of ${c.st.roots.length} shown`, 'libraries hidden names excludes patterns', true],
@@ -73,7 +74,7 @@ export function serverSettings(main) {
   const VIEW = {
     'sign-in': signing,
     look: () => section('', h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Theme')), segmented('Theme', LOOK, theme(), v => { setTheme(v); draw(); }))),
-    notices: () => { const err = errorLine(); return [section('', row('When a transfer ends or stands still', toggle(notifies(), async (v, el) => { put(err); try { await setNotify(v); } catch (x) { el.checked = false; fail(err, x); } draw(); }, { 'aria-label': 'When a transfer ends or stands still' }))), err]; },
+    notices: () => { const err = errorLine(); return [section('', row('Transfers that end or stand still, and questions from AIs', toggle(notifies(), async (v, el) => { put(err); try { await setNotify(v); } catch (x) { el.checked = false; fail(err, x); } draw(); }, { 'aria-label': 'Transfers and questions from AIs' }))), err]; },
     networks: () => line('Settings and files can be opened from', 'admin_cidrs', { placeholder: '192.168.1.0/24, 100.64.0.0/10', class: 'mono' }),
     folders: () => [section('Shown to people and devices', c.st.roots.map(r => { const t = toggle(r.enabled, v => { r.enabled = v; set({ roots: c.st.roots.filter(x => x.enabled).map(x => x.name) }, t); }, { 'aria-label': r.name }); return h('div', { class: 'row' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, r.name), t); })),
       (() => { const f = h('textarea', { rows: 6, class: 'mono', spellcheck: 'false', onchange: () => set({ excludes: f.value }, f) }, c.st.excludes); return h('label', { class: 'field' }, h('span', {}, 'Names to leave out everywhere, one on each line', saved()), f); })()],

@@ -60,6 +60,22 @@ func (s *aiServer) state(u *User) map[string]any {
 	return map[string]any{"files": set.FilesOn, "share": set.ShareOn, "requests": n}
 }
 
+// waiting are the agents an admin can let in.
+func (s *aiServer) waiting(u *User) []map[string]string {
+	out := []map[string]string{}
+	if !u.Admin {
+		return out
+	}
+	for _, g := range s.agentsWhere(`state='waiting'`) {
+		v := map[string]string{"id": g.ID, "name": g.Name}
+		if o, err := s.a.loadUser(g.user); err == nil && g.user != u.ID {
+			v["user"] = o.Name
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 type aiAgentView struct {
 	aiAgent
 	User      string `json:"user,omitempty"` // for an admin, someone else's
