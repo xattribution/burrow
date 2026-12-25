@@ -143,7 +143,12 @@ extension Entry {
     func get(_ calls: Netspline, _ device: String, _ e: Entry) async -> Image? {
         let key = "\(device)/\(e.path)/\(e.mtime.timeIntervalSince1970)" as NSString
         if let k = kept.object(forKey: key) { return k.image }
-        guard let d = try? await calls.thumbnail(device, e) else { return await inside(calls, device, e, key) }
+        var d = await Small.get(key as String)
+        if d == nil {
+            d = try? await calls.thumbnail(device, e)
+            if let d { await Small.put(key as String, d) }
+        }
+        guard let d else { return await inside(calls, device, e, key) }
         #if os(iOS)
             let i = await UIImage(data: d)?.byPreparingForDisplay().map { Image(uiImage: $0) }
         #else
@@ -162,6 +167,11 @@ extension Entry {
         kept.setObject(Kept(i), forKey: key)
         return i
     }
+}
+
+/// In place of a list that only the devices themselves could give.
+struct NoDevice: View {
+    var body: some View { ContentUnavailableView("Your devices are offline", systemImage: "wifi.slash") }
 }
 
 /// A field with an example in it. In a form on the Mac a field's own title stands beside it
@@ -242,6 +252,23 @@ extension View {
 extension View {
     /// The one main action. White has to stay readable on it, so its blue is as deep in the dark.
     func mainButton() -> some View { buttonStyle(.borderedProminent).tint(Color(.main)) }
+}
+
+/// Something that is asked about once more. An iPhone shows it in red. A Mac's buttons would
+/// be red all over, so there only the question is.
+struct Grave: View {
+    let title: String
+    /// Whether there is a question before it happens. A Mac says so with three dots.
+    var asks = true
+    let act: () -> Void
+    init(_ title: String, asks: Bool = true, _ act: @escaping () -> Void) { (self.title, self.asks, self.act) = (title, asks, act) }
+    var body: some View {
+        #if os(iOS)
+            Button(title, role: .destructive, action: act).foregroundStyle(.red)
+        #else
+            Button(asks ? title + "…" : title, action: act)
+        #endif
+    }
 }
 
 struct Closing: ToolbarContent {

@@ -12,6 +12,9 @@
         @Environment(\.go) private var go
         @Environment(\.undoManager) private var undo
         @State private var listing: Listing?
+        @State private var sorted = Sorted()
+        /// What was typed to jump to a name, and when.
+        @State private var typed = (text: "", at: Date.distantPast)
         @State private var why = ""
         @State private var chosen: Set<String> = []
         @State private var order = [KeyPathComparator(\Entry.name, comparator: .localizedStandard)]
@@ -23,10 +26,7 @@
         @AppStorage("grid") private var grid = false
 
         private var now: Listing? { listing ?? model.seen[spot] }
-        private var entries: [Entry] {
-            let all = (now?.entries ?? []).sorted(using: order)
-            return all.filter(\.dir) + all.filter { !$0.dir }
-        }
+        private var entries: [Entry] { sorted.all }
         private var picked: [Entry] { entries.filter { chosen.contains($0.id) } }
         private var writable: Bool { now?.canWrite ?? false }
         private var links: Bool { now?.canShare ?? false }
@@ -37,7 +37,7 @@
                 .overlay {
                     if !why.isEmpty {
                         ContentUnavailableView { Label("Can’t open this folder", systemImage: "folder.badge.questionmark") } description: { Text(why) } actions: { Button("Try Again") { Task { await read() } } }
-                    } else if now != nil, entries.isEmpty { ContentUnavailableView("Empty", systemImage: "folder").allowsHitTesting(false) }
+                    } else if sorted.known, entries.isEmpty { ContentUnavailableView("Empty", systemImage: "folder").allowsHitTesting(false) }
                 }
                 .overlay { if over { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 3).padding(4).allowsHitTesting(false) } }
                 .dropDestination(for: Brought.self) { all, _ in
@@ -48,18 +48,22 @@
                 .navigationTitle(spot.name)
                 .navigationSubtitle(([model.name(spot.device)] + spot.path.split(separator: "/").dropLast().map(String.init)).joined(separator: " / "))
                 .toolbar { tools }
+                .onAppear { if listing == nil, let l = model.seen[spot] { arrange(l) } }
                 .task(id: model.news) { await read() }
+                .task { await patience() }
+                .onChange(of: order) { arrange() }
                 .task(id: grid) { // the view that takes the keys is another one then
                     try? await Task.sleep(for: .milliseconds(50))
                     focus = true
                 }
                 .onChange(of: chosen, initial: true) { tell() }
-                .onChange(of: listing?.entries) { tell() }
+                .onChange(of: entries) { tell() }
                 .onKeyPress(.space) {
                     guard renaming == nil, !chosen.isEmpty else { return .ignored }
                     desk.look.toggle(model, spot.device, picked)
                     return .handled
                 }
+                .onKeyPress(characters: .alphanumerics.union(.punctuationCharacters)) { jump($0) }
                 .onKeyPress(.return) {
                     guard renaming == nil, writable, chosen.count == 1 else { return .ignored }
                     renaming = chosen.first
@@ -108,6 +112,10 @@
         // MARK: the table
 
         private var table: some View {
+            ScrollViewReader { scroll in list.onChange(of: typed.text) { if let last, !typed.text.isEmpty { scroll.scrollTo(last) } } }
+        }
+
+        private var list: some View {
             Table(of: Entry.self, selection: $chosen, sortOrder: $order) {
                 TableColumn("Name", value: \.name, comparator: .localizedStandard) { e in
                     NameCell(device: spot.device, entry: e, renaming: $renaming) { rename(e, $0) }
@@ -162,6 +170,7 @@
                 .dragContainer(for: Carried.self) { ids in entries.filter { ids.contains($0.id) }.map { Carried(device: spot.device, entry: $0) } }
                 .dragContainerSelection(Array(chosen))
                 .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+                .onChange(of: typed.text) { if let last, !typed.text.isEmpty { scroll.scrollTo(last) } }
                 .focusable()
                 .focusEffectDisabled()
                 .onMoveCommand { d in
@@ -194,6 +203,15 @@
             if es.indices.contains(i + step) { choose(es[i + step]) } else if d == .down, i / columns < (es.count - 1) / columns { choose(es[es.count - 1]) }
         }
         private func choose(_ e: Entry) { (chosen, last) = ([e.id], e.id) }
+
+        /// Typing a name goes to it, as in Finder.
+        private func jump(_ k: KeyPress) -> KeyPress.Result {
+            guard renaming == nil, k.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+            let t = (Date.now.timeIntervalSince(typed.at) < 1 ? typed.text : "") + k.characters
+            if let e = entries.first(where: { $0.name.range(of: t, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil }) { choose(e) }
+            typed = (t, .now)
+            return .handled
+        }
 
         // MARK: the toolbar
 
@@ -230,10 +248,27 @@
         private func read() async {
             do {
                 let l = try await model.calls.list(spot.device, spot.path)
-                (listing, why) = (l, "")
-                if model.seen.count > 200 { model.seen = [:] }
-                model.seen[spot] = l
+                if !why.isEmpty { why = "" }
+                if l == listing, sorted.known { return }
+                listing = l
+                model.saw(spot, l)
+                arrange(l)
             } catch is CancellationError {} catch { if now == nil { why = error.localizedDescription } }
+        }
+
+        /// Says so when a device takes long, and goes on waiting for it.
+        private func patience() async {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled, !sorted.known { why = "\(model.name(spot.device)) isn’t answering." }
+        }
+
+        private func arrange(_ l: Listing? = nil) {
+            guard let l = l ?? now else { return }
+            let by = order
+            sorted.take(l.entries) { a, b in
+                for c in by { switch c.compare(a, b) { case .orderedAscending: return true; case .orderedDescending: return false; default: continue } }
+                return a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
         }
 
         private func open(_ e: Entry) { e.dir ? go(.folder(Spot(device: spot.device, path: e.path))) : desk.open(model, spot.device, e) }
@@ -267,8 +302,9 @@
         }
 
         private func delete(_ es: [Entry]) {
-            let d = spot.device
-            listing?.entries.removeAll { es.contains($0) }
+            let d = spot.device, ids = Set(es.map(\.id))
+            listing?.entries.removeAll { ids.contains($0.id) }
+            sorted.drop(ids)
             Task {
                 await model.run { n in
                     let r = try await n.delete(d, es.map(\.path)), gone = r.filter(\.ok).map(\.trashId).filter { !$0.isEmpty }

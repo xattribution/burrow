@@ -27,7 +27,7 @@ struct DeletedPage: View {
                 }
             }
         }
-        .overlay { if looked, got.values.allSatisfy(\.isEmpty) { ContentUnavailableView("Nothing was deleted", systemImage: "trash") } }
+        .overlay { if !model.others.isEmpty, !model.others.contains(where: \.online) { NoDevice() } else if looked, got.values.allSatisfy(\.isEmpty) { ContentUnavailableView("Nothing was deleted", systemImage: "trash") } }
         .navigationTitle("Recently Deleted")
         .refreshable { await read() }
         .task(id: model.reach) { await read() }

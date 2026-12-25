@@ -275,14 +275,13 @@ struct LinkSections: View {
     @ViewBuilder private var buttons: some View {
         CopyButton(title: "Copy Link", text: share.url)
         if let u = URL(string: share.url) { ShareLink(item: u) { Label("Share…", systemImage: "square.and.arrow.up") } }
-        Button("Turn Off", systemImage: "xmark.circle", role: .destructive) {
+        Button("Turn Off", systemImage: "xmark.circle") {
             Task {
                 var c = ShareChange()
                 c.revoked = true
                 if await save(c) { off() }
             }
         }
-        .foregroundStyle(.red)
     }
 
     /// Links are only as good as the address the device could give them.

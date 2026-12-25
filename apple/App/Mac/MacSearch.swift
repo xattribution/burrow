@@ -14,17 +14,14 @@
         var body: some View {
             List(selection: $chosen) {
                 Picker("Kind", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.word) } }.pickerStyle(.segmented).labelsHidden().fixedSize().listRowSeparator(.hidden).selectionDisabled()
+                let here = near, all = got?.results ?? []
+                if let here {
+                    let mine = all.filter { Spot(device: $0.device, path: $0.entry.path).within(here) }
+                    if !mine.isEmpty { Section(here.name) { rows(mine) } }
+                }
                 ForEach(model.others) { d in
-                    let mine = got?.results.filter { $0.device == d.id } ?? []
-                    if !mine.isEmpty {
-                        Section(d.name) {
-                            ForEach(mine) { f in
-                                EntryRow(device: f.device, entry: f.entry, note: f.entry.path.split(separator: "/").dropLast().joined(separator: " / "))
-                                    .tag(f.id)
-                                    .draggable(Carried(device: f.device, entry: f.entry))
-                            }
-                        }
-                    }
+                    let mine = all.filter { f in f.device == d.id && here.map { !Spot(device: f.device, path: f.entry.path).within($0) } != false }
+                    if !mine.isEmpty { Section(d.name) { rows(mine) } }
                 }
                 let away = model.others.filter { !$0.online || got?.missing.contains($0.id) == true }.map(\.name)
                 if got != nil, !away.isEmpty { Text("\(away.formatted(.list(type: .and))) \(away.count == 1 ? "is" : "are") offline and not searched.").font(.callout).foregroundStyle(.secondary).selectionDisabled() }
@@ -49,10 +46,21 @@
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
                 let (t, k) = (desk.query, kind.rawValue)
-                await model.run { got = try await $0.search(t, kind: k) }
+                if let r = try? await model.calls.search(t, kind: k), !Task.isCancelled { got = r } // no message over what one is typing
             }
             .beside()
             .onDisappear { desk.picked = Picked() }
+        }
+
+        /// The folder one was in comes first.
+        private var near: Spot? { if case .folder(let s) = desk.trail.here.stop { s } else { nil } }
+
+        private func rows(_ fs: [Found]) -> some View {
+            ForEach(fs) { f in
+                EntryRow(device: f.device, entry: f.entry, note: f.entry.path.split(separator: "/").dropLast().joined(separator: " / "))
+                    .tag(f.id)
+                    .draggable(Carried(device: f.device, entry: f.entry))
+            }
         }
 
         private func found(_ ids: Set<String>) -> [Found] { got?.results.filter { ids.contains($0.id) } ?? [] }

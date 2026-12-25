@@ -79,12 +79,20 @@
                     NSColor.windowBackgroundColor.setFill()
                     NSRect(origin: .zero, size: s).fill()
                     picture(top).draw(in: NSRect(origin: .zero, size: s))
-                    for o in all(top, NSOutlineView.self) { // what lies on glass
+                    for o in all(top, NSOutlineView.self) { // what lies on glass; what is chosen would be black without it
                         guard let c = o.enclosingScrollView, o.style == .sourceList || c.bounds.width < 400, s.width > 600 else { continue } // the sidebar
                         let f = c.convert(c.bounds, to: top)
                         NSColor.underPageBackgroundColor.blended(withFraction: 0.75, of: .windowBackgroundColor)?.setFill()
                         f.fill()
-                        picture(o).draw(in: NSRect(x: f.minX, y: f.maxY - c.contentInsets.top - o.bounds.height, width: o.bounds.width, height: o.bounds.height))
+                        let had = o.selectionHighlightStyle, y = f.maxY - c.contentInsets.top - o.bounds.height
+                        if o.selectedRow >= 0 {
+                            let r = o.rect(ofRow: o.selectedRow)
+                            NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+                            NSBezierPath(roundedRect: NSRect(x: f.minX + 10, y: y + o.bounds.height - r.maxY, width: f.width - 20, height: r.height), xRadius: 8, yRadius: 8).fill()
+                            o.selectionHighlightStyle = .none
+                        }
+                        defer { o.selectionHighlightStyle = had }
+                        picture(o).draw(in: NSRect(x: f.minX, y: y, width: o.bounds.width, height: o.bounds.height))
                     }
                 }
                 NSGraphicsContext.restoreGraphicsState()
@@ -216,7 +224,7 @@
             desk.trail.visit(.transfers)
             await wait(3)
             try await both("34-transfers")
-            desk.sheet = .approve(try JSONDecoder().decode(AppState.Join.self, from: Data(#"{"id":"none","kind":"ios","created":800000000,"ip":"192.168.1.20"}"#.utf8)))
+            desk.sheet = .approve(try m.state?.joins.first ?? JSONDecoder().decode(AppState.Join.self, from: Data(#"{"id":"none","kind":"ios","created":800000000,"ip":"192.168.1.20"}"#.utf8)))
             await wait(2)
             try await both("35-approve")
             desk.sheet = nil

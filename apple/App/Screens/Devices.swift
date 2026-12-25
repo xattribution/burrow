@@ -44,7 +44,7 @@ struct DevicePage: View {
                     if d.this { Button("Rename") { (named, naming) = (d.name, true) } }
                 }
                 if d.kind.hasFiles { Section("Folders") { DeviceFolders(device: d) } }
-                if !d.this { Section { Button("Remove from Account", role: .destructive) { ending = true }.foregroundStyle(.red) } }
+                if !d.this { Section { Grave("Remove from Account") { ending = true } } }
             } else { ContentUnavailableView("This device isn’t on your account any more", systemImage: "desktopcomputer") }
         }
         .navigationTitle(model.device(id)?.name ?? "")
@@ -90,7 +90,7 @@ struct ApproveSheet: View {
                     LabeledContent("Asked", value: join.created.plain.capped)
                     if !join.ip.isEmpty { LabeledContent("From", value: join.ip) }
                 }
-                Section { Button("Don’t Let It In", role: .destructive) { answer { try await $0.deny(join.id) } }.foregroundStyle(.red) }
+                Section { Grave("Don’t Let It In", asks: false) { answer { try await $0.deny(join.id) } } }
             }
             .formStyle(.grouped)
             .sheetTitle("Approve \(word)")

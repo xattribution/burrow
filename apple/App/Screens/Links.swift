@@ -8,6 +8,7 @@ struct LinksPlace: View {
 
     @Environment(Model.self) private var model
     @Environment(Desk.self) private var desk
+    @Environment(\.horizontalSizeClass) private var width
     @State private var all: [One]?
     @State private var visits: [String: [LinkEvent]] = [:]
     @State private var failed: [String] = []
@@ -25,9 +26,9 @@ struct LinksPlace: View {
             if !on.isEmpty { Section(over.isEmpty ? "" : "On") { ForEach(on) { line($0) } } }
             if !over.isEmpty { Section("Off") { ForEach(over) { line($0) } } }
             let away = model.others.filter { !$0.online }.map(\.name) + failed
-            if all != nil, !away.isEmpty { Section { Text("\(away.formatted(.list(type: .and))) \(away.count == 1 ? "is offline, so its links don’t" : "are offline, so their links don’t") open.").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear) } }
+            if all != nil, !away.isEmpty, away.count < model.others.count { Section { Text("\(away.formatted(.list(type: .and))) \(away.count == 1 ? "is offline, so its links don’t" : "are offline, so their links don’t") open.").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear) } }
         }
-        .overlay { if all?.isEmpty == true { ContentUnavailableView("No links", systemImage: "link") } }
+        .overlay { if all?.isEmpty == true { if model.others.contains(where: \.online) || model.others.isEmpty { ContentUnavailableView("No links", systemImage: "link") } else { NoDevice() } } }
         .navigationTitle("Links")
         .toolbar { ToolbarItem { Button("Receive Files", systemImage: "tray.and.arrow.down") { desk.sheet = .receive(nil) } } }
         .refreshable { await read() }
@@ -40,9 +41,13 @@ struct LinksPlace: View {
                 LinkPicture(device: x.device, share: x.share)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(x.share.name).lineLimit(2).truncationMode(.middle)
-                    Text(x.share.from(model.name(x.device))).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    Text(x.share.on ? [used(x), x.share.ends.map { "until \($0.day)" } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") : x.share.standing).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    let from = x.share.from(model.name(x.device))
+                    if width != .compact { Text(from).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) } else {
+                        Text(x.share.takes && x.share.on && x.share.received == 0 ? from : standing(x)).font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
+                Spacer(minLength: 0)
+                if width != .compact { Text(standing(x)).foregroundStyle(.secondary).lineLimit(1) }
             }
         }
         .swipeActions {
@@ -50,6 +55,8 @@ struct LinksPlace: View {
         }
         .contextMenu { if x.share.on, let u = URL(string: x.share.url) { ShareLink(item: u) } }
     }
+
+    private func standing(_ x: One) -> String { x.share.on ? used(x) : x.share.standing }
 
     private func used(_ x: One) -> String {
         if x.share.takes { return x.share.received > 0 ? "\(count(x.share.received, "file")) arrived" : "Nothing yet" }
@@ -158,7 +165,7 @@ struct LinkPage: View {
                         if visits?.isEmpty == true { Text("Nobody has opened it yet").foregroundStyle(.secondary) }
                     }
                 }
-                Section { Button("Delete Link", role: .destructive) { ending = true } }
+                Section { Grave("Delete Link") { ending = true } }
             } else if looked { ContentUnavailableView("This link isn’t here any more", systemImage: "link") }
         }
         .navigationTitle(link?.name ?? "")

@@ -14,11 +14,11 @@ struct FilesPlace: View {
             Latest()
             Favorites()
             ForEach(model.others) { d in
-                Section { DeviceFolders(device: d) } header: {
+                Section { DeviceFolders(device: d, said: true) } header: {
                     HStack {
                         Label(d.name, systemImage: d.symbol)
                         Spacer()
-                        Text(d.online ? d.free.map { "\($0.bytes) free" } ?? "" : "Off").font(.subheadline).foregroundStyle(.secondary)
+                        Text(d.online ? d.free.map { "\($0.bytes) free" } ?? "" : d.standing).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.trailing)
                     }
                 }
             }
@@ -115,28 +115,39 @@ struct Latest: View {
 
     var body: some View {
         if model.latest?.isEmpty != true {
-            Section("Latest") {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(model.latest ?? []) { x in
-                            Button { desk.open(model, x.device, x.entry) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Picture(device: x.device, entry: x.entry, large: true).frame(width: side, height: side * 0.75)
-                                    Text(x.entry.name).font(.subheadline).lineLimit(1).truncationMode(.middle)
-                                    Text(x.entry.mtime, format: .relative(presentation: .named)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                .frame(width: side)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu { EntryMenu(device: x.device, entries: [x.entry], write: false, link: true) }
-                        }
+            #if os(iOS) // a heading is not cut off at the edge of a box, so the pictures reach that of the screen
+                Section {} header: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Latest")
+                        strip.font(.body).foregroundStyle(Color.primary)
                     }
                 }
-                .scrollIndicators(.hidden)
-                .scrollClipDisabled()
-                .frame(minHeight: side * 0.75 + 46)
+            #else
+                Section("Latest") { strip }
+            #endif
+        }
+    }
+
+    private var strip: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(model.latest ?? []) { x in
+                    Button { desk.open(model, x.device, x.entry) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Picture(device: x.device, entry: x.entry, large: true).frame(width: side, height: side * 0.75)
+                            Text(x.entry.name).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                            Text(x.entry.mtime, format: .relative(presentation: .named)).font(.footnote).foregroundStyle(Color.secondary).lineLimit(1)
+                        }
+                        .frame(width: side)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { EntryMenu(device: x.device, entries: [x.entry], write: false, link: true) }
+                }
             }
         }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .frame(minHeight: side * 0.75 + 46)
     }
 }
 
@@ -184,18 +195,36 @@ struct DeviceFiles: View {
 
 struct DeviceFolders: View {
     let device: Device
+    /// The heading above says already that it is off. That is on Files, where the folders of
+    /// all devices are, side by side where there is room.
+    var said = false
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.go) private var go
     @Environment(Model.self) private var model
 
     var body: some View {
         if let l = model.tops[device.id] {
-            if l.entries.isEmpty { Text("No folders are shared").foregroundStyle(.secondary) }
-            ForEach(l.entries) { e in
-                Lead(Stop.folder(Spot(device: device.id, path: e.path))) { FolderLabel(name: e.name) }
-                    .foregroundStyle(device.online ? .primary : .secondary)
-                    .contextMenu { if device.online { EntryMenu(device: device.id, entries: [e], write: false, link: l.canShare, top: true) } }
-            }
+            if l.entries.isEmpty { Text("No folders are shared").foregroundStyle(.secondary) } else if said, width != .compact {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 20, alignment: .leading)], spacing: 8) {
+                    ForEach(l.entries) { e in
+                        Button { go(.folder(Spot(device: device.id, path: e.path))) } label: {
+                            FolderLabel(name: e.name, gray: !device.online).frame(minHeight: 36).contentShape(.rect)
+                        }
+                        #if os(iOS)
+                            .buttonStyle(.plain).hoverEffect()
+                        #else
+                            .buttonStyle(.line)
+                        #endif
+                        .contextMenu { menu(e, l) }
+                    }
+                }
+                .listRowSeparator(.hidden)
+            } else { ForEach(l.entries) { e in
+                Lead(Stop.folder(Spot(device: device.id, path: e.path))) { FolderLabel(name: e.name, gray: !device.online) }
+                    .contextMenu { menu(e, l) }
+            } }
         } else if !device.online {
-            Text(device.standing).foregroundStyle(.secondary)
+            if !said { Text(device.standing).foregroundStyle(.secondary) }
         } else if let why = model.silent[device.id] {
             Text(why).foregroundStyle(.secondary)
         } else {
@@ -204,8 +233,13 @@ struct DeviceFolders: View {
     }
 }
 
+private extension DeviceFolders {
+    @ViewBuilder func menu(_ e: Entry, _ l: Listing) -> some View { if device.online { EntryMenu(device: device.id, entries: [e], write: false, link: l.canShare, top: true) } }
+}
+
 struct FolderLabel: View {
     let name: String
     var note = ""
-    var body: some View { Row("folder.fill", name, note, color: Color(.folder)) }
+    var gray = false
+    var body: some View { Row("folder.fill", name, note, color: Color(.folder), gray: gray) }
 }

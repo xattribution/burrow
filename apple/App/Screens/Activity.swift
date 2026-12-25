@@ -26,6 +26,7 @@ struct ActivityPage: View {
     @State private var days = 7
     @State private var place_ = ""
     @ScaledMetric private var side = 40.0
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         let some = (all ?? []).filter { (only == .all || ($0.link != nil) == (only == .links)) && (place_.isEmpty || $0.device == place_) }
@@ -38,7 +39,7 @@ struct ActivityPage: View {
                 Section(title(d)) { ForEach(xs) { x in Button { open(x) } label: { line(x) }.lineButton() } }
             }
         }
-        .overlay { if all != nil, some.isEmpty { ContentUnavailableView("Nothing happened in this time", systemImage: "clock") } }
+        .overlay { if !model.others.isEmpty, !model.others.contains(where: \.online) { NoDevice() } else if all != nil, some.isEmpty { ContentUnavailableView("Nothing happened in this time", systemImage: "clock") } }
         .navigationTitle("Activity")
         .toolbar {
             ToolbarItem {
@@ -77,16 +78,19 @@ struct ActivityPage: View {
                 Image(systemName: x.did == ["password-fail"] ? "lock" : s.takes ? "tray.and.arrow.down" : "link").font(.title3).foregroundStyle(.secondary).frame(width: side, height: side).accessibilityHidden(true)
             } else { Picture(device: x.device, entry: x.entries.count > 1 ? Entry(path: x.folder, dir: true, mtime: x.at) : x.kind == "deleted" ? gone(x.entries[0]) : x.entries[0]) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(what(x)).lineLimit(3)
+                Text(what(x)).lineLimit(type.isAccessibilitySize ? nil : 3)
                 Text(x.link == nil ? place(x) : [x.from.isEmpty ? "Link" : "Link, from \(x.from)", x.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+                if type.isAccessibilitySize { time(x) }
                 let pics = x.entries.count > 1 && x.kind != "deleted" ? x.entries.filter { $0.kind == "image" }.prefix(4) : []
                 if pics.count > 1 { HStack(spacing: 8) { ForEach(pics) { Picture(device: x.device, entry: $0) } }.padding(.top, 6) }
             }
             Spacer(minLength: 0)
-            Text(x.at, format: .dateTime.hour().minute()).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+            if !type.isAccessibilitySize { time(x) }
         }
         .accessibilityElement(children: .combine)
     }
+
+    private func time(_ x: One) -> some View { Text(x.at, format: .dateTime.hour().minute()).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
 
     private func what(_ x: One) -> String {
         if let s = x.link { return x.did == ["password-fail"] ? "Wrong password for \(s.name)" : "\(s.name) \(x.did.map(did).formatted(.list(type: .and)))" }

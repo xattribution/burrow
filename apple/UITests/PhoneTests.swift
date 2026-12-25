@@ -26,8 +26,9 @@ import XCTest
     /// A list only has the rows near the screen.
     private func find(_ name: String) -> XCUIElement {
         _ = app.collectionViews.cells.firstMatch.waitForExistence(timeout: 20)
-        for _ in 0..<12 where !row(name).isHittable { app.swipeUp(velocity: .slow) }
-        return see(row(name))
+        let one = app.collectionViews.buttons[name].firstMatch // side by side on a wide screen
+        for _ in 0..<12 where !(one.exists ? one : row(name)).isHittable { app.swipeUp(velocity: .slow) }
+        return one.exists ? one : see(row(name))
     }
 
     func test1SignInAndBeApproved() async throws {

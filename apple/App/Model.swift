@@ -27,11 +27,47 @@ import SwiftUI
     private(set) var favorites: [Found] = []
     /// Folders seen before are there at once.
     @ObservationIgnored var seen: [Spot: Listing] = [:]
+    @ObservationIgnored private var heard: [String: Device] = [:]
+    @ObservationIgnored private var writing: Task<Void, Never>?
     @ObservationIgnored private var asked = Date.distantPast
 
     init(engine: Engine) {
         self.engine = engine
         problem = engine.problem
+        let m = Memory.load()
+        (heard, tops, seen) = (m.devices, m.tops, Dictionary(m.seen.map { ($0.at, $0.what) }) { a, _ in a })
+        Task { await Small.tidy() }
+    }
+
+    /// Keeps a folder that was looked at. The last ones are there after the next start too.
+    func saw(_ s: Spot, _ l: Listing) {
+        if seen.count > 200 { seen = [:] }
+        seen[s] = l
+        remember()
+    }
+
+    private func remember() {
+        writing?.cancel()
+        writing = Task {
+            try? await Task.sleep(for: .seconds(2)) // not for every folder one passes
+            guard !Task.isCancelled else { return }
+            await Memory(devices: heard, tops: tops, seen: seen.filter { $0.value.entries.count <= 1000 }.prefix(60).map { .init(at: $0.key, what: $0.value) }).save()
+        }
+    }
+
+    /// Nobody tells the name of a device before it was heard once, so it is the one from before.
+    private func named(_ s: AppState) -> AppState {
+        var s = s, new = heard
+        for (i, d) in s.devices.enumerated() where !d.this {
+            if d.online || (d.lastSeen ?? .distantPast).timeIntervalSince1970 > 0 { new[d.id] = d } else if let h = heard[d.id] {
+                (s.devices[i].name, s.devices[i].lastSeen, s.devices[i].folders) = (h.name, h.online ? nil : h.lastSeen, h.folders)
+            }
+        }
+        if new != heard {
+            heard = new
+            remember()
+        }
+        return s
     }
 
     var calls: Netspline { engine.calls! } // without one, only `problem` is shown
@@ -57,14 +93,18 @@ import SwiftUI
 
     func refresh() async {
         do {
-            let s = try await calls.state()
+            let s = named(try await calls.state())
             if s != state { state = s }
             problem = ""
             if s.phase == .ready {
                 let c = (try? await calls.copies()) ?? copies
                 if c != copies { copies = c }
                 await readAsks()
-            } else if s.phase != .check { (copies, receives, asks, seen, tops, latest, favorites) = ([], [], [], [:], [:], nil, []) }
+            } else if s.phase != .check {
+                (copies, receives, asks, seen, tops, latest, favorites, heard) = ([], [], [], [:], [:], nil, [], [:])
+                writing?.cancel()
+                Memory.drop()
+            }
             engine.heard(self)
         } catch { if state == nil, !(error is CancellationError) { problem = error.localizedDescription } }
     }
@@ -121,7 +161,11 @@ import SwiftUI
     func readTop(_ id: String) async {
         do {
             let l = try await calls.list(id)
-            (tops[id], silent[id]) = (l, nil)
+            if tops[id] != l {
+                tops[id] = l
+                remember()
+            }
+            silent[id] = nil
         } catch is CancellationError {} catch { silent[id] = error.localizedDescription }
     }
 
@@ -235,11 +279,15 @@ nonisolated extension String {
 nonisolated extension Int64 { var bytes: String { ByteCountFormatter.string(fromByteCount: self, countStyle: .file) } }
 
 nonisolated extension Date {
-    /// Today at 4:12 PM, or Dec 25 at 4:12 PM.
-    var plain: String {
+    /// One for all, because making one takes longer than a whole list of dates.
+    private static let near: DateFormatter = {
         let f = DateFormatter()
         (f.dateStyle, f.timeStyle, f.doesRelativeDateFormatting) = (.medium, .short, true)
-        let s = f.string(from: self)
+        return f
+    }()
+    /// Today at 4:12 PM, or Dec 25 at 4:12 PM.
+    var plain: String {
+        let s = Self.near.string(from: self)
         return Calendar.current.isDateInToday(self) || Calendar.current.isDateInYesterday(self) || Calendar.current.isDateInTomorrow(self) ? s.prefix(1).lowercased() + s.dropFirst() : s
     }
     var day: String { formatted(Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? .dateTime.month(.abbreviated).day() : .dateTime.year().month(.abbreviated).day()) }

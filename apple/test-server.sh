@@ -55,7 +55,8 @@ printf 'x' > "$P/Documents/Kitchen plan v3.pdf"; printf 'x' > "$P/Documents/Old 
 say -o "$P/Music/Speech.m4a" --file-format=m4af 'Merry Christmas to all of you' 2>/dev/null || true
 FILM=$(find /System/Library -name '*.mov' -size +300k -size -9000k 2>/dev/null | head -1)
 [ -z "$FILM" ] || cp "$FILM" "$P/Films/By the lake.mov"
-api POST /api/rescan > /dev/null; sleep 3
+python3 "$HERE/many.py" "$P" "$HERE/build/pictures"
+api POST /api/rescan > /dev/null; sleep 8
 api POST /api/favorites '{"path":"Photos/Canada 2026"}' > /dev/null
 api POST /api/favorites '{"path":"Documents/Kitchen plan v3.pdf"}' > /dev/null
 L=$(api POST /api/shares '{"path":"Photos/Canada 2026","mode":"link","expires_hours":168}' | field id)

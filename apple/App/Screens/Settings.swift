@@ -26,13 +26,13 @@ struct SettingsPage: View {
                     if let p = a.plan, let w = p.line { LabeledContent("Plan", value: w) }
                     if let r = a.relay, r.used > 0 || r.limit > 0 { LabeledContent("Through Netspline Connect", value: r.line) }
                     NavigationLink(value: Stop.recovery) { LabeledContent("Recovery Code", value: a.code) }
-                    if let u = URL(string: a.url) { Button("Open Account Page", systemImage: "safari") { open(u) } }
+                    if let u = URL(string: a.url) { Button("Account Page") { open(u) } }
                 }
                 #if os(iOS)
                     Section {
-                        NavigationLink(value: Stop.backup) { LabeledContent { Text(model.engine.backup.plan.on ? "On" : "Off") } label: { Label("Photo Backup", systemImage: "photo.on.rectangle") } }
+                        NavigationLink(value: Stop.backup) { LabeledContent { Text(model.engine.backup.plan.on ? "On" : "Off") } label: { Text("Photo Backup") } }
                         Button { note() } label: {
-                            LabeledContent { Text(notes == .authorized || notes == .provisional ? "On" : "Off") } label: { Label("Notifications", systemImage: "bell") }
+                            LabeledContent { Text(notes == .authorized || notes == .provisional ? "On" : "Off") } label: { Text("Notifications") }
                         }
                         .tint(.primary)
                     }
@@ -48,12 +48,12 @@ struct SettingsPage: View {
                     }
                 }
                 Section {
-                    if let u = URL(string: s.server.help), !s.server.help.isEmpty { Button("Help", systemImage: "questionmark.circle") { open(u) } }
+                    if let u = URL(string: s.server.help), !s.server.help.isEmpty { Button("Help") { open(u) } }
                     LabeledContent("Version", value: s.version)
                 }
                 Section {
                     SignOut()
-                    if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Button("Delete Account…", role: .destructive) { open(u) }.foregroundStyle(.red) }
+                    if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Grave("Delete Account") { open(u) } }
                 }
             }
         }
@@ -110,7 +110,7 @@ struct SignOut: View {
     @State private var leaving = false
 
     var body: some View {
-        Button("Sign Out", role: .destructive) { leaving = true }.foregroundStyle(.red)
+        Grave("Sign Out") { leaving = true }
             .confirmationDialog("Sign out on this device?", isPresented: $leaving, titleVisibility: .visible) {
                 Button(stuck ? "Sign Out Anyway" : "Sign Out", role: .destructive, action: signOut)
             } message: { Text(cost) }
@@ -153,8 +153,8 @@ struct RecoveryPage: View {
             if code.isEmpty {
                 Section {
                     LabeledContent("Status", value: a?.newCode.isEmpty == false ? "Time for a new one" : a?.recoverySaved == true ? "Saved" : a?.recoveryExists == true ? "Made on another device" : "None")
-                    Button(a?.recoveryExists == true ? "Make a New Code" : "Make Recovery Code") { if a?.recoveryExists == true, a?.newCode.isEmpty == true { sure = true } else { make() } }.disabled(busy)
-                } footer: { Text("Gets you back into your account when every device is lost.") }
+                    Button(a?.recoveryExists == true ? "Make a New Code" : "Make Recovery Code") { if asks { sure = true } else { make() } }.disabled(busy)
+                } footer: { Text(!asks && ends ? "The code you saved before stops working." : "Gets you back into your account when every device is lost.") }
             } else {
                 Section {
                     Text(code).font(.title3.monospaced().weight(.semibold)).textSelection(.enabled).frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -168,6 +168,13 @@ struct RecoveryPage: View {
         .privacySensitive()
         .confirmationDialog("The code you saved before stops working.", isPresented: $sure, titleVisibility: .visible) { Button("Make New Code") { make() } }
     }
+
+    private var ends: Bool { model.state?.account.recoveryExists == true && model.state?.account.newCode.isEmpty == true }
+    #if os(iOS)
+        private var asks: Bool { ends }
+    #else // it is a sheet there, and nothing opens over a sheet
+        private let asks = false
+    #endif
 
     private func make() {
         busy = true

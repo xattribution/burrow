@@ -100,18 +100,32 @@ struct ChooseLevel: View {
     @State private var why = ""
     @State private var naming = false
     @State private var named = ""
+    /// Why the new folder couldn't be made.
+    @State private var bad = ""
+    @FocusState private var typing: Bool
+    @ScaledMetric private var side = 32.0
 
     private var now: Listing? { listing ?? model.seen[spot] ?? (spot.path.isEmpty ? model.tops[spot.device] : nil) }
 
     var body: some View {
         let dirs = now?.entries.filter(\.dir).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } ?? []
-        List(dirs) { e in
-            NavigationLink(value: Step.level(Spot(device: spot.device, path: e.path))) { FolderLabel(name: e.name) }
-                .listRowSeparator(e.id == dirs.first?.id ? .hidden : .automatic, edges: .top)
+        List {
+            if naming {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill").font(.title3).foregroundStyle(Color(.folder)).frame(width: side).accessibilityHidden(true)
+                    Blank("Name of the new folder", text: $named).focused($typing).submitLabel(.done).onSubmit(create)
+                }
+                .listRowSeparator(.hidden, edges: .top)
+                if !bad.isEmpty { Text(bad).font(.subheadline).foregroundStyle(.red).padding(.leading, side + 12).listRowSeparator(.hidden, edges: .top) }
+            }
+            ForEach(dirs) { e in
+                NavigationLink(value: Step.level(Spot(device: spot.device, path: e.path))) { FolderLabel(name: e.name) }
+                    .listRowSeparator(!naming && e.id == dirs.first?.id ? .hidden : .automatic, edges: .top)
+            }
         }
         .listStyle(.plain)
         .overlay {
-            if !why.isEmpty { ContentUnavailableView("Can’t open this folder", systemImage: "folder.badge.questionmark", description: Text(why)) } else if now != nil, dirs.isEmpty { ContentUnavailableView("No folders in here", systemImage: "folder") }
+            if !why.isEmpty { ContentUnavailableView("Can’t open this folder", systemImage: "folder.badge.questionmark", description: Text(why)) } else if now != nil, dirs.isEmpty, !naming { ContentUnavailableView("No folders in here", systemImage: "folder") }
         }
         .sheetTitle(spot.path.isEmpty ? model.name(spot.device) : spot.name)
         .toolbar {
@@ -123,22 +137,9 @@ struct ChooseLevel: View {
                 .mainButton()
                 .disabled(spot.path.isEmpty || now?.canWrite == false || choice.bad(spot))
             }
-            ToolbarItem(placement: bottom) { Button("New Folder", systemImage: "folder.badge.plus") { (named, naming) = ("", true) }.disabled(spot.path.isEmpty || now?.canWrite == false) }
+            ToolbarItem(placement: bottom) { Button("New Folder", systemImage: "folder.badge.plus") { (named, naming, typing) = ("", true, true) }.disabled(spot.path.isEmpty || now?.canWrite == false) }
         }
-        .alert("New Folder", isPresented: $naming) {
-            TextField("Name", text: $named)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") {
-                let s = spot, n = named.trimmingCharacters(in: .whitespaces)
-                Task {
-                    do {
-                        try await model.calls.makeFolder(s.device, s.into(n).path)
-                        await read()
-                    } catch { why = error.localizedDescription }
-                }
-            }
-            .disabled(named.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
+        .onChange(of: typing) { if !typing, naming { create() } }
         .task { await read() }
     }
 
@@ -148,10 +149,24 @@ struct ChooseLevel: View {
         private let bottom = ToolbarItemPlacement.automatic
     #endif
 
+    /// Leaving the field makes the folder too. An empty one is forgotten.
+    private func create() {
+        let s = spot, n = named.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return naming = false }
+        Task {
+            do {
+                try await model.calls.makeFolder(s.device, s.into(n).path)
+                (naming, bad) = (false, "")
+                await read()
+            } catch { bad = error.localizedDescription }
+        }
+    }
+
     private func read() async {
         do {
             let l = try await model.calls.list(spot.device, spot.path)
-            (listing, model.seen[spot], why) = (l, l, "")
+            (listing, why) = (l, "")
+            model.saw(spot, l)
         } catch is CancellationError {} catch { if now == nil { why = error.localizedDescription } }
     }
 }

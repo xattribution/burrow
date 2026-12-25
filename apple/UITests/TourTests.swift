@@ -20,13 +20,18 @@ import XCTest
 
     private func labeled(_ s: String) -> NSPredicate { NSPredicate(format: "label CONTAINS %@", s) }
     private func row(_ s: String) -> XCUIElement { app.collectionViews.cells.containing(labeled(s)).firstMatch }
+    /// A folder of Files, which has them side by side on a wide screen.
+    private func folder(_ s: String) -> XCUIElement { app.collectionViews.buttons[s].firstMatch.exists ? app.collectionViews.buttons[s].firstMatch : row(s) }
+
+    /// A cell that is about to come has no place yet, and asking where to touch it fails.
+    private func there(_ e: XCUIElement) -> Bool { e.exists && e.frame.minY.isFinite && !e.frame.isEmpty && e.isHittable }
 
     @discardableResult private func tap(_ e: XCUIElement, _ t: Double = 8) -> Bool {
         guard e.waitForExistence(timeout: t) else {
             XCTFail("never seen: \(e)")
             return false
         }
-        for _ in 0..<5 where !e.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !there(e) { app.swipeUp() }
         e.tap()
         return true
     }
@@ -66,6 +71,9 @@ import XCTest
         XCTAssertTrue(app.collectionViews.cells.firstMatch.waitForExistence(timeout: 30))
         sleep(4)
         shot("01 home")
+        if row("wants to join").waitForExistence(timeout: 10) { shot("01 home") }
+        let quick = XCUIDevice.shared.hinge == nil && UIDevice.current.userInterfaceIdiom == .phone // elsewhere each step after the keyboard was there waits a minute
+        if quick { approve() }
         app.swipeUp()
         shot("02 home below")
         app.swipeDown()
@@ -74,8 +82,8 @@ import XCTest
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
 
         // a folder
-        for _ in 0..<12 where !row("Photos").isHittable { app.swipeUp(velocity: .slow) }
-        tap(row("Photos"))
+        for _ in 0..<12 where !there(folder("Photos")) { app.swipeUp(velocity: .slow) }
+        tap(folder("Photos"))
         if !row("Canada 2026").waitForExistence(timeout: 5) { // the last tour ended in the grid
             tap(app.buttons["More"].firstMatch)
             tap(app.buttons["List"].firstMatch)
@@ -124,7 +132,7 @@ import XCTest
             sleep(1)
         }
         shot("13 share")
-        if XCUIDevice.shared.hinge == nil, UIDevice.current.userInterfaceIdiom == .phone { // elsewhere each step after the keyboard waits a minute for an animation to end
+        if quick {
             app.switches["Password"].firstMatch.switches.firstMatch.tap()
             app.typeText("red boat")
             shot("14 share with a password")
@@ -215,5 +223,19 @@ import XCTest
             sleep(2)
             shot("50 search")
         }
+        if !quick {
+            app.terminate()
+            app.launch()
+            approve()
+        }
+    }
+
+    private func approve() {
+        guard row("wants to join").waitForExistence(timeout: 15) else { return }
+        row("wants to join").tap()
+        sleep(2)
+        shot("60 approve")
+        close()
+        sleep(1)
     }
 }

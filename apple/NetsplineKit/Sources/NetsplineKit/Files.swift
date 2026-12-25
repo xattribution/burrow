@@ -31,7 +31,7 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-public struct Listing: Codable, Sendable {
+public struct Listing: Codable, Equatable, Sendable {
     @Or public var path: String
     @Many public var entries: [Entry]
     @Or public var canShare: Bool
@@ -86,6 +86,11 @@ public struct Deletion: Codable, Sendable {
     /// For `restore`, to undo it.
     @Or public var trashId: String
     @Or public var error: String
+
+    init(path: String, error: String) {
+        self.path = path
+        (_ok, _trashId, _error) = (Or(wrappedValue: false), Or(wrappedValue: ""), Or(wrappedValue: error))
+    }
 }
 
 extension Netspline {
@@ -116,8 +121,18 @@ extension Netspline {
         let s = try await call("GET", on(device, "info"), query: [("path", path)], as: Said.self)
         return (s.items, s.totalSize)
     }
-    /// To Recently deleted, at most 1000 at once.
-    public func delete(_ device: String, _ paths: [String]) async throws -> [Deletion] { try await call("POST", on(device, "fs/delete"), body: ["paths": paths]) }
+    /// To Recently deleted. A device takes at most 1000 at once, so more go in turns.
+    public func delete(_ device: String, _ paths: [String]) async throws -> [Deletion] {
+        var out: [Deletion] = []
+        for i in stride(from: 0, to: paths.count, by: 1000) {
+            do { out += try await call("POST", on(device, "fs/delete"), body: ["paths": Array(paths[i..<min(i + 1000, paths.count)])], as: [Deletion].self) } catch {
+                guard i > 0 else { throw error }
+                out.append(Deletion(path: paths[i], error: error.localizedDescription)) // what is gone already can still be brought back
+                break
+            }
+        }
+        return out
+    }
     public func deleted(_ device: String) async throws -> [Deleted] { try await call("GET", on(device, "trash"), as: [Deleted]?.self) ?? [] }
     public func restore(_ device: String, _ id: String) async throws { try await act("POST", on(device, "trash/\(id)/restore")) }
     public func deleteForGood(_ device: String, _ id: String) async throws { try await act("DELETE", on(device, "trash/\(id)")) }

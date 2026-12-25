@@ -17,6 +17,8 @@ if [ "${1:-}" != keep ]; then
   cp "$HERE/build/pictures/"*.jpg "$H/Pictures/" 2>/dev/null || true
   echo 'buy milk' > "$H/Documents/Shopping.txt"
 fi
+"$HERE/knock.sh" > /dev/null & K=$!
+trap 'kill $K; defaults delete com.netspline.desktop.tour 2> /dev/null || true' EXIT
 CODE=$(curl -sSfk -b "$D/cookies" $S/api/app/invites -H "Origin: $S" -H 'X-Burrow: 1' -H 'Content-Type: application/json' -d '{"hours":1}' | sed 's/.*"code":"\([^"]*\)".*/\1/')
 HOME="$H" CFFIXED_USER_HOME="$H" TOUR_CODE="$CODE" NETSPLINE_SERVER=$S GODEBUG=x509sslcertoverrideplatform=1 SSL_CERT_FILE="$D/cert.pem" \
   "$APP/Contents/MacOS/Netspline" --tour "$OUT" 2> "$OUT/log" | tee "$OUT/said"

@@ -3,6 +3,7 @@
 # large type, without transparency. They come to build/tour/<name of the simulator>.
 #   apple/tour.sh "iPhone 18 Pro" light dark large solid
 #   apple/tour.sh "iPhone Duo" folded open
+#   apple/tour.sh "iPhone 18 Pro" many audit away     # LookTests
 # The server of the scene is started when none runs: test-server.sh stop ends it.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -28,9 +29,20 @@ if [ ! -f "$D/in" ]; then
   touch "$D/in"
 fi
 for M in "$@"; do
+  case $M in
+    many) run LookTests/testMany; grep -E '^TOOK|error:' "$D/log" | sort -u; continue ;;
+    audit) run LookTests/testAudit; grep '^AUDIT' "$D/log" | sort | uniq -c; continue ;;
+    away) # stops the server's processes without ending them, as a line that went dead
+      F="$HERE/build/away"; rm -f "$F"
+      (while [ ! -f "$F" ]; do sleep 1; done; kill -STOP $(cat "$HERE/build/server/pid")) & W=$!
+      run LookTests/testAway TEST_RUNNER_AWAY="$F"
+      kill $W 2>/dev/null || true; kill -CONT $(cat "$HERE/build/server/pid"); continue ;;
+  esac
+  "$HERE/knock.sh" > /dev/null & K=$!
   xcrun simctl ui "$PHONE" appearance "$([ "$M" = dark ] && echo dark || echo light)"
   xcrun simctl ui "$PHONE" content_size "$([ "$M" = large ] && echo accessibility-large || echo large)"
   xcrun simctl spawn "$PHONE" defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -bool "$([ "$M" = solid ] && echo YES || echo NO)"
   H=180; [ "$M" != folded ] || H=0
   run TourTests/testTour TEST_RUNNER_TOUR="$M" TEST_RUNNER_HINGE=$H
+  kill $K 2>/dev/null || true; wait $K || true
 done

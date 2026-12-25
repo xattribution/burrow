@@ -43,7 +43,7 @@ struct SearchPlace: View {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             let (t, k) = (text, kind.rawValue)
-            await model.run { got = try await $0.search(t, kind: k) }
+            if let r = try? await model.calls.search(t, kind: k), !Task.isCancelled { got = r } // no message over what one is typing
         }
     }
 }

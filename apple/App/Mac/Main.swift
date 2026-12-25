@@ -75,7 +75,9 @@
         @Environment(Desk.self) private var desk
         @Environment(\.undoManager) private var undo
         @Environment(\.openWindow) private var window
-        @AppStorage("closed") private var closed = ""
+        /// Files has the folders of all devices, so here a device shows them from the first time
+        /// one goes into it.
+        @AppStorage("opened") private var opened = ""
 
         var body: some View {
             List(selection: Binding<Trail.Side?> { desk.trail.here.side } set: { if let s = $0 { pick(s) } }) {
@@ -89,7 +91,7 @@
                 }
                 Section("Devices") {
                     ForEach(model.others) { d in
-                        DisclosureGroup(isExpanded: Binding { d.online && !closed.contains(d.id) } set: { closed = $0 ? closed.replacing(d.id + " ", with: "") : closed + d.id + " " }) {
+                        DisclosureGroup(isExpanded: Binding { opened.contains(d.id) } set: { opened = opened.replacing(d.id + " ", with: "") + ($0 ? d.id + " " : "") }) {
                             ForEach(model.tops[d.id]?.entries ?? []) { e in folder(Spot(device: d.id, path: e.path), e, fav: false) }
                         } label: {
                             Label(d.name, systemImage: d.symbol).foregroundStyle(d.online ? .primary : .secondary)
@@ -99,6 +101,7 @@
                 }
             }
             .task(id: model.reach) { await model.readHome() }
+            .onChange(of: desk.trail.here, initial: true) { if case .folder(let s) = desk.trail.here.side, !opened.contains(s.device) { opened += s.device + " " } }
         }
 
         private func folder(_ s: Spot, _ e: Entry, fav: Bool) -> some View {

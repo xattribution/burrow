@@ -10,6 +10,9 @@ struct FolderView: View {
     @Environment(\.go) private var go
     @Environment(\.undoManager) private var undo
     @State private var listing: Listing?
+    @State private var sorted = Sorted()
+    /// Narrows the folder down to names with this in them.
+    @State private var part = ""
     @State private var why = ""
     @State private var chosen: Set<String> = []
     @State private var choosing = false
@@ -23,20 +26,20 @@ struct FolderView: View {
     @AppStorage("grid") private var grid = false
     @ScaledMetric private var cell = 150.0
 
-    enum Sort: String, CaseIterable { case name = "Name", date = "Date", size = "Size", kind = "Kind" }
-
-    private var entries: [Entry] {
-        ((listing ?? model.seen[spot])?.entries ?? []).sorted { a, b in
-            if a.dir != b.dir { return a.dir }
-            switch sort {
-            case .date where a.mtime != b.mtime: return a.mtime > b.mtime
-            case .size where a.size != b.size: return a.size > b.size
-            case .kind where a.ext != b.ext: return a.ext < b.ext
-            default: return a.name.localizedStandardCompare(b.name) == .orderedAscending
+    enum Sort: String, CaseIterable, Sendable {
+        case name = "Name", date = "Date", size = "Size", kind = "Kind"
+        nonisolated func before(_ a: Entry, _ b: Entry) -> Bool {
+            switch self {
+            case .date where a.mtime != b.mtime: a.mtime > b.mtime
+            case .size where a.size != b.size: a.size > b.size
+            case .kind where a.ext != b.ext: a.ext < b.ext
+            default: a.name.localizedStandardCompare(b.name) == .orderedAscending
             }
         }
     }
-    private var known: Bool { listing != nil || model.seen[spot] != nil }
+
+    private var entries: [Entry] { sorted.all }
+    private var known: Bool { sorted.known }
     private var writable: Bool { (listing ?? model.seen[spot])?.canWrite ?? false }
     private var links: Bool { (listing ?? model.seen[spot])?.canShare ?? false }
 
@@ -45,7 +48,7 @@ struct FolderView: View {
             .overlay {
                 if !why.isEmpty {
                     ContentUnavailableView { Label("Can’t open this folder", systemImage: "folder.badge.questionmark") } description: { Text(why) } actions: { Button("Try Again") { Task { await read() } } }
-                } else if known, entries.isEmpty { ContentUnavailableView("Empty", systemImage: "folder") }
+                } else if known, entries.isEmpty { if part.isEmpty { ContentUnavailableView("Empty", systemImage: "folder") } else { ContentUnavailableView.search(text: part) } }
             }
             .navigationTitle(choosing && !chosen.isEmpty ? "\(chosen.count) Selected" : spot.name)
             #if os(iOS)
@@ -54,8 +57,14 @@ struct FolderView: View {
                 .navigationBarBackButtonHidden(choosing)
             #endif
                 .toolbar { tools }
+                .searchable(text: $part, prompt: "In \(spot.name)")
+                .autocorrectionDisabled()
                 .refreshable { await read() }
+                .onAppear { if listing == nil, let l = model.seen[spot] { arrange(l) } }
                 .task(id: model.news) { await read() }
+                .task { await patience() }
+                .onChange(of: sort) { arrange() }
+                .onChange(of: part) { arrange() }
                 .dropDestination(for: URL.self) { urls, _ in if writable { Task { await model.send(urls, to: spot) } } }
                 .alert(renamed == nil ? "New Folder" : "Rename", isPresented: $asking) {
                     TextField("Name", text: $named)
@@ -111,7 +120,7 @@ struct FolderView: View {
     }
 
     private var waiting: some View {
-        ForEach(0..<8, id: \.self) { _ in EntryRow(device: "", entry: Entry(path: "A name of some length", dir: true, mtime: .now)).redacted(reason: .placeholder) }
+        ForEach(0..<8, id: \.self) { _ in EntryRow(device: "", entry: Entry(path: "A name of some length", dir: true, mtime: .now)).redacted(reason: .placeholder).listRowSeparator(.hidden, edges: .top) }
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
@@ -165,10 +174,24 @@ struct FolderView: View {
     private func read() async {
         do {
             let l = try await model.calls.list(spot.device, spot.path)
-            (listing, why) = (l, "")
-            if model.seen.count > 200 { model.seen = [:] }
-            model.seen[spot] = l
+            if !why.isEmpty { why = "" }
+            if l == listing, known { return }
+            listing = l
+            model.saw(spot, l)
+            arrange(l)
         } catch is CancellationError {} catch { if !known { why = error.localizedDescription } }
+    }
+
+    /// Says so when a device takes long, and goes on waiting for it.
+    private func patience() async {
+        try? await Task.sleep(for: .seconds(8))
+        if !Task.isCancelled, !known { why = "\(model.name(spot.device)) isn’t answering." }
+    }
+
+    private func arrange(_ l: Listing? = nil) {
+        guard let l = l ?? listing ?? model.seen[spot] else { return }
+        let s = sort, p = part.trimmingCharacters(in: .whitespaces)
+        sorted.take(p.isEmpty ? l.entries : l.entries.filter { $0.name.localizedStandardContains(p) }) { s.before($0, $1) }
     }
 
     private func flip(_ e: Entry) { if chosen.remove(e.id) == nil { chosen.insert(e.id) } }
@@ -187,8 +210,9 @@ struct FolderView: View {
     }
 
     private func delete(_ es: [Entry]) {
-        let d = spot.device
-        listing?.entries.removeAll { es.contains($0) }
+        let d = spot.device, ids = Set(es.map(\.id))
+        listing?.entries.removeAll { ids.contains($0.id) }
+        sorted.drop(ids)
         (choosing, chosen) = (false, [])
         Task {
             await model.run { n in
@@ -268,7 +292,7 @@ struct EntryRow: View {
             Spacer(minLength: 0)
             Coming(device: device, entry: entry)
             #if os(iOS)
-                if entry.dir { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
+                if entry.dir, !device.isEmpty { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
             #endif
         }
         .contentShape(.rect)

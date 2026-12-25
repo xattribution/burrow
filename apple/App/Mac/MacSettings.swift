@@ -178,7 +178,7 @@
                         HStack {
                             SignOut()
                             Spacer()
-                            if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Button("Delete Account…", role: .destructive) { openURL(u) }.foregroundStyle(.red) }
+                            if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Grave("Delete Account") { openURL(u) } }
                         }
                     }
                 }
