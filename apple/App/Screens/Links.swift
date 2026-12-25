@@ -41,10 +41,9 @@ struct LinksPlace: View {
                 LinkPicture(device: x.device, share: x.share)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(x.share.name).lineLimit(2).truncationMode(.middle)
-                    let from = x.share.from(model.name(x.device))
-                    if !x.share.only.isEmpty { Text(x.share.only).font(.subheadline).foregroundStyle(.secondary) }
-                    if width != .compact { Text(from).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) } else {
-                        Text(x.share.takes && x.share.on && x.share.received == 0 ? from : standing(x)).font(.subheadline).foregroundStyle(.secondary)
+                    let from = x.share.from(model.name(x.device)), only = x.share.only
+                    if width != .compact { Text(from + only).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) } else {
+                        Text(x.share.takes && x.share.on && x.share.received == 0 ? from + only : standing(x) + only).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
@@ -116,7 +115,7 @@ extension Share {
         return takes ? (outside ? "Uploads of \(on)" : "Into \(s.name) on \(on)") : "From \(s.above.path.isEmpty ? s.name : s.above.name) on \(on)"
     }
     /// Whom it is for, where that isn't whoever has it.
-    var only: String { !limited ? "" : people.isEmpty ? "Nobody can open it yet" : "For \(people.count) \(people.count == 1 ? "person" : "people")" }
+    var only: String { !limited ? "" : people.isEmpty ? ", nobody can open it yet" : ", for \(people.count) \(people.count == 1 ? "person" : "people")" }
     var standing: String {
         switch state {
         case "active": "On"

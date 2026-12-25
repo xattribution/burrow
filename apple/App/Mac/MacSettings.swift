@@ -160,7 +160,7 @@
                 let a = s.account
                 Form {
                     Section {
-                        LabeledContent { if let u = URL(string: a.url), !a.url.isEmpty { Button("Account Page") { openURL(u) } } } label: {
+                        LabeledContent { if let p = s.page { Button(p.title) { openURL(p.url) } } } label: {
                             Text(a.email.isEmpty ? "Signed in" : a.email)
                             if !a.way.isEmpty { Text(a.way) }
                         }
@@ -178,7 +178,7 @@
                         HStack {
                             SignOut()
                             Spacer()
-                            if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Grave("Delete Account") { openURL(u) } }
+                            if let u = s.deleting { Grave("Delete Account") { openURL(u) } }
                         }
                     }
                 }

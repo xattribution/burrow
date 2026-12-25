@@ -12,6 +12,8 @@ One SwiftUI code base in Apple's own controls. iOS 26, iPadOS 26 and macOS 26 or
 
 **iPhone and iPad** have the program inside the app (`Inside`). A call goes straight to the handler, without a port that other apps could reach and that would die whenever the system suspends the app.
 
+Which way leads to a device, over the home network, Tailscale, another VPN or the server, is the program's business on both (`ways.go`). `Moves` hears from the system when the network changes and tells it, so it needn't look every two seconds and also notices another network with the same address.
+
 **The Mac** has it as a process of its own next to the app (`Program`), with the folders and the drive in Finder, as the app before had.
 
 On the Mac a double click opens the file itself where there is one: in a folder of this Mac, or in the drive when it is on. Otherwise it only shows a copy in Quick Look, because a change made to a copy would be lost.
@@ -28,9 +30,11 @@ xcodebuild -project apple/Netspline.xcodeproj -scheme 'Netspline Mac' -destinati
 
 Add `NETSPLINE_SERVER=https://connect.example.com` for the server the iPhone app signs in to by itself. Without it the first screen asks for one.
 
+On a server someone chose, signing in and **Add this device** on its page is all: that is five taps with the one the system asks, and an address to type. `test1SignIn` counts them, and fails when anything else is asked. On the build's own server another device types six digits, which `digitsOnTheAppsOwnServer` tries.
+
 ```
 apple/test.sh                       # NetsplineKit against a real server on this Mac, both ways
-apple/simulator.sh "iPhone 18 Pro"  # the app itself: sign in, be approved, open, send, be suspended and come back
+apple/simulator.sh "iPhone 18 Pro"  # the app itself: sign in, open, send, be suspended and come back, a link for certain people
 go test -tags applib -run TestLib . # the library alone, on any system
 ```
 
@@ -46,7 +50,7 @@ apple/more.sh "iPhone 18 Pro" photos share approve "iPad Pro 11-inch (M5)"
 
 `tour.sh "iPhone 18 Pro" many audit away` runs `LookTests`: a folder with 5000 files and how long it takes, the system's own check of contrast and type, and the app with devices that stop answering and a start without them. `knock.sh` is a Mac that asks to join, for the pictures of that.
 
-`tour.sh` starts its own server with links, visits and two AIs on it (`test-server.sh scene`) and signs in once for each simulator. `more.sh` tests photo backup, sharing from the Photos app and approving a second simulator.
+`tour.sh` starts its own server with links, visits and two AIs on it (`test-server.sh scene`) and signs in once for each simulator. `more.sh` tests photo backup, sharing from the Photos app and approving the Mac of `knock.sh`, which signs in as an earlier version did.
 
 For the Mac, also over SSH with nobody signed in at its screen:
 
@@ -69,6 +73,6 @@ Before the first build for a real iPhone, `com.netspline.app`, `com.netspline.ap
 - **A transfer stops with the app, unless the system gives it time.** What a person sends asks for that (`BGContinuedProcessingTask`): the system shows the progress and a way to stop it. If it says no, there is half a minute. Then the transfer waits and goes on from the same piece when the app is back, also after it was ended. Uploads by the system itself (background `URLSession`) don't fit: they send a finished file to a web address, while ours are sealed piece by piece with keys that change with each session.
 - **Photos are backed up while the app is open, and when the system lets it** (`BGProcessingTask`), often at night while charging. Simulators run no background tasks, so this has to be tried on a real iPhone.
 - **The share sheet can't send by itself.** The program runs once, in the app. The share extension puts the files in the App Group's folder with the folder they are for, and leaves a notification that opens the app, which sends them. The system also lets the app do it in its own time.
-- **No direct connection from outside the home.** `burrow-tether` is a program of its own, and iOS starts none. At home the phone reaches devices directly, elsewhere through Netspline Connect. The way there is the library of tethersys, as Android has it.
+- **No direct connection from outside the home.** `burrow-tether` is a program of its own, and iOS starts none. At home and in a VPN the phone reaches devices directly, elsewhere through the server. The way there is the library of tethersys, as Android has it.
 - **No push.** Without Apple's push service nobody can wake the app to ask for an approval. Notifications come while it runs and when the system lets it look for news, at most every quarter of an hour and often much later.
 - **A backup doesn't bring the account along.** The device's key is in the Keychain for this device only. A new iPhone signs in and is approved like any other.

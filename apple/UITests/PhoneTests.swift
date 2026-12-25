@@ -129,8 +129,8 @@ import XCTest
         app.launch()
         _ = see(app.collectionViews.cells.firstMatch)
         app.buttons["Devices"].firstMatch.tap()
-        let ways = ["Direct", "Home network", "Tailscale", "VPN", "Through localhost:48824"]
-        _ = see(says(row("Atlas"), ways), 15) // how it is connected, and not only that it is on
+        _ = see(says(row("Atlas"), ["Home network"]), 15)
+        _ = see(says(row("Studio"), ["Through localhost:48824"]), 15) // it says nowhere else where it is
         picture("10 devices")
         app.buttons["Transfers"].firstMatch.tap()
         picture("11 transfers")
@@ -161,7 +161,7 @@ import XCTest
         sleep(1)
         app.buttons["Done"].firstMatch.tap()
         app.buttons["Links"].firstMatch.tap()
-        _ = see(says(row("Budget 2027.txt"), ["For 1 person"]))
+        _ = see(says(row("Budget 2027.txt"), ["for 1 person"]))
         picture("14 links")
     }
 

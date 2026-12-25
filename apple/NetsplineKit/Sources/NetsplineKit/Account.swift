@@ -138,6 +138,18 @@ extension AppState {
         }
     }
 
+    /// The NAS that runs the account, where the server is one.
+    public var host: Device? { devices.first { $0.kind == .nas && $0.manager } }
+
+    /// Where accounts to sign in with, the recovery email, the authenticator app and passwords
+    /// are set: always in the browser, on the server.
+    public var page: (title: String, url: URL)? {
+        guard account.url.hasSuffix("/account"), let u = URL(string: host == nil ? account.url : account.url.dropLast(7) + "#/settings") else { return nil }
+        return (host.map { "All Settings of \($0.name)" } ?? "Account Page", u)
+    }
+    /// A username on someone's NAS is theirs to delete.
+    public var deleting: URL? { host == nil && !account.url.isEmpty ? URL(string: account.url + "#delete") : nil }
+
     /// The same where there is only room for a word.
     public func shortWay(_ d: Device) -> String {
         d.link == .home ? "Home" : d.link == .relay && !d.cloudflare ? "Via server" : way(d)

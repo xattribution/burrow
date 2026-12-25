@@ -26,7 +26,7 @@ struct SettingsPage: View {
                     if let p = a.plan, let w = p.line { LabeledContent("Plan", value: w) }
                     if let r = a.relay, r.used > 0 || r.limit > 0 { LabeledContent(s.through, value: r.line) }
                     NavigationLink(value: Stop.recovery) { LabeledContent("Recovery Code", value: a.code) }
-                    if let u = URL(string: a.url) { Button("Account Page") { open(u) } }
+                    if let p = s.page { Button(p.title) { open(p.url) } }
                 }
                 #if os(iOS)
                     Section {
@@ -53,7 +53,7 @@ struct SettingsPage: View {
                 }
                 Section {
                     SignOut()
-                    if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Grave("Delete Account") { open(u) } }
+                    if let u = s.deleting { Grave("Delete Account") { open(u) } }
                 }
             }
         }

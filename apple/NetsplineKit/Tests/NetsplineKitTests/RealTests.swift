@@ -41,7 +41,7 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
             let s = try await n.state()
             return s.devices.first { $0.id == nas }.map { !s.way($0).isEmpty } == true ? s : nil
         }
-        print("the NAS is reached by:", on.way(on.devices.first { $0.id == nas }!))
+        #expect(on.way(on.devices.first { $0.id == nas }!) == "Home network")
     }
 
     func tryFiles(_ n: Netspline) async throws {

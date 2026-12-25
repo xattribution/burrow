@@ -38,6 +38,15 @@ final class Canned: Wire, @unchecked Sendable {
         #expect(try await state(own: false).through == "Through Netspline Connect")
     }
 
+    @Test func signingInIsSetOnTheServer() async throws {
+        func state(_ manager: Bool) async throws -> AppState {
+            try await Netspline(Canned([(200, #"{"phase":"ready","device":{},"server":{},"approve":{},"account":{"url":"https://nas.example/account"},"devices":[{"id":"b","name":"Atlas","kind":"nas","manager":\#(manager),"link":"home"}]}"#)])).state()
+        }
+        let nas = try await state(true), other = try await state(false)
+        #expect(nas.page?.title == "All Settings of Atlas" && nas.page?.url.absoluteString == "https://nas.example/#/settings" && nas.deleting == nil)
+        #expect(other.page?.title == "Account Page" && other.page?.url.absoluteString == "https://nas.example/account" && other.deleting?.fragment() == "delete")
+    }
+
     @Test func anotherNetworkIsHeardOfOnce() {
         let m = Moves {}, wifi = Moves.Place(on: true, ways: ["en0"], gateways: ["192.168.1.1:0"])
         var other = wifi
