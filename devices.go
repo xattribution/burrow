@@ -252,20 +252,16 @@ func (a *App) ownCert() *tls.Certificate {
 // there was then, so that one is shown until it changes.
 func (a *App) tetherCert(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	cur, err := a.certs.get(hi)
-	own := a.ownCert()
-	if err != nil || own == nil {
-		return cur, err
+	if err != nil {
+		return nil, err
 	}
-	pin := certPin(cur.Certificate[0])
-	first := a.st.get("tether_pin")
+	pin, first := certPin(cur.Certificate[0]), a.st.get("tether_pin")
 	if first == "" {
 		a.st.set("tether_pin", pin)
-		return cur, nil
+	} else if own := a.ownCert(); first != pin && own != nil {
+		return own, nil
 	}
-	if first == pin {
-		return cur, nil
-	}
-	return own, nil
+	return cur, nil
 }
 
 func certPin(cert []byte) string {

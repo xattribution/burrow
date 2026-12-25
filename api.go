@@ -26,6 +26,8 @@ import (
 
 	"burrow/internal/edge"
 	"burrow/internal/look"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type App struct {
@@ -1357,6 +1359,10 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			httpErr(w, 404, "share not found")
+			return
+		}
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			httpErr(w, 400, "that password is too long: 72 characters at most")
 			return
 		}
 		log.Printf("links: %v", err)

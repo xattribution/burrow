@@ -395,9 +395,9 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 		pw = string(h)
 	}
-	made := false
+	begun, made := false, false
 	defer func() {
-		if !made { // half a link would be open, with the name taken
+		if begun && !made { // half a link would be open, with the name taken
 			for _, q := range []string{`DELETE FROM share_items WHERE share_id=?`, `DELETE FROM receives WHERE share_id=?`, `DELETE FROM shares WHERE id=?`} {
 				_, _ = a.st.exec(q, id)
 			}
@@ -422,6 +422,7 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	if err != nil {
 		return Share{}, err
 	}
+	begun = true
 	if in.Mode == "receive" {
 		if err := a.saveReceive(id, in.MaxBytes); err != nil {
 			return Share{}, err

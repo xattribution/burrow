@@ -245,7 +245,7 @@ func TestTetherPhonesSurviveANewCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.app.cfg.TLSCert, e.app.cfg.TLSKey = crt, key
-	tt := fakeBridge(t, e, "exit 0")
+	tt := fakeBridge(t, e, "exit 0") // e.app.certs is the one in the settings
 	addr, err := tt.listener()
 	if err != nil {
 		t.Fatal(err)
@@ -259,6 +259,21 @@ func TestTetherPhonesSurviveANewCertificate(t *testing.T) {
 		r.Body.Close()
 		return certPin(r.TLS.PeerCertificates[0].Raw)
 	}
+	// before there was one in the settings, phones got the pin of Burrow's own
+	set := e.app.certs
+	e.app.cfg.TLSCert = ""
+	if own, err := newCertSource(Config{StateDir: e.app.cfg.StateDir}); err != nil {
+		t.Fatal(err)
+	} else {
+		e.app.certs = own
+	}
+	before, own := e.app.certPins(), shown()
+	e.app.cfg.TLSCert, e.app.certs = crt, set
+	if now := shown(); len(before) != 1 || now != before[0] || now != own {
+		t.Fatalf("a phone from then knows %v and meets %s", before, now)
+	}
+	e.app.st.set("tether_pin", "")
+
 	old, first := e.app.certPins(), shown()
 	if first != old[0] {
 		t.Fatal("phones from before this version only know the certificate in the settings")
