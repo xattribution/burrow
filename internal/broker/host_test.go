@@ -453,19 +453,15 @@ func TestHostTurnedOffMeanwhile(t *testing.T) {
 		defer u.mu.Unlock()
 		u.off["1.100"], u.looks = false, 1
 	}
-	eventually(t, "its tunnel", func() bool { // the answer to it comes a moment before it counts
-		var l []struct {
-			ID     string
-			Online bool
-		}
-		nas.call("GET", "/v1/devices", nil).into(t, &l)
-		for _, d := range l {
-			if d.ID == pc.ID() {
-				return d.Online
-			}
-		}
-		return false
-	})
+	// The server looks at the person once more after it opened the tunnel. It closes streams a
+	// device opens, and only after that look.
+	st, err := sess.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(st); err != nil {
+		t.Fatal(err)
+	}
 	meanwhile()
 	nas.call("GET", "/v1/events", nil).want(t, 403, "turned_off")
 	meanwhile()
