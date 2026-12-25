@@ -26,7 +26,9 @@ const watchFilter = windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_C
 // and walking a folder Windows has not listed makes it ask the provider for
 // the listing, so a watcher would list the whole server. A change notification
 // on the root reads nothing. When the change buffer overflows, fn gets root.
-func WatchTree(ctx context.Context, root string, fn func(path string)) error {
+// began is called once nothing is missed any more: what changed before that has to be
+// looked for afterwards.
+func WatchTree(ctx context.Context, root string, began func(), fn func(path string)) error {
 	p, err := windows.UTF16PtrFromString(root)
 	if err != nil {
 		return err
@@ -57,6 +59,10 @@ func WatchTree(ctx context.Context, root string, fn func(path string)) error {
 		ov := &windows.Overlapped{HEvent: ev}
 		if err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), true, watchFilter, nil, ov, 0); err != nil {
 			return fmt.Errorf("cloudfiles: watch %s: %w", root, err)
+		}
+		if began != nil {
+			began()
+			began = nil
 		}
 		if ctx.Err() != nil { // a cancel only ends what has begun, and that one may have come before this
 			_ = windows.CancelIoEx(h, ov)

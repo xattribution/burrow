@@ -426,6 +426,7 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 		return nil
 	}
 	abs := ix.abs(rel)
+	ix.addWatch(abs) // before it is read, or what is saved in between would be missed
 	entries, err := os.ReadDir(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -439,7 +440,6 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 		}
 		return nil // permission errors etc.: keep what we have
 	}
-	ix.addWatch(abs)
 
 	existing := map[string]existingRow{}
 	rows, err := ix.st.db.Query(`SELECT name,size,mtime,is_dir FROM files WHERE parent=?`, rel)
@@ -631,12 +631,13 @@ var missedRest = 5 * time.Minute // between scans because a watch couldn't keep 
 // addTree watches a folder and everything below it, unless one above it is watched.
 func (ix *Indexer) addTree(abs string) {
 	ix.mu.Lock()
-	defer ix.mu.Unlock()
 	if ix.ctx == nil { // not running yet; the first scan comes by here again
+		ix.mu.Unlock()
 		return
 	}
 	for d := abs; ; d = filepath.Dir(d) {
 		if ix.trees[d] != nil {
+			ix.mu.Unlock()
 			return
 		}
 		if d == filepath.Dir(d) {
@@ -645,9 +646,13 @@ func (ix *Indexer) addTree(abs string) {
 	}
 	ctx, cancel := context.WithCancel(ix.ctx)
 	ix.trees[abs], ix.watched[abs] = cancel, true
+	ix.mu.Unlock()
+	begun := make(chan struct{})
+	began := sync.OnceFunc(func() { close(begun) })
 	go func() {
 		defer cancel()
-		err := watchTree(ctx, abs, func(p string) {
+		defer began()
+		err := watchTree(ctx, abs, began, func(p string) {
 			if p == abs { // too much changed at once to say what
 				poke(ix.missed)
 			} else if rel, ok := ix.relFromAbs(filepath.Dir(p)); ok {
@@ -663,6 +668,10 @@ func (ix *Indexer) addTree(abs string) {
 		delete(ix.watched, abs)
 		ix.mu.Unlock()
 	}()
+	select {
+	case <-begun:
+	case <-time.After(10 * time.Second): // a disk that is slow to answer; it is read anyway
+	}
 }
 
 // dropTrees ends the watches on folders that aren't shared any more.
@@ -681,6 +690,15 @@ func (ix *Indexer) dropTrees() {
 }
 
 func (ix *Indexer) addWatch(abs string) {
+	ix.mu.Lock()
+	on := ix.watched[abs]
+	ix.mu.Unlock()
+	if on {
+		return
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return
+	}
 	if ix.cfg.Watch && watchTree != nil {
 		if rel, ok := ix.relFromAbs(abs); ok && !strings.Contains(rel, "/") { // that covers all below it
 			ix.addTree(abs)

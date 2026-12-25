@@ -84,7 +84,7 @@ func TestDeletedFolderIsLogged(t *testing.T) {
 	}
 }
 
-func fakeWatch(t *testing.T, f func(ctx context.Context, dir string, changed func(string)) error) {
+func fakeWatch(t *testing.T, f func(ctx context.Context, dir string, began func(), changed func(string)) error) {
 	was := watchTree
 	watchTree = f
 	t.Cleanup(func() { watchTree = was })
@@ -96,7 +96,8 @@ func TestWatchThatCantKeepUp(t *testing.T) {
 	missedRest = 6 * time.Second
 	t.Cleanup(func() { missedRest = 5 * time.Minute })
 	flood := make(chan struct{})
-	fakeWatch(t, func(ctx context.Context, dir string, changed func(string)) error {
+	fakeWatch(t, func(ctx context.Context, dir string, began func(), changed func(string)) error {
+		began()
 		for {
 			select {
 			case <-ctx.Done():
@@ -131,7 +132,7 @@ func TestWatchThatCantKeepUp(t *testing.T) {
 // TestFolderThatCantBeWatched: it is tried once in a scan, not for every folder in it.
 func TestFolderThatCantBeWatched(t *testing.T) {
 	var tries atomic.Int64
-	fakeWatch(t, func(context.Context, string, func(string)) error {
+	fakeWatch(t, func(context.Context, string, func(), func(string)) error {
 		tries.Add(1)
 		return errors.New("this disk doesn't tell")
 	})
@@ -146,5 +147,50 @@ func TestFolderThatCantBeWatched(t *testing.T) {
 	}
 	if ix.Status().WatchNote == "" {
 		t.Error("nobody is told")
+	}
+}
+
+// TestWatchBeginsFirst: a folder is read once its watch runs, or a file saved in between
+// would be missed.
+func TestWatchBeginsFirst(t *testing.T) {
+	fakeWatch(t, func(ctx context.Context, dir string, began func(), _ func(string)) error {
+		time.Sleep(300 * time.Millisecond)
+		put(t, filepath.Join(dir, "late.txt")) // nobody is told of this one
+		began()
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	ix, _ := indexed(t, func(docs string) { put(t, filepath.Join(docs, "early.txt")) })
+	var n int
+	_ = ix.st.db.QueryRow(`SELECT count(*) FROM files WHERE path IN ('Docs/early.txt','Docs/late.txt')`).Scan(&n)
+	if n != 2 {
+		t.Errorf("%d of 2 files are known", n)
+	}
+}
+
+// TestSavedDuringTheScan: files that come while the folders are read for the first time.
+func TestSavedDuringTheScan(t *testing.T) {
+	const n = 300
+	stop := make(chan struct{})
+	ix, docs := indexed(t, func(docs string) {
+		for i := range n {
+			put(t, filepath.Join(docs, fmt.Sprint(i), "a.txt"))
+		}
+		go func() {
+			defer close(stop)
+			for i := 0; i < n; i++ {
+				_ = os.WriteFile(filepath.Join(docs, fmt.Sprint(n-1-i), "b.txt"), nil, 0o600)
+				_ = os.WriteFile(filepath.Join(docs, fmt.Sprint(i), "c.txt"), nil, 0o600)
+				time.Sleep(200 * time.Microsecond)
+			}
+		}()
+	})
+	<-stop
+	var got int
+	for end := time.Now().Add(15 * time.Second); got != 3*n && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		_ = ix.st.db.QueryRow(`SELECT count(*) FROM files WHERE is_dir=0`).Scan(&got)
+	}
+	if got != 3*n {
+		t.Errorf("%d of %d files are known (%s)", got, 3*n, docs)
 	}
 }

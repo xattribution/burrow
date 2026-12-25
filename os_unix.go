@@ -53,7 +53,7 @@ func lockState(dir string) (func(), error) {
 func untilRoamed(every time.Duration) { time.Sleep(every) }
 
 // watchTree watches a folder with all below it, where the system has that.
-var watchTree func(ctx context.Context, dir string, changed func(path string)) error
+var watchTree func(ctx context.Context, dir string, began func(), changed func(path string)) error
 
 // away reports whether nobody has been at this computer for a while.
 func away() bool { return false }

@@ -267,10 +267,17 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 	a.wg.Add(4)
 	go func() { defer a.wg.Done(); a.pins.marks.run(a.ctx, d.log, a.pins.tend) }()
 	go func() { defer a.wg.Done(); a.pins.downs.run(a.ctx, d.log, a.pins.bring) }()
+	watched := make(chan struct{})
 	go func() {
 		defer a.wg.Done()
+		var once sync.Once
 		for a.ctx.Err() == nil {
-			err := cloudfiles.WatchTree(a.ctx, path, func(p string) { a.job(jobLook, p, time.Second) })
+			on := false
+			err := cloudfiles.WatchTree(a.ctx, path, func() {
+				on = true
+				a.job(jobScan, "", 0) // what changed while nobody watched
+				once.Do(func() { close(watched) })
+			}, func(p string) { a.job(jobLook, p, time.Second) })
 			if a.ctx.Err() != nil {
 				return
 			}
@@ -279,12 +286,20 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 				lost(serr)
 				return
 			}
+			if !on { // then this is all there is
+				a.job(jobScan, "", 0)
+			}
 			time.Sleep(time.Second)
-			a.job(jobScan, "", 0)
 		}
 	}()
 	go a.work()
-	a.job(jobScan, "", 0) // what changed while Burrow wasn't running
+	// From here on people save files in it, and each of those has to be noticed.
+	select {
+	case <-watched:
+	case <-time.After(10 * time.Second):
+		d.log("drive: the watch on the folder takes long to begin")
+	case <-ctx.Done():
+	}
 	return nil
 }
 
