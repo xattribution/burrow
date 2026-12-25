@@ -4,8 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -190,5 +193,40 @@ func TestNoDeadlineAfterClose(t *testing.T) {
 	_, _ = io.ReadAll(b)
 	if d.n != 1 {
 		t.Fatal("it set a deadline after it was closed")
+	}
+}
+
+// Whoever stops the server finds everything in the database's own file: a request that is
+// still under way is waited for.
+func TestCloseWaitsForRequests(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.db")
+	s, err := New(Config{URL: "http://127.0.0.1", DBPath: path, Dev: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, end := make(chan struct{}), make(chan struct{})
+	h := s.outer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		c, err := s.st.db.Conn(context.Background())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		close(in)
+		time.Sleep(100 * time.Millisecond)
+		c.Close()
+		close(end)
+	}))
+	go h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "http://127.0.0.1/x", nil))
+	<-in
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-end:
+	default:
+		t.Error("closed under a request")
+	}
+	if _, err := os.Stat(path + "-wal"); err == nil {
+		t.Error("changes were left beside the database")
 	}
 }
