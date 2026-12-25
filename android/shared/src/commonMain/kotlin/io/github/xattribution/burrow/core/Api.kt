@@ -196,6 +196,8 @@ data class SyncListing(
     val entries: List<SyncEntry>,
     val excludes: List<String> = emptyList(),
     val writable: Boolean = false,
+    /** What the other device couldn't look into. It isn't known what is there. */
+    val unread: List<String> = emptyList(),
     /** Paths that are there under names this phone can't use. */
     @Transient val refused: List<String> = emptyList(),
 )

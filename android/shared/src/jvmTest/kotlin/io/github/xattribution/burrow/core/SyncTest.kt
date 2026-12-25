@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
+import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import java.io.File
 import java.nio.file.Files
@@ -429,6 +430,34 @@ class SyncTest {
         // the rest still syncs
         File(fx.dir, "b.txt").delete()
         assertEquals(1, fx.sync(blind).deletedRemote)
+    }
+
+    @Test
+    fun aFolderBurrowCouldntReadIsntDeletedOnThePhone() {
+        for (mode in SyncMode.entries) {
+            val fx = fixture(mode, "SYNC/shut-$mode")
+            val shut = File(fx.remote, "disk/shut")
+            for (d in listOf(fx.dir, fx.remote)) for (n in listOf("disk/shut/a.txt", "b.txt")) write(File(d, n), "live", 1_700_000_000_000)
+            settle()
+            fx.sync()
+            shut.setReadable(false, false)
+            try {
+                assumeTrue(shut.list() == null) // root reads everything
+                File(fx.remote, "c.txt").writeText("news")
+                settle()
+                write(File(fx.dir, "disk/shut/new.txt"), "mine")
+                val r = fx.sync(fx.tree)
+                assertEquals("live", File(fx.dir, "disk/shut/a.txt").readText())
+                assertEquals(0, r.deletedLocal + r.deletedRemote + r.uploaded + r.conflicts, "$mode: $r")
+                assertEquals(1, r.errors.size, r.toString())
+                // the folder is deleted on the phone: what Burrow has in it can't be known either
+                File(fx.dir, "disk").deleteRecursively()
+                assertEquals(0, fx.sync(fx.tree).deletedRemote)
+            } finally {
+                shut.setReadable(true, false)
+            }
+            assertEquals("live", File(shut, "a.txt").readText())
+        }
     }
 
     @Test

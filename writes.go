@@ -1422,11 +1422,14 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 	}
 	var cursor int64
 	_ = a.st.db.QueryRow(`SELECT coalesce(max(id),0) FROM changes`).Scan(&cursor)
-	out := []syncEntry{}
+	out, unread := []syncEntry{}, []string{} // unread: what is in there may well exist, so nobody may take it for deleted
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == abs {
-				return err
+				return noPath(err)
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				unread = append(unread, filepath.ToSlash(p[len(abs)+1:]))
 			}
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
@@ -1453,6 +1456,9 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 		}
 		fi, err := d.Info()
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				unread = append(unread, sub)
+			}
 			return nil
 		}
 		e := syncEntry{Path: sub, IsDir: d.IsDir(), Mtime: mtimeMs(fi)}
@@ -1488,7 +1494,7 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 	excl := append([]string{".burrow-*"}, a.idx.excludes...)
 	a.idx.mu.Unlock()
 	writeJSON(w, map[string]any{
-		"path": rel, "cursor": cursor, "entries": out, "excludes": excl,
+		"path": rel, "cursor": cursor, "entries": out, "unread": unread, "excludes": excl,
 		"writable": u.can(rel, permWrite) && mountWritable(abs),
 	})
 }

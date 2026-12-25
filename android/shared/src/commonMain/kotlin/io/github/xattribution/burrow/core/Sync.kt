@@ -116,6 +116,7 @@ class SyncEngine(
         // on Burrow, but not part of this sync: a folder that holds any of it isn't empty
         var unseen = emptySet<String>()
         var refused = emptySet<String>()
+        var closed = emptyList<String>()
         var cursor: Long? = null
         fun out(path: String) = excluded(path, excludes) || unfinished(path) || local.leavesOut(path)
         if (fresh) {
@@ -135,7 +136,8 @@ class SyncEngine(
             writable = l.writable
             refused = l.refused.toSet()
             val (out, seen) = l.entries.partition { out(it.path) }
-            unseen = refused + out.map { it.path }
+            closed = l.unread.filterNot(::out)
+            unseen = refused + out.map { it.path } + closed.map { "$it/" }
             // a name this phone can't use says nothing about the file being gone: nothing is done about it on either side
             base = base - refused
             remote = seen.associate { it.path to Remote(it.dir, Stamp(it.size, it.mtime), it.hash) }
@@ -146,13 +148,17 @@ class SyncEngine(
 
         progress(SyncProgress("Checking the phone", 0, 0, 0, 0, ""))
         val listed = onPhone ?: local.list()
-        val lmap = listed.filterNot { it.path in refused || out(it.path) }.associateBy { it.path }
+        val found = listed.filterNot { it.path in refused || out(it.path) }
+        // on Burrow, in a folder that couldn't be read there; the folder itself is known
+        fun shut(path: String) = closed.any { path.startsWith("$it/") || path == it && it !in remote }
+        val lmap = found.filterNot { shut(it.path) }.associateBy { it.path }
         // a download that never got its name: the file isn't on the phone, but nobody deleted it either, so it comes again
         base = base - listed.filter { nameOf(it.path).startsWith(DOWNLOADING) }
             .map { parentOf(it.path).let { d -> if (d.isEmpty()) "" else "$d/" } + nameOf(it.path).removePrefix(DOWNLOADING) }.filter { it !in lmap }.toSet()
         val unread = local.unread.filterNot(::out)
-        fun known(path: String) = unread.none { path.startsWith("$it/") }
+        fun known(path: String) = unread.none { path.startsWith("$it/") } && !shut(path)
         val dark = unread.filter { d -> base.keys.any { it.startsWith("$d/") } }
+        val darkThere = (base.keys + found.map { it.path }).filter(::shut).sorted()
         base = base.filterKeys(::known)
 
         // where both sides have a file of the same size but different times, compare contents
@@ -187,6 +193,7 @@ class SyncEngine(
         if (refused.isNotEmpty()) errors += "${refused.first()}${if (refused.size > 1) " and ${refused.size - 1} more" else ""}: left alone, because this phone can't use such a name"
         if (dark.isNotEmpty()) errors += "${dark.first()}${if (dark.size > 1) " and ${dark.size - 1} more" else ""}: couldn't be read on the phone, so nothing in it was synced"
         val before = errors.size
+        if (darkThere.isNotEmpty()) errors += "${darkThere.first()}${if (darkThere.size > 1) " and ${darkThere.size - 1} more" else ""}: left alone, because the other device couldn't read it"
 
         suspend fun ensureRemoteDir(dir: String) {
             if (dir.isEmpty() || dir in made || remote[dir]?.dir == true) return
@@ -348,7 +355,7 @@ class SyncEngine(
     }
 
     private suspend fun emptyOnBurrow(path: String): Boolean = try {
-        api.syncList(path).let { it.entries.isEmpty() && it.refused.isEmpty() }
+        api.syncList(path).let { it.entries.isEmpty() && it.refused.isEmpty() && it.unread.isEmpty() }
     } catch (e: ApiException) {
         if (e.status != 404) throw e
         true
