@@ -62,7 +62,7 @@ export function nas(w, dev, put, t, receive) {
   const H = 3600, agent = (id, name, o) => ({ id, name, state: 'on', created: t - 9 * DAY, last_used: t - H, last_ip: '84.210.14.9', sent: 0, got: 0, held: 0, connected: true, ...o });
   const claude = { id: 'claude-7k3m9q', name: 'Claude' }, desk = { id: 'desk-2p8x4v', name: 'Claude Code on Studio PC' }, gpt = { id: 'chatgpt-5r1n8c', name: 'ChatGPT' };
   const net = 'https://netspline.example.com';
-  w.ai = { servers: { files: { on: true, address: net + '/mcp' }, share: { on: true, address: net + '/share', problem: '' } }, max_hours: 24, used: { bytes: 3.3e9, of: 20 * GB },
+  w.ai = { servers: { files: { on: true, address: net + '/mcp' }, share: { on: true, address: net + '/share/mcp', problem: '' } }, max_hours: 24, used: { bytes: 3.3e9, of: 20 * GB },
     agents: [agent(claude.id, claude.name, { sent: 48e6, got: 3.2e9, held: 41e6 }), agent(desk.id, desk.name, { last_used: t - 300, last_ip: '192.168.1.44', sent: 3.6e9, got: 41e6, held: 3.2e9 }), agent(gpt.id, gpt.name, { last_used: t - 50 * H, got: 2.1e6, state: 'off' })],
     connections: [{ id: 31, server: 'files', client: 'Claude', host: 'claude.ai', token: 901, name: 'Claude, documents', created: t - 8 * DAY, last_used: t - 2 * H, scope: { tools: { search_files: 'on', list_directory: 'on', read_text_file: 'on', create_folder: 'ask' }, folders: ['Documents', 'Projects/Lamp'], devices: { 'd-desk': ['Documents'] }, api: false } },
       { id: 32, server: 'share', client: 'Claude', host: 'claude.ai', agent: claude.id, name: claude.name, created: t - 9 * DAY, last_used: t - H }, { id: 33, server: 'share', client: 'Claude Code', host: 'localhost', agent: desk.id, name: desk.name, created: t - 9 * DAY, last_used: t - 300 }],

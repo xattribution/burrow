@@ -1000,7 +1000,7 @@ await test('server: no to more time, and a new agent is allowed', { scene: 'nas'
 });
 await test('server: the AIs: switched on, addresses copied, an agent renamed, turned off with what it shared, removed', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.ai.servers.share.on = w.ai.settings.share_on = false; } }, async ({ p, w, btn }) => {
   await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.getByRole('switch', { name: 'Netspline Share' }).check(); await until(() => w.ai.settings.share_on, 'it is on');
-  await btn('Copy the address of Netspline Share').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.example.com/share');
+  await btn('Copy the address of Netspline Share').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.example.com/share/mcp');
   await p.locator('main').getByRole('link', { name: /^Claude Code on Studio PC/ }).click(); const s = p.locator('.side');
   await s.getByLabel('Name').fill('Workbench'); await s.getByLabel('Name').press('Tab'); await until(() => w.ai.agents[1].name === 'Workbench', 'renamed');
   await s.getByRole('switch', { name: 'On' }).click(); await btn('Cancel').click(); assert.ok(await s.getByRole('switch', { name: 'On' }).isChecked()); assert.equal(w.ai.agents[1].state, 'on');
