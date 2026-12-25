@@ -5,7 +5,7 @@ One SwiftUI code base in Apple's own controls. iOS 26, iPadOS 26 and macOS 26 or
 | | |
 |---|---|
 | `NetsplineKit/` | The calls of the app (the same that `web/app` makes) as Swift functions. `Netspline` is what screens use. Below it is a `Wire`: `Inside` or `Program` |
-| `App/` | The screens and the model. `Engine.swift` is the only file that knows which of the two it is. `Desk.swift` is what one window shows and where it can go. `Phone/` is only for iPhone and iPad: photo backup, notifications, time in the background, Quick Look and the player |
+| `App/` | The screens and the model. `Engine.swift` is the only file that knows which of the two it is. `Desk.swift` is what one window shows and where it can go. `Phone/` is only for iPhone and iPad: photo backup, time in the background, Quick Look and the player. `Mac/` is only for the Mac: the window with its sidebar, table, icons and preview, menus, settings, first start, menu bar item, drag and drop |
 | `Share/`, `Handover/` | Netspline in the share sheet of other apps, and what it and the app leave for each other |
 | `Netspline.xcodeproj` | The targets **Netspline** (iPhone and iPad, `com.netspline.app`), **Netspline Share** (`com.netspline.app.share`, inside it), **Netspline Mac** (`com.netspline.desktop`) and **UITests**. New files in these folders belong to them by themselves |
 | `../lib.go` | The program as a library, only in builds with the tag `applib` |
@@ -13,6 +13,8 @@ One SwiftUI code base in Apple's own controls. iOS 26, iPadOS 26 and macOS 26 or
 **iPhone and iPad** have the program inside the app (`Inside`). A call goes straight to the handler, without a port that other apps could reach and that would die whenever the system suspends the app.
 
 **The Mac** has it as a process of its own next to the app (`Program`), with the folders and the drive in Finder, as the app before had.
+
+On the Mac a double click opens the file itself where there is one: in a folder of this Mac, or in the drive when it is on. Otherwise it only shows a copy in Quick Look, because a change made to a copy would be lost.
 
 ## Building
 
@@ -43,6 +45,17 @@ apple/more.sh "iPhone 18 Pro" photos share approve "iPad Pro 11-inch (M5)"
 ```
 
 `tour.sh` starts its own server with links, visits and two AIs on it (`test-server.sh scene`) and signs in once for each simulator. `more.sh` tests photo backup, sharing from the Photos app and approving a second simulator.
+
+For the Mac, also over SSH with nobody signed in at its screen:
+
+```
+apple/mac-tour.sh       # a picture of every screen in build/mac-tour, and a check of keys, moving, copying, undo and the drive
+apple/mac-update.py /Applications/Netspline.app dist/mac/Netspline.app build/burrow-connect   # an update keeps sign-in, folders and drive
+```
+
+Both give the app a home folder of its own in `build`. The views draw themselves there, so glass is missing in the pictures and text on it is black in the dark. `mac-tour.sh` needs Go 1.27, because only its programs trust the certificate of the test server. `Netspline --menus` of a debug build prints the menus with their keys.
+
+`desktop/package/mac.sh` makes the disk image from this app, signed and notarized when it is told how.
 
 Before the first build for a real iPhone, `com.netspline.app`, `com.netspline.app.share` and the App Group `group.com.netspline.app` have to be registered at Apple. Without the group the share sheet says that nobody is signed in.
 
