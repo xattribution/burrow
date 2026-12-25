@@ -43,8 +43,9 @@ func TestDriveChanges(t *testing.T) {
 	}
 	follow := func() (stop func()) {
 		ctx, cancel := context.WithCancel(context.Background())
-		heard, ch = nil, driveFS{laptop.n.a.acct}.Changes(ctx)
-		return cancel
+		c := driveFS{laptop.n.a.acct}.Changes(ctx)
+		heard, ch = nil, c
+		return func() { ended(cancel, c) }
 	}
 	stop := follow()
 	until("Study PC") // the first time everything has to be looked at
@@ -84,8 +85,8 @@ func TestDriveChangesNotMissed(t *testing.T) {
 	time.Sleep(3 * time.Second) // it is indexed
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	ch := driveFS{laptop.n.a.acct}.Changes(ctx)
+	defer ended(cancel, ch)
 	until := func(want string) {
 		t.Helper()
 		var heard []string
@@ -113,4 +114,11 @@ func TestDriveChangesNotMissed(t *testing.T) {
 	// what is known below a name isn't about the device that has the name now
 	pc.do("PATCH", "/api/app/device", map[string]string{"name": "Old PC"}, 200, nil)
 	until("Old PC")
+}
+
+// ended waits until nobody uses changesEvery any more.
+func ended(cancel func(), ch <-chan string) {
+	cancel()
+	for range ch {
+	}
 }
