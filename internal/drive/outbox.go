@@ -47,6 +47,7 @@ type item struct {
 	Source string   `json:"source,omitempty"` // the data, when it isn't in the outbox itself
 	Size   int64    `json:"size"`
 	Mtime  int64    `json:"mtime"`
+	Change int64    `json:"change,omitempty"` // of Source, when it was last read: see changeTime
 	State  string   `json:"state"`
 	Error  string   `json:"error,omitempty"`
 	Since  int64    `json:"since"`
@@ -88,10 +89,12 @@ type Outgoing struct {
 	Error string `json:"error,omitempty"`
 	File  string `json:"file"` // the data on this computer
 	Since int64  `json:"since"`
+
+	change int64 // of File, when it was read
 }
 
 func (it *item) public() Outgoing {
-	o := Outgoing{ID: it.ID, Path: it.Path, Size: it.Size, Mtime: it.Mtime, Sent: it.sent, Error: it.Error, File: it.data, Since: it.Since}
+	o := Outgoing{ID: it.ID, Path: it.Path, Size: it.Size, Mtime: it.Mtime, Sent: it.sent, Error: it.Error, File: it.data, Since: it.Since, change: it.Change}
 	switch {
 	case it.State == stFailed:
 		o.State = "failed"
@@ -527,6 +530,10 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 			}
 		}
 	}
+	change := int64(0)
+	if it.Source != "" {
+		change = changeTime(it.data)
+	}
 	f, err := os.Open(it.data)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -540,8 +547,12 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 		return "", Info{}, err
 	}
 	d.mu.Lock()
+	changed := false // since it was last sent, though its size and time may be the same
 	if it.Source != "" {
-		it.Size, it.Mtime = fi.Size(), fi.ModTime().UnixMilli()
+		if changed = it.Change != change; changed {
+			d.unsent(it)
+		}
+		it.Size, it.Mtime, it.Change = fi.Size(), fi.ModTime().UnixMilli(), change
 	}
 	size, mtime, synced := it.Size, it.Mtime, it.Synced
 	d.mu.Unlock()
@@ -584,7 +595,7 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 		if it.Source != "" {
 			r.check = func() error {
 				now, err := os.Stat(it.data)
-				if err != nil || now.Size() != size || now.ModTime().UnixMilli() != mtime {
+				if err != nil || now.Size() != size || now.ModTime().UnixMilli() != mtime || changeTime(it.data) != change {
 					return errSourceMoving
 				}
 				if d.hooks.ready != nil {
@@ -650,7 +661,7 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 			continue
 		case serr != nil:
 			return "", Info{}, serr
-		case !cur.Dir && cur.Version() == mine:
+		case !cur.Dir && cur.Version() == mine && !(changed && tried != nil):
 			return it.Path, cur, nil // an earlier try got there
 		case !cur.Dir && tried != nil && cur.Version() == *tried:
 			v := *tried // an earlier state of this same edit
