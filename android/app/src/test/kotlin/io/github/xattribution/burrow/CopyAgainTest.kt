@@ -46,7 +46,7 @@ class CopyAgainTest {
                 val cut = thread {
                     val end = System.currentTimeMillis() + 30_000
                     while (!File(there, "gone.txt").exists() && System.currentTimeMillis() < end) Thread.sleep(2)
-                    server.stop()
+                    server.stop(cut = true)
                 }
                 work()
                 cut.join()

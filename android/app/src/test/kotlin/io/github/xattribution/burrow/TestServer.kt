@@ -54,8 +54,9 @@ class TestServer(private val roots: List<String> = listOf("DOCS", "PHOTOS"), pri
         error("server didn't start: " + File(dir, "server.log").readText())
     }
 
-    fun stop() {
-        proc?.destroy()
+    /** [cut] is a power cut: what is on its way isn't let through first. */
+    fun stop(cut: Boolean = false) {
+        if (cut) proc?.destroyForcibly() else proc?.destroy()
         proc?.waitFor(10, TimeUnit.SECONDS)
         proc = null
     }
