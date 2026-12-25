@@ -31,33 +31,41 @@
         private var writable: Bool { now?.canWrite ?? false }
         private var links: Bool { now?.canShare ?? false }
 
+        // In three parts: the compiler gives up on one as long as this.
         var body: some View {
-            Group { if grid { icons } else { table } }
-                .focused($focus)
-                .overlay {
-                    if !why.isEmpty {
-                        ContentUnavailableView { Label("Can’t open this folder", systemImage: "folder.badge.questionmark") } description: { Text(why) } actions: { Button("Try Again") { Task { await read() } } }
-                    } else if sorted.known, entries.isEmpty { ContentUnavailableView("Empty", systemImage: "folder").allowsHitTesting(false) }
+            keyed
+                .onCopyCommand { picked.map(provider) }
+                .onPasteCommand(of: [.fileURL]) { paste($0) }
+                .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { if case .success(let u) = $0 { Task { await model.send(u, to: spot) } } }
+                .confirmationDialog(question, isPresented: Binding { ending != nil } set: { if !$0 { ending = nil } }, presenting: ending) { es in
+                    Button("Delete", role: .destructive) { delete(es) }
                 }
-                .overlay { if over { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 3).padding(4).allowsHitTesting(false) } }
-                .dropDestination(for: Brought.self) { all, _ in
-                    guard writable else { return false }
-                    model.put(all, into: spot, undo: undo)
-                    return true
-                } isTargeted: { over = $0 && writable }
-                .navigationTitle(spot.name)
-                .navigationSubtitle(([model.name(spot.device)] + spot.path.split(separator: "/").dropLast().map(String.init)).joined(separator: " / "))
-                .toolbar { tools }
-                .onAppear { if listing == nil, let l = model.seen[spot] { arrange(l) } }
-                .task(id: model.news) { await read() }
-                .task { await patience() }
-                .onChange(of: order) { arrange() }
-                .task(id: grid) { // the view that takes the keys is another one then
-                    try? await Task.sleep(for: .milliseconds(50))
-                    focus = true
-                }
-                .onChange(of: chosen, initial: true) { tell() }
-                .onChange(of: entries) { tell() }
+                .beside()
+                .focusedSceneValue(\.folder, actions)
+                .environment(\.changing, Changing(rename: { renaming = $0.id }, delete: delete))
+        }
+
+        private var question: String {
+            guard let es = ending else { return "" }
+            return "Delete \(es.count == 1 ? es[0].name : count(es.count, "item"))?"
+        }
+
+        private var above: String {
+            let folders = spot.path.split(separator: "/").dropLast().map(String.init)
+            return ([model.name(spot.device)] + folders).joined(separator: " / ")
+        }
+
+        private func paste(_ ps: [NSItemProvider]) {
+            guard writable else { return }
+            Task {
+                var us: [URL] = []
+                for p in ps { if let u = await p.url() { us.append(u) } }
+                await model.send(us, to: spot)
+            }
+        }
+
+        private var keyed: some View {
+            shown
                 .onKeyPress(.space) {
                     guard renaming == nil, !chosen.isEmpty else { return .ignored }
                     desk.look.toggle(model, spot.device, picked)
@@ -74,22 +82,35 @@
                     open(e)
                     return .handled
                 }
-                .onCopyCommand { picked.map(provider) }
-                .onPasteCommand(of: [.fileURL]) { ps in
-                    guard writable else { return }
-                    Task {
-                        var us: [URL] = []
-                        for p in ps { if let u = await p.url() { us.append(u) } }
-                        await model.send(us, to: spot)
-                    }
+        }
+
+        private var shown: some View {
+            Group { if grid { icons } else { table } }
+                .focused($focus)
+                .overlay {
+                    if !why.isEmpty {
+                        ContentUnavailableView { Label("Can’t open this folder", systemImage: "folder.badge.questionmark") } description: { Text(why) } actions: { Button("Try Again") { Task { await read() } } }
+                    } else if sorted.known, entries.isEmpty { ContentUnavailableView("Empty", systemImage: "folder").allowsHitTesting(false) }
                 }
-                .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { if case .success(let u) = $0 { Task { await model.send(u, to: spot) } } }
-                .confirmationDialog("Delete \(ending.map { $0.count == 1 ? $0[0].name : count($0.count, "item") } ?? "")?", isPresented: Binding { ending != nil } set: { if !$0 { ending = nil } }, presenting: ending) { es in
-                    Button("Delete", role: .destructive) { delete(es) }
+                .overlay { if over { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 3).padding(4).allowsHitTesting(false) } }
+                .dropDestination(for: Brought.self) { all, _ in
+                    guard writable else { return false }
+                    model.put(all, into: spot, undo: undo)
+                    return true
+                } isTargeted: { over = $0 && writable }
+                .navigationTitle(spot.name)
+                .navigationSubtitle(above)
+                .toolbar { tools }
+                .onAppear { if listing == nil, let l = model.seen[spot] { arrange(l) } }
+                .task(id: model.news) { await read() }
+                .task { await patience() }
+                .onChange(of: order) { arrange() }
+                .task(id: grid) { // the view that takes the keys is another one then
+                    try? await Task.sleep(for: .milliseconds(50))
+                    focus = true
                 }
-                .beside()
-                .focusedSceneValue(\.folder, actions)
-                .environment(\.changing, Changing(rename: { renaming = $0.id }, delete: delete))
+                .onChange(of: chosen, initial: true) { tell() }
+                .onChange(of: entries) { tell() }
         }
 
         private var actions: FolderActions {
