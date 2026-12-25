@@ -152,6 +152,8 @@ type User struct {
 	// only for the list of users, and only when hosting
 	Ways    []string `json:"ways,omitempty"`    // what they can sign in with: password, google, apple
 	Invited bool     `json:"invited,omitempty"` // hasn't chosen their Google or Apple account yet
+	Google  string   `json:"google,omitempty"`  // the address linked, or "Linked"
+	Apple   string   `json:"apple,omitempty"`
 }
 
 type perm int
@@ -472,6 +474,7 @@ func (a *App) apiUsers(w http.ResponseWriter, r *http.Request) {
 			if a.with != nil {
 				u.Ways = a.waysIn(u, "")
 				u.Invited = u.pwHash == "" && len(a.linksOf(u)) == 0
+				u.Google, u.Apple = a.linkedAs(u)
 			}
 			out = append(out, u)
 		}

@@ -43,7 +43,42 @@ type job struct {
 	ToDevice   string        `json:"to_device,omitempty"`
 	Away       string        `json:"away,omitempty"` // the device it waits for
 	Problems   []copyProblem `json:"problems,omitempty"`
+	Speed      int64         `json:"speed,omitempty"` // bytes a second, lately
+	Link       string        `json:"link,omitempty"`  // how the slowest of its devices is reached
+	held       bool          // someone pressed Pause
+	marks      []copyMark
 	cancel     func()
+	pause      func()
+}
+
+// copyMark is how much had been copied at some time, for the speed.
+type copyMark struct {
+	at   time.Time
+	done int64
+}
+
+func (j *job) mark() {
+	t := time.Now()
+	if n := len(j.marks); n > 0 && t.Sub(j.marks[n-1].at) < 250*time.Millisecond && j.Done < j.Total {
+		return
+	}
+	j.marks = append(j.marks, copyMark{t, j.Done})
+	for len(j.marks) > 2 && t.Sub(j.marks[0].at) > 15*time.Second {
+		j.marks = j.marks[1:]
+	}
+}
+
+// lately is the speed over the last quarter of a minute.
+func (j *job) lately() int64 {
+	if j.State != "copying" || len(j.marks) < 2 {
+		return 0
+	}
+	a := j.marks[0]
+	s := time.Since(a.at).Seconds()
+	if s < 1 {
+		return 0
+	}
+	return int64(float64(max(j.Done-a.done, 0)) / s)
 }
 
 // copyProblem is a file or folder that was left out. Path starts below the copied folder.
@@ -147,7 +182,9 @@ func (js *jobSet) snapshot(u *User, id string) []job {
 	out := []job{}
 	for _, j := range js.m {
 		if (j.userID == u.ID || u.Admin) && (id == "" || j.ID == id) {
-			out = append(out, *j)
+			c := *j
+			c.marks = append([]copyMark(nil), j.marks...)
+			out = append(out, c)
 		}
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].Started > out[k].Started })

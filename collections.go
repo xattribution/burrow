@@ -33,6 +33,13 @@ func (a *App) uploadDir(s Share) string {
 	if s.Quick {
 		return filepath.Join(a.quickRoot(), s.ID)
 	}
+	if s.InLibrary && s.Mode == "drop" {
+		abs, _, err := a.resolve(s.Path)
+		if err != nil {
+			return filepath.Join(a.cfg.StateDir, "gone") // shareStateFor says missing before anyone gets here
+		}
+		return abs
+	}
 	return filepath.Join(a.cfg.DropDir, filepath.FromSlash(cleanRel(s.Path)))
 }
 
@@ -584,7 +591,9 @@ func uploadErrCode(err error) int {
 }
 
 // freeSpace reports bytes available to Burrow and the volume size where uploads land.
-var freeSpace = func(dir string) (avail, total uint64, err error) {
+var freeSpace = roomOn // tests put something else here
+
+func roomOn(dir string) (avail, total uint64, err error) {
 	for p := dir; ; p = filepath.Dir(p) {
 		if avail, total, err = diskSpace(p); err == nil || filepath.Dir(p) == p {
 			return avail, total, err
@@ -638,7 +647,7 @@ func (a *App) cleanPartials() {
 
 // purgeUploads deletes a drop/collection upload folder unless another link uses it.
 func (a *App) purgeUploads(s Share) error {
-	if s.Mode != "drop" && s.Mode != "collection" {
+	if s.Mode != "drop" && s.Mode != "collection" || s.Mode == "drop" && s.InLibrary { // that folder is the person's own
 		return nil
 	}
 	if s.Quick {
@@ -649,7 +658,7 @@ func (a *App) purgeUploads(s Share) error {
 		return os.RemoveAll(dir)
 	}
 	var others int
-	_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE path=? AND mode IN ('drop','collection') AND id<>?`, s.Path, s.ID).Scan(&others)
+	_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE path=? AND mode IN ('drop','collection') AND in_library=0 AND id<>?`, s.Path, s.ID).Scan(&others)
 	if others > 0 {
 		return nil
 	}

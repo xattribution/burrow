@@ -62,6 +62,11 @@ type App struct {
 	ai        *aiServer    // the servers AIs sign in to, nil unless hosting (aishare.go)
 
 	hashing, hashStrangers chan struct{} // see hashTurn
+
+	counts              sync.Map // user and folder -> folderCount
+	diskMu              sync.Mutex
+	diskAt              time.Time
+	diskFree, diskTotal int64
 }
 
 func newApp(cfg Config, st *Store) (*App, error) {
@@ -500,6 +505,11 @@ func badCIDR(list string) string {
 }
 
 func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if a.showsApp() {
+		w.Header().Set("Content-Security-Policy", appCSP)
+		(&appServer{a: a}).file(w, r, "index.html")
+		return
+	}
 	b, err := webFS.ReadFile("web/index.html")
 	if err != nil {
 		http.Error(w, "missing UI", 500)
@@ -1006,6 +1016,8 @@ type Settings struct {
 	ScanHours          float64    `json:"scan_hours"`
 
 	Unnamed *unnamedProxies `json:"unnamed_proxies,omitempty"`
+
+	*hostSettings // only where this is also the server for a person's devices
 }
 
 func (a *App) currentSettings(u *User) Settings {
@@ -1025,6 +1037,7 @@ func (a *App) currentSettings(u *User) Settings {
 		out.Tether = a.st.get("tether") == "1"
 		out.Unnamed = a.unnamedProxies()
 	}
+	out.hostSettings = a.hostSettingsOf(u)
 	return out
 }
 
@@ -1044,6 +1057,8 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		MaxUploadMB        *int64    `json:"max_upload_mb"`
 		AdminCIDRs         *string   `json:"admin_cidrs"`
 		Tether             *bool     `json:"tether"`
+		Stun               *string   `json:"stun"`
+		StunHelper         *string   `json:"stun_helper"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		httpErr(w, 400, "bad request")
@@ -1077,6 +1092,10 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := a.checkStun(in.Stun, in.StunHelper); err != nil {
+		httpErr(w, 400, sentence(err)+".")
+		return
+	}
 	turnsOn := func(v *bool, f *atomic.Bool) bool { return v != nil && *v && !f.Load() }
 	if (turnsOn(in.PublicUI, &a.publicUI) || turnsOn(in.PublicMCP, &a.publicMCP)) && !a.sure(w, r) {
 		return
@@ -1099,6 +1118,7 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		a.st.set("tether", map[bool]string{true: "1", false: ""}[*in.Tether])
 		a.tether.set(*in.Tether)
 	}
+	a.setStun(in.Stun, in.StunHelper)
 	if in.Excludes != nil {
 		a.st.set("excludes", strings.TrimSpace(*in.Excludes))
 		a.idx.reloadSettings()
@@ -1256,7 +1276,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, err.Error())
 			return
 		}
-		if errors.Is(err, errNoReceivePW) {
+		if errors.Is(err, errNoReceivePW) || errors.As(err, new(badFolder)) {
 			httpErr(w, 400, err.Error())
 			return
 		}

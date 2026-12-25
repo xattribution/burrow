@@ -447,7 +447,7 @@ func (a *App) receiveHello(w http.ResponseWriter, r *http.Request, rx *rxLink, c
 	a.limiter.refund(ipKey)
 	reply, err := a.openSession(receivePrefix+rx.s.ID+" "+ip, rx.u.ID, key, req, func(transcript []byte) any {
 		in := receive.Info{Name: rx.s.Label, Note: rx.s.Note, Left: rx.left(), Ends: rx.s.Expires}
-		in.Direct, in.Pins, in.Stun = a.directAddrs(), a.certPins(), a.acct.stunServers()
+		in.Direct, in.Pins, in.Stun = a.directAddrs(), a.certPins(), a.stunServers()
 		in.Prove(private, transcript)
 		return in
 	})
@@ -631,18 +631,24 @@ func (x *rxLink) names(f receive.File) ([]string, error) {
 // link's folder ("" for the folder itself). The first name on the way belongs to this
 // link: if something else had it before, the link's gets a number.
 func (x *rxLink) folder(segs []string) (string, error) {
-	if len(segs) == 1 {
+	sorted := x.sorted()
+	if len(segs) == 1 && sorted == "" {
 		return "", nil
 	}
 	want := strings.Join(segs[:len(segs)-1], "/")
 	if got, ok := x.folders[want]; ok {
 		return got, nil
 	}
-	top, err := x.top(segs[0])
-	if err != nil {
-		return "", err
+	rel := sorted
+	if len(segs) > 1 {
+		top, err := x.top(sorted, segs[0])
+		if err != nil {
+			return "", err
+		}
+		rel = path.Join(append([]string{top}, segs[1:len(segs)-1]...)...)
+	} else if !x.u.can(x.s.Path+"/"+sorted, permWrite) {
+		return "", errNoWrite
 	}
-	rel := path.Join(append([]string{top}, segs[1:len(segs)-1]...)...)
 	abs := filepath.Join(x.abs, filepath.FromSlash(rel))
 	if err := os.MkdirAll(abs, 0o775); err != nil {
 		return "", err
@@ -658,9 +664,36 @@ func (x *rxLink) folder(segs []string) (string, error) {
 	return rel, nil
 }
 
-func (x *rxLink) top(name string) (string, error) {
+// sorted is the folder this transfer's files go into, for a link that sorts them by who
+// sends or by the day it began. Unlike the folders people send, it may be there already.
+func (x *rxLink) sorted() string {
+	if x.s.Sort == "" {
+		return ""
+	}
+	x.a.rx.live.mu.Lock()
+	t, who, began := x.a.transfer(x.s.ID, x.t), "", time.Now()
+	if t != nil {
+		who, began = t.Who, time.Unix(t.Started, 0)
+	}
+	x.a.rx.live.mu.Unlock()
+	if x.s.Sort == "day" {
+		return began.Format("2006-01-02")
+	}
+	if segs, err := x.names(receive.File{Path: strings.TrimSpace(strings.ReplaceAll(who, "/", "_"))}); err == nil {
+		return segs[0]
+	}
+	return "Someone"
+}
+
+func (x *rxLink) top(sorted, name string) (string, error) {
 	x.a.rx.tops.Lock()
 	defer x.a.rx.tops.Unlock()
+	if sorted != "" {
+		if err := os.MkdirAll(filepath.Join(x.abs, sorted), 0o775); err != nil {
+			return "", err
+		}
+		name = path.Join(sorted, name)
+	}
 	var actual string
 	if x.a.st.db.QueryRow(`SELECT actual FROM receive_tops WHERE share_id=? AND name=?`, x.s.ID, name).Scan(&actual) == nil {
 		if fi, err := os.Lstat(filepath.Join(x.abs, actual)); err == nil && fi.IsDir() {
@@ -712,7 +745,7 @@ func (x *rxLink) row(f receive.File) (r rxRow, ok bool) {
 func (x *rxLink) finished(ids []int64) error {
 	return x.a.st.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
-			if _, err := tx.Exec(`UPDATE receive_files SET done=1, updated=? WHERE id=?`, now(), id); err != nil {
+			if _, err := tx.Exec(`UPDATE receive_files SET done=1, updated=?, dir=CASE WHEN (SELECT path FROM shares WHERE id=?)=? THEN '' ELSE ? END WHERE id=?`, now(), x.s.ID, x.s.Path, x.abs, id); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(`DELETE FROM receive_units WHERE file=?`, id); err != nil {
@@ -856,9 +889,25 @@ func (x *rxLink) open(w http.ResponseWriter, r *http.Request) (any, error) {
 	return out, nil
 }
 
+// moved catches up when the link was given another folder since this request began.
+func (x *rxLink) moved() error {
+	var at string
+	if err := x.a.st.db.QueryRow(`SELECT path FROM shares WHERE id=?`, x.s.ID).Scan(&at); err != nil || at == x.s.Path {
+		return err
+	}
+	abs, _, err := x.a.writableDir(x.u, at)
+	if err == nil {
+		x.s.Path, x.abs, x.folders = at, abs, map[string]string{}
+	}
+	return err
+}
+
 func (x *rxLink) openOne(out *receive.Opened, f receive.File, r *http.Request) error {
 	x.a.rx.fill.Lock()
 	defer x.a.rx.fill.Unlock()
+	if err := x.moved(); err != nil {
+		return err
+	}
 	row, ok := x.row(f)
 	if ok && row.done {
 		out.Done = true

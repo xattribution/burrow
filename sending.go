@@ -250,7 +250,13 @@ func (s *appServer) changeSend(w http.ResponseWriter, r *http.Request) {
 }
 
 // receives is /api/receives of all the account's devices that can be reached.
-func (s *appServer) receives(w http.ResponseWriter, r *http.Request) {
+func (s *appServer) receives(w http.ResponseWriter, r *http.Request) { s.listReceives(w, r, false) }
+
+// hostReceives is the same for the app in the browser: with the file drops, and with here=1
+// without asking the other devices.
+func (s *appServer) hostReceives(w http.ResponseWriter, r *http.Request) { s.listReceives(w, r, true) }
+
+func (s *appServer) listReceives(w http.ResponseWriter, r *http.Request, host bool) {
 	type entry struct {
 		Device string `json:"device"`
 		receiveView
@@ -269,10 +275,18 @@ func (s *appServer) receives(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, sentence(err))
 		return
 	}
+	if host {
+		drops, err := s.a.dropViews(r)
+		if err != nil {
+			httpErr(w, 500, sentence(err))
+			return
+		}
+		here = append(here, drops...)
+	}
 	for _, v := range here {
 		out.Receives = append(out.Receives, entry{self, v})
 	}
-	if on {
+	if on && !(host && r.URL.Query().Get("here") == "1") {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		var mu sync.Mutex

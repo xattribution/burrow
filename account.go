@@ -111,6 +111,8 @@ type presence struct {
 	Host    string   `json:"host,omitempty"`
 	Folders int      `json:"folders"`
 	Files   int64    `json:"files"`
+	Free    int64    `json:"free,omitempty"` // of the disks its folders are on, roughly
+	Total   int64    `json:"total,omitempty"`
 }
 
 type acctDevice struct {
@@ -2312,8 +2314,15 @@ func (c *acct) myPresence() *presence {
 			files = 0
 		}
 	}
+	free, total := c.a.disks()
+	if step := total / 100; step > 0 { // a hundredth is enough, and doesn't republish all the time
+		free = free / step * step
+	}
+	if c.uid != 0 && files == 0 {
+		free, total = 0, 0
+	}
 	return &presence{Name: name, Model: runtime.GOOS + "/" + runtime.GOARCH, Version: version, LAN: c.lanAddrs(), Pins: c.a.certPins(),
-		Tether: c.a.tether.address(), Host: host, Folders: len(roots), Files: files}
+		Tether: c.a.tether.address(), Host: host, Folders: len(roots), Files: files, Free: free, Total: total}
 }
 
 // lanAddrs are the addresses this device has on its own networks.

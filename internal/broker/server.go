@@ -693,7 +693,7 @@ func (s *Server) touch(id string) {
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, map[string]any{
 		"name": s.cfg.Site.Name, "version": s.cfg.Version, "links_domain": s.cfg.LinksDomain,
-		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...), "stun": append([]string{}, s.cfg.STUN...),
+		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...), "stun": s.stunServers(),
 	})
 	return nil
 }
@@ -815,4 +815,11 @@ func (s *Server) run(ctx context.Context, srv *http.Server, ln net.Listener) err
 func hostOf(a net.Addr) string {
 	h, _, _ := net.SplitHostPort(a.String())
 	return h
+}
+
+func (s *Server) stunServers() []string {
+	if s.cfg.STUNNow != nil {
+		return append([]string{}, s.cfg.STUNNow()...)
+	}
+	return append([]string{}, s.cfg.STUN...)
 }

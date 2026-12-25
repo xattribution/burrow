@@ -838,8 +838,8 @@ func TestHostedFiles(t *testing.T) {
 		if got, _ := os.ReadFile(filepath.Join(d.dir, "Docs", "plan.txt")); !strings.HasPrefix(string(got), "the plan") {
 			t.Fatal("not restored")
 		}
-		// only files
-		for _, p := range []string{"/api/shares", "/api/remotes", "/api/device/me", "/api/device/link-token", "/api/settings", "/api/favorites", "/api/uploads/../shares", "/api/uploads/..%2fshares", "/api/fs/other", "/api/ls/x", "/api//shares", "/api/sync/list"} {
+		// only files and links to them
+		for _, p := range []string{"/api/remotes", "/api/device/me", "/api/device/link-token", "/api/settings", "/api/favorites", "/api/uploads/../settings", "/api/uploads/..%2fsettings", "/api/fs/other", "/api/ls/x", "/api//settings", "/api/sync/list"} {
 			for _, m := range []string{"GET", "POST"} {
 				if g := b.send(m, at+p, nil); g.code != 404 && g.code/100 != 3 {
 					t.Errorf("%s %s on the PC: %d", m, p, g.code)
@@ -856,8 +856,13 @@ func TestHostedFiles(t *testing.T) {
 		if code, body, _ := d.req("GET", "/api/peer/"+nas+"/api/raw?path=Music%2Fin%20Music.txt", nil); code != 200 || string(body) != "from Music" {
 			t.Fatal(code, string(body))
 		}
-		b.want(404, "GET", netURL+"/api/peer/"+nas+"/api/ls?path=", nil)
-		b.want(404, "GET", netURL+"/api/peer/this/api/ls?path=", nil)
+		for _, id := range []string{nas, "this"} { // the app asks this server the same way as the others
+			if g := b.want(200, "GET", netURL+"/api/peer/"+id+"/api/ls?path=Music", nil); lsNames(t, g) != "in Music.txt" {
+				t.Fatal(g.body)
+			}
+			b.want(404, "GET", netURL+"/api/peer/"+id+"/api/device/me", nil)
+			b.want(404, "GET", netURL+"/api/peer/"+id+"/api/settings", nil)
+		}
 		if !lan { // off: it says so
 			d.n.a.acct.stop()
 			if err := soon(func() error {

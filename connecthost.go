@@ -47,6 +47,7 @@ type hosting struct {
 	ln        *chanLn
 	downloads []site.Download
 	stopLoop  context.CancelFunc
+	stun      *stunner
 	looped    chan struct{}
 
 	mu     sync.Mutex
@@ -111,6 +112,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 		bits, _ := n.Mask.Size()
 		conf.Proxies = append(conf.Proxies, netip.PrefixFrom(ip, bits))
 	}
+	conf.STUNNow = func() []string { return h.stun.servers() }
 	conf.Site.Downloads = readDownloads(conf.Site.Downloads)
 	h.downloads = conf.Site.Downloads
 	if h.srv, err = broker.New(conf); err != nil {
@@ -121,6 +123,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	go func() { _ = h.inside.Serve(h.ln) }()
 
 	a.host, a.hosted = h, &hostedAccts{}
+	h.stun = newStunner(a)
 	if err := a.startSigninWith(); err != nil {
 		log.Printf("connect: sign-in with Google and Apple is off: %v", err)
 	}
@@ -130,6 +133,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	h.dropOrphans()
 	h.ensureAll(ctx)
 	go h.loop(lctx)
+	h.stun.apply()
 	return h, nil
 }
 
@@ -162,6 +166,7 @@ func (h *hosting) stop() {
 	h.closed = true
 	h.mu.Unlock()
 	h.stopLoop()
+	h.stun.stop()
 	<-h.looped
 	h.a.ai.stop()
 	for _, c := range h.a.hosted.all() {
@@ -814,11 +819,16 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 		_ = readJSON(r, &in)
 		s.reply(w, a.host.rename(in.Name))
 	})
+	m.HandleFunc("GET /app/{file...}", (&appServer{a: a}).asset)
+	on("GET /api/app/search", (*appServer).search)
+	on("GET /api/app/receives", (*appServer).hostReceives)
+	m.HandleFunc("POST /api/app/stun", a.requireAdminSession(a.apiStunCheck))
 	on("POST /api/app/copy", (*appServer).copy)
+	on("POST /api/app/copy/{id}", (*appServer).holdCopy)
 	on("GET /api/app/copy", (*appServer).copies)
 	on("DELETE /api/app/copy/{id}", (*appServer).endCopy)
 	on("/api/peer/{device}/api/{rest...}", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		if dev := r.PathValue("device"); dev == "this" || dev == s.c.myID() || !peerFileCall(r.PathValue("rest")) {
+		if !peerFileCall(r.PathValue("rest")) {
 			httpErr(w, 404, "There is nothing here.")
 			return
 		}
@@ -826,8 +836,8 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	})
 }
 
-// peerFileCall: what a browser may ask another device for through this one is its files,
-// not its links, its connected NAS or its other settings.
+// peerFileCall: what a browser may ask another device for through this one is its files and
+// the links to them, not its connected NAS, its keys or its other settings.
 func peerFileCall(p string) bool {
 	if path.Clean("/"+p) != "/"+p { // never something else over there than it looks like here
 		return false
@@ -836,7 +846,7 @@ func peerFileCall(p string) bool {
 	switch first {
 	case "ls", "search", "info", "raw", "thumb", "zip":
 		return !deeper
-	case "uploads", "send", "trash", "jobs":
+	case "uploads", "send", "trash", "jobs", "shares", "receives":
 		return true
 	case "fs":
 		return more == "mkdir" || more == "move" || more == "delete"

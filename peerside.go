@@ -575,7 +575,10 @@ func (c *acct) sendPiece(ctx context.Context, id, uri string, piece io.Reader, n
 // ---------- the copy ----------
 
 // errCopyEnded is why a copy stops that isn't to go on later.
-var errCopyEnded = errors.New("canceled")
+var (
+	errCopyEnded  = errors.New("canceled")
+	errCopyPaused = errors.New("paused") // it goes on when the person says so
+)
 
 // putOff: ctx ended because this Burrow stops, or the account does for now. The copy goes
 // on from where it is at the next start.
@@ -617,7 +620,7 @@ type copyRun struct {
 // goOnCopies takes up the copies that were under way when this Burrow stopped.
 func (c *acct) goOnCopies() {
 	_, _ = c.a.st.exec(`DELETE FROM copies WHERE user_id=? AND me<>?`, c.uid, c.myID())
-	rows, err := c.a.st.db.Query(`SELECT id,from_dev,from_path,to_dev,to_path,started,file,mark FROM copies WHERE user_id=? ORDER BY started`, c.uid)
+	rows, err := c.a.st.db.Query(`SELECT id,from_dev,from_path,to_dev,to_path,started,file,mark,paused FROM copies WHERE user_id=? ORDER BY started`, c.uid)
 	if err != nil {
 		return
 	}
@@ -625,19 +628,19 @@ func (c *acct) goOnCopies() {
 	for rows.Next() {
 		j, mark := &job{State: "queued", userID: c.uid}, ""
 		r := &copyRun{c: c, j: j, resumed: true}
-		if rows.Scan(&j.ID, &j.FromDevice, &j.From, &j.ToDevice, &j.To, &j.Started, &r.last, &mark) == nil {
+		if rows.Scan(&j.ID, &j.FromDevice, &j.From, &j.ToDevice, &j.To, &j.Started, &r.last, &mark, &j.held) == nil {
 			_ = json.Unmarshal([]byte(mark), &r.mark)
 			rs = append(rs, r)
 		}
 	}
 	rows.Close()
 	for _, r := range rs {
-		r.begin()
-		var err error
-		if r.src, err = c.copySide(copyPlace{r.j.FromDevice, r.j.From}, r.away); err == nil {
-			r.dst, err = c.copySide(copyPlace{r.j.ToDevice, r.j.To}, r.away)
+		if r.j.held {
+			r.j.State, r.j.cancel = "paused", func() {}
+			c.copies.add(r.j)
+			continue
 		}
-		if err != nil { // a device that isn't on the account any more
+		if r.goOn() != nil { // a device that isn't on the account any more
 			r.forget()
 			continue
 		}
@@ -646,9 +649,72 @@ func (c *acct) goOnCopies() {
 	}
 }
 
+func (r *copyRun) goOn() (err error) {
+	r.begin()
+	if r.src, err = r.c.copySide(copyPlace{r.j.FromDevice, r.j.From}, r.away); err == nil {
+		r.dst, err = r.c.copySide(copyPlace{r.j.ToDevice, r.j.To}, r.away)
+	}
+	return err
+}
+
+// pauseCopy stops a copy so that it can go on from there.
+func (c *acct) pauseCopy(id string) error {
+	js := &c.copies
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	j := js.m[id]
+	if j == nil || j.Ended > 0 {
+		return errCopyOver
+	}
+	if !j.held {
+		_, _ = c.a.st.exec(`UPDATE copies SET paused=1 WHERE id=?`, id)
+		j.held = true
+		j.pause()
+	}
+	return nil
+}
+
+func (c *acct) resumeCopy(id string) error {
+	js := &c.copies
+	js.mu.Lock()
+	j := js.m[id]
+	if j == nil || j.Ended > 0 {
+		js.mu.Unlock()
+		return errCopyOver
+	}
+	if !j.held {
+		js.mu.Unlock()
+		return nil
+	}
+	if j.State != "paused" { // it is still putting down what it had in hand
+		js.mu.Unlock()
+		return errCopyBusy
+	}
+	r, mark := &copyRun{c: c, j: j, resumed: true}, ""
+	if c.a.st.db.QueryRow(`SELECT file,mark FROM copies WHERE id=?`, id).Scan(&r.last, &mark) != nil {
+		js.mu.Unlock()
+		return errCopyOver
+	}
+	_ = json.Unmarshal([]byte(mark), &r.mark)
+	if err := r.goOn(); err != nil {
+		js.mu.Unlock()
+		return err
+	}
+	_, _ = c.a.st.exec(`UPDATE copies SET paused=0 WHERE id=?`, id)
+	j.held, j.State, j.Done, j.FilesDone, j.Problems, j.marks = false, "queued", 0, 0, nil, nil
+	js.mu.Unlock()
+	r.start(nil)
+	return nil
+}
+
+var (
+	errCopyOver = errors.New("that copy isn't there any more")
+	errCopyBusy = errors.New("it is just stopping; try again in a moment")
+)
+
 func (r *copyRun) begin() {
 	ctx, stop := context.WithCancelCause(r.c.life)
-	r.ctx, r.j.cancel = ctx, func() { stop(errCopyEnded) }
+	r.ctx, r.j.cancel, r.j.pause = ctx, func() { stop(errCopyEnded) }, func() { stop(errCopyPaused) }
 	r.small = make(chan struct{}, copySmall)
 }
 
@@ -789,6 +855,10 @@ func (r *copyRun) run(top fs.FileInfo) {
 	}
 	if r.j.ToDevice == "" {
 		r.c.a.refreshAfterCopy(r.j.To)
+	}
+	if errors.Is(context.Cause(r.ctx), errCopyPaused) {
+		r.set(func(j *job) { j.State, j.Away = "paused", "" })
+		return
 	}
 	r.set(func(j *job) {
 		j.State, j.Away, j.Ended = "done", "", now()
@@ -958,7 +1028,7 @@ func (r *copyRun) file(from, to string, fi fs.FileInfo) error {
 		var n int64
 		err := r.fileOnce(from, to, fi, func(m int) {
 			n += int64(m)
-			r.set(func(j *job) { j.Done += int64(m) })
+			r.set(func(j *job) { j.Done += int64(m); j.mark() })
 		})
 		if err == nil {
 			r.set(func(j *job) { j.Total += fi.Size() - size })
@@ -1100,14 +1170,70 @@ func (s *appServer) copy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *appServer) copies(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.c.copies.snapshot(userOf(r), ""))
+	js := s.c.copies.snapshot(userOf(r), "")
+	for i := range js {
+		j := &js[i]
+		j.Speed = j.lately()
+		if j.Ended > 0 || j.State == "paused" {
+			continue
+		}
+		for _, id := range []string{j.FromDevice, j.ToDevice} {
+			if id == "" {
+				continue
+			}
+			if p, err := s.c.peer(id); err == nil { // the longer way of the two counts
+				if l := p.link(); j.Link == "" || l == linkRelay || l == linkDirect && j.Link == linkHome {
+					j.Link = l
+				}
+			}
+		}
+	}
+	writeJSON(w, js)
+}
+
+// holdCopy: {"action": "pause" or "resume"}.
+func (s *appServer) holdCopy(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Action string }
+	_ = readJSON(r, &in)
+	var err error
+	switch in.Action {
+	case "pause":
+		err = s.c.pauseCopy(r.PathValue("id"))
+	case "resume":
+		err = s.c.resumeCopy(r.PathValue("id"))
+	default:
+		httpErr(w, 400, "bad request")
+		return
+	}
+	if err != nil {
+		code := http.StatusNotFound
+		if errors.Is(err, errCopyBusy) {
+			code = http.StatusConflict
+		}
+		httpErr(w, code, sentence(err)+".")
+		return
+	}
+	s.c.changed()
+	ok(w)
 }
 
 // endCopy cancels a copy, or takes one that has ended off the list.
 func (s *appServer) endCopy(w http.ResponseWriter, r *http.Request) {
+	s.c.dropPaused(r.PathValue("id"))
 	if !s.c.copies.end(r.PathValue("id")) {
 		httpErr(w, 404, "That copy isn't there any more.")
 		return
 	}
 	ok(w)
+}
+
+// dropPaused ends a copy that is paused, which has nothing running that could.
+func (c *acct) dropPaused(id string) {
+	js := &c.copies
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	if j := js.m[id]; j != nil && j.State == "paused" {
+		j.State, j.Ended, j.held, j.cancel = "canceled", now(), false, func() {}
+		_, _ = c.a.st.exec(`DELETE FROM copies WHERE id=?`, id)
+	}
 }

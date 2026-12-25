@@ -12,7 +12,10 @@ import (
 // requests only), until ctx ends. Two devices need that to reach each other directly
 // through their routers. An answer is hardly larger than the question, so it is no use
 // to someone who fakes the sender's address.
-func (s *Server) ServeSTUN(ctx context.Context, c net.PacketConn) error {
+func (s *Server) ServeSTUN(ctx context.Context, c net.PacketConn) error { return ServeSTUN(ctx, c, nil) }
+
+// ServeSTUN is the same without a server; asked hears of each address that got an answer.
+func ServeSTUN(ctx context.Context, c net.PacketConn, asked func(netip.Addr)) error {
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
@@ -31,6 +34,9 @@ func (s *Server) ServeSTUN(ctx context.Context, c net.PacketConn) error {
 		if u, ok := from.(*net.UDPAddr); ok {
 			if out := stunAnswer(b[:n], u.AddrPort()); out != nil {
 				_, _ = c.WriteTo(out, from)
+				if asked != nil {
+					asked(u.AddrPort().Addr().Unmap())
+				}
 			}
 		}
 	}

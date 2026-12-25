@@ -93,6 +93,7 @@ type sendDest struct {
 	keep  func(p string) (string, error)   // p as it will be stored
 	place func(dir string) (string, error) // makes a folder below root and returns where it is
 	limit int64                            // per file; 0 is none
+	total int64                            // all files together; 0 is none
 	share *Share                           // to note what arrived, when someone else sent it
 	after func(dirs map[string]bool)       // files were added to these folders
 }
@@ -107,6 +108,22 @@ func (a *App) shareDest(s Share, visitor bool) *sendDest {
 	d := &sendDest{scope: "s/" + s.ID, root: a.uploadDir(s), keep: keepPath, after: func(map[string]bool) {}}
 	if visitor {
 		d.limit, d.share = a.maxUploadBytes(), &s
+	}
+	if s.Mode == "drop" {
+		d.total = s.maxDrop
+		if s.InLibrary {
+			d.after = func(dirs map[string]bool) {
+				for sub := range dirs {
+					a.idx.Touch(strings.TrimSuffix(s.Path+"/"+sub, "/"))
+				}
+			}
+		}
+		if s.Sort == "day" {
+			d.keep = func(p string) (string, error) {
+				p, err := keepPath(p)
+				return time.Now().Format("2006-01-02") + "/" + p, err
+			}
+		}
 	}
 	made := map[string]string{}
 	d.place = func(dir string) (string, error) {
@@ -299,7 +316,7 @@ func (a *App) resetSendFile(d *sendDest, id string) {
 	_ = os.Remove(d.part(id))
 	_ = a.tx(func(t *sql.Tx) error {
 		_, _ = t.Exec(`DELETE FROM send_blocks WHERE file=?`, id)
-		_, err := t.Exec(`UPDATE send_files SET got=0, done=0, saved='' WHERE id=?`, id)
+		_, err := t.Exec(`UPDATE send_files SET got=0, done=0, saved='', dir='' WHERE id=?`, id)
 		return err
 	})
 }
@@ -432,6 +449,13 @@ func (a *App) sendList(w http.ResponseWriter, r *http.Request, d *sendDest) erro
 		_, _ = a.st.exec(`DELETE FROM sends WHERE scope=? AND id<>? AND NOT EXISTS (SELECT 1 FROM send_files WHERE send=sends.id)`, d.scope, in.Send)
 		var need int64
 		_ = a.st.db.QueryRow(`SELECT coalesce(sum(size-got),0) FROM send_files WHERE send=? AND done=0`, in.Send).Scan(&need)
+		if d.total > 0 {
+			var all int64
+			_ = a.st.db.QueryRow(`SELECT coalesce(sum(size),0) FROM send_files WHERE scope=? AND (done=1 OR send=?)`, d.scope, in.Send).Scan(&all)
+			if all > d.total {
+				return fmt.Errorf("this link takes %s in all, and that would make it %s", humanSize(d.total), humanSize(all))
+			}
+		}
 		if need > 0 {
 			if err := a.checkSpaceAt(d.root, need+a.heldSpace(d.root, in.Send)); err != nil {
 				return err
@@ -455,7 +479,11 @@ func (a *App) stillArrived(d *sendDest, f *sendFile) bool {
 			return true
 		}
 	}
-	fi, err := os.Lstat(filepath.Join(d.root, filepath.FromSlash(f.Saved)))
+	root, dir := d.root, ""
+	if _ = a.st.db.QueryRow(`SELECT dir FROM send_files WHERE id=?`, f.ID).Scan(&dir); dir != "" { // the link led elsewhere then
+		root = dir
+	}
+	fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f.Saved)))
 	return err == nil && fi.Mode().IsRegular() && fi.Size() == f.Size
 }
 
@@ -584,7 +612,7 @@ func (a *App) sendState(w http.ResponseWriter, r *http.Request, d *sendDest) err
 func sendKey(id string, n int64) string { return "send:" + id + "/" + strconv.FormatInt(n, 10) }
 
 func savedAs(f *sendFile) string {
-	if f.Saved == f.Path {
+	if f.Saved == f.Path || strings.HasSuffix(f.Saved, "/"+f.Path) { // the folder of the day is no other name
 		return ""
 	}
 	return f.Saved
@@ -1067,6 +1095,9 @@ func (a *App) sendCheck(w http.ResponseWriter, r *http.Request, d *sendDest) err
 		a.logShare(r, d.share.ID, "incomplete", t.String())
 	}
 	_, _ = a.st.exec(`UPDATE sends SET note=?, updated=? WHERE id=?`, string(b), now(), in.Send)
+	if d.share != nil && note != string(b) {
+		a.saidTo(d.share.OwnerID)
+	}
 	writeJSON(w, t)
 	return nil
 }
@@ -1117,23 +1148,32 @@ func (a *App) apiShareSends(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	rows, err := a.st.db.Query(`SELECT id,note,created,updated FROM sends WHERE scope=? AND files>0 ORDER BY updated DESC LIMIT 20`, "s/"+s.ID)
+	out, err := a.shareSends(s.ID)
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
 	}
-	type row struct {
-		sendTotals
-		sendNote
-		id      string
-		State   string `json:"state"` // sending | stopped | done
-		Created int64  `json:"created"`
-		Updated int64  `json:"updated"`
+	writeJSON(w, out)
+}
+
+type sendRow struct {
+	sendTotals
+	sendNote
+	id, who string
+	State   string `json:"state"` // sending | stopped | done
+	Created int64  `json:"created"`
+	Updated int64  `json:"updated"`
+}
+
+func (a *App) shareSends(share string) ([]*sendRow, error) {
+	rows, err := a.st.db.Query(`SELECT id,who,note,created,updated FROM sends WHERE scope=? AND files>0 ORDER BY updated DESC LIMIT 20`, "s/"+share)
+	if err != nil {
+		return nil, err
 	}
-	out := []*row{}
+	out := []*sendRow{}
 	for rows.Next() {
-		x, note := &row{}, ""
-		_ = rows.Scan(&x.id, &note, &x.Created, &x.Updated)
+		x, note := &sendRow{}, ""
+		_ = rows.Scan(&x.id, &x.who, &note, &x.Created, &x.Updated)
 		_ = json.Unmarshal([]byte(note), &x.sendNote)
 		out = append(out, x)
 	}
@@ -1149,7 +1189,7 @@ func (a *App) apiShareSends(w http.ResponseWriter, r *http.Request) {
 			x.State = "stopped"
 		}
 	}
-	writeJSON(w, out)
+	return out, nil
 }
 
 func (a *App) dropSendFile(d *sendDest, id string) {

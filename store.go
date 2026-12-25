@@ -116,6 +116,12 @@ func openStore(path string) (*Store, error) {
 		`ALTER TABLE uploads ADD COLUMN fwd TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE uploads ADD COLUMN done TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN enrolled INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE shares ADD COLUMN in_library INTEGER NOT NULL DEFAULT 0`, // a file drop into a folder of the library, not below /drop
+		`ALTER TABLE shares ADD COLUMN sort TEXT NOT NULL DEFAULT ''`,         // what comes in goes into folders by sender or by day
+		`ALTER TABLE shares ADD COLUMN max_bytes INTEGER NOT NULL DEFAULT 0`,  // of a file drop, all files together; codes have theirs in receives
+		`ALTER TABLE receive_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,   // where it arrived, once the link leads to another folder
+		`ALTER TABLE send_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE copies ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`,
 	} {
 		_, _ = db.Exec(q) // "duplicate column" means already applied
 	}

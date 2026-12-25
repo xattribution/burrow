@@ -364,6 +364,9 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 			d := map[string]any{"id": id, "kind": m.Kind, "manager": m.Manager, "this": id == me.ID(), "online": false, "link": "offline", "name": "", "last_seen": 0, "folders": 0}
 			if x := c.devices[id]; x != nil {
 				d["name"], d["online"], d["last_seen"], d["folders"] = x.P.Name, x.Online, x.LastSeen, x.P.Folders
+				if x.P.Total > 0 {
+					d["free"], d["total"] = x.P.Free, x.P.Total
+				}
 				if x.Online {
 					d["link"] = "ready" // reachable, nothing opened yet
 				}
@@ -386,6 +389,9 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 		joins = append(joins, map[string]any{"id": j.ID, "kind": j.Kind, "created": j.Created, "ip": j.IP})
 	}
 	c.mu.Unlock()
+	if u := userOf(r); u != nil {
+		s.hostState(u, out, devices)
+	}
 	sort.Slice(devices, func(i, j int) bool {
 		a, b := devices[i], devices[j]
 		if a["this"] != b["this"] {

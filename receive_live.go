@@ -229,7 +229,7 @@ func (x *rxLink) beat(r *http.Request) (any, error) {
 		x.a.saveTransfer(x.s.ID, *keep)
 	}
 	if is != was {
-		x.a.acct.said()
+		x.a.saidTo(x.s.OwnerID)
 	}
 	if anew {
 		x.lookAgain()
@@ -260,16 +260,19 @@ func (x *rxLink) lookAgain() {
 	if err != nil {
 		return
 	}
-	rows, err := x.a.st.db.Query(`SELECT id,target FROM receive_files WHERE share_id=? AND done=1`, x.s.ID)
+	rows, err := x.a.st.db.Query(`SELECT id,target,dir FROM receive_files WHERE share_id=? AND done=1`, x.s.ID)
 	if err != nil {
 		return
 	}
 	var gone []int64
 	for rows.Next() {
 		var id int64
-		var target string
-		_ = rows.Scan(&id, &target)
-		if _, err := os.Lstat(filepath.Join(abs, filepath.FromSlash(target))); errors.Is(err, fs.ErrNotExist) {
+		var target, dir string
+		_ = rows.Scan(&id, &target, &dir)
+		if dir == "" {
+			dir = abs
+		}
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(target))); errors.Is(err, fs.ErrNotExist) {
 			gone = append(gone, id)
 		}
 	}
@@ -298,7 +301,9 @@ func (a *App) watchReceives() {
 		if !moving {
 			l.watch = false
 			l.mu.Unlock()
-			a.acct.said() // someone went away
+			for _, c := range append(a.accts(), a.acct) { // someone went away
+				c.said()
+			}
 			return
 		}
 		l.mu.Unlock()
@@ -403,7 +408,7 @@ func (x *rxLink) punch(r *http.Request) (any, error) {
 	if !x.a.limiter.take("punch:"+x.s.ID, 20, 15*time.Minute) {
 		return nil, errRxBusy
 	}
-	stun := x.a.acct.stunServers()
+	stun := x.a.stunServers()
 	s, err := x.a.directSocket()
 	if err != nil {
 		return nil, err
