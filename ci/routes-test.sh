@@ -1,0 +1,8 @@
+#!/bin/sh
+# Two devices, a server, a home network, a VPN and the internet, in network namespaces.
+# Which way files take, and how long they stand still when a network comes or goes.
+# Needs root, iproute2 and /dev/net/tun. Takes about ten minutes.
+#   sh ci/routes-test.sh [scenario]
+set -e
+cd "$(dirname "$0")/.."
+BURROW_TEST_NETNS=1 go test -count=1 -v -timeout 30m -run "^TestRoutes\$${1:+/$1}" .

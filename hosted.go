@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -151,22 +150,4 @@ func (a *App) limitFrom(r *http.Request) string {
 		from += " user " + strconv.FormatInt(uid, 10)
 	}
 	return from
-}
-
-// noteLAN remembers the home address an admin's browser used. A container can't find
-// out its own, and the users' other devices need one to connect without the proxy.
-func (a *App) noteLAN(r *http.Request) {
-	if a.hosted == nil || publicListener(r) || viaConnect(r) || viaTether(r) || a.st.get("lan_url") != "" {
-		return
-	}
-	h, _, err := net.SplitHostPort(r.Host)
-	if err != nil {
-		h = r.Host
-	}
-	if ip := net.ParseIP(h); ip == nil || !ip.IsPrivate() {
-		return
-	}
-	if v := a.lanURL(r); v != "" && v != a.st.get("lan_seen") {
-		a.st.set("lan_seen", v)
-	}
 }

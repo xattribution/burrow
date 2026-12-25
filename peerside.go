@@ -455,7 +455,7 @@ func (r *peerReader) connect() error {
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.cancel, r.watch = cancel, time.AfterFunc(copyStall, cancel)
-	resp, err := pe.do(ctx, "GET", "/api/raw?path="+url.QueryEscape(r.rel), map[string]string{"Range": fmt.Sprintf("bytes=%d-", r.off)}, nil, 0)
+	resp, err := pe.get(ctx, "/api/raw?path="+url.QueryEscape(r.rel), map[string]string{"Range": fmt.Sprintf("bytes=%d-", r.off)})
 	if err != nil {
 		return err
 	}
@@ -1191,7 +1191,7 @@ func (s *appServer) copies(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if p, err := s.c.peer(id); err == nil { // the longer way of the two counts
-				if l := p.link(); j.Link == "" || l == linkRelay || l == linkDirect && j.Link == linkHome {
+				if l := p.link(); linkRank(l) > linkRank(j.Link) {
 					j.Link = l
 				}
 			}

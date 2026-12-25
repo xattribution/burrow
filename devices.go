@@ -685,6 +685,9 @@ func (a *App) handleTunnel(w http.ResponseWriter, r *http.Request) {
 		}
 		return 0, ""
 	}, func(w http.ResponseWriter, r *http.Request, s *devSession) {
+		if !viaConnect(r) && !viaTether(r) && !proxied(r) {
+			a.homeUsed("https://"+r.Host, false)
+		}
 		a.devMux.ServeHTTP(w, withAuth(r, authInfo{user: u, viaAPI: true, deviceID: s.deviceID}))
 	}, a.stillListed)
 }
