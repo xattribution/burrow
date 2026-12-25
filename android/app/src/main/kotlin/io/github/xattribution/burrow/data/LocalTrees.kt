@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.LocalEntry
 import io.github.xattribution.burrow.core.LocalTree
+import io.github.xattribution.burrow.core.SyncEngine
 import io.github.xattribution.burrow.graph
 import okio.BufferedSink
 import okio.Source
@@ -17,6 +18,7 @@ import okio.buffer
 import okio.sink
 import okio.source
 import java.io.FileNotFoundException
+import java.io.IOException
 
 /** The local side of a pair, from what is stored in its row. */
 fun localTreeFor(context: Context, uri: String): LocalTree = when {
@@ -36,14 +38,18 @@ class PhoneTree(private val root: java.io.File, private val volumeTop: Boolean, 
     private val files = io.github.xattribution.burrow.core.FileTree(root)
 
     private fun check() {
-        if (!access()) throw java.io.IOException("${BuildConfig.APP_NAME} no longer has access to all files. Turn it back on to sync ${root.name}.")
-        if (!root.isDirectory) throw java.io.IOException("${root.path} isn't there any more (a memory card that was taken out?).")
+        if (!access()) throw IOException("${BuildConfig.APP_NAME} no longer has access to all files. Turn it back on to sync ${root.name}.")
+        if (!root.isDirectory) throw IOException("${root.path} isn't there any more (a memory card that was taken out?).")
     }
 
     override suspend fun list(): List<LocalEntry> {
         check()
-        return files.list().filterNot { leavesOut(it.path) }
+        val all = files.list()
+        check() // a memory card taken out meanwhile looks like one with fewer files
+        return all.filterNot { leavesOut(it.path) }
     }
+
+    override val unread get() = files.unread
 
     /** Hidden files; and at the top of a volume Android/, which holds apps' own folders and isn't the user's to sync. */
     override fun leavesOut(path: String) = path.split('/').any { it.startsWith(".") } || (volumeTop && (path == "Android" || path.startsWith("Android/")))
@@ -72,13 +78,20 @@ class SafTree(private val cr: ContentResolver, private val tree: Uri) : LocalTre
 
     private data class Child(val id: String, val name: String, val dir: Boolean, val size: Long, val mtime: Long)
 
+    override var unread = emptySet<String>()
+        private set
+
+    /** What is in a folder, or an error: an app that has to fetch the list first hands out part of it, or none. */
     private fun children(parentId: String): List<Child> {
         val out = mutableListOf<Child>()
         val cols = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
-        cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId), cols, null, null, null)?.use { c ->
+        val c = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId), cols, null, null, null) ?: throw IOException("The app that has this folder didn't open it.")
+        c.use {
+            if (c.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw IOException("The app that has this folder is still loading it.")
+            c.extras.getString(DocumentsContract.EXTRA_ERROR)?.let { throw IOException(it) }
             while (c.moveToNext()) {
                 val dir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
                 out += Child(c.getString(0), c.getString(1) ?: continue, dir, if (dir || c.isNull(3)) 0 else c.getLong(3), if (c.isNull(4)) 0 else c.getLong(4))
@@ -89,8 +102,16 @@ class SafTree(private val cr: ContentResolver, private val tree: Uri) : LocalTre
 
     override suspend fun list(): List<LocalEntry> {
         val out = mutableListOf<LocalEntry>()
+        val closed = mutableSetOf<String>()
         fun walk(parentId: String, prefix: String) {
-            for (ch in children(parentId).sortedBy { it.name }) {
+            val kids = try {
+                children(parentId)
+            } catch (e: IOException) {
+                if (prefix.isEmpty()) throw e
+                closed += prefix
+                return
+            }
+            for (ch in kids.sortedBy { it.name }) {
                 val rel = if (prefix.isEmpty()) ch.name else "$prefix/${ch.name}"
                 ids[rel] = ch.id
                 if (ch.dir) dirs += rel
@@ -99,6 +120,7 @@ class SafTree(private val cr: ContentResolver, private val tree: Uri) : LocalTre
             }
         }
         walk(rootId, "")
+        unread = closed
         return out
     }
 
@@ -144,6 +166,10 @@ class SafTree(private val cr: ContentResolver, private val tree: Uri) : LocalTre
         val pid = idOf(parent) ?: throw FileNotFoundException(parent)
         val uri = DocumentsContract.createDocument(cr, doc(pid), DocumentsContract.Document.MIME_TYPE_DIR, path.substringAfterLast('/'))
             ?: throw FileNotFoundException("couldn't create $path")
+        if (nameOf(uri) != path.substringAfterLast('/')) {
+            runCatching { DocumentsContract.deleteDocument(cr, uri) }
+            throw IOException("this folder can't have that name in it")
+        }
         ids[path] = DocumentsContract.getDocumentId(uri)
         dirs += path
     }
@@ -153,22 +179,34 @@ class SafTree(private val cr: ContentResolver, private val tree: Uri) : LocalTre
         val name = path.substringAfterLast('/')
         mkdirs(parent)
         val pid = idOf(parent) ?: throw FileNotFoundException(parent)
-        // write next to it under a hidden name, then swap it in
-        val tmpName = ".burrow-dl-$name"
-        children(pid).firstOrNull { it.name == tmpName }?.let { DocumentsContract.deleteDocument(cr, doc(it.id)) }
-        val tmp = DocumentsContract.createDocument(cr, doc(pid), "application/octet-stream", tmpName) ?: throw FileNotFoundException("couldn't write $path")
+        // write next to it under a hidden name, then swap it in; what was there is only deleted once the new one has its name
+        val tmpName = SyncEngine.DOWNLOADING + name
+        val oldName = ".burrow-old-$name"
+        children(pid).filter { it.name == tmpName || it.name == oldName }.forEach { DocumentsContract.deleteDocument(cr, doc(it.id)) }
+        var new = DocumentsContract.createDocument(cr, doc(pid), "application/octet-stream", tmpName) ?: throw FileNotFoundException("couldn't write $path")
+        var old: Uri? = null
         try {
-            (cr.openOutputStream(tmp, "wt") ?: throw FileNotFoundException(path)).sink().buffer().use(body)
-            idOf(path)?.let { DocumentsContract.deleteDocument(cr, doc(it)) }
+            (cr.openOutputStream(new, "wt") ?: throw FileNotFoundException(path)).sink().buffer().use(body)
+            old = idOf(path)?.let { rename(doc(it), oldName) }
             ids.remove(path)
-            val renamed = DocumentsContract.renameDocument(cr, tmp, name) ?: tmp
-            ids[path] = DocumentsContract.getDocumentId(renamed)
+            new = rename(new, name)
+            if (nameOf(new) != name) throw IOException("this folder can't have that name in it")
         } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(cr, tmp) }
+            runCatching { DocumentsContract.deleteDocument(cr, new) }
+            old?.let { runCatching { rename(it, name) } }
             throw e
         }
+        ids[path] = DocumentsContract.getDocumentId(new)
+        old?.let { runCatching { DocumentsContract.deleteDocument(cr, it) } }
         return stat(path) ?: throw FileNotFoundException(path)
     }
+
+    /** Not every app that has folders can rename in them; taken for done, the file would count as deleted the next time. */
+    private fun rename(uri: Uri, name: String): Uri =
+        DocumentsContract.renameDocument(cr, uri, name) ?: throw IOException("the app that has this folder can't rename files")
+
+    private fun nameOf(uri: Uri): String? =
+        cr.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
 
     override suspend fun delete(path: String): Boolean {
         val id = idOf(path) ?: return false
