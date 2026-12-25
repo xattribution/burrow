@@ -32,7 +32,7 @@ const places = `<?xml version="1.0" encoding="UTF-8"?>
 `
 
 func leftBehind(path string) string {
-	if b, _ := os.ReadFile("/proc/self/mountinfo"); strings.Contains(string(b), " fuse."+product.ID+" ") {
+	if b, _ := os.ReadFile("/proc/self/mountinfo"); strings.Contains(string(b), " "+strings.ReplaceAll(path, " ", `\040`)+" ") {
 		return "a mount"
 	}
 	home := filepath.Dir(path)
