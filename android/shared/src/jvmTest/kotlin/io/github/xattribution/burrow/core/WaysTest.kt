@@ -27,7 +27,7 @@ class WaysTest {
             listOf("100.64.0.2", "100.101.1.2", true, Way.TAILSCALE),
             listOf("192.168.1.10", "100.101.1.2", true, Way.TAILSCALE), // a subnet router: it looks like home and isn't
             listOf("fd7a:115c:a1e0:0:0:0:0:9", "fd7a:115c:a1e0:0:0:0:0:5", true, Way.TAILSCALE),
-            listOf("192.168.1.10", "10.8.0.2", true, Way.VPN), listOf("203.0.113.7", "192.168.1.5", false, Way.DIRECT), listOf("172.32.0.1", "192.168.1.5", false, Way.DIRECT),
+            listOf("192.168.1.10", "10.8.0.2", true, Way.VPN), listOf("203.0.113.7", "192.168.1.5", false, Way.DIRECT), listOf("203.0.113.7", "100.80.1.2", false, Way.DIRECT), listOf("172.32.0.1", "192.168.1.5", false, Way.DIRECT),
         )) assertEquals(want, Ways.of(remote as String, local as String, tunnel as Boolean), "$local to $remote")
         assertEquals("fd12::1", Ways.hostOf("https://[fd12::1]:47823"))
         assertEquals("nas.home", Ways.hostOf("https://nas.home:47823/"))
@@ -59,6 +59,44 @@ class WaysTest {
         assertFalse(Ways.beats(m(40), m(50), 1.5, false))
         assertTrue(Ways.beats(m(80, 8.0, 9), m(30, .5, 9), 1.5, false))
         assertFalse(Ways.beats(m(80, 8.0, 1), m(80, .5, 9), 1.5, true))
+    }
+
+    private class Clock : kotlin.time.AbstractLongTimeSource(kotlin.time.DurationUnit.MILLISECONDS) {
+        var now = 0L
+        override fun read() = now
+    }
+
+    @Test
+    fun aSlowReaderIsNoSlowWay() {
+        val clock = Clock()
+        val seen = mutableListOf<Double>()
+        val f = Flow(clock) { seen += it }
+        fun second(net: Long) { clock.now += 1000; f.add(1_000_000, net.milliseconds) }
+        repeat(6) { second(net = 20) } // a video at its own pace
+        assertEquals(emptyList(), seen.toList())
+        repeat(2) { second(net = 900) }
+        assertEquals(listOf(1e6, 1e6), seen.toList())
+        clock.now += 60_000 // paused
+        f.add(1000, 1.milliseconds)
+        assertEquals(2, seen.size)
+    }
+
+    @Test
+    fun aVpnThatFoundAStraightWayIsLookedAtAgain() {
+        val clock = Clock()
+        val m = Measure().apply { repeat(5) { saw(4e5, clock) } }
+        m.pinged(180.milliseconds)
+        m.pinged(150.milliseconds)
+        assertTrue(m.known)
+        m.pinged(12.milliseconds)
+        assertFalse(m.known)
+        repeat(5) { m.saw(4e5, clock) }
+        clock.now += 9 * 60_000
+        m.fresh()
+        assertTrue(m.known)
+        clock.now += 2 * 60_000
+        m.fresh()
+        assertFalse(m.known)
     }
 
     private val file = ByteArray(9 shl 20) { (it * 31).toByte() }

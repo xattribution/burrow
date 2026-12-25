@@ -240,13 +240,33 @@ class DeviceReach(
                     ch.useRoute(found.address)
                     return@launch
                 }
+                val loaded = transport.busyAnywhere
+                val ask = "/api/device/roster?after=${account.membership()?.first?.entries?.size ?: return@launch}"
                 if (ch.activeBase == relay) {
-                    far = quicker(ch, Way.RELAY, found, 1.2)
-                    if (!far) ch.useRoute(found.address)
+                    // connecting is not enough: something has to come through as well
+                    val there = ch.ping(found.address, ask)
+                    if (there == null) {
+                        far = true
+                        return@launch
+                    }
+                    val m = measure(found.way).apply { pinged(there); fresh() }
+                    if (!loaded) measure(Way.RELAY).rtt = ch.ping(relay, ask)
+                    far = Ways.beats(measure(Way.RELAY), m, 1.2, loaded)
+                    if (!far) {
+                        compared = false
+                        ch.useRoute(found.address)
+                    }
                 } else {
                     if (was != null && ch.activeBase == was.address) near = was // one VPN address is as good as another
                     compared = true
-                    if (!asleep() && quicker(ch, Way.RELAY, near ?: found, 1.5)) {
+                    if (asleep()) return@launch
+                    val at = near ?: found
+                    val m = measure(at.way)
+                    if (!loaded) {
+                        measure(Way.RELAY).pinged(ch.ping(relay, ask) ?: return@launch)
+                        m.rtt = ch.ping(at.address, ask)
+                    }
+                    if (!loaded && m.rtt == null || Ways.beats(measure(Way.RELAY), m, 1.5, loaded)) {
                         far = true
                         ch.useRoute(relay)
                     }
@@ -259,27 +279,22 @@ class DeviceReach(
 
     private fun measure(w: Way) = measures.getOrPut(w) { Measure() }
 
-    /** The server is quicker than [other]. Asks with a few hundred bytes each. */
-    private suspend fun quicker(ch: BurrowChannel, a: Way, other: Answer, times: Double): Boolean {
-        val loaded = transport.busyAnywhere
-        if (!loaded) {
-            val ask = "/api/device/roster?after=${account.membership()?.first?.entries?.size ?: return false}"
-            measure(a).rtt = ch.ping(relay, ask) ?: return false
-            measure(other.way).rtt = ch.ping(other.address, ask)
-        }
-        return Ways.beats(measure(a), measure(other.way), times, loaded)
-    }
-
     /** What a transfer that is under way at [base] gets. A slow VPN has the next part go through the server, to compare. */
     private fun saw(base: String, rate: Double) {
         val way = if (base == relay) Way.RELAY else kinds[base] ?: return
         val m = measure(way).apply { saw(rate) }
         if (way == Way.RELAY) {
             if (trial && m.known) settle()
-        } else if (way != Way.HOME && !trial && !far && m.known && m.rate < Ways.ENOUGH && !measure(Way.RELAY).known && !asleep() &&
-            System.currentTimeMillis() - tried > Ways.RETRY_OTHER.inWholeMilliseconds) {
-            tried = System.currentTimeMillis()
-            trial = true
+        } else if (way != Way.HOME && !trial && !far && m.known && m.rate < Ways.ENOUGH && !asleep()) {
+            val server = measure(Way.RELAY).apply { fresh() }
+            if (server.known) {
+                if (!Ways.beats(server, m, 1.5, loaded = true)) return
+                far = true
+            } else {
+                if (System.currentTimeMillis() - tried < Ways.RETRY_OTHER.inWholeMilliseconds) return
+                tried = System.currentTimeMillis()
+                trial = true
+            }
             channel?.useRoute(relay)
         }
     }

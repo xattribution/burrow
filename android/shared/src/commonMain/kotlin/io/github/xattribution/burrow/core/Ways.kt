@@ -56,7 +56,7 @@ object Ways {
      * a VPN one also reaches private addresses that look like those of the home network.
      */
     fun of(remote: String, local: String, tunnel: Boolean): Way = when {
-        inTailnet(remote) || inTailnet(local) -> Way.TAILSCALE
+        inTailnet(remote) || inTailnet(local) && (tunnel || atHome(remote)) -> Way.TAILSCALE // some mobile networks use that range too
         tunnel -> Way.VPN
         atHome(remote) -> Way.HOME
         else -> Way.DIRECT
@@ -106,32 +106,59 @@ class Measure {
     @Volatile var rtt: Duration? = null
     @Volatile var rate = 0.0 // bytes a second, of transfers that had enough to send
     @Volatile var n = 0
+    private var at: TimeMark? = null // the last time the rate was seen
+    private var then: Duration? = null // the delay around that time
     val known: Boolean get() = n >= 4
 
-    fun saw(bytesPerSecond: Double) {
+    fun saw(bytesPerSecond: Double, clock: TimeSource = TimeSource.Monotonic) {
         rate = if (rate == 0.0) bytesPerSecond else (rate + bytesPerSecond) / 2
         n++
+        at = clock.markNow()
+    }
+
+    /** It takes [took] now. Much less than before is a VPN that found a straight way: it isn't the same one any more. */
+    fun pinged(took: Duration) {
+        rtt = took
+        if (n == 0) return
+        val t = then
+        if (t == null) then = took else if (took < t / 2) forget()
+    }
+
+    /** What was seen a while ago may have changed since. */
+    fun fresh() {
+        if (at?.let { it.elapsedNow() > Ways.RETRY_OTHER } == true) forget()
+    }
+
+    private fun forget() {
+        rate = 0.0
+        n = 0
+        then = null
     }
 }
 
 /**
  * Counts what one request and its answer carry, for [Measure] and to notice that nothing
- * moves any more. [seen] gets the rate about each second once there is enough to go by.
+ * moves any more. [seen] gets the rate about each second once there is enough to go by. When
+ * whoever reads or writes was the slow one, like a video that is paused, that says nothing.
  */
 class Flow(private val clock: TimeSource = TimeSource.Monotonic, private val seen: (Double) -> Unit) {
     private var all = 0L
     private var part = 0L
+    private var busy = Duration.ZERO
     private var windows = 0
     private var since: TimeMark = clock.markNow()
 
-    fun add(bytes: Long) {
+    /** [bytes] moved, and the way took [spent] for that. */
+    fun add(bytes: Long, spent: Duration) {
         all += bytes
         part += bytes
+        busy += spent
         if (all < 256 * 1024) return
         val took = since.elapsedNow()
         if (took < 1.seconds) return
-        if (++windows > 2) seen(part / (took.inWholeMilliseconds / 1000.0)) // the first seconds only fill buffers
+        if (++windows > 2 && busy * 2 >= took) seen(part / (took.inWholeMilliseconds / 1000.0)) // the first seconds only fill buffers
         part = 0
+        busy = Duration.ZERO
         since = clock.markNow()
     }
 }

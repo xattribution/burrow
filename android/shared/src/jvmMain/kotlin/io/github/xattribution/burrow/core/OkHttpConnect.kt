@@ -40,6 +40,8 @@ import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** The Connect server over OkHttp: public certificates only, no redirects, bounded waits. */
 class OkHttpConnect(base: OkHttpClient = OkHttpClient()) : ConnectHttp {
@@ -146,8 +148,10 @@ class DeviceTransport(
         private set
     private val busy = AtomicInteger()
     private val busyAll = AtomicInteger()
-    val busyThere: Boolean get() = busy.get() > 0
-    val busyAnywhere: Boolean get() = busyAll.get() > 0
+    @Volatile private var movedAny = 0L
+    // one that nobody closed must not keep the phone awake for good
+    val busyThere: Boolean get() = busy.get() > 0 && System.currentTimeMillis() - moved < BUSY_MS
+    val busyAnywhere: Boolean get() = busyAll.get() > 0 && System.currentTimeMillis() - movedAny < BUSY_MS
 
     /** Gives up what goes straight to the device: nothing gets through there any more. */
     fun cut() = direct.cancelAll()
@@ -156,9 +160,10 @@ class DeviceTransport(
         val near = by === direct
         val at = url.substringBefore("/api/")
         val flow = Flow { rate(at, it) }
-        fun saw(n: Long) {
-            if (near) moved = System.currentTimeMillis()
-            synchronized(flow) { flow.add(n) }
+        fun saw(n: Long, since: TimeMark) {
+            movedAny = System.currentTimeMillis()
+            if (near) moved = movedAny
+            synchronized(flow) { flow.add(n, since.elapsedNow()) }
         }
         val over = AtomicBoolean()
         fun end() {
@@ -167,23 +172,28 @@ class DeviceTransport(
             if (near) busy.decrementAndGet()
         }
         busyAll.incrementAndGet()
+        movedAny = System.currentTimeMillis()
         if (near) {
-            moved = System.currentTimeMillis()
+            moved = movedAny
             busy.incrementAndGet()
         }
         try {
             val r = by.post(url, OutgoingBody(body.length) { sink ->
                 val counting = object : ForwardingSink(sink) {
                     override fun write(source: Buffer, byteCount: Long) {
+                        val began = TimeSource.Monotonic.markNow()
                         super.write(source, byteCount)
-                        saw(byteCount)
+                        saw(byteCount, began)
                     }
                 }.buffer()
                 body.write(counting)
                 counting.emit()
             })
             val source = object : ForwardingSource(r.body) {
-                override fun read(sink: Buffer, byteCount: Long) = super.read(sink, byteCount).also { if (it > 0) saw(it) }
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    val began = TimeSource.Monotonic.markNow()
+                    return super.read(sink, byteCount).also { if (it > 0) saw(it, began) }
+                }
             }
             return IncomingResponse(r.code, source.buffer()) { end(); r.close() }
         } catch (e: Throwable) {
@@ -219,6 +229,7 @@ class DeviceTransport(
 
     companion object {
         private const val KNOCK_MS = 1500L
+        private const val BUSY_MS = 180_000L // longer than any answer takes to begin
 
         /** Accepts exactly the certificates in [pins], whoever signed them and whatever name they carry. */
         private fun pinnedOnly(pins: () -> Set<String>) = object : X509TrustManager {

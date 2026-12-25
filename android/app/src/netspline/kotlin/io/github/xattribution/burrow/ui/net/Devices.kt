@@ -51,6 +51,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.xattribution.burrow.core.AccountDevice
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
@@ -80,7 +83,15 @@ fun linkOf(d: AccountDevice): String {
     val conn = (places.firstOrNull { it.id == Place.DEVICE + d.id } as? Place.Device)?.conn
     val l by remember(conn) { conn?.status ?: MutableStateFlow<Link>(Link.Unknown) }.collectAsState()
     // while it is on screen, about each minute
-    if (conn != null && d.online) LaunchedEffect(conn, d.online) { while (true) { runCatching { conn.peek() }; delay(60_000) } }
+    val owner = LocalLifecycleOwner.current
+    if (conn != null && d.online) LaunchedEffect(conn, owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { conn.peek() }.onFailure { if (it is CancellationException) throw it }
+                delay(60_000)
+            }
+        }
+    }
     return linkWords(d, l, ctx)
 }
 
