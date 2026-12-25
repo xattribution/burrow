@@ -224,13 +224,11 @@ func TestServed(t *testing.T) {
 // The app, the website and the self-hosted server link to pages by name.
 func TestLinksFromOutside(t *testing.T) {
 	w := built(t)
-	n := 0
 	for _, g := range []string{"web/*.js", "web/app/*.js", "internal/broker/site/*"} {
 		fs, _ := filepath.Glob("../../" + g)
 		for _, f := range fs {
 			b, _ := os.ReadFile(f)
 			for _, m := range regexp.MustCompile(`["'/]help/([a-z0-9-]+)(?:#([a-z0-9-]+))?["']|\bhow\('([a-z0-9-]+)(?:#([a-z0-9-]+))?'`).FindAllStringSubmatch(string(b), -1) {
-				n++
 				p := w.pages[m[1]+m[3]]
 				if id := m[2] + m[4]; p == nil || (id != "" && !p.ids[id]) {
 					t.Errorf("%s links to help page %s, which isn't there", f, m[0])
@@ -238,8 +236,11 @@ func TestLinksFromOutside(t *testing.T) {
 			}
 		}
 	}
-	if n < 3 {
-		t.Errorf("found only %d links; does the app still have them?", n)
+	// the app doesn't put help beside what it is about; it has one way in
+	for _, f := range []string{"nav.js", "server.js", "settings.js"} {
+		if b, _ := os.ReadFile("../../web/app/" + f); !strings.Contains(string(b), "helpURL()") {
+			t.Errorf("no way to the help in %s", f)
+		}
 	}
 }
 

@@ -6,7 +6,7 @@ import { S, onState, nameOf, device, reachable } from './state.js';
 import { Send, readDrop, readFolder, readFiles, time } from './send.js';
 
 const jobs = []; // one for each time something was dropped or chosen
-let open = true;
+let open = false;
 const done = new Set();
 export const onSent = fn => done.add(fn);
 const me = () => { let w = store('sender'); if (!w) store('sender', w = Math.random().toString(36).slice(2)); return w; };
@@ -17,7 +17,6 @@ function sendList(dev, dir, list) {
   s.add(list);
   const top = [...new Set([...s.items.map(i => i.path), ...s.dirs, ...s.lost.map(l => l.path)].map(p => p.split('/')[0]))];
   jobs.push({ dev, dir, s, name: top.length === 1 ? top[0] : plural(s.items.length, 'file'), waiting: true });
-  open = true;
   say(`Uploading ${plural(s.items.length, 'file')} to ${nameOf(dev)}`);
   draw(); pump();
 }
@@ -59,7 +58,7 @@ function paint() {
   let t = $('.tray');
   const saved = (S.state?.saves || []).filter(s => !hiddenSaves.has(s.id));
   if (!jobs.length && !saved.length) { t?.remove(); return; }
-  if (!t) { t = h('section', { class: 'tray', 'aria-label': 'Transfers' }, h('header', {}), h('ul', {})); document.body.append(t); }
+  if (!t) { t = h('section', { class: 'tray', 'aria-label': 'Transfers' }, h('header', {}), h('ul', {})); ($('#status') || document.body).append(t); }
   const left = jobs.filter(j => ['sending', 'waiting'].includes(stateOf(j))), bad = jobs.reduce((n, j) => n + (stateOf(j) === 'failed' ? j.s.failed.length || 1 : 0), 0);
   const total = left.reduce((n, j) => n + j.s.bytes, 0), sent = left.reduce((n, j) => n + j.s.sent, 0), files = l => plural(l.reduce((n, j) => n + j.s.items.length, 0), 'file');
   const rate = left.reduce((n, j) => n + (j.s.running ? j.s.rate : 0), 0);
@@ -76,6 +75,9 @@ function paint() {
     if (had) $('button', hd).focus();
   }
   $('b', hd).textContent = title;
+  const all = $('.tray > progress') || h('progress', { 'aria-label': 'Everything together' });
+  all.hidden = !left.length || open; all.max = total || 1; all.value = sent;
+  if (!all.parentNode) hd.after(all);
   $('.note', hd).textContent = left.length && rate ? time((total - sent) / rate) + ' left' : '';
   const ul = $('ul', t);
   ul.hidden = !open;
@@ -96,7 +98,7 @@ const hiddenSaves = new Set(), saveEls = new Map();
 function saveItem(s) {
   let r = saveEls.get(s.id);
   if (r?.state !== s.state) {
-    r = { state: s.state, el: h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name', title: s.name }, s.name), h('span', { class: 'note num' + (s.state === 'failed' ? ' bad' : '') })),
+    r = { state: s.state, el: h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name' }, s.name), h('span', { class: 'note num' + (s.state === 'failed' ? ' bad' : '') })),
       s.state === 'saving' && h('progress', { max: s.total > 0 ? s.total : null, 'aria-label': `${s.name} progress` }),
       s.state === 'done' && btn('Show', () => post('/api/app/show', { save: s.id }).catch(x => toast(x.message)))) };
     saveEls.set(s.id, r);
@@ -108,7 +110,7 @@ function saveItem(s) {
   return r.el;
 }
 onState(() => { if (S.state?.saves?.length) draw(); });
-const item = j => { const st = stateOf(j), bad = j.s.failed; return h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name', title: j.name }, j.name), h('span', { class: 'note num' + (st === 'failed' ? ' bad' : '') }, line(j)),
+const item = j => { const st = stateOf(j), bad = j.s.failed; return h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name' }, j.name), h('span', { class: 'note num' + (st === 'failed' ? ' bad' : '') }, line(j)),
   bad.length > 0 && st !== 'sending' && h('ul', { class: 'up-bad note' }, bad.slice(0, 50).map(f => h('li', {}, `${f.path}: ${f.error}`)), bad.length > 50 && h('li', {}, `and ${bad.length - 50} more`))),
   (st === 'sending' || st === 'paused') && h('progress', { max: 1, 'aria-label': `${j.name} progress` }),
   st === 'done' ? icon('check', 'ok') : h('span', { class: 'up-act' },
@@ -168,7 +170,7 @@ export function guardDrops() {
     on = x.t;
     on.classList.add('drop-on');
     hint = h('div', { class: 'toast hint' }, icon('upload'), h('span', {}, `Upload to ${base(x.dir)} on ${nameOf(x.dev)}`));
-    document.body.append(hint);
+    ($('#status') || document.body).prepend(hint);
   });
   addEventListener('dragleave', e => { if (!e.relatedTarget) clear(); });
   addEventListener('drop', e => {

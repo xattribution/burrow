@@ -1,7 +1,5 @@
-// Choosing a folder: on one of the devices' shared folders, or anywhere on this
-// computer when picking what to share.
-import { h, put, icon, api, dialog, btn, iconBtn, loading, errorLine, fail, base, parent, size, plural } from './util.js';
-import { load, cache } from './cache.js';
+// Choosing a folder, or files, anywhere on this computer: what to share, or what to send.
+import { h, put, icon, api, dialog, btn, iconBtn, loading, errorLine, fail, size, plural } from './util.js';
 
 // With many, files are listed too, and any number of both can be ticked in any folder.
 function chooser({ title, read, start, action, bad, places, many }) {
@@ -30,7 +28,6 @@ function chooser({ title, read, start, action, bad, places, many }) {
         put(list, v.dirs.length || v.files?.length ? [v.dirs.map(d => item(d, 'folder', many)), (v.files || []).map(file)] : h('li', { class: 'none' }, many ? 'Nothing in here' : 'No folders in here'));
         if (side) put(side, (v.places || []).map(p => { const li = item(p, 'folder'); if (p.path === v.path) li.firstChild.setAttribute('aria-current', 'true'); return li; }));
         put(where, v.name);
-        where.title = v.path;
         up.disabled = v.parent == null;
         if (many) count(); else ok.disabled = !v.path || !!bad?.(v.path);
         list.scrollTop = 0;
@@ -42,13 +39,6 @@ function chooser({ title, read, start, action, bad, places, many }) {
     return h('div', { class: 'pick' + (side ? ' with-places' : '') }, h('div', { class: 'pick-bar' }, up, where), side, list, err,
       h('div', { class: 'actions' }, btn('Cancel', () => close()), ok));
   }, { cls: 'wide' });
-}
-
-export function pickFolder({ title, dev, start, action, bad }) {
-  return chooser({ title, start, action, bad: p => bad?.(p), read: async path => {
-    const v = cache.get(dev, path) || await load(dev, path);
-    return { path, name: path ? base(path) : 'All folders', parent: path ? parent(path) : null, dirs: v.entries.filter(e => e.dir) };
-  } });
 }
 
 // pickToSend: files and folders of this computer, as [{name, path, dir}]

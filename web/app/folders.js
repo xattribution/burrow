@@ -16,7 +16,27 @@ export async function dropFolder(f) {
   try { await api('/api/app/folders/' + encodeURIComponent(f.name), { method: 'DELETE' }); await after(); toast(`${f.name} is no longer shared`); } catch (x) { toast(x.message); }
 }
 export const folderRow = f => h('div', { class: 'row' }, icon('folder', 'lead'),
-  h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, f.name), h('span', { class: 'note path', title: f.path }, f.path),
+  h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, f.name), h('span', { class: 'note path' }, f.path),
     f.ok ? f.files > 0 && h('span', { class: 'note num' }, `${plural(f.files, 'file')}, ${size(f.bytes)}`) : h('span', { class: 'note bad' }, icon('warn'), 'Not found. Its disk may be disconnected.')),
   btn('Stop sharing', () => dropFolder(f)));
 export const mine = () => S.state.folders || [];
+
+// inShared finds a folder of this computer among the shared ones, as the library names it.
+function inShared(p) {
+  const low = here().kind === 'windows' ? s => s.toLowerCase() : s => s;
+  for (const f of mine()) {
+    const root = f.path.replace(/[\\/]+$/, '');
+    if (low(p) === low(root)) return f.name;
+    if (low(p).startsWith(low(root)) && /[\\/]/.test(p[root.length] || '')) return [f.name, ...p.slice(root.length).split(/[\\/]/).filter(Boolean)].join('/');
+  }
+  return '';
+}
+// anywhere: any folder of this computer, shared first if it isn't yet. Resolves to its library path.
+export async function anywhere() {
+  const p = await pickLocal({ title: 'Choose a folder', action: 'Choose' });
+  if (!p) return '';
+  const path = inShared(p);
+  if (path) return path;
+  if (!await confirm({ title: `Share ${p.split(/[\\/]/).filter(Boolean).pop()} with your devices?`, text: 'Your other devices will see it too. Whoever sends sees nothing of it.', action: 'Share it', danger: false })) return '';
+  try { return (await addPath(p)) || inShared(p); } catch (x) { toast(x.message); return ''; }
+}

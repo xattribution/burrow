@@ -1,10 +1,10 @@
 // What is being received and sent with codes: asked every two seconds while it is on
 // screen. Otherwise only about this device, when it says that something changed, and now
 // and then about the others if one of them has a code out: asking wakes the connection.
-import { api, peerURL, size, plural, store, base, CONNECT } from './util.js';
+import { api, peerURL, plural, store, base } from './util.js';
 import { S, onState, here, nameOf } from './state.js';
 
-export const M = { receives: null, sends: [], missing: [], error: '' };
+export const M = { receives: null, sends: [], copies: [], missing: [], error: '' };
 const subs = new Set();
 export const onMoves = fn => { subs.add(fn); return () => subs.delete(fn); };
 
@@ -18,8 +18,9 @@ export function read() {
       again = false;
       try {
         const all = others(), me = here().id;
-        const [r, s] = await Promise.all([api(all ? '/api/app/receives' : peerURL(me, 'receives')), api('/api/app/sends')]);
-        M.sends = s.sends; M.error = '';
+        const server = S.state?.host; // it copies between devices; sending with a code is for the program on a computer
+        const [r, s, c] = await Promise.all([api(all || server ? '/api/app/receives' + (all ? '' : '?here=1') : peerURL(me, 'receives')), server ? { sends: [] } : api('/api/app/sends'), server ? api('/api/app/copy') : []]);
+        M.sends = s.sends; M.copies = c; M.error = '';
         if (all) { asked = Date.now(); M.receives = r.receives; M.missing = r.missing; store('receives-far', far().some(x => x.state === 'active') || null); } else M.receives = [...r.receives.map(x => ({ device: me, ...x })), ...far()].sort((a, b) => b.created - a.created);
       } catch (x) { M.error = x.message; }
     } while (again);
@@ -30,7 +31,7 @@ export function read() {
   return asking;
 }
 export const isMoving = x => ['looking', 'sending', 'connecting', 'waiting', 'paused'].includes(x.state || x.phase);
-const busy = () => M.sends.some(isMoving) || (M.receives || []).some(r => r.transfers.some(isMoving));
+const busy = () => M.sends.some(isMoving) || M.copies.some(c => !c.ended) || (M.receives || []).some(r => r.transfers.some(isMoving));
 function plan() {
   clearTimeout(timer);
   const wait = document.hidden ? (busy() ? 15000 : 0) : watched ? 2000 : busy() ? 5000 : 0;
@@ -43,10 +44,7 @@ onState(() => { if (S.state?.phase === 'ready') read(); });
 
 // ---- words ----
 
-export const gone = s => (s < 60 ? 'less than a minute left' : s < 7200 ? `about ${plural(Math.round(s / 60), 'minute')} left` : s < 172800 ? `about ${plural(Math.round(s / 3600), 'hour')} left` : `about ${plural(Math.round(s / 86400), 'day')} left`);
-export const amount = x => [`${size(x.bytes_done)} of ${size(x.bytes)}`, x.speed > 0 && `${size(x.speed)}/s`, x.speed > 0 && x.left > 0 && gone(x.left)].filter(Boolean).join(', ');
-export const way = l => ({ home: 'Directly, on the same network', direct: 'Directly, from computer to computer', relay: `Through ${CONNECT}` }[l] || '');
-export const listed = names => names.slice(0, 2).join(', ');
+export const timeLeft = s => (!(s > 0) ? '' : s < 60 ? 'less than a minute left' : s < 5400 ? `${plural(Math.round(s / 60), 'minute')} left` : s < 172800 ? `${plural(Math.round(s / 3600), 'hour')} left` : `${plural(Math.round(s / 86400), 'day')} left`);
 export const labelOf = r => r.label || base(r.path);
 
 // ---- what arrived, until someone has seen it ----
@@ -58,6 +56,7 @@ export function news() {
   const old = seen(), recent = Date.now() / 1000 - 2 * 86400, out = [];
   for (const r of M.receives || []) for (const t of r.transfers) if (t.state === 'done' && t.updated > recent && !old.includes(key(r, t))) out.push({ id: key(r, t), r, t });
   for (const s of M.sends) if (s.ended > recent && !old.includes(s.id + s.ended)) out.push({ id: s.id + s.ended, s });
+  for (const c of M.copies) if (c.ended > recent && c.state !== 'canceled' && !old.includes('c' + c.id)) out.push({ id: 'c' + c.id, c });
   return out;
 }
 export const mineIs = dev => dev === here().id || dev === 'this';

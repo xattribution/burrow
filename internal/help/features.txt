@@ -8,6 +8,7 @@
 
 == screen: screens of the app and of its first run
 ai-access | AI access
+later:server-app | Activity
 join-code | Add your other devices
 burrow-devices | Approve this device
 approve-device | Approve this device on one you already use
@@ -25,6 +26,7 @@ recently-deleted | Recently deleted
 recovery-code | Save your recovery code
 search | Search
 settings | Settings
+start-computer | Sign in
 trouble-signin | Sign in on another screen
 trouble-signin | Signing in
 start-computer | Signing in didn't work
@@ -33,19 +35,23 @@ approve-device | This device wasn't added
 transfers | Transfers
 approve-device | Type these digits on your other device
 burrow-devices | Type these digits where you approve this device
-start-computer | Your devices' files, on all your devices
 trouble-reach | {app} isn't running
 
 == dialog: dialogs and questions
 join-code | Add a device
+later:server-app | Add person
+later:server-app | Change password
 drive-changes | Changes from the drive
+later:server-app | Connect a NAS
+later:server-app | Delete the link …?
 recently-deleted | Delete … for good?
 approve-device | Let this … join?
 ai-access | Make a key
 recovery-code | Make a new recovery code?
+later:server-app | Missing from …
 change-files | New folder
+later:server-app | New password for …
 lost-devices | No other device?
-transfers | On which device?
 transfers | Receive files
 remove-device | Remove …?
 change-files | Rename file
@@ -53,7 +59,7 @@ change-files | Rename folder
 remove-device | Rename this device
 recovery-code | Save a new recovery code
 transfers | Send files
-make-link | Share …
+make-link | Share link
 transfers | Share … with your devices?
 share-folder | Stop sharing …?
 ai-access | Turn off …?
@@ -63,40 +69,61 @@ recovery-code | Use your recovery code
 start-computer | Your recovery code
 
 == action: entries in menus
+later:server-app | Add device
+later:server-app | Add to favorites
+later:server-app | Copy to
 change-files | Delete
 open-files | Details
 open-files | Download
+later:server-app | Help
 change-files | Move
+later:server-app | New folder
 open-files | Open
+later:server-app | Receive files
 transfers | Receive files here
+later:server-app | Recently deleted
 change-files | Rename
 make-link | Share link
 open-files | Show in folder
+later:server-app | Take off favorites
+later:server-app | Upload files
+later:server-app | Upload folder
 
 == setting: rows and sections
 settings | Account
+later:server-app | Also open from outside
+later:server-app | Authenticator app
+later:server-app | Can sign in
 ai-access | Change files
 account-page | Delete account
-make-link | Download limit
 drive | Drive
 ai-access | Ended
 ai-access | Ends
-start-computer | Files stay where they are
+later:server-app | Folders
 share-folder | Folders on this device
+later:server-app | Google
 settings | Help
+later:server-app | Index
+later:server-app | Kinds of files
+later:server-app | Last scan
 sign-out | Leave
 ai-access | Make links
 remove-device | Name of this device
-share-folder | No folders are shared yet
+later:server-app | Name of this server
 make-link | Password
 plan | Plan
+later:server-app | Reachable from outside
 approve-device | Recovery code
+later:server-app | Second step
 own-connect | Server
+later:server-app | Shown to people and devices
+later:server-app | Sign in with
 sign-out | Sign out
 settings | Signed in
 start-computer | Start with the computer
 settings | This app
 plan | Through {connect} this month
+later:server-app | Username
 settings | Version
 drive | {app} drive
 
@@ -104,12 +131,15 @@ drive | {app} drive
 never: an everyday word that says what it does | Add
 join-code | Add device
 share-folder | Add folder
+later:server-app | Add person
 lost-devices | All of these are mine
 never: an everyday word that says what it does | Back
 never: an everyday word that says what it does | Cancel
+later:server-app | Change
 own-connect | Change server
 share-folder | Choose a folder
 never: an everyday word that says what it does | Close
+later:server-app | Connect a NAS
 never: an everyday word that says what it does | Continue
 never: an everyday word that says what it does | Copy
 ai-access | Copy address
@@ -127,14 +157,17 @@ lost-devices | I have no other device
 start-computer | I saved it
 lost-devices | It's mine
 start-computer | Later
+later:server-app | Link
 ai-access | Make a key
 recovery-code | Make a new code
 recovery-code | Make a new one
+later:server-app | Make another like this
 manage-links | Make another link
 make-link | Make link
 recovery-code | Make recovery code
 add-nas | Make the setup file
 never: an everyday word that says what it does | Move
+later:server-app | New
 change-files | New folder
 start-computer | Not now
 never: an everyday word that says what it does | Open
@@ -144,14 +177,18 @@ recovery-code | Print
 recently-deleted | Put back
 transfers | Receive files
 never: an everyday word that says what it does | Remove
-transfers | Remove from list
+later:server-app | Remove …
 never: an everyday word that says what it does | Rename
 upload | Resume
 approve-device | Review
+later:server-app | Scan now
 change-files | Select all
 manage-links | Send
 transfers | Send files
+later:server-app | Set a new one
+later:server-app | Set up
 manage-links | Share
+later:server-app | Share link
 never: an everyday word that says what it does | Show
 start-computer | Show QR code
 open-files | Show all files
@@ -166,8 +203,8 @@ approve-device | Try again
 make-link | Turn off
 make-link | Turn on again
 transfers | Turn on for 7 days
+later:server-app | Unlink
 upload | Upload
-upload | Upload folder
 join-code | Use a join code
 recovery-code | Use a recovery code
 own-connect | Use my own server
@@ -177,13 +214,14 @@ own-connect | Use {app}
 == message: messages, notices and empty screens
 join-code | A join code starts with BJ-. Copy all of it, including the part after @.
 change-files | A name can't contain / or \.
-approve-device | A new device wants to join.
+approve-device | A new … wants to join.
 recovery-code | A recovery code starts with BR-.
 trouble-links | Check your links.
 recovery-code | Check your recovery code.
+later:server-app | Choose the folder first.
+later:server-app | Copying … to …
 change-files | Deleted …
 share-folder | Folder added
-transfers | Get files from anyone, whatever the size
 change-files | It couldn't be moved.
 manage-links | Link turned off
 recovery-code | Make a new recovery code.
@@ -194,14 +232,21 @@ ai-access | No AI can read your files
 open-files | No folders are shared on …
 manage-links | No links are on
 search | Nothing found for "…"
+later:server-app | Nothing happened in this time
 recently-deleted | Nothing here
+later:server-app | Nothing is on its way
+later:server-app | Password changed
+later:server-app | Password set
 ai-access | Pick at least one folder.
 recently-deleted | Put back
 recovery-code | Recovery code saved
+later:server-app | Scanning every folder
 search | Search didn't work
-transfers | Sending stopped.
-transfers | Sent, except ….
+later:server-app | Settings couldn't be read
+later:server-app | Signing in didn't work.
 remove-device | Something is wrong with your device list.
+later:server-app | Stopped …
+later:server-app | That device didn't answer.
 remove-device | That device isn't on your account any more
 approve-device | That device stopped asking
 approve-device | The device wasn't added
@@ -209,11 +254,12 @@ upload | The dropped files couldn't be read.
 ai-access | The keys couldn't be read
 plan | The last payment didn't go through.
 manage-links | The link works again
+later:server-app | The server didn't answer.
+later:server-app | This couldn't be read
 join-code | This device is already on an account. The code is for another device.
 open-files | This folder couldn't be opened
 open-files | This folder is empty
 open-files | This folder isn't here any more
-transfers | This isn't here any more
 ai-access | This key isn't here any more
 manage-links | This link isn't here any more
 make-link | This link only opens on your own network.
@@ -230,15 +276,13 @@ transfers | … didn't answer.
 make-link | … didn't answer. Links are made on the device that has the file.
 change-files | … didn't answer. Nothing was deleted.
 manage-links | … didn't answer. The link is still on.
-transfers | … didn't answer. Turn it on and try again.
+later:server-app | … has an older version that can't change the folder. Update it first.
 recently-deleted | … is back
 share-folder | … is no longer shared
 ai-access | … is off
 open-files | … isn't in this folder any more
-transfers | … sent ….
 join-code | … was added
 remove-device | … was removed
-transfers | … … sent.
 
 == tool: what an AI can call
 ai-tools | add_to_shared_folder
@@ -487,9 +531,9 @@ transfers | Choose files or folders to send
 burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
 burrow-connect | Enter your password instead.
-burrow-connect | Google needs both the client ID and the client secret
 never: only an AI gets to see it, with what to do next | GET this address
 later:ai-share | Give the agent a name.
+burrow-connect | Google needs both the client ID and the client secret
 trouble-server | Let's Encrypt only checks port 443. Leave the port out of BURROW_CONNECT_URL, or give a certificate with BURROW_CONNECT_TLS_CERT and BURROW_CONNECT_TLS_KEY
 never: programs tell each other this, people see something else | No device has opened this request yet.
 never: programs tell each other this, people see something else | No device has that address.
@@ -592,9 +636,9 @@ trouble-signin | This device isn't signed in.
 trouble-signin | This device was removed from the account.
 trouble-signin | This device was removed from the account. It has to join again as a new device.
 trouble-signin | This device's clock is wrong. Set the time and try again.
-burrow-connect | This is your only way to sign in. Set a password first.
 never: only an AI gets to see it, with what to do next | This file comes in calls of add_to_share.
 never: only an AI gets to see it, with what to do next | This is more than the … bytes given for this file.
+burrow-connect | This is your only way to sign in. Set a password first.
 trouble-signin | This isn't the kind of device that was approved.
 trouble-signin | This page is out of date. Go back, reload it and try again.
 never: programs tell each other this, people see something else | This request was already answered.
@@ -1088,8 +1132,8 @@ trouble-files | use zip for folders
 burrow-users | user not found
 burrow-users | username: 1-64 characters, no spaces, slashes, colons or @
 trouble-reach | what answered isn't that device, so nothing was sent
-burrow-connect | what was saved can't be read any more. Enter it again
 never: only an AI gets to see it, with what to do next | what arrived doesn't match the SHA-256 you gave. The file starts over at 0
+burrow-connect | what was saved can't be read any more. Enter it again
 never: only an AI gets to see it, with what to do next | with this part the file has … of its … bytes. Send all of the rest, or more: true with a part of it
 trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments

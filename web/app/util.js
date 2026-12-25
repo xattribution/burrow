@@ -35,7 +35,18 @@ export function svg(tag, attrs, ...kids) {
 
 // One set, 24 px grid, 1.75 px stroke. A leading "!" marks a filled shape.
 const ICONS = {
-  folder: '!M3 7.2C3 6 3.9 5 5.1 5h3.6c.6 0 1.1.2 1.5.6L11.6 7h7.3C20.1 7 21 7.9 21 9.1v7.8c0 1.2-.9 2.1-2.1 2.1H5.1C3.9 19 3 18.1 3 16.9z',
+  files: 'M3.5 17V7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z',
+  menu: 'M4.5 7h15M4.5 12h15M4.5 17h15',
+  look: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 3.5v17M15 5v14M18 7.5v9',
+  swap: 'M7.5 4.5v15M4 16l3.5 3.5L11 16M16.5 19.5v-15M13 8l3.5-3.5L20 8',
+  clock: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7.5V12l3 2',
+  person: 'M12 11.5A3.75 3.75 0 1 0 12 4a3.75 3.75 0 0 0 0 7.5zM5 20c.4-3.6 3.2-5.5 7-5.5s6.6 1.9 7 5.5',
+  star: 'M12 4l2.5 5.1 5.5.8-4 3.9.95 5.6L12 16.7l-4.95 2.7L8 13.8 4 9.9l5.5-.8z',
+  inbox: 'M4 13.5l2.3-7.4A1.5 1.5 0 0 1 7.7 5h8.6a1.5 1.5 0 0 1 1.4 1.1l2.3 7.4V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18zM4 13.5h4.5a3.5 3.5 0 0 0 7 0H20',
+  server: 'M5.5 4.5h13A1.5 1.5 0 0 1 20 6v3.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 9.5V6a1.5 1.5 0 0 1 1.5-1.5zM5.5 13h13a1.5 1.5 0 0 1 1.5 1.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18v-3.5A1.5 1.5 0 0 1 5.5 13zM7.5 7.75h.01M7.5 16.25h.01',
+  shield: 'M12 3.5l7 2.8v5.2c0 4.3-2.9 7.5-7 9-4.1-1.5-7-4.7-7-9V6.3z',
+  chart: 'M5 19.5V13M10 19.5V5M15 19.5V9.5M20 19.5V15',
+  pause: 'M9 6v12M15 6v12', play: 'M8.5 5.5l9.5 6.5-9.5 6.5z',
   file: 'M7 3.5h6.5L18.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM13.5 3.5v5h5',
   image: 'M5.5 4.5h13a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V6a1.5 1.5 0 0 1 1.5-1.5zM4 16l4.5-4.5 4 4 2.5-2.5 5 4.5M15.2 9h.01',
   video: 'M4.5 6h10A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5v-9A1.5 1.5 0 0 1 4.5 6zM16 10.5l5-2.5v8l-5-2.5',
@@ -45,12 +56,11 @@ const ICONS = {
   code: 'M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5',
   '3d': 'M12 3.5l7.5 4.25v8.5L12 20.5l-7.5-4.25v-8.5zM4.5 7.75L12 12l7.5-4.25M12 12v8.5',
   search: 'M10.75 17a6.25 6.25 0 1 0 0-12.5 6.25 6.25 0 0 0 0 12.5zM15.3 15.3L20 20',
-  transfer: 'M8 19.5v-15M4 8.5l4-4 4 4M16 4.5v15M12 15.5l4 4 4-4',
   link: 'M10 14.2a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 9.8a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.5l1-1',
   devices: 'M4.5 5h12A1.5 1.5 0 0 1 18 6.5V9M12 16H4.5A1.5 1.5 0 0 1 3 14.5v-8A1.5 1.5 0 0 1 4.5 5M7 19.5h5M16.5 11.5h3A1.5 1.5 0 0 1 21 13v5.5a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5V13a1.5 1.5 0 0 1 1.5-1.5z',
   key: 'M8 19.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM10.9 12.6L19.5 4M15.5 8l3 3',
   gear: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM10.3 3.5h3.4l.5 2.4 1.7 1 2.3-.8 1.7 2.9-1.8 1.6v2l1.8 1.6-1.7 2.9-2.3-.8-1.7 1-.5 2.4h-3.4l-.5-2.4-1.7-1-2.3.8-1.7-2.9 1.8-1.6v-2L4.1 9l1.7-2.9 2.3.8 1.7-1z',
-  chevron: 'M9.5 6l6 6-6 6', back: 'M14.5 6l-6 6 6 6', down: 'M6 9.5l6 6 6-6',
+  chevron: 'M9.5 6l6 6-6 6', back: 'M14.5 6l-6 6 6 6', up: 'M12 19V5.5M6.5 11L12 5.5l5.5 5.5', down: 'M6 9.5l6 6 6-6',
   x: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   download: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14',
@@ -64,7 +74,6 @@ const ICONS = {
   more: '!M12 7.5a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM12 13.6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM12 19.7a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z',
   list: 'M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01',
   grid: 'M5 4.5h4.5V9H5zM14.5 4.5H19V9h-4.5zM5 14.5h4.5V19H5zM14.5 14.5H19V19h-4.5z',
-  info: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 11v5M12 8h.01',
   help: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM9.6 9.7a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.6M12 16.4h.01',
   sort: 'M8 5v14M4.5 15.5L8 19l3.5-3.5M16 19V5M12.5 8.5L16 5l3.5 3.5',
   lock: 'M7 10.5h10A1.5 1.5 0 0 1 18.5 12v6.5A1.5 1.5 0 0 1 17 20H7a1.5 1.5 0 0 1-1.5-1.5V12A1.5 1.5 0 0 1 7 10.5zM8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3',
@@ -81,7 +90,12 @@ const ICONS = {
   drive: 'M4.5 13.5h15V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18zM4.5 13.5l2.2-8h10.6l2.2 8M16.2 16.5h.01',
   globe: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17',
 };
+// The one drawn in color: a folder, its back and its front.
+const folderIcon = cls => svg('svg', { viewBox: '0 0 24 24', class: `icon folder ${cls}`, 'aria-hidden': 'true' },
+  svg('path', { class: 'f-back', d: 'M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z' }),
+  svg('path', { class: 'f-front', d: 'M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z' }));
 export function icon(name, cls = '') {
+  if (name === 'folder') return folderIcon(cls);
   const d = ICONS[name] || ICONS.file;
   const fill = d[0] === '!';
   return svg('svg', { viewBox: '0 0 24 24', class: `icon ${fill ? 'solid ' : ''}${cls}`, 'aria-hidden': 'true' }, svg('path', { d: fill ? d.slice(1) : d }));
@@ -177,7 +191,7 @@ export function btn(label, onclick, { ic, cls = '', type = 'button', ...rest } =
   return h('button', { type, class: 'btn ' + cls, onclick, ...rest }, ic && icon(ic), h('span', {}, label));
 }
 export function iconBtn(ic, label, onclick, { cls = '', ...rest } = {}) {
-  return h('button', { type: 'button', class: 'iconbtn ' + cls, 'aria-label': label, title: label, onclick, ...rest }, icon(ic));
+  return h('button', { type: 'button', class: 'iconbtn ' + cls, 'aria-label': label, onclick, ...rest }, icon(ic));
 }
 // busy runs fn with the button disabled, so nothing is sent twice.
 export async function busy(b, fn) {
@@ -189,42 +203,18 @@ export async function busy(b, fn) {
 export function segmented(label, options, value, onchange) {
   const name = 'seg' + Math.random().toString(36).slice(2);
   return h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label }, options.map(([v, text, ic]) =>
-    h('label', { title: ic ? text : null }, h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
+    h('label', {}, h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
       h('span', {}, ic ? [icon(ic), h('span', { class: 'sr' }, text)] : text))));
 }
 export function toggle(checked, onchange, attrs = {}) {
   return h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked, onchange: e => onchange(e.target.checked, e.target), ...attrs });
 }
 
-let tipEl = null, tipFor = null;
-function hideTip() { tipEl?.remove(); tipEl = tipFor = null; }
-function showTip(b) {
-  if (tipFor === b) return;
-  hideTip();
-  tipFor = b;
-  tipEl = h('div', { class: 'tip', popover: 'manual', 'aria-hidden': 'true' }, b.dataset.tip);
-  (b.closest('dialog') || document.body).append(tipEl);
-  tipEl.showPopover?.();
-  place(tipEl, b, 6);
-}
-export function info(label, text) {
-  return h('button', {
-    type: 'button', class: 'info', 'aria-label': `About ${label}: ${text}`, 'data-tip': text,
-    onpointerenter: e => e.pointerType === 'mouse' && showTip(e.currentTarget), onpointerleave: e => e.pointerType === 'mouse' && hideTip(),
-    onfocus: e => e.currentTarget.matches(':focus-visible') && showTip(e.currentTarget), onblur: hideTip,
-    onclick: e => { e.preventDefault(); e.stopPropagation(); showTip(e.currentTarget); },
-  }, icon('info'));
-}
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipEl) { hideTip(); e.stopPropagation(); e.preventDefault(); } }, true);
-document.addEventListener('pointerdown', e => { if (tipEl && !e.target.closest('.info')) hideTip(); }, true);
-addEventListener('scroll', hideTip, true);
-
 // place puts a floating box under (or over) what opened it, inside the window.
 function place(box, at, gap = 4) {
   const r = at.getBoundingClientRect ? at.getBoundingClientRect() : at;
   const w = box.offsetWidth, ht = box.offsetHeight;
   let x = r.width === 0 ? r.left : Math.max(r.left, r.right - w) === r.left ? r.left : r.right - w;
-  if (box.classList.contains('tip')) x = r.left + r.width / 2 - w / 2;
   x = Math.min(Math.max(8, x), innerWidth - w - 8);
   let y = r.bottom + gap;
   if (y + ht > innerHeight - 8) y = Math.max(8, r.top - gap - ht);
@@ -305,20 +295,21 @@ export function confirm({ title, text, action, danger = true, typed }) {
 }
 
 // keepToast moves a message out of a dialog that is about to go away.
-export function keepToast(d) { const t = $('.toast', d); if (t) document.body.append(t); }
+export function keepToast(d) { const t = $('.toast:not(.news)', d); if (t) ($('#status') || document.body).prepend(t); }
 
 export function say(text) { const l = $('#live'); l.textContent = ''; setTimeout(() => { l.textContent = text; }, 30); }
 
-// toast: one line at the bottom with at most one action. Errors stay longer.
+// toast: one line with at most one action. It has a place of its own in the frame (#status,
+// with what is running), so it never lies over something in use. Errors stay longer.
 let toastTimer;
 export function toast(text, action, fn, ms) {
-  $('.toast')?.remove();
+  $('.toast:not(.news, .hint)')?.remove();
   clearTimeout(toastTimer);
   const t = h('div', { class: 'toast' }, h('span', {}, text),
     action && h('button', { type: 'button', class: 'btn', onclick: () => { t.remove(); fn(); } }, action),
     iconBtn('x', 'Close', () => t.remove(), { cls: 'plain' }));
   // a modal makes the page behind it untouchable, so the message goes on top of it
-  ($$('dialog[open]').pop() || document.body).append(t);
+  ($$('dialog[open]').pop() || $('#status') || document.body).prepend(t);
   say(text + (action ? `. ${action} is available.` : ''));
   const arm = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), ms || (action ? 10000 : 6000)); };
   for (const ev of ['pointerenter', 'focusin']) t.addEventListener(ev, () => clearTimeout(toastTimer));
@@ -350,6 +341,18 @@ export const loading = (text = 'Loading') => h('div', { class: 'loading', role: 
 
 export function empty(title, text, ...actions) {
   return h('div', { class: 'empty' }, h('h2', {}, title), text && h('p', {}, text), actions.some(Boolean) && h('div', { class: 'actions' }, actions));
+}
+// field: a label above a control
+export const field = (label, control, ...extra) => h('label', { class: 'field' }, h('span', {}, label), control, extra);
+export const input = (attrs = {}) => h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs });
+export function select(label, options, value, onchange) {
+  const el = h('select', { 'aria-label': label, onchange: () => onchange?.(el.value) }, options.map(([v, t]) => h('option', { value: v }, t)));
+  el.value = value;
+  return el;
+}
+export function ago(t) { // for lists of what happened
+  const s = Date.now() / 1000 - t;
+  return s < 90 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 6 * 3600 ? `${plural(Math.round(s / 3600), 'hour')} ago` : when(t);
 }
 export function section(title, ...kids) {
   return h('section', { class: 'group' }, title && h('h2', {}, title), h('div', { class: 'section' }, kids));

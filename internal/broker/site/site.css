@@ -29,7 +29,7 @@ h2 { font-size: var(--t-xl); line-height: 1.25; font-weight: 600; margin: 56px 0
 h3, dt { font-size: var(--t-l); line-height: 1.35; font-weight: 600; }
 strong { font-weight: 600; }
 ul, ol { list-style: none; }
-a { color: var(--accent); text-underline-offset: 3px; }
+a { color: var(--accent-ink); text-underline-offset: 3px; }
 code { font-family: var(--mono); font-size: .93em; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 .wrap { overflow-wrap: anywhere; }

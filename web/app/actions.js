@@ -3,8 +3,9 @@ import { h, post, api, peerURL, dialog, btn, busy, errorLine, fail, toast, plura
 import { S, device, nameOf, reachable, go, fileHref } from './state.js';
 import { cache, changed } from './cache.js';
 import { shareSheet } from './share.js';
-import { receiveSheet } from './transfers.js';
-import { pickFolder } from './picker.js';
+import { pickFolder, chooseFolder } from './choose.js';
+import { host, favorites, readFavorites } from './nav.js';
+import { receive } from './receive.js';
 
 export async function newFolder(dev, path) {
   await dialog('New folder', close => nameForm('Name', '', 'Create', async name => {
@@ -122,17 +123,30 @@ async function details(dev, e) {
   return p;
 }
 
+// copyTo copies to any folder on any device; it runs on the server or the program, page or no page
+async function copyTo(dev, e) {
+  const x = await chooseFolder({ title: `Copy ${e.name}`, action: 'Copy to', bad: p => p === parent(e.path) });
+  if (!x) return;
+  const at = id => (device(id)?.this ? '' : id);
+  try { await post('/api/app/copy', { from: { device: at(dev), path: e.path }, to: { device: at(x.dev), path: `${x.path}/${e.name}` } }); toast(`Copying ${e.name} to ${base(x.path)}`, 'Show', () => go('#/transfers')); } catch (x2) { toast(x2.message); }
+}
+async function favorite(e, on) {
+  try { await api('/api/favorites' + (on ? '' : '?' + new URLSearchParams({ path: e.path })), on ? { method: 'POST', body: { path: e.path } } : { method: 'DELETE' }); await readFavorites(); } catch (x) { toast(x.message); }
+}
+
 export function fileMenu(dev, e, at, { canWrite, canShare, onopen, top, reveal }) {
   const d = device(dev), on = reachable(d);
   menu(at, [
     on && onopen && ['Open', 'open', onopen],
-    reveal && ['Show in folder', 'folder', () => go(fileHref(dev, parent(e.path)))],
+    reveal && ['Show in folder', 'files', () => go(fileHref(dev, parent(e.path)))],
     on && canShare && ['Share link', 'link', () => shareSheet(dev, e)],
-    on && canShare && canWrite && e.dir && ['Receive files here', 'download', () => receiveSheet({ dev, path: e.path })],
+    on && canWrite && e.dir && ['Receive files here', 'inbox', () => receive({ dev, path: e.path })],
     on && [e.dir ? 'Download as zip' : 'Download', 'download', () => download(dev, [e])],
-    ['Details', 'info', () => details(dev, e)],
+    host() && d?.this && e.dir && (favorites().some(f => f.path === e.path) ? ['Take off favorites', 'star', () => favorite(e, false)] : ['Add to favorites', 'star', () => favorite(e, true)]),
+    ['Details', 'list', () => details(dev, e)],
     on && canWrite && !top && ['Rename', 'edit', () => rename(dev, e), { sep: true }],
     on && canWrite && !top && ['Move', 'move', () => moveTo(dev, [e])],
+    on && host() && !top && ['Copy to', 'copy', () => copyTo(dev, e)],
     on && canWrite && !top && ['Delete', 'trash', () => remove(dev, [e]), { danger: true }],
   ], e.name);
 }

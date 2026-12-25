@@ -17,6 +17,8 @@ recovery-code
 lost-devices
 sign-out
 
+?server-app Netspline on your own server, in the browser
+
 # Files and folders
 share-folder
 open-files

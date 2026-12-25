@@ -1,5 +1,5 @@
 // What the app knows: the node's state, kept current by its event stream, and the route.
-import { CONNECT, h, api, when, cap } from './util.js';
+import { CONNECT, api, when, cap } from './util.js';
 
 export const S = { state: null, down: false, locked: false };
 const subs = new Set();
@@ -16,7 +16,7 @@ export function refresh() {
         S.state = await api('/api/app/state');
         S.down = S.locked = false;
       } catch (e) {
-        if (e.status === 401) S.locked = true; else if (!e.status) S.down = true;
+        if (e.status === 401) { S.site = await site(); S.locked = true; } else if (!e.status) S.down = true;
         else { S.down = !S.state; S.error = e.message; }
       }
     } while (again);
@@ -24,6 +24,12 @@ export function refresh() {
     tell();
   })();
   return inflight;
+}
+
+// A server that shows this app in the browser says how one can sign in there. The program on
+// a computer has no such answer: its window is signed in by its icon.
+async function site() {
+  try { const r = await fetch('/api/state'), v = await r.json(); return v.connect ? v : null; } catch { return null; }
 }
 
 let es = null, timer = null;
@@ -48,14 +54,18 @@ export const device = id => devices().find(d => d.id === id);
 export const here = () => devices().find(d => d.this) || { id: S.state?.device?.id, name: S.state?.device?.name || 'This device', kind: S.state?.device?.kind, this: true, online: true, link: 'this' };
 export const reachable = d => !!d && (d.this || (d.online && d.link !== 'offline'));
 
+// this one first, then computers and servers that are on, phones, and what is off
+export const inOrder = ds => { const at = d => (d.this ? 0 : !reachable(d) ? 3 : ['android', 'ios'].includes(d.kind) ? 2 : 1); return [...ds].sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name)); };
+
 // linkWords says how a device is connected, in the words used everywhere.
 export function linkWords(d) {
-  if (d.this || d.link === 'this') return 'This device';
+  if (d.this || d.link === 'this') return S.state?.host ? 'This server' : 'This device';
   if (reachable(d)) return { home: 'Same network', direct: 'Direct', relay: `Through ${CONNECT}` }[d.link] || 'On'; // "ready": reachable, nothing opened yet
   if (d.online) return 'On, but out of reach from here';
   return d.last_seen ? 'Offline since ' + when(d.last_seen) : 'Offline';
 }
 export const lastSeen = d => (d.last_seen ? `Last seen ${when(d.last_seen)}` : 'Not seen yet');
+export const offWords = d => (d.online ? 'Out of reach' : 'Off');
 export const nameOf = id => device(id)?.name || 'a removed device';
 export const capLink = d => cap(linkWords(d));
 
@@ -71,9 +81,6 @@ export function helpURL(page = '') {
   const u = S.state?.server?.help;
   try { return u && ['https:', 'http:'].includes(new URL(u).protocol) ? u + (page && '/' + page) : ''; } catch { return ''; }
 }
-// how links to the page that explains what is on the screen
-export const how = (page, text = 'How this works') => { const at = helpURL(page); return at && h('a', { href: at, target: '_blank', rel: 'noopener' }, text); };
-
 // ---- routes: #/files/<device>/<folders>?open=<name> ----
 
 export function route() {

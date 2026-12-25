@@ -21,7 +21,7 @@ let v = null;
 export function closeViewer(silent) { v?.shut(silent); }
 
 // items: [{dev, e}]. at(item) is the address of one, so a preview can be reloaded and
-// sent on; out is where closing leads. Without at (search) the address stays.
+// sent on; out is where closing leads, or says it for the last one shown. Without at (search) the address stays.
 export function openViewer(items, i, { canWrite, at, out, gone }) {
   if (v) { v.to(i, items); return; }
   const back = document.activeElement;
@@ -56,7 +56,7 @@ export function openViewer(items, i, { canWrite, at, out, gone }) {
     const { dev, e } = cur(), kind = previewKind(e), src = peerURL(dev, 'raw', { path: e.path });
     ctl?.abort();
     ctl = new AbortController();
-    name.textContent = name.title = e.name;
+    name.textContent = e.name;
     meta.textContent = `${items.length > 1 ? `${(i + 1).toLocaleString('en-US')} of ${items.length.toLocaleString('en-US')}, ` : ''}${size(e.size)}`;
     prev.disabled = i === 0; next.disabled = i === items.length - 1;
     say(`${e.name}, ${i + 1} of ${items.length}`);
@@ -99,7 +99,7 @@ export function openViewer(items, i, { canWrite, at, out, gone }) {
   }
   const none = (e, why) => h('div', { class: 'none' }, icon(kindIcon(e)), h('h3', {}, e.name), h('p', {}, why || 'There\u2019s no preview for this kind of file.'), h('p', { class: 'note' }, `${size(e.size)}, changed ${when(e.mtime)}`), btn('Download', () => download(cur().dev, [e]), { ic: 'download', cls: 'primary' }));
 
-  function leave() { if (at) go(out, true); shut(!!at); }
+  function leave() { if (at) go(typeof out === 'function' ? out(cur()) : out, true); shut(!!at); }
   function shut() {
     if (done) return;
     done = true;

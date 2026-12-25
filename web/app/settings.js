@@ -4,6 +4,8 @@ import { S, here, accountURL, helpURL, refresh, devices } from './state.js';
 import { addFolder, folderRow, mine } from './folders.js';
 import { renameThis } from './devices.js';
 import { outbox, outboxWords } from './outbox.js';
+import { host } from './nav.js';
+import { serverSettings } from './server.js';
 
 export function setTheme(v) {
   try { if (v === 'system') localStorage.removeItem('burrow.theme'); else localStorage.setItem('burrow.theme', v); } catch { /* applies to this window only */ }
@@ -17,6 +19,7 @@ const PLAN = a => {
 };
 
 export function settingsScreen(main) {
+  if (host()) return serverSettings(main);
   const body = h('div', { class: 'content narrow' });
   main.append(h('header', { class: 'top' }, h('h1', {}, 'Settings')), body);
   let shown = '', auto = null, autoErr = '';
@@ -38,7 +41,7 @@ export function settingsScreen(main) {
           dr.failed > 0 && h('div', { class: 'row' }, icon('warn', 'bad'), h('span', { class: 'row-text bad' }, outboxWords(dr).failed), btn('Show', outbox, { 'data-k': 'fail', 'aria-label': 'Show changes that couldn\u2019t be saved' })),
           dr.error && h('p', { class: 'err in' }, icon('warn'), h('span', {}, dr.error))]
         : row(`${APP} drive`, null, { note: dr.error || 'Not available on this device. Your files are all here in the app.' })),
-      section('Folders on this device', mine().map(folderRow), row(mine().length ? 'Files stay where they are' : 'No folders are shared yet', btn('Add folder', () => addFolder(), { ic: 'plus', 'data-k': 'addf' }), { cls: 'quiet' })),
+      section('Folders on this device', mine().map(folderRow), !mine().length && h('p', { class: 'none' }, 'No folders are shared yet'), h('div', { class: 'actions start' }, btn('Add folder', () => addFolder(), { ic: 'plus', 'data-k': 'addf' }))),
       section('Account',
         row(a.email || 'Signed in', null, { note: { google: 'Signed in with Google', apple: 'Signed in with Apple', password: 'Signed in with a password' }[a.provider] }),
         s.server?.own && row('Server', h('span', { class: 'value' }, s.server.address)),

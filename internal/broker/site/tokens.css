@@ -1,46 +1,55 @@
 /* The consumer edition's design tokens, shared by the app (web/app) and the site
    (internal/broker/site keeps an identical copy; a test compares them).
-   Every hue has one job: --accent is what you can tap or have chosen; --ok, --warn
-   and --bad are status only. Everything else is neutral. */
+   Every hue has one job: --accent is the main action and where you are; --folder is folders
+   and nothing else; --ok, --warn and --bad are status only. Everything else is neutral. */
 :root {
   color-scheme: light dark;
-  --page: #f2f2f7;        /* the page */
-  --surface: #ffffff;     /* sections on it */
-  --fill: #ececf1;        /* fills and fields inside a section */
-  --fill-2: #dedee4;      /* pressed, hovered, tracks */
-  --ink: #111114;
-  --ink-2: #5f5f68;       /* secondary text, 4.5:1 on page and surface */
-  --rule: #d9d9df;
-  --accent: #0066d6;
-  --accent-press: #0052ad;
+  --page: #eff1f5;        /* the page */
+  --surface: #ffffff;     /* sheets on it */
+  --fill: #f2f4f7;        /* fills inside a sheet */
+  --fill-2: #e1e5ec;      /* pressed, hovered, chosen, tracks */
+  --field: #eaeef5;       /* where something can be typed */
+  --field-line: #ccd3df;
+  --ink: #252932;
+  --ink-2: #5a616e;       /* secondary text, 4.5:1 on page, surface and fills */
+  --rule: #e4e7ed;
+  --accent: #4a73bb;
+  --accent-press: #3f66a9;
+  --accent-ink: #3161b1;  /* the accent as text, on every fill */
   --on-accent: #ffffff;
-  --ok: #1c7c36;
-  --warn: #b8450a;        /* true orange, never gold */
-  --bad: #c9261d;
+  --folder: #ffdc82;      /* a file manager's soft yellow */
+  --folder-2: #f5c860;    /* its back, a step deeper */
+  --ok: #2c7a45;
+  --warn: #b04f1c;        /* true orange, never gold */
+  --bad: #bf3b35;
   --on-status: #ffffff;
-  --shadow: 0 12px 40px rgb(0 0 0 / .22);  /* true overlays only */
-  --r-section: 16px;
+  --shadow: 0 8px 32px rgb(30 38 54 / .16);  /* true overlays only */
+  --r-section: 20px;
   --r-fill: 12px;
   --r-small: 8px;
   --s: 8px;               /* spacing unit */
-  --font: -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, Cantarell, "Noto Sans", sans-serif; /* ledger: the platform's own font, a standing rule for native-feeling apps */
+  --font: "Nunito Sans", "Segoe UI Variable Text", "Segoe UI", -apple-system, Roboto, Cantarell, "Noto Sans", sans-serif; /* ledger: soft terminals, and I, l and 1 differ in file names */
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", monospace; /* ledger: codes compared character by character */
-  --t-s: 13px; --t-m: 15px; --t-l: 17px; --t-xl: 22px; --t-xxl: 34px;
+  --t-s: 13px; --t-m: 15px; --t-l: 17px; --t-xl: 22px; --t-xxl: 28px;
   --fast: 160ms ease-out;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --page: #000000; --surface: #1c1c1e; --fill: #2c2c2e; --fill-2: #3a3a3c;
-    --ink: #f5f5f7; --ink-2: #a1a1a8; --rule: #38383a;
-    --accent: #2f8fff; --accent-press: #5aa6ff; --on-accent: #00112b;
-    --ok: #3ccb5d; --warn: #ff7a2f; --bad: #ff5c52; --on-status: #000000;
-    --shadow: 0 12px 40px rgb(0 0 0 / .7);
+    --page: #16181c; --surface: #212429; --fill: #2a2e35; --fill-2: #3a3f49;
+    --field: #2b2f37; --field-line: #4a505c;
+    --ink: #e6e8ec; --ink-2: #a6adb9; --rule: #30343c;
+    --accent: #4a73bb; --accent-ink: #9cbcf4; --accent-press: #3f66a9; --on-accent: #ffffff;
+    --folder: #fbe09a; --folder-2: #ebc674;
+    --ok: #7cc793; --warn: #f0935f; --bad: #f08a84; --on-status: #1b1d21;
+    --shadow: 0 8px 32px rgb(0 0 0 / .5);
   }
 }
 :root[data-theme="dark"] {
-  --page: #000000; --surface: #1c1c1e; --fill: #2c2c2e; --fill-2: #3a3a3c;
-  --ink: #f5f5f7; --ink-2: #a1a1a8; --rule: #38383a;
-  --accent: #2f8fff; --accent-press: #5aa6ff; --on-accent: #00112b;
-  --ok: #3ccb5d; --warn: #ff7a2f; --bad: #ff5c52; --on-status: #000000;
-  --shadow: 0 12px 40px rgb(0 0 0 / .7);
+  --page: #16181c; --surface: #212429; --fill: #2a2e35; --fill-2: #3a3f49;
+  --field: #2b2f37; --field-line: #4a505c;
+  --ink: #e6e8ec; --ink-2: #a6adb9; --rule: #30343c;
+  --accent: #4a73bb; --accent-ink: #9cbcf4; --accent-press: #3f66a9; --on-accent: #ffffff;
+  --folder: #fbe09a; --folder-2: #ebc674;
+  --ok: #7cc793; --warn: #f0935f; --bad: #f08a84; --on-status: #1b1d21;
+  --shadow: 0 8px 32px rgb(0 0 0 / .5);
 }

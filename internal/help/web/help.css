@@ -9,7 +9,7 @@ html { -webkit-text-size-adjust: 100%; scroll-padding-top: 84px; background: var
 body { margin: 0; color: var(--ink); font: 400 var(--t-m)/1.6 var(--font); overflow-wrap: break-word; }
 h1, h2, h3, p, ul, ol, figure, pre { margin: 0; padding: 0; }
 ul { list-style: none; }
-a { color: var(--accent); text-underline-offset: 3px; }
+a { color: var(--accent-ink); text-underline-offset: 3px; }
 b { font-weight: 600; }
 h1 { font-size: var(--t-xxl); line-height: 1.15; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
 h2 { font-size: var(--t-xl); line-height: 1.25; font-weight: 600; }
@@ -46,7 +46,7 @@ html:not(.js) .find { display: none; }
 #results mark { background: none; color: var(--ink); font-weight: 600; }
 #results [aria-selected=true], #results [aria-selected=true] :is(span, mark) { background: var(--accent); color: var(--on-accent); }
 #results p { padding: 12px; color: var(--ink-2); }
-#results p a { display: inline; min-height: 0; font-weight: 400; color: var(--accent); text-decoration: underline; }
+#results p a { display: inline; min-height: 0; font-weight: 400; color: var(--accent-ink); text-decoration: underline; }
 
 /* all help */
 .start { max-width: 1040px; margin: 0 auto; padding: clamp(24px, 7vw, 72px) 20px 80px; }
