@@ -84,9 +84,8 @@ type tether struct {
 	restarts int
 	relays   []string // set for an account: use these and nothing public
 
-	lnOnce sync.Once
+	lnMu   sync.Mutex
 	lnAddr string
-	lnErr  error
 }
 
 // tetherBinary finds burrow-tether: BURROW_TETHER_BIN, the PATH, or next to burrow.
@@ -147,24 +146,28 @@ func (t *tether) stop() {
 	}
 }
 
-// listener starts, once, the loopback TLS listener the bridge forwards to.
+// listener starts the loopback TLS listener the bridge forwards to, unless it runs. A
+// failure isn't kept: the next start tries again.
 func (t *tether) listener() (string, error) {
-	t.lnOnce.Do(func() {
-		cfg := t.a.tlsCfg
-		if cfg == nil {
-			t.lnErr = errors.New("no TLS configuration")
-			return
-		}
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.lnErr = err
-			return
-		}
-		t.lnAddr = ln.Addr().String()
-		srv := &http.Server{Handler: t.a.tetherRoutes(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
-		go func() { _ = serveTLSOnly(srv, ln, cfg) }()
-	})
-	return t.lnAddr, t.lnErr
+	t.lnMu.Lock()
+	defer t.lnMu.Unlock()
+	if t.lnAddr != "" {
+		return t.lnAddr, nil
+	}
+	cfg := t.a.tlsCfg
+	if cfg == nil {
+		return "", errors.New("no TLS configuration")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	t.lnAddr = ln.Addr().String()
+	cfg = cfg.Clone()
+	cfg.GetCertificate = t.a.tetherCert
+	srv := &http.Server{Handler: t.a.tetherRoutes(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
+	go func() { _ = serveTLSOnly(srv, ln, cfg) }()
+	return t.lnAddr, nil
 }
 
 func (t *tether) supervise(ctx context.Context, done chan struct{}) {
@@ -231,19 +234,23 @@ func (t *tether) run(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	var exit error
+	exited := make(chan struct{})
+	go func() { exit = cmd.Wait(); close(exited) }()
+	end := func() {
+		_ = stdin.Close() // asks it to shut down
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			_ = cmd.Process.Kill()
+		}
+	}
 	rctx, rcancel := context.WithCancel(ctx)
 	defer rcancel()
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = stdin.Close() // asks it to shut down
-			select {
-			case <-exited:
-			case <-time.After(5 * time.Second):
-				_ = cmd.Process.Kill()
-			}
+			end()
 		case <-exited:
 		}
 	}()
@@ -274,13 +281,20 @@ func (t *tether) run(ctx context.Context) error {
 		}
 	}
 	t.mu.Lock()
-	t.stdin, t.id = nil, ""
-	for k, ch := range t.pending {
-		close(ch)
-		delete(t.pending, k)
+	if t.stdin == stdin { // turned off and on, the next one may be there already
+		t.stdin, t.id = nil, ""
+		for k, ch := range t.pending {
+			close(ch)
+			delete(t.pending, k)
+		}
 	}
 	t.mu.Unlock()
-	return <-exited
+	if err := sc.Err(); err != nil && ctx.Err() == nil { // it runs on, and nobody hears it
+		log.Printf("tether: reading what the bridge says: %v", err)
+		end()
+	}
+	<-exited
+	return exit
 }
 
 var errTetherOff = errors.New("reach from anywhere is off on this Burrow")

@@ -41,14 +41,11 @@ func (a *App) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	// a request that trickles in must not outlive a removal
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Second))
 	req, okb := chBody(w, r, 4<<10)
 	if !okb {
 		return
 	}
-	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
-	if !a.onAnyAcct() {
+	if !a.onAnyAcct() { // chBody waits a while, and that must not outlive a removal
 		httpErr(w, 404, "not found")
 		return
 	}

@@ -395,6 +395,15 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		}
 		pw = string(h)
 	}
+	made := false
+	defer func() {
+		if !made { // half a link would be open, with the name taken
+			for _, q := range []string{`DELETE FROM share_items WHERE share_id=?`, `DELETE FROM receives WHERE share_id=?`, `DELETE FROM shares WHERE id=?`} {
+				_, _ = a.st.exec(q, id)
+			}
+			a.forgetPeople(id)
+		}
+	}()
 	if in.People != nil {
 		if in.MailPeople && !a.mayMail(u, len(in.People)) {
 			return Share{}, errPeople{errPeopleMails}
@@ -426,6 +435,7 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			return Share{}, err
 		}
 	}
+	made = true
 	s, err := a.getShare(id)
 	s.State, s.People = a.shareState(&s), in.People
 	a.address(r, &s)
@@ -502,24 +512,31 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 			return errNoReceivePW
 		}
 		if p.MaxBytes != nil {
-			_, _ = a.st.exec(`UPDATE receives SET max_bytes=? WHERE share_id=?`, max(*p.MaxBytes, 0), id)
+			if _, err := a.st.exec(`UPDATE receives SET max_bytes=? WHERE share_id=?`, max(*p.MaxBytes, 0), id); err != nil {
+				return err
+			}
 		}
 	}
+	// one statement, so that a change is made whole or not at all, and whoever turns a link
+	// off hears if that didn't work
+	var cols []string
+	var args []any
+	setTo := func(expr string, v any) { cols, args = append(cols, expr), append(args, v) }
+	set := func(col string, v any) { setTo(col+`=?`, v) }
 	if p.Sort != nil && (*p.Sort == "day" || *p.Sort == "sender" && s.Mode == "receive" || *p.Sort == "") {
-		_, _ = a.st.exec(`UPDATE shares SET sort=? WHERE id=?`, *p.Sort, id)
+		set("sort", *p.Sort)
 	}
 	if s.Mode == "drop" && (p.Password != nil || p.MaxBytes != nil && *p.MaxBytes > 0) {
 		a.dropReceive(s) // the code of the sending program (programLink) would get around both
 	}
 	if s.Mode == "drop" && p.MaxBytes != nil {
-		_, _ = a.st.exec(`UPDATE shares SET max_bytes=? WHERE id=?`, max(*p.MaxBytes, 0), id)
+		set("max_bytes", max(*p.MaxBytes, 0))
 	}
 	if p.Path != nil && (s.Mode == "receive" || s.Mode == "drop") {
 		if err := a.redirectShare(u, s, *p.Path, p.Move); err != nil {
 			return err
 		}
 	}
-	set := func(col string, v any) { _, _ = a.st.exec(`UPDATE shares SET `+col+`=? WHERE id=?`, v, id) }
 	if s.Mode == "receive" {
 		defer func() { go a.acct.announce() }() // the Connect server may have been told it ended
 	}
@@ -534,7 +551,7 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	} else if p.ExpiresHours != nil {
 		if *p.ExpiresHours < 0 {
 			set("expires", 0)
-		} else {
+		} else if *p.ExpiresHours > 0 { // 0 isn't "now": in a new link it stands for the usual time
 			set("expires", now()+int64(*p.ExpiresHours*3600))
 		}
 	}
@@ -547,7 +564,7 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 			}
 			h = string(b)
 		}
-		_, _ = a.st.exec(`UPDATE shares SET pw_hash=CASE WHEN pw_hash LIKE '`+peopleMark+`%' THEN '`+peopleMark+`' ELSE '' END||? WHERE id=?`, h, id)
+		setTo(`pw_hash=CASE WHEN pw_hash LIKE '`+peopleMark+`%' THEN '`+peopleMark+`' ELSE '' END||?`, h)
 	}
 	if p.MaxDownloads != nil {
 		set("max_dl", max64(*p.MaxDownloads, 0))
@@ -561,7 +578,11 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	if p.ResetCount {
 		set("dl", 0)
 	}
-	return nil
+	if len(cols) == 0 {
+		return nil
+	}
+	_, err = a.st.exec(`UPDATE shares SET `+strings.Join(cols, `, `)+` WHERE id=?`, append(args, id)...)
+	return err
 }
 
 func max64(a, b int64) int64 {
@@ -606,19 +627,20 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 		if _, err := a.ownedShare(u, id); err != nil {
 			return nil, err
 		}
-		q += ` AND share_id=?`
+		// what is older belongs to a deleted link that had the same name
+		q += ` AND share_id=? AND ts>=(SELECT created FROM shares WHERE id=share_id) ORDER BY ts DESC, id DESC LIMIT ?`
 		args = append(args, id)
 	} else {
 		if !u.Admin {
-			q += ` AND share_id IN (SELECT id FROM shares WHERE owner_id=?)`
+			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND owner_id=? AND created<=ts)`
 			args = append(args, u.ID)
 		}
 		if fc, fargs := u.lim.foldersCond("path"); fc != "" {
-			q += ` AND share_id IN (SELECT id FROM shares WHERE mode='link' AND ` + fc + `)`
+			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND mode='link' AND ` + fc + `)`
 			args = append(args, fargs...)
 		}
+		q += ` ORDER BY id DESC LIMIT ?`
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := a.st.db.Query(q, args...)
 	if err != nil {
@@ -631,7 +653,7 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 		_ = rows.Scan(&e.TS, &e.Kind, &e.IP, &e.UA, &e.Detail, &e.Share, &e.Who)
 		out = append(out, e)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func qrPNG(text string, size int) ([]byte, error) {
@@ -643,9 +665,16 @@ func qrPNG(text string, size int) ([]byte, error) {
 
 // ---- public share pages ----
 
+// assetVersion goes on the address of what a page loads, so that no browser goes on with
+// the files of the version before.
+func assetVersion() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) }
+
+func hasThumb(e Entry) bool { return !e.IsDir && thumbExts[e.Ext] }
+
 var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	"size":    humanSize,
-	"version": func() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) },
+	"version": assetVersion,
+	"thumb":   hasThumb,
 	"date":    func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
 	"join":    func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
 	"kindv":   func(k string) bool { return k == "image" || k == "video" || k == "audio" },
@@ -654,7 +683,8 @@ var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
 // visitTmpl is the same page in the look of the consumer edition (internal/look).
 var visitTmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	"size":    sizeWords,
-	"version": func() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) },
+	"version": assetVersion,
+	"thumb":   hasThumb,
 	"date": func(t int64) string {
 		if d := time.Unix(t, 0); time.Until(d).Abs() > 300*24*time.Hour {
 			return d.Format("Jan 2, 2006, 3:04 PM")
@@ -911,19 +941,19 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-		if bcrypt.CompareHashAndPassword([]byte(s.pwHash), []byte(r.FormValue("password"))) != nil {
+		if bcrypt.CompareHashAndPassword([]byte(s.pwHash), []byte(r.PostFormValue("password"))) != nil {
 			a.logShare(r, s.ID, "password-fail", "")
-			a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, NeedPW: true, PWError: true, State: "active"})
+			a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, Sub: cleanRel(r.PostFormValue("p")), NeedPW: true, PWError: true, State: "active"})
 			return
 		}
 		a.limiter.refund(key)
 		a.limiter.refund(linkKey)
 		a.setSharePW(w, r, s)
-		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
+		http.Redirect(w, r, sharePage{S: s}.At(cleanRel(r.PostFormValue("p")), ""), http.StatusSeeOther)
 		return
 	}
 	if !a.sharePWOK(r, s) {
-		a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, NeedPW: true, State: "active"})
+		a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, Sub: cleanRel(r.URL.Query().Get("p")), NeedPW: true, State: "active"})
 		return
 	}
 	if s.pwHash != "" && action == "send-check" {
@@ -1073,16 +1103,29 @@ func (a *App) gateDownload(w http.ResponseWriter, r *http.Request, s Share, sub 
 	return true
 }
 
-func (a *App) resumeCookie(id string) string { return "br_" + id }
+// resumeCookie has a name per file, so that opening the next one of a folder doesn't undo
+// what the first was counted for. The cookies' path is the link.
+func resumeCookie(sub string) string { return "br_" + sha(sub)[:10] }
+
+const resumeFiles = 40 // more cookies make a header some proxies refuse
 
 // grantResume lets this browser fetch the rest of a file it was counted for (6 hours).
 func (a *App) grantResume(w http.ResponseWriter, r *http.Request, s Share, sub string) {
+	var had []string
+	for _, c := range r.Cookies() {
+		if strings.HasPrefix(c.Name, "br_") {
+			had = append(had, c.Name)
+		}
+	}
+	for _, name := range had[:max(len(had)+1-resumeFiles, 0)] { // browsers send the oldest first
+		http.SetCookie(w, &http.Cookie{Name: name, Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	}
 	exp := strconv.FormatInt(now()+6*3600, 10)
-	http.SetCookie(w, &http.Cookie{Name: a.resumeCookie(s.ID), Value: exp + "." + a.sign("resume|"+s.ID+"|"+sub+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 6 * 3600})
+	http.SetCookie(w, &http.Cookie{Name: resumeCookie(sub), Value: exp + "." + a.sign("resume|"+s.ID+"|"+sub+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 6 * 3600})
 }
 
 func (a *App) resumeOK(r *http.Request, s Share, sub string) bool {
-	c, err := r.Cookie(a.resumeCookie(s.ID))
+	c, err := r.Cookie(resumeCookie(sub))
 	if err != nil {
 		return false
 	}
