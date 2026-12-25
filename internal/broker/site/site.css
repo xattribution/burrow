@@ -66,6 +66,7 @@ input.key[type=text] { font-family: var(--mono); text-transform: uppercase; }
 .fields input:not([type="hidden"]) + label, .fields .hint + label, .fields .check + label { margin-top: 12px; }
 .fields .btn { margin-top: 12px; }
 .fields .check { font-size: var(--t-m); font-weight: 450; }
+.check.wait { visibility: hidden; } /* only a script can show it */
 .hint { font-size: var(--t-s); color: var(--ink-2); }
 .or { display: flex; align-items: center; gap: 12px; color: var(--ink-2); font-size: var(--t-s); }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }

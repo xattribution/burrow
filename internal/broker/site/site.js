@@ -21,7 +21,7 @@
   take();
   addEventListener("hashchange", take);
   for (const c of document.querySelectorAll("[data-show]")) {
-    c.closest("label").hidden = false;
+    c.closest("label").classList.remove("wait");
     c.checked = false;
     c.addEventListener("change", () => { document.getElementById(c.dataset.show).type = c.checked ? "text" : "password"; });
     c.form.addEventListener("submit", () => { document.getElementById(c.dataset.show).type = "password"; }); // or browsers keep it as text

@@ -92,8 +92,8 @@ retention periods are left out because nobody has decided them.
 
 ## Files
 
-`tokens.css` is an identical copy of `web/app/tokens.css`; a test compares them. `site.css` has the
-rest. `link.js` runs the `/l` page; `site.js` picks the visitor's platform for the
+`tokens.css` is an identical copy of `web/app/tokens.css`; a test compares them. The typeface and the components
+come from `internal/look`, which `Static` puts in front of `site.css`; that file has only what the site adds. `link.js` runs the `/l` page; `site.js` picks the visitor's platform for the
 download button and formats times in the visitor's time zone. Every page except `/l` works without
 scripts, and `/l` says why it can't.
 

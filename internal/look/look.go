@@ -12,6 +12,9 @@ import (
 //go:embed page.css *.woff2
 var files embed.FS
 
+// Main is the typeface file a page can't do without, to be loaded ahead.
+const Main = "nunito-sans-latin-wght-normal.woff2"
+
 // CSS is the components. It loads the typeface from next to where it is served.
 var CSS = func() []byte { b, _ := files.ReadFile("page.css"); return b }()
 

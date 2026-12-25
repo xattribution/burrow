@@ -4,8 +4,9 @@
    Domain: someone who got a link, mostly on a phone, and has never heard of the product.
    One white sheet holds one thing: the files, a field, or a sentence. The blue button is
    what they came to do. Yellow is folders, everything else is neutral. */
-@font-face { font-family: "Nunito Sans"; font-weight: 200 1000; font-display: swap; src: url(nunito-sans-latin-wght-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: "Nunito Sans"; font-weight: 200 1000; font-display: swap; src: url(nunito-sans-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
+/* optional and preloaded: a page that is there never changes its letters, so nothing moves */
+@font-face { font-family: "Nunito Sans"; font-weight: 200 1000; font-display: optional; src: url(nunito-sans-latin-wght-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Nunito Sans"; font-weight: 200 1000; font-display: optional; src: url(nunito-sans-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--page); -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100dvh; background: var(--page); color: var(--ink); font: 450 var(--t-m)/1.5 var(--font); overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
@@ -89,7 +90,7 @@ progress::-webkit-progress-bar { background: var(--fill-2); } progress::-webkit-
 .top h1 + p { margin-top: 2px; color: var(--ink-2); }
 .said { white-space: pre-line; max-width: 68ch; }
 .find input { max-width: 360px; border-radius: 99px; }
-.files > li { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) 84px 120px 40px; align-items: center; gap: 0 14px; min-height: 52px; margin: 0 -8px; padding: 4px 8px; border-radius: var(--r-fill); content-visibility: auto; contain-intrinsic-height: 52px; }
+.files > li { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) 84px 120px 40px; align-items: center; gap: 0 14px; min-height: 52px; margin: 0 -8px; padding: 4px 8px; border-radius: var(--r-fill); content-visibility: auto; contain-intrinsic-height: 44px; }
 .files > li > a:first-of-type, .tiles > li > a { color: inherit; text-decoration: none; }
 .files > li > a:first-of-type { overflow-wrap: anywhere; font-weight: 550; }
 .files > li > a:first-of-type::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }

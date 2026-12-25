@@ -268,6 +268,7 @@ func csp(page string) string {
 func headers(w http.ResponseWriter, page string) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", csp(page))
+	h.Set("Link", "</site/"+look.Main+">; rel=preload; as=font; type=\"font/woff2\"; crossorigin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	switch page {
