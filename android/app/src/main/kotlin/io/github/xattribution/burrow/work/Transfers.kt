@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okio.ForwardingSource
 import okio.Source
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -193,6 +195,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         g.places.ready()
         val q = g.db.transferQueries
         g.outbox.start()
+        Landed.sweep(applicationContext) { q.byId(it).executeAsOneOrNull().let { t -> t != null && t.state != "done" && t.state != "cancelled" } }
         while (true) {
             val now = now()
             // a clock that was set back doesn't hold anything up for longer than the longest wait
@@ -340,6 +343,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val src = g.places.fs(sp)
         val dst = g.places.fs(dp)
         val q = g.db.transferQueries
+        val there = Landed(applicationContext, id)
         val label = "${if (move) "Moving" else "Copying"} $name"
         val where = "to ${g.places.nameOf(dp)}"
         var done = 0L
@@ -366,12 +370,28 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // changed on this phone and not sent yet: that is the file as the person knows it
             val edit = g.outbox.pending(DocAt(sp, e.path))
             val size = edit?.first?.size ?: e.size
+            val mtime = edit?.first?.mtime ?: (e.mtime * 1000)
+            // the connection dropped after this one: once more would make a "name (2)" of it
+            val file = Landed.File(placed(sp, e.path), size, mtime, into)
+            there.at(file)?.let { at ->
+                val had = try {
+                    dst.stat(at)
+                } catch (x: Exception) {
+                    if (retryable(x)) throw x
+                    null
+                }
+                if (had != null && !had.dir && had.size == size) {
+                    done += size
+                    return
+                }
+            }
             runCatching { setForeground(info(label, where, done, done + size)) }
-            dst.put(into, e.name, size, edit?.first?.mtime ?: (e.mtime * 1000), open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
+            val at = dst.put(into, e.name, size, mtime, open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
                 goesOn(id)
                 q.progress(done + n, "", now(), id, from)
                 g.transfers.changed.value++
             }
+            there.add(file, at)
             done += size
         }
         copy(src.stat(spath).copy(path = spath), ddir)
@@ -386,6 +406,44 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 super.close()
                 o.close()
             }
+        }
+    }
+}
+
+/**
+ * The files a copy has already put in place. A copy that lost its connection starts
+ * over later, and leaves these alone; a move needs to be sure of them before it deletes
+ * anything, so what counts is what was written, never just a name and a size.
+ */
+private class Landed(context: Context, id: Long) {
+    @Serializable
+    data class File(val from: String, val size: Long, val mtime: Long, val into: String)
+
+    @Serializable
+    private data class Line(val file: File, val at: String)
+
+    private val store = java.io.File(dir(context), id.toString())
+    private val have by lazy {
+        // the last line may be cut short
+        if (store.exists()) store.readLines().mapNotNull { l -> runCatching { Json.decodeFromString<Line>(l) }.getOrNull() }.associate { it.file to it.at }.toMutableMap() else mutableMapOf()
+    }
+
+    fun at(f: File): String? = have[f]
+
+    fun add(f: File, at: String) {
+        have[f] = at
+        runCatching {
+            store.parentFile?.mkdirs()
+            store.appendText(Json.encodeToString(Line(f, at)) + "\n")
+        }
+    }
+
+    companion object {
+        private fun dir(context: Context) = java.io.File(context.filesDir, "copies")
+
+        /** Forgets the copies that are over. */
+        fun sweep(context: Context, goesOn: (Long) -> Boolean) {
+            dir(context).listFiles()?.filter { f -> f.name.toLongOrNull()?.let(goesOn) != true }?.forEach { it.delete() }
         }
     }
 }

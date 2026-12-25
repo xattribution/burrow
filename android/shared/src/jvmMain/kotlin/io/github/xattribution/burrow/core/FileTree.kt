@@ -6,6 +6,7 @@ import okio.buffer
 import okio.sink
 import okio.source
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -19,10 +20,19 @@ class FileTree(private val root: File) : LocalTree {
 
     private fun entry(rel: String, file: File) = LocalEntry(rel, file.isDirectory, if (file.isDirectory) 0 else file.length(), file.lastModified())
 
+    override var unread = emptySet<String>()
+        private set
+
     override suspend fun list(): List<LocalEntry> {
         val out = mutableListOf<LocalEntry>()
+        val closed = mutableSetOf<String>()
         fun walk(dir: File, prefix: String) {
-            for (c in dir.listFiles().orEmpty().sortedBy { it.name }) {
+            val kids = dir.listFiles()
+            if (kids == null) {
+                if (prefix.isEmpty()) throw IOException("${dir.path} can't be read.")
+                closed += prefix
+            }
+            for (c in kids.orEmpty().sortedBy { it.name }) {
                 if (Files.isSymbolicLink(c.toPath())) continue
                 val rel = if (prefix.isEmpty()) c.name else "$prefix/${c.name}"
                 out += entry(rel, c)
@@ -30,6 +40,7 @@ class FileTree(private val root: File) : LocalTree {
             }
         }
         walk(root, "")
+        unread = closed
         return out
     }
 
@@ -40,7 +51,7 @@ class FileTree(private val root: File) : LocalTree {
     override suspend fun write(path: String, mtime: Long, body: (BufferedSink) -> Unit): LocalEntry {
         val dst = f(path)
         dst.parentFile.mkdirs()
-        val tmp = File(dst.parentFile, ".burrow-dl-" + dst.name)
+        val tmp = File(dst.parentFile, SyncEngine.DOWNLOADING + dst.name)
         try {
             tmp.sink().buffer().use(body)
             if (mtime > 0) tmp.setLastModified(mtime)

@@ -2,6 +2,8 @@ package io.github.xattribution.burrow.core
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.github.xattribution.burrow.core.db.BurrowDb
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.BeforeClass
@@ -318,6 +320,173 @@ class SyncTest {
                 assertEquals(1, fx.sync().deletedLocal)
             }
         }
+    }
+
+    /** Downloads or DCIM on Android: hidden files are left out of the listing. */
+    private fun Fixture.noHidden() = object : LocalTree by tree {
+        override fun leavesOut(path: String) = path.split('/').any { it.startsWith(".") }
+        override suspend fun list() = tree.list().filterNot { leavesOut(it.path) }
+    }
+
+    private fun Fixture.sync(with: LocalTree): SyncReport = runBlocking { engine.sync(db.pairQueries.byId(pairId).executeAsOne(), with) }
+
+    @Test
+    fun anUpdatedAppDeletesNothingItOnceMissed() {
+        val time = 1_700_000_000_000
+        for (mode in SyncMode.entries) for (quiet in listOf(false, true)) {
+            val fx = fixture(mode, "SYNC/updated-$mode-$quiet")
+            fun was(path: String, dir: Boolean = false) = fx.db.pairQueries.putBase(fx.pairId, path, if (dir) 1 else 0, if (dir) 0 else 4, if (dir) 0 else time, if (dir) 0 else 4, if (dir) 0 else time, "")
+            // synced once by the old version, which was going to delete them on Burrow the next time
+            for (n in listOf(".env", ".git/config", "site/.htaccess")) {
+                write(File(fx.remote, n), "live", time)
+                write(File(fx.dir, n), "live", time)
+                was(n)
+            }
+            was(".git", dir = true)
+            was("site", dir = true)
+            // already deleted there by the old version, which forgot it: only the phone's copy is left
+            write(File(fx.dir, ".profile"), "mine", time)
+            settle()
+            // Burrow says that nothing changed there since
+            if (quiet) fx.db.pairQueries.setCursor(runBlocking { api.syncList("SYNC") }.cursor, clock, fx.pairId)
+            for (tree in listOf(fx.noHidden(), fx.noHidden(), fx.tree)) {
+                val r = fx.sync(tree)
+                assertEquals(0, r.deletedLocal + r.deletedRemote, "$mode: $r")
+                assertEquals(emptyList(), r.errors)
+            }
+            for (n in listOf(".env", ".git/config", "site/.htaccess")) {
+                assertEquals("live", File(fx.remote, n).readText())
+                assertEquals("live", File(fx.dir, n).readText())
+            }
+            assertEquals("mine", File(fx.dir, ".profile").readText())
+        }
+    }
+
+    @Test
+    fun aDownloadThatNeverGotItsNameIsntADeletedFile() {
+        val time = 1_700_000_000_000
+        for (mode in listOf(SyncMode.TWO_WAY, SyncMode.DOWNLOAD)) for (quiet in listOf(false, true)) {
+            val fx = fixture(mode, "SYNC/half-$mode-$quiet")
+            // the old version called it saved, in a folder of an app that can't rename
+            write(File(fx.remote, "sub/half.txt"), "live", time)
+            write(File(fx.dir, "sub/.burrow-dl-half.txt"), "live", time)
+            fx.db.pairQueries.putBase(fx.pairId, "sub/half.txt", 0, 4, time, 4, time, "")
+            fx.db.pairQueries.putBase(fx.pairId, "sub", 1, 0, 0, 0, 0, "")
+            settle()
+            if (quiet) fx.db.pairQueries.setCursor(runBlocking { api.syncList("SYNC") }.cursor, clock, fx.pairId)
+            assertEquals(1, fx.sync().downloaded)
+            assertEquals("live", File(fx.remote, "sub/half.txt").readText())
+            assertEquals("live", File(fx.dir, "sub/half.txt").readText())
+            // deleted by the person, it goes
+            File(fx.dir, "sub/half.txt").delete()
+            if (mode == SyncMode.TWO_WAY) assertEquals(1, fx.sync().deletedRemote)
+        }
+    }
+
+    @Test
+    fun whatThePhoneTreatsAsUnfinishedIsntDeletedOnBurrow() {
+        val fx = fixture(SyncMode.TWO_WAY, "SYNC/unfinished")
+        val names = listOf(".pending-1-a.jpg", ".trashed-2-b.jpg", ".pending-dir/c.jpg")
+        for (n in names) write(File(fx.remote, n), "x")
+        settle()
+        repeat(2) { fx.sync(); settle() }
+        repeat(2) { fx.sync() }
+        for (n in names) assertTrue(File(fx.remote, n).exists(), n)
+    }
+
+    @Test
+    fun theNamesBurrowHidesAreItsOwn() {
+        server.web("PUT", "/api/settings", """{"excludes":".zfs\nprivate-*"}""")
+        try {
+            val fx = fixture(SyncMode.TWO_WAY, "SYNC/own-names")
+            write(File(fx.remote, "desktop.ini"), "kept")
+            write(File(fx.dir, "private-notes.txt"), "stays here")
+            settle()
+            repeat(3) { fx.sync(); settle() }
+            repeat(2) { fx.sync() }
+            assertTrue(File(fx.remote, "desktop.ini").exists(), "it isn't hidden there")
+            assertFalse(File(fx.remote, "private-notes.txt").exists(), "Burrow doesn't take it")
+        } finally {
+            server.web("PUT", "/api/settings", """{"excludes":""}""")
+        }
+    }
+
+    @Test
+    fun aFolderThePhoneCouldntReadIsntDeletedOnBurrow() {
+        val fx = fixture(SyncMode.TWO_WAY, "SYNC/unread")
+        write(File(fx.dir, "card/a.txt"), "a")
+        write(File(fx.dir, "b.txt"), "b")
+        fx.sync()
+        val blind = object : LocalTree by fx.tree {
+            override val unread = setOf("card")
+            override suspend fun list() = fx.tree.list().filterNot { it.path.startsWith("card/") }
+        }
+        val r = fx.sync(blind)
+        assertEquals(0, r.changes, r.toString())
+        assertEquals(1, r.errors.size)
+        assertEquals("a", File(fx.remote, "card/a.txt").readText())
+        assertEquals(0, fx.sync().changes)
+        // the rest still syncs
+        File(fx.dir, "b.txt").delete()
+        assertEquals(1, fx.sync(blind).deletedRemote)
+    }
+
+    @Test
+    fun anotherFileOfTheSameSizeAndTimeIsNoMove() {
+        for ((mode, known) in listOf(SyncMode.TWO_WAY to true, SyncMode.TWO_WAY to false, SyncMode.BACKUP to true)) {
+            val fx = fixture(mode, "SYNC/stamps-$mode-$known")
+            val time = 1_700_000_000_000
+            write(File(fx.dir, "a.txt"), "first", time)
+            if (!known) write(File(fx.remote, "a.txt"), "first", time) // then nobody has worked out its hash
+            settle()
+            fx.sync()
+            File(fx.dir, "a.txt").delete()
+            write(File(fx.dir, "b.txt"), "other", time)
+            val r = fx.sync()
+            assertEquals(0, r.moved, r.toString())
+            assertEquals("other", File(fx.remote, "b.txt").readText())
+            // and one that is the same file still moves
+            File(fx.dir, "b.txt").renameTo(File(fx.dir, "c.txt"))
+            assertEquals(1, fx.sync().moved)
+            assertEquals("other", File(fx.remote, "c.txt").readText())
+        }
+    }
+
+    @Test
+    fun onePairSyncsOnceAtATime() = runBlocking {
+        val fx = fixture(SyncMode.TWO_WAY, "SYNC/once")
+        repeat(20) { write(File(fx.dir, "f$it.txt"), "file $it") }
+        val inside = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val slow = object : LocalTree by fx.tree {
+            override suspend fun list(): List<LocalEntry> {
+                most.accumulateAndGet(inside.incrementAndGet(), ::maxOf)
+                kotlinx.coroutines.delay(300)
+                return fx.tree.list().also { inside.decrementAndGet() }
+            }
+        }
+        val pair = fx.db.pairQueries.byId(fx.pairId).executeAsOne()
+        val reps = (1..3).map { async(kotlinx.coroutines.Dispatchers.IO) { fx.engine.sync(pair, slow) } }.awaitAll()
+        assertEquals(1, most.get())
+        assertEquals(20, reps.sumOf { it.uploaded })
+        assertEquals(emptyList(), reps.flatMap { it.errors })
+        // one that was removed while it waited isn't synced, or written about, any more
+        fx.db.pairQueries.remove(fx.pairId)
+        write(File(fx.dir, "late.txt"), "late")
+        assertEquals(0, fx.engine.sync(pair, slow).changes)
+        assertFalse(File(fx.remote, "late.txt").exists())
+    }
+
+    @Test
+    fun aDownloadThatFailedIsTriedTheNextTime() {
+        val fx = fixture(SyncMode.TWO_WAY, "SYNC/again")
+        write(File(fx.remote, "a.txt"), "a")
+        settle()
+        val full = object : LocalTree by fx.tree {
+            override suspend fun write(path: String, mtime: Long, body: (okio.BufferedSink) -> Unit): LocalEntry = throw java.io.IOException("no room")
+        }
+        assertEquals(listOf("a.txt: no room"), fx.sync(full).errors)
+        assertEquals(1, fx.sync().downloaded)
     }
 
     // ---- edits ----
