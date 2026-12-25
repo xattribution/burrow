@@ -34,7 +34,7 @@ codesign --force $OPT --sign "$ID" "$APP"
 codesign --verify --deep --strict "$APP"
 cp -R "$APP" "$D/dmg/"
 ln -s /Applications "$D/dmg/Applications"
-hdiutil create -quiet -volname $APP_NAME -srcfolder "$D/dmg" -format UDZO "$D/$APP_NAME.dmg"
+sh "$HERE/dmg.sh" "$APP_NAME" "$D/dmg" "$D/$APP_NAME.dmg"
 rm -rf "$D/dmg"
 if [ -n "${MAC_NOTARY_PROFILE:-}" ]; then
   codesign --force --timestamp --sign "$ID" "$D/$APP_NAME.dmg"

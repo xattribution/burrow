@@ -457,9 +457,11 @@ func TestDriveSendGoesOn(t *testing.T) {
 	d.sent(size / 8)
 	pc.restart(func() { time.Sleep(500 * time.Millisecond) }) // the receiver
 	d.sent(size / 4)
-	d.off() // the sender
+	d.off()                  // the sender
+	line.rate.Store(1 << 20) // the drive sends from when it is on, and a Mac takes long to show it
 	laptop.restart(nil)
 	d.on(laptop)
+	line.rate.Store(40 << 20)
 	d.sent(size * 3 / 8)
 	line.off.Store(true) // the way at home is gone: by relay, then back
 	line.cut()

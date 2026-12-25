@@ -47,7 +47,7 @@ codesign --force $OPT --sign "$ID" "$APP"
 codesign --verify --deep --strict "$APP"
 DMG="$D/$APP_SLUG-send.dmg"
 rm -f "$DMG"
-hdiutil create -quiet -volname "$APP_NAME Send" -srcfolder "$T/dmg" -format UDZO "$DMG"
+sh "$HERE/dmg.sh" "$APP_NAME Send" "$T/dmg" "$DMG"
 if [ -n "${MAC_NOTARY_PROFILE:-}" ]; then
   codesign --force --timestamp --sign "$ID" "$DMG"
   xcrun notarytool submit "$DMG" --keychain-profile "$MAC_NOTARY_PROFILE" ${MAC_KEYCHAIN:+--keychain "$MAC_KEYCHAIN"} --wait
