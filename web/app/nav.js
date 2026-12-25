@@ -66,12 +66,16 @@ export function addMenu(at) {
 // A device shows its folders from the first time one goes into it, or when it is opened here:
 // all of them at once would be the page Files a second time.
 const open = store('tree') || {};
-let favs = store('favorites') || [], drawn = '';
+let favs = store('favorites'), drawn = '';
 export async function readFavorites() {
   if (!host()) return;
   try { favs = await api('/api/favorites'); store('favorites', favs); drawTree(); } catch { /* the folders are there anyway */ }
 }
-export const favorites = () => favs;
+// favorites are null until they are read; the state says how many to keep room for
+export const favorites = () => favs || [];
+export const favoritesComing = () => (favs ? 0 : host()?.favorites || 0);
+// topFolders are known for this device before its folders are read
+export const topFolders = d => cache.get(d.id, '')?.entries || (d.this && S.state.folders || []).filter(f => f.ok).map(f => ({ path: f.name, name: f.name }));
 export function drawTree() {
   const box = $('#places');
   if (!box) return;
@@ -79,19 +83,20 @@ export function drawTree() {
   const me = ds.find(d => d.this)?.id, r = route();
   if (r.view === 'files' && r.parts[0]) open[r.parts[0]] ??= true;
   const twig = (dev, path, name) => h('a', { class: 'leaf', href: fileHref(dev, path), 'data-dev': dev, 'data-drop': path }, icon('folder'), h('span', {}, name));
-  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, cache.get(d.id, '')?.entries.map(e => e.name)]), open, favs.map(f => f.path)]);
+  const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, d.folders, topFolders(d).map(e => e.name)]), open, favorites().map(f => f.path), favoritesComing()]);
   if (key === drawn && box.firstChild) return;
   drawn = key;
+  const room = n => Array.from({ length: n }, () => h('span', { class: 'leaf ghost', 'aria-hidden': 'true' }));
   put(box,
-    favs.length > 0 && h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), favs.map(f => (f.dir ? twig(me, f.path, f.name) : h('a', { class: 'leaf', href: fileHref(me, parent(f.path), { open: f.name }) }, icon(kindIcon(f)), h('span', {}, f.name))))),
+    favs?.length || favoritesComing() ? h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), room(favoritesComing()), favorites().map(f => (f.dir ? twig(me, f.path, f.name) : h('a', { class: 'leaf', href: fileHref(me, parent(f.path), { open: f.name }) }, icon(kindIcon(f)), h('span', {}, f.name))))) : null,
     ds.map(d => {
-      const on = reachable(d), out = on && open[d.id], list = cache.get(d.id, '')?.entries || [];
+      const on = reachable(d), out = on && open[d.id], list = topFolders(d);
       if (on && !cache.get(d.id, '')) load(d.id, '').then(drawTree, () => {});
       return h('div', { class: 'branch-of' + (on ? '' : ' off') },
         h('div', { class: 'stem' }, h('a', { href: fileHref(d.id) }, icon(kindOf(d.kind).icon), h('span', {}, d.name)),
           on ? iconBtn('chevron', out ? `Hide the folders of ${d.name}` : `Show the folders of ${d.name}`, () => { open[d.id] = !out; store('tree', open); drawTree(); }, { cls: 'plain fold', 'aria-expanded': String(!!out) })
             : h('span', { class: 'note' }, offWords(d))),
-        out && list.map(e => twig(d.id, e.path, e.name)));
+        out && (list.length || cache.get(d.id, '') ? list.map(e => twig(d.id, e.path, e.name)) : room(d.folders || 0)));
     }),
     h('a', { class: 'leaf bin', href: href('trash') }, icon('trash'), h('span', {}, 'Recently deleted')));
   navState(route().view);

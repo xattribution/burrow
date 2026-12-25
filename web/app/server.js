@@ -115,12 +115,13 @@ export function serverSettings(main) {
     const s = c.stats, KIND = { image: 'Pictures', video: 'Video', audio: 'Audio', doc: 'Documents', archive: 'Archives', code: 'Code', '3d': '3D models', other: 'Other' };
     const bars = (rows, name) => { const max = Math.max(1, ...rows.map(r => r.bytes)); return h('div', { class: 'bars' }, rows.map(r => h('div', {}, h('span', {}, name(r)), h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${(100 * r.bytes / max).toFixed(1)}%` })), h('span', { class: 'num' }, size(r.bytes)), h('span', { class: 'num note' }, plural(r.files, 'file'))))); };
     return [section('Folders', bars(s.by_root, r => r.name)), section('Kinds of files', bars(s.by_kind, r => KIND[r.name] || r.name)),
-      section('Index', row(s.status.scanning ? 'Scanning now' : 'Last scan', admin && btn('Scan now', e => busy(e.currentTarget, () => post('/api/rescan').then(() => toast('Scanning every folder'), x => toast(x.message)))), { note: s.status.last_end ? cap(when(s.status.last_end)) : 'Not finished yet' }))];
+      section('Index', row(s.status.scanning ? 'Scanning now' : 'Last scan', admin && btn('Scan now', e => busy(e.currentTarget, () => post('/api/rescan').then(() => toast('Scanning every folder'), x => toast(x.message)))), { note: s.status.error || (s.status.last_end ? cap(when(s.status.last_end)) : 'Not finished yet') }),
+        (!s.status.watching || s.status.watch_note) && row('Changes made by other programs', h('span', { class: 'value' }, 'Shown after a scan'), { note: s.status.watch_note }))];
   }
 
   async function show(r) {
     const id = r ? r.parts[0] || '' : at, p = flat.find(x => x[0] === id);
-    if (!c) { const t = setTimeout(() => put(index, loading()), 250); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } finally { clearTimeout(t); } if (dead) return; }
+    if (!c) { main.classList.toggle('on-page', !!p); if (id === 'people' && r.parts[1]) beside(h('div', {}), { page: true }); const t = setTimeout(() => put(index, loading()), 250); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } finally { clearTimeout(t); } if (dead) return; }
     at = p ? id : '';
     if (id !== 'people') beside(null);
     draw();

@@ -429,6 +429,15 @@ await test('viewer: pictures, text, sound, PDF, a broken file, next and previous
   await p.goBack();
   await until(async () => !(await p.locator('#v-name').count()) || !(await p.locator('#v-name').textContent()).includes('4106'), 'back leaves the picture');
 });
+await test('viewer: a form takes its place, never a second dialog on top', { hash: '#/files/d-desk/Documents?open=export.js' }, async ({ p, w, btn }) => {
+  const v = p.locator('.viewer'), n = () => p.locator('dialog[open]').count();
+  await v.getByRole('button', { name: 'Share' }).click(); await v.getByRole('button', { name: 'Make link' }).waitFor(); assert.equal(await n(), 1);
+  await p.keyboard.press('ArrowRight'); await p.keyboard.press('Delete'); assert.equal(await p.locator('#v-name').textContent(), 'export.js');
+  await v.getByRole('button', { name: 'Make link' }).click(); await v.getByRole('button', { name: 'Copy link' }).waitFor();
+  await p.keyboard.press('Escape'); await v.getByRole('button', { name: 'Copy link' }).waitFor({ state: 'detached' }); assert.equal(await n(), 1, 'the file is still open');
+  await btn('More actions').click(); await p.getByRole('menuitem', { name: 'Rename' }).click(); await v.getByLabel('Name', { exact: true }).fill('import.js'); assert.equal(await n(), 1);
+  await v.getByRole('button', { name: 'Rename' }).click(); await until(() => w.ds[0].tree.has('Documents/import.js'), 'renamed');
+});
 await test('downloads: a file as itself, a folder as a zip', { hash: '#/files/d-desk/Photos' }, async ({ p, act }) => {
   const get = async (n, i) => (await Promise.all([p.waitForEvent('download'), act(n, i)]))[0].suggestedFilename();
   assert.equal(await get('Cover.jpg', 'Download'), 'Cover.jpg');
@@ -879,8 +888,8 @@ await test('server: the code after Google, an invitation, and the first set-up',
 });
 await test('server: addresses of the page before lead to the same places', { scene: 'nas', size: [1440, 900] }, async ({ p }) => {
   const root = p.url().split('#')[0];
-  for (const [old, now, title] of [['?path=Photos%2FCanada+2026&sel=Photos%2FCanada+2026%2FRed+boat.jpg', '#/files/d-nas/Photos/Canada%202026?see=Red+boat.jpg', 'Canada 2026'], ['?view=devices', '#/devices', 'Devices'], ['?view=shares&share=Mom9xK2vT4Lq', '#/links/d-nas/Mom9xK2vT4Lq', 'Links'], ['?view=settings', '#/settings', 'Settings'], ['?view=users&user=2', '#/settings/people/2', 'Settings'], ['?view=search&q=canada', '#/search?q=canada', 'Search'], ['?dev=d-desk&path=Pictures', '#/files/d-desk/Pictures', 'Pictures']]) {
-    await p.goto(root + old); await p.getByRole('heading', { name: title, level: 1 }).waitFor();
+  for (const [old, now, title] of [['?path=Photos%2FCanada+2026&sel=Photos%2FCanada+2026%2FRed+boat.jpg', '#/files/d-nas/Photos/Canada%202026?see=Red+boat.jpg', 'Canada 2026'], ['?view=devices', '#/devices', 'Devices'], ['?view=shares&share=Mom9xK2vT4Lq', '#/links/d-nas/Mom9xK2vT4Lq', 'Links'], ['?view=settings', '#/settings', 'Settings'], ['?view=users&user=2', '#/settings/people/2', 'People'], ['?view=search&q=canada', '#/search?q=canada', 'Search'], ['?dev=d-desk&path=Pictures', '#/files/d-desk/Pictures', 'Pictures']]) {
+    await p.goto(root + old); await p.getByRole('heading', { name: title }).first().waitFor();
     await until(async () => p.url() === root + now, `${old} is ${now}, not ${p.url()}`);
   }
 });
@@ -932,6 +941,16 @@ await test('server: a person\u2019s folders', { scene: 'nas', size: [1440, 900],
   await until(() => w.users[1].grants.some(g => g.path === 'Music' && !g.write), 'only to look at first');
 });
 
+await test('server: a folder that can only be read says so where someone gets to edit it', { scene: 'nas', size: [1440, 900], hash: '#/settings/people/2', before: w => { w.readOnly = 'Films'; } }, async ({ p }) => {
+  await p.getByLabel('What Films is open for').waitFor(); assert.equal(await p.getByText('Mounted read-only').count(), 0);
+  await p.getByLabel('What Films is open for').selectOption('write'); await p.getByText('Mounted read-only').waitFor();
+});
+for (const [n, size] of [['a desktop', [1440, 900]], ['a folded phone', [412, 915]]]) for (const at of ['#/files', '#/files/d-nas/House', '#/links/d-nas/Mom9xK2vT4Lq', '#/activity', '#/devices/d-desk'])
+  await test(`server: nothing moves while ${at} loads slowly on ${n}`, { scene: 'nas', size, hash: at, init: `window.moves = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) for (const x of e.sources) { const a = x.previousRect, b = x.currentRect; if (a.width && b.width && (Math.abs(a.x - b.x) >= 8 || Math.abs(a.y - b.y) >= 8)) moves.push((x.node?.outerHTML || x.node?.data || '').slice(0, 120)); } }).observe({ type: 'layout-shift', buffered: true });
+    const ask = window.fetch; window.fetch = async (...a) => { await new Promise(ok => setTimeout(ok, 500)); return ask(...a); };` }, async ({ p }) => {
+    await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(1800);
+    assert.deepEqual(await p.evaluate(() => moves), []);
+  });
 await test('server: opening the preview and choosing files move nothing under the pointer', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos/Canada%202026' }, async ({ p }) => {
   const top = async n => (await p.getByRole('link', { name: n }).boundingBox()).y;
   await p.locator('.files .file').first().waitFor();

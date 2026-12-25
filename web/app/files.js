@@ -2,12 +2,12 @@
 import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, loading, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say, kindOf, ago, cap, select } from './util.js';
 import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh, inOrder } from './state.js';
 import { cache, load, warm, onChange, changed } from './cache.js';
-import { FileList, plainRow, skeleton, thumb } from './list.js';
+import { FileList, plainRow, skeleton, ghosts, thumb } from './list.js';
 import { fileMenu, newFolder, remove, rename, moveTo, moveInto, copyInto, download } from './actions.js';
 import { shareSheet } from './share.js';
 import { openViewer, closeViewer } from './viewer.js';
 import { chooseFiles, onSent, drag } from './uploads.js';
-import { host, favorites, addMenu } from './nav.js';
+import { host, favorites, favoritesComing, addMenu } from './nav.js';
 import { wide, beside } from './side.js';
 import { preview } from './preview.js';
 import { receive } from './receive.js';
@@ -50,11 +50,13 @@ export function filesScreen(main) {
     const d = device(dev);
     if (!d) { place(plain('Files', empty('That device isn\u2019t on your account any more', '', btn('Show all files', () => go(href('files')), { cls: 'primary' })))); return; }
     const known = cache.get(dev, path);
+    // its name and the room for its actions are there from the start
+    if (!known && !view) { crumbs(head, d, path); head.append(h('div', { class: 'toolbar' })); }
     if (known) place(folder(head, body, d, path, known));
     if (!known && !reachable(d)) { place(plain(d, sleeping(d, () => { cur = null; show(r, { restore: 0 }); }), path)); return; }
     const t = known ? 0 : setTimeout(() => {
       if (n !== seq) return;
-      if (view) bar.hidden = false; else { crumbs(head, d, path); put(body, h('div', { class: 'section' }, skeleton())); }
+      if (view) bar.hidden = false; else put(body, h('div', { class: 'section list-section' }, !prefs.grid && h('div', { class: 'cols' }, h('span', {})), skeleton()));
     }, 180);
     if (reachable(d)) load(dev, path).then(v => {
       if (n !== seq) return;
@@ -121,7 +123,7 @@ function home(head, body) {
       const known = cache.get(d.id, '');
       if (known) rows(known);
       if (!reachable(d)) { list.hidden = !known; return; }
-      if (!known) put(list, Array.from({ length: d.folders || 2 }, () => h('div', { class: 'file plain ghost', 'aria-hidden': 'true' }, h('span', { class: 'pic' }), h('span', { class: 'names' }, h('span', { class: 'fname' }, '\u00a0'), d.this && h('span', { class: 'note' }, '\u00a0')))));
+      if (!known) put(list, ghosts(d.folders || 2, d.this));
       try { rows(await load(d.id, '')); } catch (x) {
         if (!known) put(list, h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'note' }, x.away ? `${d.name} didn\u2019t answer` : x.message)), btn('Try again', fill)));
       }
@@ -131,14 +133,14 @@ function home(head, body) {
   }
   function draw() {
     const ds = inOrder(devices());
-    const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, d.folders, d.free]), S.state.folders, favorites().map(f => f.path)]);
+    const key = JSON.stringify([ds.map(d => [d.id, d.name, d.link, d.online, d.last_seen, d.folders, d.free]), S.state.folders, favorites().map(f => f.path), favoritesComing()]);
     if (key === shown) return;
     shown = key;
     const had = document.activeElement?.getAttribute?.('href');
     parts.clear();
     const me = ds.find(d => d.this)?.id;
-    fav.hidden = !favorites().length;
-    put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, favorites().map(e => { const to = e.dir ? fileHref(me, e.path) : fileHref(me, parent(e.path), { open: e.name }); return plainRow(me, e, { href: to, open: () => go(to) }); })));
+    fav.hidden = !favorites().length && !favoritesComing();
+    put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, ghosts(favoritesComing()), favorites().map(e => { const to = e.dir ? fileHref(me, e.path) : fileHref(me, parent(e.path), { open: e.name }); return plainRow(me, e, { href: to, open: () => go(to) }); })));
     put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
       ds.length < 2 && h('div', { class: 'alone' }, h('p', {}, 'Add your other devices to open their files here.'), btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
     if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
@@ -281,7 +283,7 @@ export function searchScreen(main) {
   const head = h('header', { class: 'top' }), body = h('div', { class: 'content', 'aria-live': 'off' }), bar = h('div', { class: 'progress', hidden: true });
   main.append(bar, head, body);
   let ctl, last = null, results = [], got = null, kind = '', dev = '', age = '', folder = '', order = '';
-  const KIND = [['', 'Any kind'], ['folder', 'Folders'], ['image', 'Pictures'], ['video', 'Video'], ['audio', 'Audio'], ['doc', 'Documents'], ['archive', 'Archives'], ['3d', '3D models']];
+  const KIND = [['', 'Any kind'], ['folder', 'Folders'], ['image', 'Pictures'], ['video', 'Video'], ['audio', 'Audio'], ['doc', 'Documents'], ['archive', 'Archives'], ['code', 'Code'], ['3d', '3D models']];
   let folders = [];
   const ORDER = { new: (a, b) => b.mtime - a.mtime, old: (a, b) => a.mtime - b.mtime, big: (a, b) => b.size - a.size, name: (a, b) => a.name.localeCompare(b.name) };
   const filters = () => h('div', { class: 'toolbar' }, select('Kind', KIND, kind, v => { kind = v; draw(last, got); }), select('Device', [['', 'All devices'], ...inOrder(devices()).map(d => [d.id, d.name])], dev, v => { dev = v; folder = ''; draw(last, got); }), folders.length > 1 && select('Folder', [['', 'All folders'], ...folders.map(f => [f, f])], folder, v => { folder = v; draw(last, got); }),

@@ -106,12 +106,14 @@ later:server-app | Apple
 later:server-app | Authenticator app
 later:server-app | Can sign in
 ai-access | Change files
+later:server-app | Changes made by other programs
 account-page | Delete account
 drive | Drive
 ai-access | Ended
 ai-access | Ends
 later:server-app | Folders
 share-folder | Folders on this device
+later:server-app | For your devices and this app
 later:server-app | Google
 later:server-app | Google and Apple on this server
 settings | Help

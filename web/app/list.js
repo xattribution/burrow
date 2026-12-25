@@ -224,5 +224,7 @@ export function plainRow(dev, e, { href, open, note, menu, right, label }) {
     right != null && h('span', { class: 'size num' }, right),
     menu ? h('span', { class: 'act' }, iconBtn('more', `Actions for ${e.name}`, ev => menu(e, ev.currentTarget), { cls: 'plain', 'aria-haspopup': 'menu' })) : icon('chevron', 'go'));
 }
+// ghosts keep the room of rows whose number is known
+export const ghosts = (n, two) => Array.from({ length: n }, () => h('div', { class: 'file plain ghost', 'aria-hidden': 'true' }, h('span', { class: 'pic' }), h('span', { class: 'names' }, h('span', { class: 'fname' }, '\u00a0'), two && h('span', { class: 'note' }, '\u00a0'))));
 export function skeleton(n = 8) { return h('div', { class: 'skeleton', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('div', {}, h('span', {}), h('span', {})))); }
 

@@ -102,7 +102,7 @@ export function linksScreen(main) {
   addEventListener('links-changed', read);
   const stop = watch(), off = onMoves(() => gifts?.draw());
   return {
-    show(r) { sel = r.parts[1]; if (all) draw(); if (!all || !this.once) { this.once = true; read(); } else if (sel) { const x = all.find(y => y.s.id === sel); if (x && x.ev === undefined) api(peerURL(x.dev, `shares/${x.s.id}/events`, { limit: 200 })).then(ev => { x.ev = ev; pick(); }, () => { x.ev = null; pick(); }); } },
+    show(r) { sel = r.parts[1]; if (sel && !all) sp.room(); if (all) draw(); if (!all || !this.once) { this.once = true; read(); } else if (sel) { const x = all.find(y => y.s.id === sel); if (x && x.ev === undefined) api(peerURL(x.dev, `shares/${x.s.id}/events`, { limit: 200 })).then(ev => { x.ev = ev; pick(); }, () => { x.ev = null; pick(); }); } },
     update() { const k = devices().map(d => d.id + reachable(d)).join(); if (k !== this.k) { this.k = k; if (this.once) read(); } },
     leave() { dead = true; stop(); off(); removeEventListener('links-changed', read); sp.leave(); },
   };

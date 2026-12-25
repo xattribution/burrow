@@ -24,6 +24,8 @@ export function split(box, { view }) {
       was = chosen && !!node;
     },
     mark(id) { for (const a of $$('[data-id]', left)) if (a.dataset.id === id && wide()) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); },
+    // room keeps the detail's place while it is still being read
+    room() { if (wide() && !shown) beside(h('div', {})); },
     leave() { beside(null); },
   };
 }

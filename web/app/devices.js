@@ -5,7 +5,7 @@ import { split } from './split.js';
 import { recoveryCode } from './settings.js';
 import { panel } from './side.js';
 import { cache, load } from './cache.js';
-import { plainRow } from './list.js';
+import { plainRow, ghosts } from './list.js';
 
 export function devicesScreen(main) {
   const head = h('header', { class: 'top' }), body = h('div', { class: 'content' });
@@ -53,7 +53,7 @@ export function devicesScreen(main) {
     const fact = (t, v) => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, t)), h('span', { class: 'value num' }, v));
     const list = h('div', { class: 'section folders' });
     const rows = v => put(list, v.entries.map(e => plainRow(d.id, e, { href: fileHref(d.id, e.path), open: () => go(fileHref(d.id, e.path)) })));
-    if (cache.get(d.id, '')) rows(cache.get(d.id, '')); else if (on && d.folders) load(d.id, '').then(rows, () => {});
+    if (cache.get(d.id, '')) rows(cache.get(d.id, '')); else if (on && d.folders) { put(list, ghosts(d.folders)); load(d.id, '').then(rows, () => put(list)); }
     return h('div', { class: 'device' },
       h('header', {}, h('span', { class: 'dev-ic' }, icon(k.icon)), h('h2', { class: 'd-title', tabindex: -1 }, d.name), iconBtn('x', 'Close', () => go(href('devices')), { cls: 'plain only-wide' })),
       h('div', { class: 'section' }, fact('Kind', k.word),

@@ -262,7 +262,10 @@ export function menu(at, items, title) {
 }
 
 // dialog shows a modal. body(close) returns its contents. Resolves when it closes.
+// Over the viewer it takes the viewer's own place, so there is never a second one on top.
 export function dialog(title, body, { cls = '', onclose, label } = {}) {
+  const v = $('.viewer[open]');
+  if (v && !$('dialog[open]:not(.viewer)')) return inside(v, title, body, { cls, onclose, label });
   const back = document.activeElement;
   const id = 'd' + Math.random().toString(36).slice(2);
   const d = h('dialog', { class: 'dialog ' + cls, 'aria-labelledby': title ? id : null, 'aria-label': title ? null : label });
@@ -288,6 +291,31 @@ export function dialog(title, body, { cls = '', onclose, label } = {}) {
     if (back?.isConnected) back.focus({ preventScroll: true });
     done(d.result);
   }, { once: true }));
+}
+
+function inside(v, title, body, { cls, onclose, label }) {
+  $('.dialog', v)?.done();
+  const back = document.activeElement, id = 'd' + Math.random().toString(36).slice(2), rest = [...v.children];
+  return new Promise(done => {
+    const el = h('section', { class: 'dialog ' + cls, role: 'group', 'aria-labelledby': title ? id : null, 'aria-label': title ? null : label, onkeydown: e => e.stopPropagation() });
+    const close = r => {
+      if (gone) return;
+      gone = true;
+      v.removeEventListener('cancel', esc, true); v.removeEventListener('close', shut);
+      el.remove(); rest.forEach(x => { x.inert = false; });
+      onclose?.();
+      if (back?.isConnected) back.focus({ preventScroll: true });
+      done(r);
+    };
+    let gone = false;
+    const esc = e => { e.preventDefault(); e.stopImmediatePropagation(); close(); }, shut = () => close();
+    el.done = shut;
+    add(el, [h('div', { class: 'dialog-in' }, title && h('header', {}, h('h2', { id }, title), iconBtn('x', 'Close', () => close(), { cls: 'plain' })), body(close, el))]);
+    v.addEventListener('cancel', esc, true); v.addEventListener('close', shut);
+    rest.forEach(x => { x.inert = true; });
+    v.append(el);
+    $('[autofocus], .dialog-in > :not(header) :is(input, button, select, textarea, a[href])', el)?.focus();
+  });
 }
 
 export function confirm({ title, text, action, danger = true, typed }) {

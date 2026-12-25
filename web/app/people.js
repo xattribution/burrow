@@ -3,6 +3,7 @@ import { h, put, icon, iconBtn, btn, busy, api, post, segmented, select, toggle,
 import { S, devices, href, go } from './state.js';
 import { panel, beside, wide } from './side.js';
 import { chooseFolder } from './choose.js';
+import { load } from './cache.js';
 
 const ACCESS = [['read', 'View'], ['share', 'View and share'], ['write', 'Edit'], ['all', 'Edit and share'], ['none', 'No access']];
 const accessOf = g => (!g.read ? 'none' : g.write && g.share ? 'all' : g.write ? 'write' : g.share ? 'share' : 'read');
@@ -13,9 +14,19 @@ const reach = u => { if (u.admin) return 'Every folder'; const p = u.grants.filt
 function access(grants, changed) {
   const box = h('div', { class: 'section' });
   const me = devices().find(d => d.this)?.id;
-  const draw = () => put(box, grants.map(g => h('div', { class: 'row grant' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, base(g.path)), g.path.includes('/') && h('span', { class: 'note' }, parent(g.path).replaceAll('/', ' / '))),
-    select(`What ${base(g.path)} is open for`, ACCESS, accessOf(g), v => { Object.assign(g, grant(g.path, v)); changed(grants); }),
-    iconBtn('x', `Take ${base(g.path)} off`, () => { grants.splice(grants.indexOf(g), 1); draw(); changed(grants); }, { cls: 'plain' }))),
+  // a folder that is mounted read-only can't be edited, whatever is chosen here
+  const where = g => {
+    const up = g.path.includes('/') ? parent(g.path).replaceAll('/', ' / ') : '', note = h('span', { class: 'note' }, up);
+    if (g.write) load(me, g.path).then(v => { if (!v.canWrite) put(note, [up, 'Mounted read-only, so nobody can edit it'].filter(Boolean).join('. ')); }, () => {});
+    return note;
+  };
+  const line = g => {
+    let note = where(g);
+    return h('div', { class: 'row grant' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, base(g.path)), note),
+      select(`What ${base(g.path)} is open for`, ACCESS, accessOf(g), v => { Object.assign(g, grant(g.path, v)); const n = where(g); note.replaceWith(n); note = n; changed(grants); }),
+      iconBtn('x', `Take ${base(g.path)} off`, () => { grants.splice(grants.indexOf(g), 1); draw(); changed(grants); }, { cls: 'plain' }));
+  };
+  const draw = () => put(box, grants.map(line),
   h('button', { type: 'button', class: 'row add', onclick: async () => {
     const x = await chooseFolder({ title: 'Add folder', action: 'Add', dev: me, only: true, bad: p => grants.some(g => g.path === p) });
     if (x) { grants.push(grant(x.path, 'read')); draw(); changed(grants); }

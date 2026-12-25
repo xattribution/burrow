@@ -29,7 +29,7 @@ export function aiScreen(main) {
     try {
       [keys, tools] = await Promise.all([api('/api/tokens'), tools || api('/api/tokens/tools')]);
       if (!dead) draw();
-    } catch (x) { if (!dead && !keys) sp.list(empty('The keys couldn\u2019t be read', x.message, btn('Try again', read, { cls: 'primary' }))); } finally { clearTimeout(t); }
+    } catch (x) { if (!dead && !keys) sp.detail(null), sp.list(empty('The keys couldn\u2019t be read', x.message, btn('Try again', read, { cls: 'primary' }))); } finally { clearTimeout(t); }
   }
   function draw() {
     const item = k => h('a', { class: 'row', href: href('ai', [k.id]), 'data-id': String(k.id) }, icon('key', 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, k.name), h('span', { class: 'note' }, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${k.last_used ? `Last used ${when(k.last_used)}` : 'Not used yet'}`)), icon('chevron', 'go'));
@@ -58,8 +58,8 @@ export function aiScreen(main) {
       h('h2', {}, 'Folders it can read'),
       h('div', { class: 'section' }, !k.scope.none_here && place(here().name, folders.length ? folders.join(', ') : 'Every folder', can),
         Object.entries(k.scope.devices || {}).map(([id, list]) => place(cap(nameOf(id)), list.join(', '), !device(id) ? 'Not on your account any more, so not read' : reachable(device(id)) ? 'Read only' : `Read only. ${linkWords(device(id))}`))),
-      h('h2', {}, 'Activity'), act,
-      h('div', { class: 'actions start' }, !over(k) && btn('Change', () => change(k), { ic: 'edit' }), btn(over(k) ? 'Remove' : 'Turn off', () => off(k), { ic: 'stop', cls: 'danger' })));
+      h('div', { class: 'actions start' }, !over(k) && btn('Change', () => change(k), { ic: 'edit' }), btn(over(k) ? 'Remove' : 'Turn off', () => off(k), { ic: 'stop', cls: 'danger' })),
+      h('h2', {}, 'Activity'), act);
   }
   // change: the name, the folders here, and each tool by itself
   function change(k) {
@@ -167,5 +167,5 @@ export function aiScreen(main) {
       elsewhere && h('p', { class: 'fine' }, `Keep ${here().name} on. The AI reaches your other devices through it.`),
       h('div', { class: 'actions' }, btn('Done', () => close())));
   }
-  return { show(r) { sel = r.parts[0]; if (keys) pick(); else read(); }, leave() { dead = true; sp.leave(); } };
+  return { show(r) { sel = r.parts[0]; if (keys) pick(); else { sp.room(); read(); } }, leave() { dead = true; sp.leave(); } };
 }
