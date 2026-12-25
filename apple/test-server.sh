@@ -49,7 +49,6 @@ api() { curl -sSk -b "$D/cookies" -X "$1" "$S$2" -H "Origin: $S" -H 'X-Burrow: 1
 field() { sed "s/.*\"$1\":\"\([^\"]*\)\".*/\1/"; }
 P="$D/data"
 mkdir -p "$P/Photos/Winter 2025" "$P/Family/Christmas" "$P/Documents/Insurance" "$D/data2/Video editing"
-cp "$P/Photos/Canada 2026/"*.jpg "$P/Photos/Winter 2025/" 2>/dev/null || true
 printf 'PK' > "$P/Documents/A very long name for a contract that nobody ever shortened, second version, signed.pdf"
 printf 'x' > "$P/Documents/Kitchen plan v3.pdf"; printf 'x' > "$P/Documents/Old list.txt"; printf 'x' > "$P/Documents/Insurance/Household policy.pdf"
 say -o "$P/Music/Speech.m4a" --file-format=m4af 'Merry Christmas to all of you' 2>/dev/null || true
@@ -57,6 +56,8 @@ FILM=$(find /System/Library -name '*.mov' -size +300k -size -9000k 2>/dev/null |
 [ -z "$FILM" ] || cp "$FILM" "$P/Films/By the lake.mov"
 python3 "$HERE/many.py" "$P" "$HERE/build/pictures"
 api POST /api/rescan > /dev/null; sleep 8
+cp "$P/Photos/Canada 2026/"*.jpg "$P/Photos/Winter 2025/" 2>/dev/null || true # these are the latest
+api POST /api/rescan > /dev/null; sleep 4
 api POST /api/favorites '{"path":"Photos/Canada 2026"}' > /dev/null
 api POST /api/favorites '{"path":"Documents/Kitchen plan v3.pdf"}' > /dev/null
 L=$(api POST /api/shares '{"path":"Photos/Canada 2026","mode":"link","expires_hours":168}' | field id)

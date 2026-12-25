@@ -24,7 +24,10 @@ import XCTest
     private func folder(_ s: String) -> XCUIElement { app.collectionViews.buttons[s].firstMatch.exists ? app.collectionViews.buttons[s].firstMatch : row(s) }
 
     /// A cell that is about to come has no place yet, and asking where to touch it fails.
-    private func there(_ e: XCUIElement) -> Bool { e.exists && e.frame.minY.isFinite && !e.frame.isEmpty && e.isHittable }
+    private func there(_ e: XCUIElement) -> Bool {
+        guard e.exists, let f = try? e.snapshot().frame, f.minY.isFinite, !f.isEmpty else { return false }
+        return e.isHittable
+    }
 
     @discardableResult private func tap(_ e: XCUIElement, _ t: Double = 8) -> Bool {
         guard e.waitForExistence(timeout: t) else {
@@ -37,7 +40,7 @@ import XCTest
     }
 
     private func place(_ name: String) {
-        if UIDevice.current.userInterfaceIdiom == .pad, app.cells.containing(labeled(name)).firstMatch.isHittable, !app.buttons[name].firstMatch.exists { return app.cells.containing(labeled(name)).firstMatch.tap() } // the sidebar
+        if UIDevice.current.userInterfaceIdiom == .pad, there(app.cells.containing(labeled(name)).firstMatch), !app.buttons[name].firstMatch.exists { return app.cells.containing(labeled(name)).firstMatch.tap() } // the sidebar
         for _ in 0..<3 where !app.buttons[name].firstMatch.exists { app.swipeDown() } // the bar is small after scrolling
         let b = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first(where: \.isHittable)
         if let b { b.tap() } else { tap(app.buttons[name].firstMatch) }
@@ -199,6 +202,18 @@ import XCTest
             }
             if app.buttons["BackButton"].firstMatch.exists { back() }
         }
+        rest(quick)
+    }
+
+    /// Only the end of it: tour.sh ... rest-light rest-dark
+    func testRest() {
+        app.launch()
+        _ = app.collectionViews.cells.firstMatch.waitForExistence(timeout: 30)
+        sleep(3)
+        rest(false)
+    }
+
+    private func rest(_ quick: Bool) {
         if UIDevice.current.userInterfaceIdiom == .pad {
             place("Files")
             let bar = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).firstMatch

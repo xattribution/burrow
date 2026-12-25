@@ -12,6 +12,7 @@ struct Row<Trailing: View>: View {
     var gray = false
     @ViewBuilder var trailing: Trailing
     @ScaledMetric private var side = 32.0
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         HStack(spacing: 12) {
@@ -19,9 +20,10 @@ struct Row<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(gray ? .secondary : .primary)
                 if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+                if type.isAccessibilitySize { trailing.padding(.top, 4) }
             }
             Spacer(minLength: 0)
-            trailing
+            if !type.isAccessibilitySize { trailing }
         }
         .accessibilityElement(children: .combine)
     }

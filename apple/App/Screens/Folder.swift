@@ -57,7 +57,7 @@ struct FolderView: View {
                 .navigationBarBackButtonHidden(choosing)
             #endif
                 .toolbar { tools }
-                .searchable(text: $part, prompt: "In \(spot.name)")
+                .searchable(text: $part, placement: .navigationBarDrawer, prompt: "In \(spot.name)")
                 .autocorrectionDisabled()
                 .refreshable { await read() }
                 .onAppear { if listing == nil, let l = model.seen[spot] { arrange(l) } }

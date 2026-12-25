@@ -39,10 +39,11 @@ for M in "$@"; do
       kill $W 2>/dev/null || true; kill -CONT $(cat "$HERE/build/server/pid"); continue ;;
   esac
   "$HERE/knock.sh" > /dev/null & K=$!
+  T=testTour; case $M in rest-*) T=testRest; M=${M#rest-} ;; esac
   xcrun simctl ui "$PHONE" appearance "$([ "$M" = dark ] && echo dark || echo light)"
   xcrun simctl ui "$PHONE" content_size "$([ "$M" = large ] && echo accessibility-large || echo large)"
   xcrun simctl spawn "$PHONE" defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -bool "$([ "$M" = solid ] && echo YES || echo NO)"
   H=180; [ "$M" != folded ] || H=0
-  run TourTests/testTour TEST_RUNNER_TOUR="$M" TEST_RUNNER_HINGE=$H
+  run TourTests/$T TEST_RUNNER_TOUR="$M" TEST_RUNNER_HINGE=$H
   kill $K 2>/dev/null || true; wait $K || true
 done
