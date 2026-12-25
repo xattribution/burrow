@@ -164,8 +164,8 @@ func atHome(ip netip.Addr) bool {
 func (c mailConf) talk(ctx context.Context, us string, f func(*smtp.Client) error) error {
 	ctx, cancel := context.WithTimeout(ctx, mailTimeout)
 	defer cancel()
-	host := c.Host
-	if c.Security == "none" { // the address that was checked is the one that is called
+	hosts := []string{c.Host}
+	if c.Security == "none" { // the addresses that were checked are the ones that are called
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", c.Host)
 		if err != nil {
 			return err
@@ -173,9 +173,18 @@ func (c mailConf) talk(ctx context.Context, us string, f func(*smtp.Client) erro
 		if len(ips) == 0 || slices.ContainsFunc(ips, func(ip netip.Addr) bool { return !atHome(ip) }) {
 			return errors.New("without encryption only a mail server on your own network can be used")
 		}
-		host = ips[0].Unmap().String()
+		hosts = nil
+		for _, ip := range ips {
+			hosts = append(hosts, ip.Unmap().String())
+		}
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(c.Port)))
+	var conn net.Conn
+	var err error
+	for _, h := range hosts {
+		if conn, err = (&net.Dialer{Timeout: mailTimeout / time.Duration(len(hosts))}).DialContext(ctx, "tcp", net.JoinHostPort(h, strconv.Itoa(c.Port))); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return err
 	}

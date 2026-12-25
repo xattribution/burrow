@@ -225,9 +225,18 @@ func (d *Drive) ask(dir string) error {
 		list, err := limited(d, d.ctx, dir, listLimit, listLimit, func(ctx context.Context) ([]Info, error) { return d.fs.List(ctx, dir) })
 		d.mu.Lock()
 		moved := d.gens[dir] != gen
-		if moved && err == nil && try < 3 {
+		if moved && err == nil && (try < 3 || d.known(dir) != nil) {
+			// Something was done here meanwhile, so this answer may be from before. What is known
+			// has it already and stays until the folder keeps still.
 			d.mu.Unlock()
-			continue // something was done here meanwhile: this answer may be from before
+			if try >= 3 {
+				select {
+				case <-d.ctx.Done():
+					return ErrClosed
+				case <-time.After(min(100*time.Millisecond<<min(try-3, 6), 5*time.Second)):
+				}
+			}
+			continue
 		}
 		if err != nil {
 			if l := d.dirs[dir]; l != nil {

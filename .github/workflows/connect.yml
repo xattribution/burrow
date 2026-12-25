@@ -1,6 +1,6 @@
 name: connect
 # The consumer edition: tests on the three desktop systems with a real drive, and
-# installers. Everything runs on GitHub's own runners; nothing here publishes.
+# installers. Everything runs on GitHub's own runners. The jobs preview and channel publish images.
 on:
   pull_request:
   workflow_dispatch:
@@ -247,3 +247,22 @@ jobs:
           build-args: VERSION=preview-${{ github.event.pull_request.head.sha }}
           cache-from: type=gha,scope=preview
           cache-to: type=gha,scope=preview,mode=max
+  # :netspline is the image named in deploy/netspline-image, which changes once its checks have passed
+  channel:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha }}" }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - run: |
+          want=$(grep -E '^sha256:[0-9a-f]{64}$' deploy/netspline-image)
+          docker buildx imagetools create -t "$IMAGE:netspline" "$IMAGE@$want"
+          got=$(docker buildx imagetools inspect "$IMAGE:netspline" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "$got"
+          [ "$got" = "$want" ]
+        env: { IMAGE: "ghcr.io/${{ github.repository }}" }

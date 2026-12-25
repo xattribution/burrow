@@ -33,6 +33,19 @@ func (d *Drive) SendFile(p, src string, base *Version) error {
 	return d.sendFile(p, src, func() *Version { return base })
 }
 
+// Holds says whether p is in what is known of its folder, without asking anyone.
+func (d *Drive) Holds(p string) bool {
+	dir, name := split(p)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	l := d.known(dir)
+	if l == nil {
+		return false
+	}
+	_, ok := l.entries[name]
+	return ok
+}
+
 // BlocksOnDisk counts blocks in the cache.
 func BlocksOnDisk(dir string) int {
 	m, _ := filepath.Glob(filepath.Join(dir, "blocks", "*", "*", "*"))

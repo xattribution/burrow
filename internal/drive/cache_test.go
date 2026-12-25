@@ -694,3 +694,68 @@ func TestSlowDeviceIsPatientlyRead(t *testing.T) {
 		t.Fatalf("%q, %v", s, err)
 	}
 }
+
+// late answers a listing with how the folder was before something was done in it.
+type late struct {
+	*localfs.FS
+	mu   sync.Mutex
+	then func()
+}
+
+func (f *late) List(c context.Context, p string) ([]drive.Info, error) {
+	l, err := f.FS.List(c, p)
+	f.mu.Lock()
+	then := f.then
+	f.mu.Unlock()
+	if p == "PC/Docs" && then != nil {
+		then()
+	}
+	return l, err
+}
+
+// A folder that is worked in while it is read again: what was just made stays.
+func TestOldAnswersNeverHideWhatWasMade(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.d.CloseNow()
+	f := &late{FS: w.fs}
+	d, err := drive.NewDrive(f, w.opt)
+	must(t, err)
+	w.d = d
+	_, err = d.List(bg, "PC/Docs")
+	must(t, err)
+	made := make(chan string, 8)
+	n := 0
+	f.mu.Lock()
+	f.then = func() {
+		if n < 8 {
+			p := "PC/Docs/new" + string(rune('0'+n))
+			n++
+			if err := d.Mkdir(bg, p); err != nil {
+				t.Error(err)
+			}
+			made <- p
+		}
+	}
+	f.mu.Unlock()
+	w.put("PC/Docs/from the owner.txt", "x")
+	var there []string
+	for end := time.Now().Add(20 * time.Second); len(there) < 8 || !d.Holds("PC/Docs/from the owner.txt"); time.Sleep(200 * time.Microsecond) {
+		if time.Now().After(end) {
+			t.Fatal("it never got to the end: ", there)
+		}
+		select {
+		case p := <-made:
+			there = append(there, p)
+		default:
+		}
+		for _, p := range there {
+			if !d.Holds(p) {
+				t.Fatal(p, " is gone after ", len(there))
+			}
+		}
+		if len(there) < 8 {
+			go d.List(bg, "PC/Docs")
+		}
+	}
+}
