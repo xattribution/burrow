@@ -1422,7 +1422,8 @@ func (a *App) apiSyncList(w http.ResponseWriter, r *http.Request) {
 	}
 	var cursor int64
 	_ = a.st.db.QueryRow(`SELECT coalesce(max(id),0) FROM changes`).Scan(&cursor)
-	out, unread := []syncEntry{}, []string{} // unread: what is in there may well exist, so nobody may take it for deleted
+	unread := []string{} // what is in there may well exist, so nobody may take it for deleted
+	out := []syncEntry{}
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == abs {

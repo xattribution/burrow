@@ -47,6 +47,8 @@ class TestServer(private val roots: List<String> = listOf("DOCS", "PHOTOS"), pri
         while (System.currentTimeMillis() < deadline) {
             val ok = runCatching { insecure.newCall(Request.Builder().url("$lan/healthz").build()).execute().use { it.code == 200 } }.getOrDefault(false)
             if (ok) return
+            // while it was stopped, the system may have lent its port to a connection
+            if (proc?.isAlive == false && "address already in use" in File(dir, "server.log").readText()) proc = pb.start()
             Thread.sleep(100)
         }
         error("server didn't start: " + File(dir, "server.log").readText())
