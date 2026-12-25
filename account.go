@@ -161,6 +161,7 @@ type acct struct {
 	dir  string
 	me   *account.Identity
 	kind string // what this device is: windows, mac, linux, nas
+	keys keyStore
 	port string // of the LAN listener, for the addresses others are given
 
 	// One of App.hosted: the user it belongs to, and the way to the server in this process.
@@ -228,6 +229,12 @@ func loadAcct(c *acct) (*acct, error) {
 	c.relisten, c.retunnel = make(chan struct{}, 1), make(chan struct{}, 1)
 	c.devices, c.approvals, c.subs = map[string]*acctDevice{}, map[string]*approving{}, map[chan struct{}]bool{}
 	c.peers, c.forks = map[string]*peer{}, map[string]bool{}
+	if c.life == nil {
+		c.life, c.end = context.WithCancel(context.Background())
+	}
+	if c.keys = c.a.cfg.Keys; c.keys == nil || c.uid != 0 {
+		c.keys = keyFile(filepath.Join(c.dir, "device.key"))
+	}
 	c.hc = &http.Client{Timeout: 30 * time.Second, Transport: serverTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if c.tr != nil {
 		c.hc.Transport = c.tr
@@ -237,13 +244,15 @@ func loadAcct(c *acct) (*acct, error) {
 			return nil, fmt.Errorf("account.json is damaged: %w", err)
 		}
 	}
-	if seed, err := os.ReadFile(filepath.Join(c.dir, "device.key")); err == nil {
+	if seed, err := c.keys.load(); err == nil {
 		if c.me, err = account.IdentityFromSeed(seed); err != nil {
 			return nil, fmt.Errorf("device.key is damaged: %w", err)
 		}
 	}
 	if c.s.Name == "" {
-		c.s.Name = hostName()
+		if c.s.Name = c.a.cfg.Name; c.s.Name == "" {
+			c.s.Name = hostName()
+		}
 	}
 	switch {
 	case c.s.Removed:
@@ -283,6 +292,19 @@ func platformKind() string {
 }
 
 // ---- saving ----
+
+// keyStore holds the key that is this device on the account's list.
+type keyStore interface {
+	load() ([]byte, error)
+	save(seed []byte) error
+	drop()
+}
+
+type keyFile string
+
+func (f keyFile) load() ([]byte, error)  { return os.ReadFile(string(f)) }
+func (f keyFile) save(seed []byte) error { return writePrivate(string(f), seed) }
+func (f keyFile) drop()                  { _ = os.Remove(string(f)) }
 
 // writePrivate replaces a file in one step, readable by this user only.
 func writePrivate(p string, b []byte) error {
@@ -328,7 +350,7 @@ func (c *acct) newKey(invite string) error {
 	id := account.NewIdentity()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := writePrivate(filepath.Join(c.dir, "device.key"), id.Seed()); err != nil {
+	if err := c.keys.save(id.Seed()); err != nil {
 		return err
 	}
 	c.me, c.s.JoinBy = id, invite
@@ -735,6 +757,7 @@ type signinFlow struct {
 	verifier string
 	state    string
 	redirect string
+	taken    bool // signedIn has its answer
 
 	me  *account.Identity
 	srv string
@@ -789,7 +812,7 @@ func (c *acct) enter(r *account.Roster, w way) error {
 		c.mu.Unlock()
 		return errStopped
 	}
-	if err := writePrivate(filepath.Join(c.dir, "device.key"), w.me.Seed()); err != nil {
+	if err := c.keys.save(w.me.Seed()); err != nil {
 		c.mu.Unlock()
 		return errSave
 	}
@@ -1047,12 +1070,16 @@ func (c *acct) startSignin(provider string) (string, error) {
 	if err := c.newKey(""); err != nil {
 		return "", errors.New("could not save this device's key: " + err.Error())
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
+	back, ln := c.a.cfg.Back, net.Listener(nil)
+	if back == "" {
+		var err error
+		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			return "", err
+		}
+		back = "http://" + ln.Addr().String() + "/signed-in"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	f := &signinFlow{verifier: randToken(32), state: randToken(16), redirect: "http://" + ln.Addr().String() + "/signed-in", cancel: cancel, srv: srv}
+	f := &signinFlow{verifier: randToken(32), state: randToken(16), redirect: back, cancel: cancel, srv: srv}
 	c.mu.Lock()
 	f.me = c.me
 	c.mu.Unlock()
@@ -1066,6 +1093,15 @@ func (c *acct) startSignin(provider string) (string, error) {
 	c.mu.Lock()
 	c.signin, c.phase = f, phaseSignin
 	c.mu.Unlock()
+	if ln == nil {
+		go func() {
+			if <-ctx.Done(); errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				c.failSignin(f, "Signing in took too long. Try again.", false)
+			}
+		}()
+		c.changed()
+		return f.URL, nil
+	}
 	var once sync.Once
 	hs := &http.Server{ReadHeaderTimeout: 10 * time.Second, ErrorLog: quietLog}
 	hs.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1103,6 +1139,31 @@ func (c *acct) startSignin(provider string) (string, error) {
 	}()
 	c.changed()
 	return f.URL, nil
+}
+
+// signedIn takes the link the system's sign-in sheet came back with.
+func (c *acct) signedIn(link string) error {
+	u, err := url.Parse(link)
+	if err != nil {
+		return errors.New("that isn't an answer to signing in")
+	}
+	q := u.Query()
+	c.mu.Lock()
+	f := c.signin
+	if f == nil || c.phase != phaseSignin || f.Err != "" || f.taken || !strings.HasPrefix(link, f.redirect+"?") || !hmacEqual(q.Get("state"), f.state) {
+		c.mu.Unlock()
+		return errors.New("that isn't an answer to signing in")
+	}
+	f.taken = true
+	stop := f.cancel
+	c.mu.Unlock()
+	stop()
+	if q.Get("code") == "" {
+		c.failSignin(f, "", false)
+		return nil
+	}
+	go c.redeem(q.Get("code"), f)
+	return nil
 }
 
 // idleLocked is the phase of a device that isn't on an account and does nothing about it.
@@ -1779,8 +1840,9 @@ func (c *acct) leave(ctx context.Context, knowing bool) error {
 	} else {
 		_ = os.Remove(filepath.Join(c.dir, "account.json"))
 	}
-	_ = os.Remove(filepath.Join(c.dir, "device.key"))
+	c.keys.drop()
 	c.mu.Unlock()
+	c.copies.endAll()
 	c.leftSoon()
 	c.dropAcctDevices(nil, true)
 	c.changed()
@@ -2025,7 +2087,9 @@ func (c *acct) start() {
 	c.mu.Unlock()
 	go c.eventLoop(ctx)
 	if working { // else only hear what happens to the list
-		go c.tunnelLoop(ctx)
+		if hasFiles(c.kind) {
+			go c.tunnelLoop(ctx)
+		}
 		go c.presenceLoop(ctx)
 	}
 }
@@ -2238,6 +2302,34 @@ func (c *acct) hurry() {
 	}
 	c.hurried = time.Now()
 	poke(c.relisten)
+}
+
+// rest is called before the system suspends the app: nothing is expected of this device
+// until wake, and the server knows at once that it is away.
+func (c *acct) rest() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+}
+
+// wake is called when the app is back. Connections from before may be dead without a word,
+// and the device may be on another network by now, so every way is looked for afresh.
+func (c *acct) wake() {
+	c.mu.Lock()
+	on := c.onLocked()
+	for _, p := range c.peers {
+		p.afresh()
+	}
+	c.mu.Unlock()
+	c.hc.CloseIdleConnections()
+	relayClient.CloseIdleConnections()
+	if on {
+		c.start()
+	}
+	c.changed()
 }
 
 func jitter(d time.Duration) time.Duration {

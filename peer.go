@@ -114,6 +114,16 @@ func (p *peer) close() {
 	}
 }
 
+// afresh forgets the way to the device but not the keys.
+func (p *peer) afresh() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.route != nil {
+		p.route.hc.CloseIdleConnections()
+		p.route = nil
+	}
+}
+
 func (p *peer) link() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -42,6 +42,12 @@ type Config struct {
 	Watch          bool          // use inotify for live updates
 	App            bool          // someone's own computer: the app window replaces first-launch setup
 	TrustedProxies []string      // CIDRs allowed to set X-Forwarded-For / -Proto
+
+	// Inside an app on a phone (lib.go).
+	Name    string   // what the device is called until someone names it
+	Keys    keyStore // where the device's key is kept, if not in a file
+	Back    string   // the link that brings a sign-in back into the app, instead of a loopback address
+	SendDir string   // where the app puts what is to be sent; paths in it outlast an update of the app
 }
 
 func env(k, def string) string {
