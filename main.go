@@ -2,6 +2,7 @@
 package main
 
 import (
+	"burrow/internal/broker"
 	"context"
 	"crypto/tls"
 	"embed"
@@ -288,7 +289,7 @@ func main() {
 		_ = l.srv.Shutdown(sctx)
 	}
 	app.tether.stop()
-	st.db.Close()
+	_ = broker.CloseDB(st.db)
 }
 
 // maintain runs daily housekeeping: leftovers from interrupted uploads, the trash

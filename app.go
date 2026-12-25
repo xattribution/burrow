@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"burrow/internal/broker"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -352,7 +353,7 @@ func (n *node) close() {
 	}
 	n.a.tether.stop()
 	n.a.stopUploads()
-	_ = n.st.db.Close()
+	_ = broker.CloseDB(n.st.db)
 }
 
 // shareMounts shares every top folder of the library.

@@ -50,7 +50,7 @@ class CopyAgainTest {
                 }
                 work()
                 cut.join()
-                assertEquals("queued", row().state)
+                assertEquals(row().result, "queued", row().state)
                 assertTrue(File(there, "a.txt").exists() && !File(there, "z.bin").exists())
                 File(there, "gone.txt").delete() // and one that isn't there any more is sent again
 

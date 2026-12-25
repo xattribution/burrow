@@ -292,7 +292,8 @@ class BurrowChannel(
                         json.decodeFromString(InnerReply.serializer(), reader.readUtf8(len.toLong()))
                     } catch (e: Exception) {
                         resp.close()
-                        throw if (e is ChannelException) e else ChannelException("The reply is malformed.")
+                        // one that ends early was cut off on its way, and asking again is worth it
+                        throw if (e is ChannelException || e is IOException) e else ChannelException("The reply is malformed.")
                     }
                     return Response(ir.s, ir.h, reader) { resp.close() }
                 }

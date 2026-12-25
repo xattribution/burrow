@@ -45,10 +45,13 @@ func (x *mounted) here(p string) bool {
 
 func (x *mounted) comes(p, want string) {
 	x.t.Helper()
-	eventually(x.t, 30*time.Second, p+" is on this disk", func() bool { return x.here(p) })
-	if got := x.do(order{Op: "read", Path: p}).Text; got != want {
-		x.t.Fatalf("%s holds %q, want %q", p, got, want)
-	}
+	// an older version stays here until the newer one is
+	eventually(x.t, 30*time.Second, fmt.Sprintf("%s is on this disk with %.40q", p, want), func() bool {
+		if !x.here(p) {
+			return false
+		}
+		return x.do(order{Op: "read", Path: p}).Text == want
+	})
 }
 
 func (x *mounted) goes(p string) {

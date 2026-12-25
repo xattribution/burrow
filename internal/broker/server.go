@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -139,8 +140,19 @@ func (s *Server) Close() error {
 			time.Sleep(5 * time.Millisecond)
 		}
 		s.flush()
-		err = s.st.db.Close()
+		err = CloseDB(s.st.db)
 	})
+	return err
+}
+
+// CloseDB closes a database and waits for the connections someone was still using. SQLite
+// writes the last changes when a connection ends, and by then another file may be in the
+// database's place: a backup that was put back would be damaged by it.
+func CloseDB(db *sql.DB) error {
+	err := db.Close()
+	for end := time.Now().Add(5 * time.Second); db.Stats().OpenConnections > 0 && time.Now().Before(end); {
+		time.Sleep(2 * time.Millisecond)
+	}
 	return err
 }
 
@@ -467,6 +479,10 @@ func (s *Server) outer(next http.Handler) http.Handler {
 	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.busy.Add(1)
 		defer s.busy.Add(-1)
+		if s.ctx.Err() != nil { // Close waits for those that were let in before
+			http.Error(w, "stopping", http.StatusServiceUnavailable)
+			return
+		}
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")

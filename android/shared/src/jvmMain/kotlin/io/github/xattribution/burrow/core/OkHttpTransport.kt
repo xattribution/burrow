@@ -6,14 +6,18 @@ import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.internal.http2.ConnectionShutdownException
+import okhttp3.internal.http2.StreamResetException
 import okhttp3.internal.tls.OkHostnameVerifier
 import okio.Buffer
 import okio.BufferedSink
 import okio.ForwardingSource
 import okio.buffer
+import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.ProtocolException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -54,7 +58,7 @@ class OkHttpTransport(private val client: OkHttpClient, private val headers: (St
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     live -= call
-                    cont.resumeWithException(if (call.isCanceled()) broke(e) else classify(e, url))
+                    cont.resumeWithException(if (call.isCanceled() || cutShort(e)) broke(e) else classify(e, url))
                 }
 
                 override fun onResponse(call: Call, response: okhttp3.Response) = cont.resume(response)
@@ -64,11 +68,14 @@ class OkHttpTransport(private val client: OkHttpClient, private val headers: (St
             override fun read(sink: Buffer, byteCount: Long) = try {
                 super.read(sink, byteCount)
             } catch (e: IOException) {
-                throw if (call.isCanceled()) broke(e) else e
+                throw if (call.isCanceled() || cutShort(e)) broke(e) else e
             }
         }
         return IncomingResponse(resp.code, source.buffer()) { live -= call; resp.close() }
     }
+
+    /** The other end went away in the middle of it, which OkHttp says in several ways. */
+    private fun cutShort(e: IOException) = e is StreamResetException || e is ConnectionShutdownException || e is ProtocolException || e.cause is EOFException
 
     private fun broke(e: IOException) = SocketException("The connection broke off.").apply { initCause(e) }
 

@@ -116,7 +116,7 @@ func (d *Drive) forgetLocked(age time.Duration) {
 	cut := time.Now().Add(-age)
 	for p, l := range d.dirs {
 		// one that is out of date has to stay known as that
-		if !l.dirty && (!l.stale || l.unsure) && l.used.Before(cut) && d.refreshes[p] == nil {
+		if !l.dirty && (!l.stale || l.unsure) && !l.used.After(cut) && d.refreshes[p] == nil {
 			delete(d.dirs, p)
 		}
 	}
