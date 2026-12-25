@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"os"
 	"path/filepath"
 	"strings"
@@ -279,6 +280,45 @@ func TestSizesReadAsInTheApp(t *testing.T) {
 	for n, want := range map[int64]string{0: "0 bytes", 1: "1 byte", 999: "999 bytes", 1000: "1 KB", 105472: "103 KB", 5 << 20: "5.0 MB", 200 << 20: "200 MB", 1023 << 20: "1.0 GB"} {
 		if got := sizeWords(n); got != want {
 			t.Errorf("%d: %s, not %s", n, got, want)
+		}
+	}
+}
+
+// A stranger's upload link can lead into a shared folder, so no name from there may hide what
+// a file is or make a computer that opens the folder do something. Three ways lead in.
+func TestNamesFromStrangers(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	x := h.browser("198.51.100.7")
+	var s Share
+	b.want(200, "POST", netURL+"/api/shares", map[string]any{"mode": "drop", "path": "Music"}).into(t, &s)
+
+	names := []string{"in/photo\u202egpj.exe", "in/Desktop.ini", "autorun.inf", "fine Übung.txt"}
+	var items []sendItem
+	for _, n := range names {
+		items = append(items, sendItem{Path: n, Size: 1, Mtime: 1.6e12})
+	}
+	var l sendReply
+	x.want(200, "POST", s.URL+"/send-list", map[string]any{"items": items, "files": len(items), "bytes": len(items), "last": true, "who": "me"}).into(t, &l)
+	var ids []string
+	var bodies [][]byte
+	for _, it := range l.Items {
+		ids, bodies = append(ids, it.ID), append(bodies, []byte("x"))
+	}
+	x.want(200, "POST", s.URL+"/send-bundle", bundleOf(ids, bodies...))
+	x.want(200, "POST", s.URL+"/upload-start", map[string]any{"name": "a\u2067b.exe", "size": 0})
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	w, _ := mw.CreateFormFile("files", "c\u202ed.exe")
+	_, _ = w.Write([]byte("x"))
+	mw.Close()
+	if g := x.send("POST", s.URL+"/upload", form.Bytes(), "Content-Type", mw.FormDataContentType()); g.code != 200 {
+		t.Fatal(g.code, g.body)
+	}
+	for _, n := range []string{"in/photo_gpj.exe", "in/_Desktop.ini", "_autorun.inf", "fine Übung.txt", "a_b.exe", "c_d.exe"} {
+		if _, err := os.Stat(filepath.Join(h.cfg.DataDir, "Music", n)); err != nil {
+			t.Error(err)
 		}
 	}
 }

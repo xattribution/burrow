@@ -569,6 +569,21 @@ func rxPart(share string, f receive.File) string {
 
 func (x *rxLink) part(f receive.File) string { return filepath.Join(x.abs, rxPart(x.s.ID, f)) }
 
+// strangersName takes from a name what would hide which kind of file it is, or make a
+// computer that opens the folder do something.
+func strangersName(n string) string {
+	n = strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || unicode.Is(unicode.Bidi_Control, r) {
+			return '_'
+		}
+		return r
+	}, n)
+	if l := strings.ToLower(n); l == "autorun.inf" || l == "desktop.ini" {
+		n = "_" + n
+	}
+	return n
+}
+
 // names turns the sender's path into names this server can have.
 func (x *rxLink) names(f receive.File) ([]string, error) {
 	if len(f.Path) > receivePathMax || f.Size < 0 || len(f.Key) > receiveKeyMax || len(f.Proof) > receiveKeyMax || len(f.State) > receiveKeyMax {
@@ -588,14 +603,7 @@ func (x *rxLink) names(f receive.File) ([]string, error) {
 		if len(n) > 255 {
 			return nil, errors.New("its name is too long")
 		}
-		// what would hide which kind of file it is, or make this computer do something
-		n = strings.Map(func(r rune) rune {
-			if r == utf8.RuneError || unicode.Is(unicode.Bidi_Control, r) {
-				return '_'
-			}
-			return r
-		}, n)
-		if l := strings.ToLower(n); l == "autorun.inf" || l == "desktop.ini" || i == 0 && n[0] == '.' { // .bashrc, .ssh/
+		if n = strangersName(n); i == 0 && n[0] == '.' { // .bashrc, .ssh/
 			n = "_" + n
 		}
 		err := x.a.validName(n)

@@ -108,6 +108,15 @@ func (a *App) shareDest(s Share, visitor bool) *sendDest {
 	d := &sendDest{scope: "s/" + s.ID, root: a.uploadDir(s), keep: keepPath, after: func(map[string]bool) {}}
 	if visitor {
 		d.limit, d.share = a.maxUploadBytes(), &s
+		if a.netspline() {
+			d.keep = func(p string) (string, error) {
+				segs := strings.Split(p, "/")
+				for i := range segs {
+					segs[i] = strangersName(segs[i])
+				}
+				return keepPath(strings.Join(segs, "/"))
+			}
+		}
 	}
 	if s.Mode == "drop" {
 		d.total = s.maxDrop
@@ -119,8 +128,9 @@ func (a *App) shareDest(s Share, visitor bool) *sendDest {
 			}
 		}
 		if s.Sort == "day" {
+			keep := d.keep
 			d.keep = func(p string) (string, error) {
-				p, err := keepPath(p)
+				p, err := keep(p)
 				return time.Now().Format("2006-01-02") + "/" + p, err
 			}
 		}

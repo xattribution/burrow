@@ -525,7 +525,11 @@ func (a *App) receiveUploads(w http.ResponseWriter, r *http.Request, s Share, di
 			part.Close()
 			return n, err
 		}
-		name := safeFileName(part.FileName())
+		name := part.FileName()
+		if a.netspline() {
+			name = strangersName(name)
+		}
+		name = safeFileName(name)
 		saved, written, err := saveUpload(dir, name, &spaceReader{r: part, check: func() error { return a.checkSpaceAt(dir, 0) }})
 		part.Close()
 		if err != nil {
@@ -618,7 +622,8 @@ func (a *App) checkSpace(incoming int64) error {
 
 // cleanPartials removes upload leftovers older than a day (from a crash mid-upload),
 // or a week for uploads that can still be resumed.
-// Upload folders sit directly under /drop, so this only looks one level deep.
+// Upload folders sit directly under /drop, so this only looks one level deep. Sends that
+// went into a folder of the library left theirs in there.
 func (a *App) cleanPartials() {
 	day, week := time.Now().Add(-24*time.Hour), time.Now().Add(-uploadKeep-24*time.Hour)
 	dirs, _ := os.ReadDir(a.cfg.DropDir)
@@ -637,6 +642,18 @@ func (a *App) cleanPartials() {
 			}
 			if info, err := f.Info(); err == nil && info.ModTime().Before(cut) {
 				_ = os.Remove(filepath.Join(a.cfg.DropDir, d.Name(), f.Name()))
+			}
+		}
+	}
+	for _, root := range a.strs(`SELECT DISTINCT root FROM sends`) {
+		files, _ := os.ReadDir(root)
+		for _, f := range files {
+			n, ok := strings.CutPrefix(f.Name(), partPrefix)
+			if !ok || strings.Trim(n, "0123456789") != "" || !f.Type().IsRegular() { // the others can still go on
+				continue
+			}
+			if info, err := f.Info(); err == nil && info.ModTime().Before(day) {
+				_ = os.Remove(filepath.Join(root, f.Name()))
 			}
 		}
 	}

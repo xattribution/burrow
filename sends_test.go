@@ -251,3 +251,23 @@ func TestSendsPurged(t *testing.T) {
 		t.Fatalf("%+v", l.Items)
 	}
 }
+
+// A power cut in the middle of small files leaves them half written. In a folder of the
+// library nobody would ever see them.
+func TestSendLeftovers(t *testing.T) {
+	e := setup(t)
+	e.sendList("/api/send/", "?dir=DOCS", map[string][]byte{"a": []byte("x")}, "a")
+	dir := filepath.Join(e.data, "DOCS")
+	for n, stays := range map[string]bool{partPrefix + "123": false, partPrefix + "456": true, partName("up"): true, "notes 2.txt": true} {
+		p := filepath.Join(dir, n)
+		_ = os.WriteFile(p, []byte("x"), 0o644)
+		if n != partPrefix+"456" { // from a moment ago
+			was := time.Now().Add(-48 * time.Hour)
+			_ = os.Chtimes(p, was, was)
+		}
+		e.a.cleanPartials()
+		if _, err := os.Stat(p); (err == nil) != stays {
+			t.Error(n, err)
+		}
+	}
+}
