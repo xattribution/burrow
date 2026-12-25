@@ -435,8 +435,14 @@ type receiveView struct {
 }
 
 // apiReceives lists the codes made on this device, newest first, with what came in.
+// The phone app also asks for the upload links of the older kind (drops=1).
 func (a *App) apiReceives(w http.ResponseWriter, r *http.Request) {
 	out, err := a.receiveList(r)
+	if err == nil && r.URL.Query().Has("drops") {
+		var drops []receiveView
+		drops, err = a.dropViews(r)
+		out = append(out, drops...)
+	}
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return

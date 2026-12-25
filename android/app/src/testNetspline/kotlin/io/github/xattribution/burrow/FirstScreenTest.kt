@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -21,6 +22,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.xattribution.burrow.core.ConnectReply
+import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.testing.ConnectWorld
 import io.github.xattribution.burrow.ui.MainActivity
 import kotlinx.coroutines.runBlocking
@@ -72,69 +74,68 @@ class FirstScreenTest {
     }
 
     private fun shots(name: String) {
-        for ((size, q) in listOf("phone" to AccountUiTest.PHONE, "cover" to AccountUiTest.COVER, "open" to AccountUiTest.OPEN)) for (dark in listOf(null, true, false)) {
+        for ((size, q) in listOf("phone" to PHONE, "cover" to COVER, "open" to OPEN)) for (dark in listOf(null, true, false)) {
             RuntimeEnvironment.setQualifiers(if (dark == true) q.replace("-x", "-night-x") else q)
             compose.waitForIdle()
             if (dark == null) continue // the first layout after another size still has some of its measures
             captureScreenRoboImage("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.png")
             compose.places("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.json")
         }
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
     }
 
     @Test
     fun firstScreen() {
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Continue with Google")
             waitFor("Continue with Apple")
             shots("welcome")
-            compose.onNodeWithText("Pair with a self-hosted Burrow").performScrollTo().performClick()
-            waitFor("Paste a pairing link")
+            tap("Pair with a Burrow")
+            waitFor("Pairing link")
             shots("pair")
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Continue with Google").performClick()
             compose.waitUntil(10_000) { shadowOf(app).peekNextStartedActivity() != null }
             assertTrue(shadowOf(app).nextStartedActivity.dataString!!.startsWith("https://127.0.0.1:1/signin/google?device="))
-            waitFor("Finish signing in in your browser")
+            waitFor("Sign in in your browser")
             shots("browser")
         }
     }
 
     private fun gone(text: String) = compose.waitUntil(20_000) { settle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
 
-    private fun tap(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
+    private fun tap(text: String) = compose.onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
 
     /** Someone who runs their own server types its address, signs in there, and can go back. */
     @Test
     fun aServerOfOnesOwn() = ConnectWorld().use { world ->
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         val account = app.graph.account
-        val use = "Use ${BuildConfig.APP_NAME}"
+        val use = "Sign in at Netspline instead"
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
             waitFor("Continue with Google")
             // an address in a link is never taken for the choice
-            assertTrue(compose.onAllNodesWithText("Signing in to", substring = true).fetchSemanticsNodes().isEmpty())
+            waitFor("Use my own server")
             tap("Use my own server")
             waitFor("Server address")
             shots("server")
             compose.onNode(hasSetTextAction()).performTextInput("127.0.0.1:2")
             compose.onNodeWithText("Use this server").performClick()
-            waitFor("Can't reach 127.0.0.1:2.")
+            waitFor("Can’t reach 127.0.0.1:2.")
             shots("server-error")
-            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
             gone("Server address")
             waitFor("Continue with Google")
 
             tap("Use my own server")
             compose.onNode(hasSetTextAction()).performTextInput(world.url)
             compose.onNodeWithText("Use this server").performClick()
-            waitFor("Signing in to ${world.url}")
+            waitFor(serverName(world.url))
             gone("Server address")
             // this server has neither
-            waitFor("Sign in")
             gone("Continue with Google")
             gone("Continue with Apple")
             gone("Use my own server")
@@ -146,39 +147,32 @@ class FirstScreenTest {
             tap(use)
             waitFor("Continue with Google")
             waitFor("Continue with Apple")
-            gone("Signing in to")
+            waitFor("Use my own server")
             runBlocking { account.useServer(world.url) }
-            waitFor("Signing in to ${world.url}")
+            waitFor(serverName(world.url))
 
-            compose.onNodeWithText("Sign in").performScrollTo().performClick()
+            tap("Sign in")
             compose.waitUntil(10_000) { shadowOf(app).peekNextStartedActivity() != null }
             val page = shadowOf(app).nextStartedActivity.dataString!!
             assertTrue(page, page.startsWith(world.url + "/signin?"))
             runBlocking { assertTrue(account.finishSignin(world.signIn(page, "own@example.test"))) }
-            waitFor("No shared folders yet")
-            compose.onNode(hasText("Devices") and isSelectable()).performClick()
-            tap("Add a device")
-            waitFor("Or choose Use my own server there, type ${world.url}, and sign in as own@example.test.")
+            waitFor("No computers yet")
+            tap("Add device")
+            waitFor("There, choose Use my own server and type ${serverName(world.url)}. Sign in as own@example.test, then approve it here.")
             shots("own-add")
-            compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
-            gone("Or choose")
-            compose.onNode(hasText("Settings") and isSelectable()).performClick()
-            waitFor("own@example.test")
-            waitFor("Connect server")
-            waitFor(world.url)
-            shots("own-settings")
             // signing out keeps the choice
             runBlocking { account.signOut() }
-            waitFor("Signing in to ${world.url}")
+            waitFor(serverName(world.url))
+            gone("Use my own server")
             screen.recreate()
-            waitFor("Signing in to ${world.url}")
+            waitFor(serverName(world.url))
         }
     }
 
     /** What a chosen server said about itself then counts while it can't be asked again, and only its own ways are offered. */
     @Test
     fun onlyTheWaysTheServerHas() {
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         val none = "no way to sign in yet"
         val password = "Sign in with a password"
@@ -187,12 +181,12 @@ class FirstScreenTest {
             for ((ways, shown) in listOf("\"google\"" to "Continue with Google", "\"apple\"" to "Continue with Apple", "\"password\"" to password, "" to none)) {
                 app.chosen = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
                 runBlocking { app.graph.account.useServer("connect.a-rather-long-name.example.com:8443") }
-                waitFor("Signing in to connect.a-rather-long-name.example.com:8443")
+                waitFor("connect.a-rather-long-name.example.com:8443")
                 waitFor(shown)
                 for (other in listOf("Continue with Google", "Continue with Apple", password, none) - shown) gone(other)
                 if (shown == password) {
                     shots("own-password")
-                    compose.onNodeWithText("Sign in").assertDoesNotExist() // one button for it, not two
+                    assertEquals(0, compose.onAllNodes(hasText("Sign in") and hasClickAction()).fetchSemanticsNodes().size) // one button for it, not two
                     while (shadowOf(app).nextStartedActivity != null) Unit
                     tap(password)
                     var page: String? = null
@@ -203,7 +197,7 @@ class FirstScreenTest {
                 if (ways == "\"google\"") shots("own-google")
                 if (ways == "") shots("own-none")
                 runBlocking { app.graph.account.useDefaultServer() }
-                gone("Signing in to")
+                waitFor("Use my own server")
             }
         }
     }
@@ -211,7 +205,7 @@ class FirstScreenTest {
     /** What went wrong before belongs to the server before, and a way in added on the chosen one shows up by itself. */
     @Test
     fun theScreenFollowsTheServer() {
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         fun says(ways: String) = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
@@ -228,7 +222,7 @@ class FirstScreenTest {
             tap("Use my own server")
             compose.onNode(hasSetTextAction()).performTextInput("connect.example.com")
             compose.onNodeWithText("Use this server").performClick()
-            waitFor("Signing in to connect.example.com")
+            waitFor("connect.example.com")
             gone("no browser to sign in with")
             waitFor("no way to sign in yet")
 

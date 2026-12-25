@@ -163,7 +163,7 @@ import io.github.xattribution.burrow.ui.common.Busy
 import io.github.xattribution.burrow.ui.common.EmptyState
 import io.github.xattribution.burrow.ui.common.Load
 import io.github.xattribution.burrow.ui.common.formatSize
-import io.github.xattribution.burrow.ui.account.deviceIcon
+import io.github.xattribution.burrow.ui.common.deviceIcon
 import io.github.xattribution.burrow.ui.common.kindIcon
 import io.github.xattribution.burrow.ui.common.seenText
 import kotlinx.coroutines.flow.collectLatest
@@ -186,10 +186,7 @@ private val paneMotion = tween<Float>(durationMillis = 240, easing = FastOutSlow
  * The split, and what each side shows, are remembered.
  */
 @Composable
-fun FilesScreen(
-    /** A place to show, asked for from another screen. */
-    goTo: String? = null, onGone: () -> Unit = {},
-) {
+fun FilesScreen() {
     val ctx = LocalContext.current
     val g = ctx.graph
     val places by g.places.list.collectAsState()
@@ -201,13 +198,6 @@ fun FilesScreen(
     var besideId by rememberSaveable { mutableStateOf(prefs.getString("beside", null).orEmpty()) }
     if (places.none { it.id == besideId }) besideId = places.firstOrNull { it.id != placeId }?.id ?: placeId
     var file by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(goTo) {
-        if (goTo != null && places.any { it.id == goTo }) {
-            file = null
-            placeId = goTo
-        }
-        onGone()
-    }
     LaunchedEffect(placeId, split, besideId) { prefs.edit().putString("place", placeId).putBoolean("split", split).putString("beside", besideId).apply() }
 
     val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
@@ -335,12 +325,6 @@ private fun FolderPane(
 ) {
     val ctx = LocalContext.current
     val place = places.firstOrNull { it.id == placeId }
-    if (place is Place.All) {
-        var adding by remember { mutableStateOf(false) }
-        DevicesHome(places, compact, split, onSplit, onClose, onAdd = { adding = true }, onPlace = onPlace)
-        if (adding) io.github.xattribution.burrow.ui.settings.AddConnectionDialog(onDismiss = { adding = false }, onAdded = { p -> adding = false; onPlace(p.id) })
-        return
-    }
     val isBurrow = vm.fs.isBurrow
     var adding by remember { mutableStateOf(false) }
     val shown by vm.shown.collectAsState()

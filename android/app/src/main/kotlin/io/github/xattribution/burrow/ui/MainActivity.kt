@@ -8,20 +8,25 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.graph
-import io.github.xattribution.burrow.ui.theme.BurrowTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /** A pairing link (burrow://pair, from any Burrow) or a join link of this edition this activity was opened with (from a QR scanned in another app). */
     private val pairLink = mutableStateOf<String?>(null)
 
+    /** What a notification was about that this was opened with. */
+    private val ask = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) pairLink.value = linkOf(intent)
+        if (savedInstanceState == null) {
+            pairLink.value = linkOf(intent)
+            ask.value = intent?.getStringExtra("ask")
+        }
         setContent {
-            BurrowTheme {
-                BurrowUi(pairLink = pairLink.value, onLinkUsed = { pairLink.value = null })
+            EditionTheme {
+                EditionUi(link = pairLink.value, onLinkUsed = { pairLink.value = null }, ask = ask.value, onAsked = { ask.value = null })
             }
         }
     }
@@ -29,6 +34,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         linkOf(intent)?.let { pairLink.value = it }
+        intent.getStringExtra("ask")?.let { ask.value = it }
     }
 
     private fun linkOf(i: Intent?): String? {

@@ -29,14 +29,12 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,14 +70,12 @@ import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.ui.files.placeIcon
 import io.github.xattribution.burrow.graph
-import io.github.xattribution.burrow.ui.common.BurrowFolderPicker
 import io.github.xattribution.burrow.ui.common.formatSize
 import io.github.xattribution.burrow.ui.common.friendly
 import io.github.xattribution.burrow.ui.links.ExtendLink
 import io.github.xattribution.burrow.ui.links.copy
 import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
-import io.github.xattribution.burrow.ui.theme.BurrowTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,7 +124,7 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val shared = sharedOf(intent)
         setContent {
-            BurrowTheme {
+            EditionTheme {
                 var picking by remember { mutableStateOf(false) }
                 val account by graph.account.state.collectAsState()
                 val places by graph.places.list.collectAsState()
@@ -184,7 +180,7 @@ class ShareActivity : ComponentActivity() {
                 Text("Open the Burrow app and scan the code from Burrow's Settings.")
             }
         }
-        Button(onClick = { startActivity(Intent(this, MainActivity::class.java)); finish() }, modifier = Modifier.fillMaxWidth()) { Text("Open ${BuildConfig.APP_NAME}") }
+        EditionButton("Open ${BuildConfig.APP_NAME}", null, Modifier.fillMaxWidth(), main = true) { startActivity(Intent(this, MainActivity::class.java)); finish() }
     }
 
     @Composable
@@ -209,7 +205,7 @@ class ShareActivity : ComponentActivity() {
             }
             else -> {
               if (targets.size > 1) Via(target, targets, onTarget)
-              Button(modifier = Modifier.fillMaxWidth(), onClick = {
+              EditionButton("QR code", Icons.Outlined.QrCode2, Modifier.fillMaxWidth(), main = true) {
                 making = true
                 err = null
                 scope.launch {
@@ -222,15 +218,13 @@ class ShareActivity : ComponentActivity() {
                         making = false
                     }
                 }
-              }) { Icon(Icons.Outlined.QrCode2, null); Text("QR code", Modifier.padding(start = 8.dp)) }
+              }
             }
         }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             if (link == null) {
-                OutlinedButton(onClick = onAddToFolder, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Outlined.CreateNewFolder, null); Text("Add to folder", Modifier.padding(start = 8.dp))
-                }
+                EditionButton("Add to folder", Icons.Outlined.CreateNewFolder, Modifier.weight(1f), onClick = onAddToFolder)
             }
             TextButton(onClick = onClose, modifier = if (link == null) Modifier else Modifier.weight(1f)) { Text("Done") }
         }
@@ -261,7 +255,7 @@ class ShareActivity : ComponentActivity() {
             if (isImage) {
                 AsyncImage(first, null, Modifier.size(56.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentScale = ContentScale.Crop)
             } else {
-                Icon(if (shared is Shared.Link) Icons.Outlined.Link else Icons.Outlined.Description, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(if (shared is Shared.Link) Icons.Outlined.Link else Icons.Outlined.Description, null, Modifier.size(32.dp), tint = editionIcon())
             }
             Column(Modifier.weight(1f)) {
                 val (title, sub) = when (shared) {
@@ -286,10 +280,8 @@ class ShareActivity : ComponentActivity() {
         }
         Text(url, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { copy(this@ShareActivity, url); Toast.makeText(this@ShareActivity, "Link copied", Toast.LENGTH_SHORT).show() }) {
-                Icon(Icons.Outlined.ContentCopy, null); Text("Copy", Modifier.padding(start = 8.dp))
-            }
-            OutlinedButton(onClick = { shareText(this@ShareActivity, url) }) { Icon(Icons.Outlined.Share, null); Text("Send", Modifier.padding(start = 8.dp)) }
+            EditionButton("Copy", Icons.Outlined.ContentCopy) { copy(this@ShareActivity, url); Toast.makeText(this@ShareActivity, "Link copied", Toast.LENGTH_SHORT).show() }
+            EditionButton("Send", Icons.Outlined.Share) { shareText(this@ShareActivity, url) }
         }
         if (link != null) ExtendLink(link, place, onExtended)
     }
@@ -379,8 +371,8 @@ class ShareActivity : ComponentActivity() {
             is Shared.Link -> "link"
             else -> "text"
         }
-        BurrowFolderPicker(
-            title = if (graph.places.onlyHome) "Save $what to Burrow" else "Save $what", needWrite = true, confirm = "Save here",
+        EditionFolderPicker(
+            title = if (graph.places.onlyHome) "Save $what to Burrow" else "Save $what", action = "Save here",
             onCancel = onCancel,
             onPick = { place, dir ->
                 staging = true

@@ -37,6 +37,7 @@ import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.PlaceFs
 import io.github.xattribution.burrow.data.Places
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.ui.KEPT_IN
 import io.github.xattribution.burrow.ui.common.friendly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -211,6 +212,11 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private fun now() = System.currentTimeMillis() / 1000
 
+    /** Stopped by the person: its row is gone. */
+    private fun goesOn(id: Long) {
+        if (g.db.transferQueries.byId(id).executeAsOneOrNull() == null) throw Dropped()
+    }
+
     private suspend fun run(t: Transfer) {
         val q = g.db.transferQueries
         val (place, dir) = unplace(t.remote_dir)
@@ -222,7 +228,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         fun fail(why: String) {
             q.finish("failed", why, t.done_bytes, now(), t.id, t.local_uri)
             val verb = when (t.direction) { "copy" -> "copy"; "move" -> "move"; "up", "put" -> "send"; else -> "save" }
-            val text = "Couldn't $verb ${t.name}: ${why.trimEnd('.')}" + if (keep) ". It is kept in Settings" else ""
+            val text = "Couldn't $verb ${t.name}: ${why.trimEnd('.')}" + if (keep) ". It is kept in $KEPT_IN" else ""
             // on screen it's said there; with the app put away, a notification says it
             if (g.transfers.failed.subscriptionCount.value > 0) g.transfers.failed.tryEmit(text)
             else g.notifications.alert(Notifications.ID_TRANSFER_FAILED, "A file didn't make it", text)
@@ -255,6 +261,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     runCatching { setForeground(info("Saving ${t.name}", "to $SAVED_IN", 0, t.size)) }
                     val fs = g.places.fs(place)
                     val saved = saveToDownloads(applicationContext, t.name, { fs.open(if (dir.isEmpty()) t.name else "$dir/${t.name}") }) { got ->
+                        goesOn(t.id)
                         q.progress(got, "", now(), t.id, t.local_uri)
                         g.transfers.changed.value++
                         setForegroundAsync(info("Saving ${t.name}", "to $SAVED_IN", got, t.size))
@@ -361,6 +368,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val size = edit?.first?.size ?: e.size
             runCatching { setForeground(info(label, where, done, done + size)) }
             dst.put(into, e.name, size, edit?.first?.mtime ?: (e.mtime * 1000), open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
+                goesOn(id)
                 q.progress(done + n, "", now(), id, from)
                 g.transfers.changed.value++
             }

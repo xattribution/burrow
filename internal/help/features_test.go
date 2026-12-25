@@ -268,8 +268,12 @@ func features(t *testing.T) []feature {
 
 	find("tool", read(t, "mcp.go", "aidevices.go"), `Name: "([a-z_]+)", group`)
 
-	phone := "android/app/src/main/kotlin/io/github/xattribution/burrow/ui/"
-	for _, m := range regexp.MustCompile(`(?:\bText\(\s*|title = |contentDescription = |label = )"((?:[^"\\\n]|\\.)+)"`).FindAllStringSubmatch(read(t, phone+"*.kt", phone+"*/*.kt"), -1) {
+	// both editions of the app: what they share, and Netspline's own screens (ui/net/Kit.kt has their parts)
+	phone, net := "android/app/src/main/kotlin/io/github/xattribution/burrow/ui/", "android/app/src/netspline/kotlin/io/github/xattribution/burrow/ui/"
+	says := `(?:\b(?:Text|EditionButton)\(\s*|title = |contentDescription = |label = )"((?:[^"\\\n]|\\.)+)"`
+	own := `(?:\b(?:Text|Button|Line|Item|Head|Title|Top|Empty|Confirm|Ask|NameAsk|ToggleRow|Label|Page|Pane|section|AskLine|Brand)\(\s*|title = |label = )"((?:[^"\\\n]|\\.)+)"`
+	words := append(regexp.MustCompile(says).FindAllStringSubmatch(read(t, phone+"*.kt", phone+"*/*.kt"), -1), regexp.MustCompile(own).FindAllStringSubmatch(read(t, net+"*.kt", net+"*/*.kt"), -1)...)
+	for _, m := range words {
 		s := regexp.MustCompile(`\$\{[^}]*\}|\$[A-Za-z.]+`).ReplaceAllString(m[1], dots)
 		if strings.Contains(s, "${") { // the end of the string is inside what is filled in
 			s = s[:strings.Index(s, "${")] + dots

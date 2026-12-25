@@ -18,6 +18,7 @@ lost-devices
 sign-out
 
 server-app
+?phone-app Netspline on your phone
 
 # Files and folders
 share-folder

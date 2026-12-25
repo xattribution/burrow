@@ -95,6 +95,9 @@ data class Presence(
     val tether: String = "",
     val folders: Int = 0,
     val files: Long = 0,
+    /** Of the disks its folders are on, roughly. */
+    val free: Long = 0,
+    val total: Long = 0,
 )
 
 @Serializable
