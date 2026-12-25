@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -116,6 +118,111 @@ func openFlags(path string, write bool, extra uint32) (windows.Handle, error) {
 	return h, nil
 }
 
+// openAlone opens a file as its only user, apart from the ones share allows, so that what check sees stays true while the
+// handle is open. Reading rights are asked for because sharing is only looked at for
+// those; nothing is read.
+func openAlone(path string, access, share, flags uint32, check Check) (windows.Handle, error) {
+	p, err := utf16Ptr(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(p, access|windows.FILE_READ_ATTRIBUTES|windows.FILE_READ_DATA, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|flags, 0)
+	if err != nil {
+		return 0, fmt.Errorf("cloudfiles: open %s: %w", path, err)
+	}
+	var fi windows.ByHandleFileInformation
+	st, err := stateOf(h, path)
+	if err == nil {
+		err = windows.GetFileInformationByHandle(h, &fi)
+	}
+	if err == nil && !check(int64(fi.FileSizeHigh)<<32|int64(fi.FileSizeLow), millis(fi.LastWriteTime), st) {
+		err = fmt.Errorf("cloudfiles: %s: %w", path, ErrNotAsExpected)
+	}
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
+}
+
+func millis(t windows.Filetime) int64 { return time.Unix(0, t.Nanoseconds()).UnixMilli() }
+
+// Remove deletes the file at path if check agrees.
+func Remove(path string, check Check) (err error) {
+	exposed(func() {
+		var h windows.Handle
+		if h, err = openAlone(path, windows.DELETE, 0, 0, check); err != nil {
+			return
+		}
+		gone := byte(1)
+		err = windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &gone, 1)
+		if cerr := windows.CloseHandle(h); err == nil {
+			err = cerr
+		}
+	})
+	return err
+}
+
+// DropProperties takes away what a provider set on the file or folder at path for Explorer
+// to show. Windows keeps that in a stream next to the content. The rest stays as it is, the
+// times included.
+func DropProperties(path string) error {
+	p, err := utf16Ptr(path + ":${3D0CE612-FDEE-43f7-8ACA-957BEC0CCBA0}.Metadata")
+	if err != nil {
+		return err
+	}
+	h, err := windows.CreateFile(p, windows.DELETE|windows.FILE_WRITE_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return nil // it has none
+	}
+	if err == nil {
+		same := windows.Filetime{LowDateTime: 1<<32 - 1, HighDateTime: 1<<32 - 1} // what is done here is no change
+		if err = windows.SetFileTime(h, nil, &same, &same); err == nil {
+			gone := byte(1)
+			err = windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &gone, 1)
+		}
+		_ = windows.CloseHandle(h)
+	}
+	if err != nil {
+		return fmt.Errorf("cloudfiles: properties of %s: %w", path, err)
+	}
+	return nil
+}
+
+// ReadDir lists a folder with the state of what is in it, without opening any of it.
+// Of a folder that Windows hasn't listed it must not be asked.
+func ReadDir(dir string) (out []Entry, err error) {
+	if err := loadAPI(); err != nil {
+		return nil, err
+	}
+	p, err := utf16Ptr(dir + `\*`)
+	if err != nil {
+		return nil, err
+	}
+	exposed(func() {
+		var d windows.Win32finddata
+		h, ferr := windows.FindFirstFile(p, &d)
+		if ferr != nil {
+			err = fmt.Errorf("cloudfiles: list %s: %w", dir, ferr)
+			return
+		}
+		defer windows.FindClose(h)
+		for {
+			if n := windows.UTF16ToString(d.FileName[:]); n != "." && n != ".." {
+				out = append(out, Entry{Name: n, Dir: d.FileAttributes&fileAttributeDirectory != 0, Size: int64(d.FileSizeHigh)<<32 | int64(d.FileSizeLow),
+					Mtime: millis(d.LastWriteTime), State: stateFrom(d.FileAttributes, d.Reserved0)})
+			}
+			if ferr := windows.FindNextFile(h, &d); ferr != nil {
+				if !errors.Is(ferr, windows.ERROR_NO_MORE_FILES) {
+					err = fmt.Errorf("cloudfiles: list %s: %w", dir, ferr)
+				}
+				return
+			}
+		}
+	})
+	return out, err
+}
+
 func withHandle(path string, write bool, what string, f func(windows.Handle) uintptr) (err error) {
 	if err := loadAPI(); err != nil {
 		return err
@@ -162,13 +269,20 @@ func UpdatePlaceholder(path string, p Placeholder, opt UpdateOptions) error {
 	if len(id) > 0 {
 		idPtr = unsafe.Pointer(&id[0])
 	}
+	if opt.OnlySize {
+		meta.BasicInfo = fileBasicInfo{} // 0 is "as it is"
+	}
+	share := uint32(0)
+	if opt.Readers {
+		share = windows.FILE_SHARE_READ | windows.FILE_SHARE_DELETE
+	}
 	metaPtr := unsafe.Pointer(&meta)
 	if opt.KeepMetadata {
 		metaPtr = nil
 	}
 	// No UpdateUsn (it is optional): on an overlapped call Windows writes it
 	// at completion, after this frame is gone.
-	return withHandleAsync(path, true, "update placeholder", OpLimit, nil, func(h windows.Handle, ov *windows.Overlapped) uintptr {
+	return withHandleIf(path, true, opt.If, share, "update placeholder", OpLimit, func(h windows.Handle, ov *windows.Overlapped) uintptr {
 		r, _, _ := procCfUpdatePlaceholder.Call(uintptr(h), uintptr(metaPtr), uintptr(idPtr), uintptr(len(id)), 0, 0, flags, 0, uintptr(unsafe.Pointer(ov)))
 		runtime.KeepAlive(&meta)
 		runtime.KeepAlive(id)
@@ -192,13 +306,25 @@ func SetInSync(path string, inSync bool) error {
 	})
 }
 
+var procSHChangeNotify = windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify")
+
+// Redraw has open windows look at the state of path again. Explorer notices by itself when
+// a file or its attributes change, not when it only came to be in sync: it goes on showing
+// the arrows of a file on its way.
+func Redraw(path string) {
+	const updateItem, pathW = 0x2000, 5
+	if p, err := windows.UTF16PtrFromString(path); err == nil {
+		_, _, _ = procSHChangeNotify.Call(updateItem, pathW, uintptr(unsafe.Pointer(p)), 0)
+	}
+}
+
 // SetPin sets the pin state of path (and below, with recurse).
 func SetPin(path string, pin Pin, recurse bool) error {
 	flags := uintptr(cfSetPinFlagNone)
 	if recurse {
 		flags = cfSetPinFlagRecurse
 	}
-	return withHandleAsync(path, false, "set pin state", OpLimit, nil, func(h windows.Handle, ov *windows.Overlapped) uintptr {
+	return withHandleAsync(path, false, "set pin state", OpLimit, func(h windows.Handle, ov *windows.Overlapped) uintptr {
 		r, _, _ := procCfSetPinState.Call(uintptr(h), uintptr(pin), flags, uintptr(unsafe.Pointer(ov)))
 		return r
 	})
@@ -206,29 +332,32 @@ func SetPin(path string, pin Pin, recurse bool) error {
 
 // Hydrate brings the whole file at path here (FETCH_DATA through the
 // connection, which must be open). It blocks until it is done, or until
-// HydrateStall passes without a byte arriving.
-func Hydrate(path string) error {
+// HydrateStall passes without a byte arriving, or until wanted, asked every
+// second, says no. wanted can be nil.
+func Hydrate(path string, wanted func(State) bool) error {
 	var last int64 = -1
-	progress := func() bool {
+	ask := func() (alive, stop bool) {
 		st, err := getState(path)
-		if err != nil || st.OnDisk <= last {
-			return false
+		if err != nil {
+			return false, false
 		}
-		last = st.OnDisk
-		return true
+		alive = st.OnDisk > last
+		last = max(last, st.OnDisk)
+		return alive, wanted != nil && !wanted(st)
 	}
-	return withHandleAsync(path, false, "hydrate", HydrateStall, progress, func(h windows.Handle, ov *windows.Overlapped) uintptr {
+	return withHandleSync(path, false, nil, "hydrate", HydrateStall, ask, func(h windows.Handle) uintptr {
 		eof := int64(cfEOF)
-		r, _, _ := procCfHydratePlaceholder.Call(uintptr(h), 0, uintptr(eof), 0, uintptr(unsafe.Pointer(ov)))
+		r, _, _ := procCfHydratePlaceholder.Call(uintptr(h), 0, uintptr(eof), 0, 0)
 		return r
 	})
 }
 
-// Dehydrate frees the local bytes of the file at path; it must be in sync.
-func Dehydrate(path string) error {
-	return withHandleAsync(path, true, "dehydrate", OpLimit, nil, func(h windows.Handle, ov *windows.Overlapped) uintptr {
+// Dehydrate frees the local bytes of the file at path if check agrees; it must be in
+// sync, and no program may have it open.
+func Dehydrate(path string, check Check) error {
+	return withHandleSync(path, true, check, "dehydrate", OpLimit, nil, func(h windows.Handle) uintptr {
 		eof := int64(cfEOF)
-		r, _, _ := procCfDehydratePlaceholder.Call(uintptr(h), 0, uintptr(eof), 0, uintptr(unsafe.Pointer(ov)))
+		r, _, _ := procCfDehydratePlaceholder.Call(uintptr(h), 0, uintptr(eof), 0, 0)
 		return r
 	})
 }
@@ -252,7 +381,7 @@ func Convert(path string, identity []byte, markInSync, dehydrate bool) error {
 	if len(id) > 0 {
 		idPtr = unsafe.Pointer(&id[0])
 	}
-	return withHandleAsync(path, true, "convert to placeholder", OpLimit, nil, func(h windows.Handle, ov *windows.Overlapped) uintptr {
+	return withHandleAsync(path, true, "convert to placeholder", OpLimit, func(h windows.Handle, ov *windows.Overlapped) uintptr {
 		r, _, _ := procCfConvertToPlaceholder.Call(uintptr(h), uintptr(idPtr), uintptr(len(id)), flags, 0, uintptr(unsafe.Pointer(ov)))
 		runtime.KeepAlive(id)
 		return r
@@ -284,29 +413,39 @@ func getState(path string) (State, error) {
 		return State{}, err
 	}
 	defer windows.CloseHandle(h)
+	return stateOf(h, path)
+}
 
-	var tag fileAttributeTagInfo
-	if err := windows.GetFileInformationByHandleEx(h, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&tag)), uint32(unsafe.Sizeof(tag))); err != nil {
-		return State{}, fmt.Errorf("cloudfiles: attributes of %s: %w", path, err)
-	}
-	r, _, _ := procCfGetPlaceholderStateFromAttributeTag.Call(uintptr(tag.FileAttributes), uintptr(tag.ReparseTag))
+// stateFrom is what a file's attributes and reparse tag say.
+func stateFrom(attributes, tag uint32) State {
+	r, _, _ := procCfGetPlaceholderStateFromAttributeTag.Call(uintptr(attributes), uintptr(tag))
 	ps := uint32(r)
-	st := State{
-		Pinned:   tag.FileAttributes&fileAttributePinned != 0,
-		Unpinned: tag.FileAttributes&fileAttributeUnpinned != 0,
-	}
+	st := State{Pinned: attributes&fileAttributePinned != 0, Unpinned: attributes&fileAttributeUnpinned != 0}
 	if ps != cfPlaceholderStateInvalid {
 		st.Placeholder = ps&cfPlaceholderStatePlaceholder != 0
 		st.SyncRoot = ps&cfPlaceholderStateSyncRoot != 0
 		st.InSync = ps&cfPlaceholderStateInSync != 0
 		st.Partial = ps&cfPlaceholderStatePartial != 0
 	}
+	return st
+}
+
+var infoBufs = sync.Pool{New: func() any { b := make([]byte, cfPlaceholderStandardIdentityOffset+MaxIdentity); return &b }}
+
+func stateOf(h windows.Handle, path string) (State, error) {
+	var tag fileAttributeTagInfo
+	if err := windows.GetFileInformationByHandleEx(h, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&tag)), uint32(unsafe.Sizeof(tag))); err != nil {
+		return State{}, fmt.Errorf("cloudfiles: attributes of %s: %w", path, err)
+	}
+	st := stateFrom(tag.FileAttributes, tag.ReparseTag)
 	if !st.Placeholder {
 		return st, nil
 	}
-	buf := make([]byte, cfPlaceholderStandardIdentityOffset+MaxIdentity)
+	b := infoBufs.Get().(*[]byte)
+	defer infoBufs.Put(b)
+	buf := *b
 	var got uint32
-	r, _, _ = procCfGetPlaceholderInfo.Call(uintptr(h), cfPlaceholderInfoStandard, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&got)))
+	r, _, _ := procCfGetPlaceholderInfo.Call(uintptr(h), cfPlaceholderInfoStandard, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&got)))
 	if err := hresult(r); err != nil {
 		return st, fmt.Errorf("cloudfiles: placeholder info of %s: %w", path, err)
 	}

@@ -31,6 +31,9 @@ type pendingOp struct {
 	keep any
 }
 
+// progress is asked every second of a wait: alive moves the limit on, stop ends it.
+type progress func() (alive, stop bool)
+
 // abandoned keeps the calls Windows would not let go of even after a cancel:
 // the OVERLAPPED they write into on completion must outlive the call.
 var abandoned struct {
@@ -50,9 +53,8 @@ func (o *pendingOp) result() error {
 	return windows.GetOverlappedResult(o.h, &o.ov, &n, false)
 }
 
-// wait waits for the call for up to limit; progress, when set, is asked
-// every second and moves the limit on while it answers true.
-func (o *pendingOp) wait(limit time.Duration, progress func() bool) error {
+// wait waits for the call for up to limit.
+func (o *pendingOp) wait(limit time.Duration) error {
 	deadline := time.Now().Add(limit)
 	for {
 		step := time.Until(deadline)
@@ -68,9 +70,6 @@ func (o *pendingOp) wait(limit time.Duration, progress func() bool) error {
 		}
 		if ev == windows.WAIT_OBJECT_0 {
 			return o.result()
-		}
-		if progress != nil && progress() {
-			deadline = time.Now().Add(limit)
 		}
 	}
 	_ = windows.CancelIoEx(o.h, &o.ov)
@@ -88,12 +87,24 @@ func (o *pendingOp) wait(limit time.Duration, progress func() bool) error {
 
 // withHandleAsync is withHandle for a call that takes an OVERLAPPED: f gets
 // the handle (opened for overlapped I/O) and the OVERLAPPED to pass.
-func withHandleAsync(path string, write bool, what string, limit time.Duration, progress func() bool, f func(windows.Handle, *windows.Overlapped) uintptr) (err error) {
+func withHandleAsync(path string, write bool, what string, limit time.Duration, f func(windows.Handle, *windows.Overlapped) uintptr) error {
+	return withHandleIf(path, write, nil, 0, what, limit, f)
+}
+
+// withHandleIf is withHandleAsync with the file to itself and a last look at it first,
+// when there is a check.
+func withHandleIf(path string, write bool, check Check, share uint32, what string, limit time.Duration, f func(windows.Handle, *windows.Overlapped) uintptr) (err error) {
 	if err := loadAPI(); err != nil {
 		return err
 	}
 	exposed(func() {
-		h, oerr := openFlags(path, write, windows.FILE_FLAG_OVERLAPPED)
+		var h windows.Handle
+		var oerr error
+		if check == nil {
+			h, oerr = openFlags(path, write, windows.FILE_FLAG_OVERLAPPED)
+		} else {
+			h, oerr = openAlone(path, windows.WRITE_DAC, share, windows.FILE_FLAG_OVERLAPPED, check)
+		}
 		if oerr != nil {
 			err = oerr
 			return
@@ -115,11 +126,82 @@ func withHandleAsync(path string, write bool, what string, limit time.Duration, 
 			err = fmt.Errorf("cloudfiles: %s %s: %w", what, path, herr)
 			return
 		}
-		if werr := op.wait(limit, progress); werr != nil {
+		if werr := op.wait(limit); werr != nil {
 			err = fmt.Errorf("cloudfiles: %s %s: %w", what, path, werr)
 		}
 	})
 	return err
+}
+
+// withHandleSync is withHandleIf for the calls that must not be overlapped. ⚠ Windows
+// keeps a handle to the calling process open for ever each time CfHydratePlaceholder or
+// CfDehydratePlaceholder is called with an OVERLAPPED: one for every file (measured on
+// Server 2025). So these run on a thread of their own, which is told to stop from outside.
+func withHandleSync(path string, write bool, check Check, what string, limit time.Duration, ask progress, f func(windows.Handle) uintptr) error {
+	if err := loadAPI(); err != nil {
+		return err
+	}
+	opened, done := make(chan windows.Handle, 1), make(chan error, 1)
+	var mu sync.Mutex // the handle isn't closed while it is being cancelled
+	closed := false
+	go exposed(func() {
+		var h windows.Handle
+		var err error
+		if check == nil {
+			h, err = open(path, write)
+		} else {
+			h, err = openAlone(path, windows.WRITE_DAC, 0, 0, check)
+		}
+		if err != nil {
+			done <- err
+			return
+		}
+		opened <- h
+		if err = hresult(f(h)); err != nil {
+			err = fmt.Errorf("cloudfiles: %s %s: %w", what, path, err)
+		}
+		mu.Lock()
+		closed = true
+		_ = windows.CloseHandle(h)
+		mu.Unlock()
+		done <- err
+	})
+	var h windows.Handle
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); {
+		select {
+		case err := <-done:
+			return err
+		case h = <-opened:
+			opened = nil
+			continue
+		case <-tick.C:
+		}
+		if ask == nil {
+			continue
+		}
+		alive, stop := ask()
+		if alive {
+			deadline = time.Now().Add(limit)
+		}
+		if stop {
+			deadline = time.Time{}
+		}
+	}
+	mu.Lock()
+	if h != 0 && !closed {
+		_ = windows.CancelIoEx(h, nil)
+	}
+	mu.Unlock()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil // it finished as the cancel arrived
+		}
+	case <-time.After(5 * time.Second): // the thread stays with the call until Windows returns
+	}
+	return fmt.Errorf("cloudfiles: %s %s: %w", what, path, ErrTimedOut)
 }
 
 // bounded runs f, a call that takes no OVERLAPPED, and stops waiting for it

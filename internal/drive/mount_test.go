@@ -318,7 +318,9 @@ func fill(t *testing.T, file string, size int, seed int64) string {
 	return hex.EncodeToString(s[:])
 }
 
-func mount(t *testing.T) *mounted {
+func mount(t *testing.T) *mounted { t.Helper(); return mountWith(t, nil) }
+
+func mountWith(t *testing.T, change func(*drive.Options)) *mounted {
 	t.Helper()
 	m := drive.NewMounter()
 	if err := m.Available(); err != nil {
@@ -338,7 +340,10 @@ func mount(t *testing.T) *mounted {
 	x.fs, err = localfs.New(x.owner)
 	must(t, err)
 	home := mountHome(t)
-	x.opt = drive.Options{Dir: filepath.Join(home, "state"), Path: filepath.Join(home, "Burrow"), DeviceName: "Laptop", CacheLimit: 1 << 30, Log: logger(t)}
+	x.opt = drive.Options{Dir: filepath.Join(home, "state"), Path: filepath.Join(home, "Burrow"), DeviceName: "Laptop", Log: logger(t)}
+	if change != nil {
+		change(&x.opt)
+	}
 	start := time.Now()
 	x.path, err = m.Mount(bg, x.fs, x.opt)
 	if err != nil {

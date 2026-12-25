@@ -60,8 +60,9 @@ type FS interface {
 	Online(path string) (ok bool, lastSeen time.Time)
 
 	// Changes gives the folders whose content changed, until ctx ends. Send a
-	// device's name when it comes online or goes offline, and "" when devices were
-	// added or removed.
+	// device's name when everything on it may have changed, the name with a slash
+	// behind it when it only came online or went offline, and "" when devices were added
+	// or removed.
 	Changes(ctx context.Context) <-chan string
 }
 

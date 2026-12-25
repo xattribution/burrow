@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 const (
 	blockSize = 512 << 10
 	memBlocks = 64
+	memRest   = 20 * time.Second
 )
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -49,6 +51,7 @@ type blockCache struct {
 
 	mem      map[blockKey]*list.Element
 	memOrder *list.List // of memBlock
+	idle     *time.Timer
 }
 
 type memBlock struct {
@@ -138,7 +141,24 @@ func (c *blockCache) evictLocked() {
 	}
 }
 
+// rest gives the memory back.
+func (c *blockCache) rest() {
+	c.mu.Lock()
+	much := len(c.mem) > memBlocks/4
+	clear(c.mem)
+	c.memOrder.Init()
+	c.mu.Unlock()
+	if much { // after a big copy; by itself Go would keep it for minutes
+		debug.FreeOSMemory()
+	}
+}
+
 func (c *blockCache) rememberLocked(k blockKey, data []byte) {
+	if c.idle == nil {
+		c.idle = time.AfterFunc(memRest, c.rest)
+	} else {
+		c.idle.Reset(memRest)
+	}
 	if el := c.mem[k]; el != nil {
 		c.memOrder.MoveToFront(el)
 		return

@@ -13,8 +13,9 @@ const root = path.join(dir, '../..');
 // and the mark works in a single color too.
 const TILE = '#111114', ONE = '#ffffff', TWO = '#7fd6d1'; // Burrow's green
 const f = v => +v.toFixed(1);
-const draw = (w, gap, dot) => { // half the line's width; the break; the point
-  const x = 278, top = 284, r = 106, end = 322; // stem, height, bend, where the point sits
+const half = (() => {
+  const x = 278, top = 284, r = 106, dot = 98, end = 322; // stem, height, bend, point, where the point sits
+  const w = 44, gap = 34; // half the line's width; the break
   const cx = x + r, cy = top + r, L = Math.hypot(512 - cx, 512 - cy);
   const a = Math.atan2(512 - cy, 512 - cx) - Math.acos(r / L), n = [Math.cos(a), Math.sin(a)], u = [-n[1], n[0]]; // across and along the diagonal
   const at = (d, side) => [512 + u[0] * d + n[0] * side, 512 + u[1] * d + n[1] * side];
@@ -29,14 +30,10 @@ const draw = (w, gap, dot) => { // half the line's width; the break; the point
     outline(p) + `L${p(at(-cut, w))} A${w + gap} ${w + gap} 0 0 0 ${p(at(-cut, -w))} ` + back(p),
     outline(turned) + `L${turned(at(0, w))} A${w} ${w} 0 0 1 ${turned(at(0, -w))} ` + back(turned),
   ];
-};
-const half = draw(44, 34, 98);
+})();
 const paths = (one, two) => `<path d="${half[0]}" fill="${one}"/><path d="${half[1]}" fill="${two}"/>`;
 const icon = (scale = 1) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="228" fill="${TILE}"/><g transform="translate(512 512) scale(${scale}) translate(-512 -512)">${paths(ONE, TWO)}</g></svg>`;
 const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="172 172 680 680">${paths('#000', '#000')}</svg>`; // the system colors it
-// Beside every file in Explorer, as small as 12 pixels and on any background: one line without
-// a break, in a color that reads on white and on black.
-const tiny = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="166 166 692 692"><path d="${draw(56, 0, 112).join(' ')}" fill="#1f9d97"/></svg>`;
 const big = icon(), small = icon(1.2); // small ones need more of the tile
 const svg = s => s <= 48 ? small : big;
 
@@ -91,22 +88,18 @@ save('appicon.png', await png(big, 1024, 1024, 100)); // macOS leaves a margin a
 save('tray.png', await png(small, 64));
 save('tray-mac.png', await png(mark, 44, 44, 2));
 // .ico: PNG images behind a small directory
-async function ico(svg, sizes) {
-  const imgs = await Promise.all(sizes.map(s => png(svg(s), s)));
-  const head = Buffer.alloc(6 + 16 * sizes.length);
-  head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4);
-  let at = head.length;
-  imgs.forEach((d, i) => {
-    const o = 6 + 16 * i;
-    head[o] = head[o + 1] = sizes[i] % 256; head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
-    head.writeUInt32LE(d.length, o + 8); head.writeUInt32LE(at, o + 12); at += d.length;
-  });
-  return Buffer.concat([head, ...imgs]);
-}
-const app = await ico(svg, [16, 24, 32, 48, 64, 256]);
-save('app.ico', app);
-save('../../internal/drive/drive.ico', app); // in Explorer's sidebar
-save('../../internal/drive/mark.ico', await ico(() => tiny, [12, 16, 20, 24, 32, 48])); // in its Status column
+const sizes = [16, 24, 32, 48, 64, 256];
+const imgs = await Promise.all(sizes.map(s => png(svg(s), s)));
+const head = Buffer.alloc(6 + 16 * sizes.length);
+head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4);
+let at = head.length;
+imgs.forEach((d, i) => {
+  const o = 6 + 16 * i;
+  head[o] = head[o + 1] = sizes[i] % 256; head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
+  head.writeUInt32LE(d.length, o + 8); head.writeUInt32LE(at, o + 12); at += d.length;
+});
+save('app.ico', Buffer.concat([head, ...imgs]));
+save('../../internal/drive/drive.ico', Buffer.concat([head, ...imgs])); // in Explorer's sidebar
 // .icns: the same idea, sizes named by type
 const icns = [['ic07', 128], ['ic08', 256], ['ic09', 512], ['ic10', 1024], ['ic11', 32], ['ic12', 64], ['ic13', 256], ['ic14', 512]];
 const parts = [];

@@ -2,7 +2,7 @@
 title: The {app} drive
 about: See the folders of all your devices in Explorer, Finder or your file manager, and open and save files as usual.
 for: computer
-words: network drive, mapped drive, explorer, finder, file manager, mount, virtual drive, open in word, save to another computer, drive letter, fuse, open excel, edit a document, where is the drive, onedrive
+words: always keep on this device, free up space, keep synced, offline files, make available offline, online-only, network drive, mapped drive, explorer, finder, file manager, mount, virtual drive, open in word, save to another computer, drive letter, fuse, open excel, edit a document, where is the drive, onedrive
 related: share-folder, approve-device
 ---
 
@@ -39,9 +39,20 @@ A file on the drive is the file on its device, not a copy.
 - You can copy a file from one device's folder to another's. To move it, copy it first, and delete the old one when the new one has arrived.
 - The folders of the devices themselves can't be renamed or deleted here. That's done in {app}.
 
+## Keep files here, or free up space
+
+On Windows, right-click a file, a folder or **{app}** itself in the left bar of Explorer.
+
+- **Always keep on this device** brings everything in it to this computer, so it opens at once and also while its device is off. New files and newer versions come by themselves. Choose it again to stop that.
+- **Free up space** takes the files off this computer's disk. **Nothing is deleted on the device they live on.** Their names stay, and a file comes back when you open it.
+
+A file that is open, or that has a change still to send, stays until it's closed and sent. If this computer's disk is almost full, the files to keep wait until there's room again.
+
+The icons in the **Status** column are Windows' own: a cloud is a file that isn't on this computer, a check mark is one that is.
+
 ## When a device is off
 
-Its folder stays on the drive. You see the names you looked at before, but files don't open until it's back.
+Its folder stays on the drive. You see the names you looked at before, but files don't open until it's back, except those you keep on this computer.
 
 If you saved something for a device that went off, the change is kept on this computer and sent when the device is back, also after a restart. **Settings** says how many changes are still to send. Choose **Show** to see them.
 
