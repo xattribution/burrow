@@ -208,6 +208,7 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 		return nil, errPeerOffline
 	}
 	if !serverUp {
+		c.hurry()
 		return nil, errPeerOffline
 	}
 	srv := c.serverFor(nil)
@@ -223,7 +224,7 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 
 var relayClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, // one request per connection at a time: full speed, no shared window
+	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, // one request per connection at a time: full speed, no shared window
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute,
 		TLSHandshakeTimeout: 10 * time.Second, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10},
 }

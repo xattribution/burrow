@@ -46,6 +46,9 @@ func (p Progress) Title() string {
 	case Connecting:
 		return "Connecting"
 	case Looking:
+		if p.Paused != "" {
+			return "Paused"
+		}
 		return "Looking at the files"
 	case Sending:
 		if p.Paused != "" {

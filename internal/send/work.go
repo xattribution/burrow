@@ -29,7 +29,7 @@ type job interface {
 // room is how much one request should carry, from how fast they have been.
 func (s *Sender) room() int64 {
 	n := int64(aim.Seconds()) * s.rate.Load()
-	return min(max(n, 2*receive.Unit), s.big.Load()*receive.Unit)
+	return min(max(n, receive.Unit), s.big.Load()*receive.Unit)
 }
 
 func (s *Sender) took(n int64, d time.Duration) {

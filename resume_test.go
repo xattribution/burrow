@@ -15,6 +15,7 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -822,5 +823,102 @@ func TestSmallFilesThroughABusyServer(t *testing.T) {
 	defer pe.mu.Unlock()
 	if pe.sess != was {
 		t.Fatal("the session was thrown away")
+	}
+}
+
+// The server was away for long, so the next look would be in a minute or more. Who needs
+// it cuts that short, but not again and again.
+func TestHurry(t *testing.T) {
+	c := &acct{relisten: make(chan struct{}, 1), devices: map[string]*acctDevice{}, peers: map[string]*peer{}}
+	began := time.Now()
+	go func() { time.Sleep(50 * time.Millisecond); driveFS{c}.Online("Laptop/Docs/a.txt") }()
+	if !sleepOr(t.Context(), time.Minute, c.relisten) || time.Since(began) > 10*time.Second {
+		t.Fatal("it slept on")
+	}
+	c.hurry()
+	c.mu.Lock()
+	c.online, c.hurried = true, time.Time{}
+	c.mu.Unlock()
+	c.hurry()
+	select {
+	case <-c.relisten:
+		t.Fatal("too soon, or it is there")
+	default:
+	}
+}
+
+// A connection to the server that died without a word: the next call has to notice, and
+// not wait on it with all others.
+func TestServerConnectionDiesSilently(t *testing.T) {
+	was := serverTransport
+	defer func() { serverTransport = was }()
+	tr := was.(*http.Transport).Clone()
+	if tr.HTTP2.SendPingTimeout == 0 || tr.HTTP2.PingTimeout == 0 {
+		t.Fatal("nobody would notice")
+	}
+	tr.HTTP2 = &http.HTTP2Config{SendPingTimeout: 300 * time.Millisecond, PingTimeout: 300 * time.Millisecond}
+	serverTransport = tr
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, r.Proto) }))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	tr.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var dead atomic.Bool
+	n := atomic.Int32{}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			first := n.Add(1) == 1
+			up, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				return
+			}
+			pass := func(to, from net.Conn) {
+				b := make([]byte, 4096)
+				for {
+					k, err := from.Read(b)
+					if err != nil {
+						return
+					}
+					if !first || !dead.Load() { // else it is swallowed
+						_, _ = to.Write(b[:k])
+					}
+				}
+			}
+			go pass(up, c)
+			go pass(c, up)
+		}
+	}()
+	hc := &http.Client{Transport: serverTransport, Timeout: 3 * time.Second}
+	get := func() (string, error) {
+		resp, err := hc.Get("https://" + ln.Addr().String())
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		return string(b), err
+	}
+	if s, err := get(); err != nil || s != "HTTP/2.0" {
+		t.Fatal(s, err)
+	}
+	dead.Store(true)
+	for end := time.Now().Add(8 * time.Second); ; {
+		if _, err := get(); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal(err)
+		}
+	}
+	if n.Load() < 2 {
+		t.Fatal("it never tried another connection")
 	}
 }

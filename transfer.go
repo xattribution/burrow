@@ -591,6 +591,16 @@ type progressReader struct {
 	add func(int)
 }
 
+// Seek is for sending the same piece again.
+func (p *progressReader) Seek(off int64, whence int) (int64, error) { return seekIn(p.r, off, whence) }
+
+func seekIn(r io.Reader, off int64, whence int) (int64, error) {
+	if s, ok := r.(io.Seeker); ok {
+		return s.Seek(off, whence)
+	}
+	return 0, errors.ErrUnsupported
+}
+
 func (p *progressReader) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
 	if n > 0 {

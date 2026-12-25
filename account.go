@@ -189,13 +189,16 @@ type acct struct {
 	subs      map[chan struct{}]bool
 	peers     map[string]*peer
 	poke      chan struct{} // publish presence now
-	retired   bool          // see retire
-	held      bool          // a password reset is still to be carried out here: see hosting.expel
-	stuck     string        // why the list can't change any more, for the person
-	plainTo   string        // the server whose tunnel only opens without a WebSocket
-	stun      []string      // the Connect server's, for direct connections of senders
-	told      string        // how announce went last
-	telling   sync.Mutex    // one announce at a time
+	relisten  chan struct{} // look for the server now, see hurry
+	retunnel  chan struct{} // the server is there again
+	hurried   time.Time
+	retired   bool       // see retire
+	held      bool       // a password reset is still to be carried out here: see hosting.expel
+	stuck     string     // why the list can't change any more, for the person
+	plainTo   string     // the server whose tunnel only opens without a WebSocket
+	stun      []string   // the Connect server's, for direct connections of senders
+	told      string     // how announce went last
+	telling   sync.Mutex // one announce at a time
 	tunneled  bool
 
 	leftMu   sync.Mutex         // one tellLeft at a time
@@ -222,9 +225,13 @@ func newAcct(a *App, kind string) (*acct, error) {
 // loadAcct fills in the rest of c from what its folder holds.
 func loadAcct(c *acct) (*acct, error) {
 	c.port, c.phase, c.poke = c.a.acctPort(), phaseWelcome, make(chan struct{}, 1)
+	c.relisten, c.retunnel = make(chan struct{}, 1), make(chan struct{}, 1)
 	c.devices, c.approvals, c.subs = map[string]*acctDevice{}, map[string]*approving{}, map[chan struct{}]bool{}
 	c.peers, c.forks = map[string]*peer{}, map[string]bool{}
-	c.hc = &http.Client{Timeout: 30 * time.Second, Transport: c.tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c.hc = &http.Client{Timeout: 30 * time.Second, Transport: serverTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if c.tr != nil {
+		c.hc.Transport = c.tr
+	}
 	if b, err := os.ReadFile(filepath.Join(c.dir, "account.json")); err == nil {
 		if err := json.Unmarshal(b, &c.s); err != nil {
 			return nil, fmt.Errorf("account.json is damaged: %w", err)
@@ -2166,6 +2173,16 @@ func (c *acct) loadJoins(ctx context.Context) {
 	}
 }
 
+// serverTransport is for the calls to the Connect server. They share one connection, and
+// one that died without a word (the line was cut, the computer slept) is noticed: else
+// every call would go on to wait on it, for as long as a quarter of an hour.
+var serverTransport http.RoundTripper = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
+	return t
+}()
+
 // eventLoop listens for changes. While it is connected, "online" is true.
 func (c *acct) eventLoop(ctx context.Context) {
 	wait := time.Second
@@ -2185,10 +2202,42 @@ func (c *acct) eventLoop(ctx context.Context) {
 		} else {
 			wait = time.Second
 		}
-		if !sleep(ctx, jitter(wait)) {
+		if !sleepOr(ctx, jitter(wait), c.relisten) {
 			return
 		}
 	}
+}
+
+// sleepOr is sleep, cut short by now.
+func sleepOr(ctx context.Context, d time.Duration, now <-chan struct{}) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+	case <-now:
+	}
+	return true
+}
+
+func poke(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// hurry is called when someone needs the server and it wasn't reachable: a line that is
+// back after minutes is noticed within seconds then, and not at the next look.
+func (c *acct) hurry() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.online || time.Since(c.hurried) < 5*time.Second {
+		return
+	}
+	c.hurried = time.Now()
+	poke(c.relisten)
 }
 
 func jitter(d time.Duration) time.Duration {
@@ -2233,6 +2282,7 @@ func (c *acct) listen(ctx context.Context) error {
 	}
 	c.online, c.alert = true, ""
 	c.mu.Unlock()
+	poke(c.retunnel)
 	var cfg struct {
 		Relays []string `json:"relays"`
 		Stun   []string `json:"stun"`
@@ -2256,12 +2306,7 @@ func (c *acct) listen(ctx context.Context) error {
 	return sc.Err()
 }
 
-func (c *acct) publishSoon() {
-	select {
-	case c.poke <- struct{}{}:
-	default:
-	}
-}
+func (c *acct) publishSoon() { poke(c.poke) }
 
 func (c *acct) presenceLoop(ctx context.Context) {
 	last := ""

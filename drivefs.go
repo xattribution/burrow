@@ -343,6 +343,8 @@ type driveBody struct {
 	r   io.Reader
 }
 
+func (p *driveBody) Seek(off int64, whence int) (int64, error) { return seekIn(p.r, off, whence) }
+
 func (p *driveBody) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
 	if n > 0 {
@@ -421,6 +423,7 @@ func (f driveFS) Remove(ctx context.Context, p string) error {
 func (f driveFS) Online(p string) (bool, time.Time) {
 	dev, _, _ := strings.Cut(p, "/")
 	id := f.deviceDirs()[dev]
+	f.c.hurry() // whoever asks has something for it
 	f.c.mu.Lock()
 	defer f.c.mu.Unlock()
 	d := f.c.devices[id]
