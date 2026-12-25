@@ -95,34 +95,4 @@ import SwiftUI
             more = .invalid
         }
     }
-#else
-    import AppKit
-    import ServiceManagement
-
-    /// The Mac: the program is a process of its own in the app's bundle, with the folders and
-    /// the drive in Finder.
-    @MainActor final class Engine {
-        let calls: Netspline?
-        let problem = ""
-        private let program: Program
-
-        init() {
-            program = Program(Program.bundled) { what, on in
-                guard what == "autostart" else { throw NetsplineError("Not known here") }
-                if let on { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-                return SMAppService.mainApp.status == .enabled
-            }
-            calls = Netspline(program)
-        }
-
-        func scene(_: ScenePhase, _: Model) {}
-        func sending(_: Model) {}
-        func heard(_: Model) {}
-        func stop() { program.stop() }
-    }
-
-    final class Quitting: NSObject, NSApplicationDelegate {
-        var engine: Engine?
-        func applicationWillTerminate(_: Notification) { engine?.stop() }
-    }
 #endif

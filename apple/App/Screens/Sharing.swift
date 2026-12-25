@@ -234,9 +234,7 @@ struct ReceiveSheet: View {
                 link = try await model.calls.receive(to.device, into: to.path, c)
                 Used.add(to)
                 await model.readReceives()
-                #if os(iOS)
-                    await model.engine.notices.ask() // so that one hears when something arrives
-                #endif
+                await model.engine.notices.ask() // so that one hears when something arrives
             } catch let e as NetsplineError where e.away { why = "\(model.name(to.device)) didn’t answer." } catch { why = error.localizedDescription }
             busy = false
         }

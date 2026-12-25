@@ -2,6 +2,7 @@ import NetsplineKit
 import PhotosUI
 import SwiftUI
 
+#if os(iOS)
 struct FolderView: View {
     let spot: Spot
     @Environment(Model.self) private var model
@@ -221,7 +222,7 @@ struct FolderView: View {
         Task {
             for i in items {
                 await model.run { n in
-                    guard let f = try await i.loadTransferable(type: Picked.self) else { return }
+                    guard let f = try await i.loadTransferable(type: Taken.self) else { return }
                     defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
                     try await n.send(f.url, to: s.device, folder: s.path)
                 }
@@ -233,7 +234,7 @@ struct FolderView: View {
 }
 
 /// A photo or video as the file it is, with its own name.
-struct Picked: Transferable {
+struct Taken: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .item) { got in
@@ -241,10 +242,12 @@ struct Picked: Transferable {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let to = dir.appending(path: got.file.lastPathComponent)
             try FileManager.default.copyItem(at: got.file, to: to)
-            return Picked(url: to)
+            return Taken(url: to)
         }
     }
 }
+
+#endif
 
 struct EntryRow: View {
     let device: String
@@ -351,6 +354,9 @@ struct EntryMenu: View {
             if reveal { Button("Show in Folder", systemImage: "folder") { go(.folder(Spot(device: device, path: e.path).above)) } }
             if link { Button("Share Link", systemImage: "link") { desk.sheet = .share(device, e) } }
         }
+        #if os(macOS)
+            MacEntryItems(device: device, entries: entries)
+        #endif
         Button(e?.dir == true ? "Share as ZIP…" : "Share…", systemImage: "square.and.arrow.up") { desk.export(model, device, entries) }
         if let e {
             if e.dir, link { Button("Receive Files Here", systemImage: "tray.and.arrow.down") { desk.sheet = .receive(Spot(device: device, path: e.path)) } }
@@ -403,7 +409,7 @@ struct InfoSheet: View {
     }
 }
 
-// MARK: the menus of the Mac, and of an iPad's keyboard
+// MARK: menus
 
 struct FolderActions {
     var newFolder: (() -> Void)?
@@ -412,8 +418,13 @@ struct FolderActions {
     var open: (() -> Void)?
     var link: (() -> Void)?
     var rename: (() -> Void)?
+    var above: (() -> Void)?
+    var look: (() -> Void)?
+    var info: (() -> Void)?
+    var finder: (() -> Void)?
 }
 
+#if os(iOS)
 /// The way back, as deep as one is.
 struct Back: Equatable {
     var depth: Int
@@ -421,12 +432,15 @@ struct Back: Equatable {
     static func == (a: Back, b: Back) -> Bool { a.depth == b.depth }
 }
 
+extension FocusedValues { @Entry var back: Back? }
+#endif
+
 extension FocusedValues {
     @Entry var folder: FolderActions?
     @Entry var desk: Desk?
-    @Entry var back: Back?
 }
 
+#if os(iOS)
 struct FileCommands: Commands {
     @FocusedValue(\.folder) private var folder
     @FocusedValue(\.desk) private var desk
@@ -452,10 +466,9 @@ struct FileCommands: Commands {
                 item(t.0, desk.map { d in { d.tab = t.1 } }).keyboardShortcut(KeyEquivalent(t.2.first!))
             }
         }
-        #if os(iOS)
             CommandGroup(replacing: .appSettings) { item("Settings…", desk.map { d in { d.go(Wanted(tab: .files, stop: .settings)) } }).keyboardShortcut(",") }
-        #endif
     }
 
     private func item(_ title: String, _ f: (() -> Void)?) -> some View { Button(title) { f?() }.disabled(f == nil) }
 }
+#endif

@@ -134,6 +134,7 @@ public struct Place: Codable, Hashable, Identifiable, Sendable {
     public var id: String { path }
     @Or public var name: String
     @Or public var path: String
+    public init(name: String, path: String) { (_name, _path) = (Or(wrappedValue: name), Or(wrappedValue: path)) }
 }
 
 public struct Browsed: Codable, Sendable {
@@ -142,6 +143,23 @@ public struct Browsed: Codable, Sendable {
     @Many public var places: [Place]
     @Many public var dirs: [Place]
     @Many public var files: [Place]
+}
+
+/// An edit made in the drive that its device doesn't have yet.
+public struct Outgoing: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    /// The device, then the path on it.
+    @Or public var path: String
+    @Or public var size: Int64
+    @Or public var mtime: Int64
+    @Or public var sent: Int64
+    /// writing, waiting, sending or failed
+    @Or public var state: String
+    @Or public var error: String
+    public var changed: Date { Date(timeIntervalSince1970: Double(mtime) / 1000) }
+    public var name: String { path.split(separator: "/").last.map(String.init) ?? "" }
+    public var device: String { path.split(separator: "/").first.map(String.init) ?? "" }
+    public var place: String { path.split(separator: "/").dropLast().joined(separator: " / ") }
 }
 
 public struct Invitation: Codable, Sendable {
@@ -197,4 +215,7 @@ extension Netspline {
     public func share(folder: URL) async throws { try await act("POST", "/api/app/folders", body: ["path": folder.path(percentEncoded: false)]) }
     public func stopSharing(folder name: String) async throws { try await act("DELETE", "/api/app/folders/\(Request.escaped(name))") }
     public func setDrive(_ on: Bool) async throws { try await act("POST", "/api/app/drive", body: ["on": on]) }
+    public func driveOutbox() async throws -> [Outgoing] { try await call("GET", "/api/app/drive/outbox") }
+    /// retry, save (to Downloads) or discard
+    public func settleDrive(_ id: String, _ action: String) async throws { try await act("POST", "/api/app/drive/outbox/\(Request.escaped(id))", body: ["action": action]) }
 }

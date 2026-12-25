@@ -23,7 +23,7 @@ struct AIsPage: View {
                 let live = s.shares.filter(\.live)
                 if !live.isEmpty {
                     Section("On Its Way Between AIs\(suffix)") {
-                        ForEach(live) { h in NavigationLink(value: Stop.handed(s.server.id, h)) { Row("shippingbox", h.title, "From \(h.from.name), \(h.bytes.bytes)\nEnds \(h.ends.plain)") } }
+                        ForEach(live) { h in Lead(Stop.handed(s.server.id, h)) { Row("shippingbox", h.title, "From \(h.from.name), \(h.bytes.bytes)\nEnds \(h.ends.plain)") } }
                     }
                 }
             }

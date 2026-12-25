@@ -35,7 +35,7 @@ struct LinksPlace: View {
     }
 
     private func line(_ x: One) -> some View {
-        NavigationLink(value: Stop.link(x.device, x.share.id)) {
+        Lead(Stop.link(x.device, x.share.id)) {
             HStack(spacing: 12) {
                 LinkPicture(device: x.device, share: x.share)
                 VStack(alignment: .leading, spacing: 2) {
@@ -124,6 +124,7 @@ struct LinkPage: View {
     let id: String
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(Desk.self) private var desk
     @Environment(\.go) private var go
     @State private var link: Share?
     @State private var looked = false
@@ -202,7 +203,7 @@ struct LinkPage: View {
     }
 
     private func end(uploads: Bool) {
-        Task { if await model.run({ try await $0.deleteLink(device, id, uploads: uploads) }) { dismiss() } }
+        Task { if await model.run({ try await $0.deleteLink(device, id, uploads: uploads) }) { desk.leave(dismiss) } }
     }
 }
 

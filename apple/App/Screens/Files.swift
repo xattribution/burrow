@@ -148,7 +148,7 @@ struct Favorites: View {
             Section("Favorites") {
                 ForEach(model.favorites) { f in
                     Group {
-                        if f.entry.dir { NavigationLink(value: Stop.folder(Spot(device: f.device, path: f.entry.path))) { FolderLabel(name: f.entry.name, note: model.name(f.device)) } } else {
+                        if f.entry.dir { Lead(Stop.folder(Spot(device: f.device, path: f.entry.path))) { FolderLabel(name: f.entry.name, note: model.name(f.device)) } } else {
                             Button { desk.open(model, f.device, f.entry) } label: { Row(f.entry.symbol, f.entry.name, model.name(f.device)) }.tint(.primary)
                         }
                     }
@@ -183,7 +183,7 @@ struct DeviceFolders: View {
         if let l = model.tops[device.id] {
             if l.entries.isEmpty { Text("No folders are shared").foregroundStyle(.secondary) }
             ForEach(l.entries) { e in
-                NavigationLink(value: Stop.folder(Spot(device: device.id, path: e.path))) { FolderLabel(name: e.name) }
+                Lead(Stop.folder(Spot(device: device.id, path: e.path))) { FolderLabel(name: e.name) }
                     .foregroundStyle(device.online ? .primary : .secondary)
                     .contextMenu { if device.online { EntryMenu(device: device.id, entries: [e], write: false, link: l.canShare, top: true) } }
             }

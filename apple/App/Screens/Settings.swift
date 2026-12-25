@@ -4,12 +4,12 @@ import SwiftUI
     import UserNotifications
 #endif
 
+#if os(iOS)
 struct SettingsPage: View {
     @Environment(Model.self) private var model
     @Environment(\.openURL) private var open
     @State private var naming = false
     @State private var named = ""
-    @State private var leaving = false
     @State private var kept: Int64 = 0
     #if os(iOS)
         @State private var notes = UNAuthorizationStatus.notDetermined
@@ -21,11 +21,11 @@ struct SettingsPage: View {
             if let s = model.state {
                 let a = s.account
                 Section("Account") {
-                    Row("person.crop.circle", a.email.isEmpty ? "Signed in" : a.email, ["google": "Signed in with Google", "apple": "Signed in with Apple", "password": "Signed in with a password"][a.provider] ?? "")
+                    Row("person.crop.circle", a.email.isEmpty ? "Signed in" : a.email, a.way)
                     if s.server.own { LabeledContent("Server", value: s.server.address) }
-                    if let p = a.plan, let w = plan(p) { LabeledContent("Plan", value: w) }
-                    if let r = a.relay, r.used > 0 || r.limit > 0 { LabeledContent("Through Netspline Connect", value: r.limit > 0 ? "\(r.used.bytes) of \(r.limit.bytes) this month" : "\(r.used.bytes) this month") }
-                    NavigationLink(value: Stop.recovery) { LabeledContent("Recovery Code", value: a.newCode.isEmpty ? a.recoverySaved ? "Saved" : a.recoveryExists ? "Made elsewhere" : "None" : "Make a new one") }
+                    if let p = a.plan, let w = p.line { LabeledContent("Plan", value: w) }
+                    if let r = a.relay, r.used > 0 || r.limit > 0 { LabeledContent("Through Netspline Connect", value: r.line) }
+                    NavigationLink(value: Stop.recovery) { LabeledContent("Recovery Code", value: a.code) }
                     if let u = URL(string: a.url) { Button("Open Account Page", systemImage: "safari") { open(u) } }
                 }
                 #if os(iOS)
@@ -52,7 +52,7 @@ struct SettingsPage: View {
                     LabeledContent("Version", value: s.version)
                 }
                 Section {
-                    Button("Sign Out", role: .destructive) { leaving = true }.foregroundStyle(.red)
+                    SignOut()
                     if let u = URL(string: a.url + "#delete"), !a.url.isEmpty { Button("Delete Account…", role: .destructive) { open(u) }.foregroundStyle(.red) }
                 }
             }
@@ -67,9 +67,6 @@ struct SettingsPage: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") { model.act { try await $0.rename(to: named) } }
             }
-            .confirmationDialog("Sign out on this device?", isPresented: $leaving, titleVisibility: .visible) {
-                Button(stuck ? "Sign Out Anyway" : "Sign Out", role: .destructive, action: signOut)
-            } message: { Text(cost) }
     }
 
     #if os(iOS)
@@ -81,19 +78,42 @@ struct SettingsPage: View {
                 notes = await model.engine.notices.allowed()
             }
         }
-    #else
-        private let thing = "Mac"
     #endif
+}
+#endif
 
-    private func plan(_ p: AppState.Plan) -> String? {
-        let u = p.until.flatMap { $0.timeIntervalSince1970 > 0 ? $0.day : nil }
-        return switch p.state {
+extension AppState.Plan {
+    var line: String? {
+        let u = until.flatMap { $0.timeIntervalSince1970 > 0 ? $0.day : nil }
+        return switch state {
         case "trial": "Free trial" + (u.map { ", until \($0)" } ?? "")
         case "active": "Paid" + (u.map { ", renews \($0)" } ?? "")
         case "past_due": "Payment didn’t go through"
         case "ended": "Ended" + (u.map { " \($0)" } ?? "")
         default: nil
         }
+    }
+}
+
+extension AppState.Relay {
+    var line: String { limit > 0 ? "\(used.bytes) of \(limit.bytes) this month" : "\(used.bytes) this month" }
+}
+
+extension AppState.Account {
+    var way: String { ["google": "Signed in with Google", "apple": "Signed in with Apple", "password": "Signed in with a password"][provider] ?? "" }
+    var code: String { newCode.isEmpty ? recoverySaved ? "Saved" : recoveryExists ? "Made elsewhere" : "None" : "Make a new one" }
+}
+
+/// Signing out, with what it costs said first.
+struct SignOut: View {
+    @Environment(Model.self) private var model
+    @State private var leaving = false
+
+    var body: some View {
+        Button("Sign Out", role: .destructive) { leaving = true }.foregroundStyle(.red)
+            .confirmationDialog("Sign out on this device?", isPresented: $leaving, titleVisibility: .visible) {
+                Button(stuck ? "Sign Out Anyway" : "Sign Out", role: .destructive, action: signOut)
+            } message: { Text(cost) }
     }
 
     private var stuck: Bool { model.state?.account.lastManager == true && model.state?.account.recoveryExists != true }

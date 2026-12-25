@@ -1,10 +1,13 @@
 import NetsplineKit
 import SwiftUI
 
+enum Kind: String, CaseIterable {
+    case all = "", image, video, doc, audio
+    var word: String { switch self { case .all: "All"; case .image: "Pictures"; case .video: "Videos"; case .doc: "Docs"; case .audio: "Music" } }
+}
+
+#if os(iOS)
 struct SearchPlace: View {
-    enum Kind: String, CaseIterable { case all = "", image, video, doc, audio
-        var word: String { switch self { case .all: "All"; case .image: "Pictures"; case .video: "Videos"; case .doc: "Docs"; case .audio: "Music" } }
-    }
     @Environment(Model.self) private var model
     @Environment(Desk.self) private var desk
     @Environment(\.go) private var go
@@ -44,3 +47,4 @@ struct SearchPlace: View {
         }
     }
 }
+#endif

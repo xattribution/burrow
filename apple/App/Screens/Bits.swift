@@ -31,12 +31,31 @@ extension Row where Trailing == EmptyView {
     init(_ symbol: String, _ title: String, _ note: String = "", color: Color? = nil, gray: Bool = false) { self.init(symbol: symbol, color: color, title: title, note: note, gray: gray) { EmptyView() } }
 }
 
+/// A line that leads to another screen, all of it.
+struct Lead<L: View>: View {
+    let stop: Stop
+    @ViewBuilder let label: L
+    @Environment(\.go) private var go
+
+    init(_ stop: Stop, @ViewBuilder label: () -> L) { (self.stop, self.label) = (stop, label()) }
+
+    var body: some View {
+        #if os(iOS)
+            NavigationLink(value: stop) { label }
+        #else
+            Button { go(stop) } label: { label }.buttonStyle(.line)
+        #endif
+    }
+}
+
 /// The small picture of a file, or its symbol until there is one.
 struct Picture: View {
     let device: String
     let entry: Entry
     /// Fills what room there is, for the grid. Otherwise as large as a line needs.
     var large = false
+    /// In a table.
+    var small = false
     @Environment(Model.self) private var model
     @State private var image: Image?
     @ScaledMetric private var side = 40.0
@@ -55,9 +74,9 @@ struct Picture: View {
                     }
                     .clipShape(.rect(cornerRadius: 12))
             } else if let image {
-                image.resizable().scaledToFill().frame(width: side, height: side).clipShape(.rect(cornerRadius: 6))
+                image.resizable().scaledToFill().frame(width: room, height: room).clipShape(.rect(cornerRadius: small ? 3 : 6))
             } else {
-                Image(systemName: entry.symbol).font(entry.dir ? .title : .title2).foregroundStyle(tint).frame(width: side, height: side)
+                Image(systemName: entry.symbol).font(small ? .body : entry.dir ? .title : .title2).foregroundStyle(tint).frame(width: room, height: room)
             }
         }
         .accessibilityHidden(true)
@@ -67,6 +86,7 @@ struct Picture: View {
         }
     }
 
+    private var room: Double { small ? 18 : side }
     private var tint: AnyShapeStyle { entry.dir ? AnyShapeStyle(Color(.folder)) : AnyShapeStyle(.secondary) }
 }
 

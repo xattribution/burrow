@@ -1,9 +1,10 @@
 import NetsplineKit
-import QuickLook
 import SwiftUI
 
 struct Root: View {
     @Environment(Model.self) private var model
+    /// The folder a window was opened for.
+    var start: Spot?
     @State private var desk = Desk()
 
     var body: some View {
@@ -18,6 +19,9 @@ struct Root: View {
             }
         }
         .environment(desk)
+        #if os(macOS)
+            .onAppear { if let start, desk.trail.before.isEmpty { desk.trail.begin(start) } }
+        #endif
         .alert(model.trouble ?? "", isPresented: Binding { model.trouble != nil } set: { if !$0 { model.trouble = nil } }) {}
         .onChange(of: model.wanted, initial: true) {
             guard let w = model.wanted, model.state?.phase == .ready else { return }
@@ -27,18 +31,15 @@ struct Root: View {
     }
 }
 
-/// The places. The system decides how they look: a bar at the foot of an iPhone, a sidebar on
-/// the Mac, either on an iPad.
+#if os(iOS)
+/// The places. The system decides how they look: a bar at the foot of an iPhone, that or a
+/// sidebar on an iPad. Mac/Main.swift is the Mac's.
 struct Main: View {
     @Environment(Model.self) private var model
     @Environment(Desk.self) private var desk
-    #if os(iOS)
-        @Environment(\.horizontalSizeClass) private var width
-        /// An open iPhone Duo is wide too, but its bar stands at the side and there is no sidebar.
-        private var wide: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
-    #else
-        private let wide = true
-    #endif
+    @Environment(\.horizontalSizeClass) private var width
+    /// An open iPhone Duo is wide too, but its bar stands at the side and there is no sidebar.
+    private var wide: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
 
     var body: some View {
         @Bindable var desk = desk
@@ -69,12 +70,8 @@ struct Main: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        #if os(iOS)
-            .tabBarMinimizeBehavior(.onScrollDown)
-            .background(Anchor(show: desk.show))
-        #else
-            .quickLookPreview($desk.shown)
-        #endif
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .background(Anchor(show: desk.show))
             .sheet(item: $desk.sheet) { SheetView(sheet: $0) }
             .focusedSceneValue(\.desk, desk)
             .onChange(of: wide) {
@@ -91,6 +88,8 @@ struct Main: View {
             }
     }
 }
+
+#endif
 
 struct SheetView: View {
     let sheet: Desk.Sheet

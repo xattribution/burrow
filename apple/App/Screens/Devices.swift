@@ -14,7 +14,7 @@ struct DevicesPlace: View {
             }
             Section {
                 ForEach(model.devices) { d in
-                    NavigationLink(value: Stop.device(d.id)) { Row(d.symbol, d.name, d.standing, gray: !d.online) }
+                    Lead(Stop.device(d.id)) { Row(d.symbol, d.name, d.standing, gray: !d.online) }
                 }
             }
         }
@@ -28,6 +28,7 @@ struct DevicePage: View {
     let id: String
     @Environment(Model.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(Desk.self) private var desk
     @State private var naming = false
     @State private var named = ""
     @State private var ending = false
@@ -56,7 +57,7 @@ struct DevicePage: View {
         .confirmationDialog("Remove \(model.name(id))? It can’t open your files any more, and its folders disappear from your other devices. No file is deleted.", isPresented: $ending, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task {
-                    if await model.run({ try await $0.removeDevice(id) }) { dismiss() }
+                    if await model.run({ try await $0.removeDevice(id) }) { desk.leave(dismiss) }
                     await model.refresh()
                 }
             }

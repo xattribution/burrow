@@ -27,33 +27,60 @@ struct Wanted: Equatable { var tab: Tabs; var stop: Stop?; var sheet: Desk.Sheet
         }
     }
 
-    var tab = Tabs.files
+    #if os(iOS)
+        var tab = Tabs.files
+    #else
+        let trail = Trail()
+        let look = Look()
+        /// What is chosen in the list, for the preview beside it.
+        var picked = Picked()
+        /// A search over all devices, in place of what is on screen.
+        var query = ""
+        var finding = false
+        let id = UUID()
+        var tab: Tabs {
+            get { trail.here.tab }
+            set { trail.visit(newValue) }
+        }
+    #endif
     /// Taken by the place of the tab, once it is on screen.
     var next: Stop?
     var sheet: Sheet?
     /// What is being fetched to be shown, and how much of it has come.
     private(set) var fetching: (id: String, done: Int64)?
-    /// On the Mac the system shows it over the window.
-    var shown: URL?
     @ObservationIgnored private var work: Task<Void, Never>?
     #if os(iOS)
         @ObservationIgnored let show = Show()
     #endif
 
-    func go(_ w: Wanted) { (tab, next, sheet) = (w.tab, w.stop, w.sheet) }
+    #if os(iOS)
+        func go(_ w: Wanted) { (tab, next, sheet) = (w.tab, w.stop, w.sheet) }
+    #else
+        func go(_ w: Wanted) {
+            trail.visit(w.tab, w.stop)
+            sheet = w.sheet
+        }
+    #endif
+
+    /// The way out of a screen whose subject is gone.
+    func leave(_ dismiss: DismissAction) {
+        #if os(iOS)
+            dismiss()
+        #else
+            trail.back()
+        #endif
+    }
 
     /// Opens a file. The others around it can be reached from there by swiping.
     func open(_ model: Model, _ device: String, _ e: Entry, among: [Entry] = []) {
         #if os(iOS)
             if Film.plays(e), Opened.here(device, e) == nil { return show.film(model, device, e) }
+            get(model, device, [e]) { [weak self] _ in self?.show.look(model, device, among.contains(e) ? among.filter { !$0.dir && !Film.plays($0) || $0 == e } : [e], e) }
+        #else
+            Task { // where there is a real file an app may change it; a copy is only for looking
+                if let u = await model.real(device, e) { NSWorkspace.shared.open(u) } else { look.show(model, device, [e]) }
+            }
         #endif
-        get(model, device, [e]) { [weak self] urls in
-            #if os(iOS)
-                self?.show.look(model, device, among.contains(e) ? among.filter { !$0.dir && !Film.plays($0) || $0 == e } : [e], e)
-            #else
-                self?.shown = urls.first
-            #endif
-        }
     }
 
     /// Fetches files and hands them to the system's share sheet.
@@ -62,7 +89,8 @@ struct Wanted: Equatable { var tab: Tabs; var stop: Stop?; var sheet: Desk.Sheet
             #if os(iOS)
                 self?.show.share(urls)
             #else
-                self?.shown = urls.first
+                _ = self
+                Sharing.show(urls)
             #endif
         }
     }
@@ -72,7 +100,7 @@ struct Wanted: Equatable { var tab: Tabs; var stop: Stop?; var sheet: Desk.Sheet
         fetching = nil
     }
 
-    private func get(_ model: Model, _ device: String, _ es: [Entry], then: @escaping ([URL]) -> Void) {
+    func get(_ model: Model, _ device: String, _ es: [Entry], then: @escaping ([URL]) -> Void) {
         stop()
         work = Task {
             let calls = model.calls
@@ -102,6 +130,7 @@ struct Go: Equatable {
 
 extension EnvironmentValues { @Entry var go = Go() }
 
+#if os(iOS)
 /// One of the places, with the way one went from it.
 struct Place<Root: View>: View {
     let tab: Tabs
@@ -126,6 +155,8 @@ struct Place<Root: View>: View {
     }
 }
 
+#endif
+
 struct StopView: View {
     let stop: Stop
     var body: some View {
@@ -137,7 +168,10 @@ struct StopView: View {
         case .activity: ActivityPage()
         case .ais: AIsPage()
         case .handed(let d, let s): HandedPage(server: d, share: s)
-        case .settings: SettingsPage()
+        case .settings:
+            #if os(iOS)
+                SettingsPage()
+            #endif
         case .recovery: RecoveryPage()
         case .backup:
             #if os(iOS)

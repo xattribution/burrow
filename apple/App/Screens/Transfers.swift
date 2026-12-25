@@ -133,7 +133,7 @@ struct TransfersPlace: View {
             if !now.isEmpty { Section("On the Way") { ForEach(now) { MovingRow(x: $0) } } }
             if !open.isEmpty {
                 Section("Waiting for Files") {
-                    ForEach(open) { r in NavigationLink(value: Stop.link(r.device ?? "", r.id)) { Row("tray.and.arrow.down", r.name, "\(r.from(model.name(r.device ?? ""))), \(r.ends.map { "until \($0.day)" } ?? "no end")") } }
+                    ForEach(open) { r in Lead(Stop.link(r.device ?? "", r.id)) { Row("tray.and.arrow.down", r.name, "\(r.from(model.name(r.device ?? ""))), \(r.ends.map { "until \($0.day)" } ?? "no end")") } }
                 }
             }
             if !over.isEmpty {
