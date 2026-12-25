@@ -126,9 +126,10 @@ func TestSendingGoesOnWhereItStopped(t *testing.T) {
 	eventually(t, 10*time.Second, "it was begun", func() bool { _, n, _ := f.state(); return n == 4 })
 	must(t, w.d.SaveTo(w.d.Outgoing()[0].ID, filepath.Join(t.TempDir(), "kept.txt")))
 	eventually(t, 5*time.Second, "forgotten", func() bool { _, _, s := f.state(); return s == "BD" })
-	if m, _ := filepath.Glob(filepath.Join(w.opt.Dir, "outbox", "*")); len(m) != 0 {
-		t.Fatal("left in the outbox: ", m)
-	}
+	eventually(t, 10*time.Second, "nothing is left in the outbox", func() bool { // Windows: once it isn't read anymore
+		m, _ := filepath.Glob(filepath.Join(w.opt.Dir, "outbox", "*"))
+		return len(m) == 0
+	})
 	_, err := os.Stat(w.path("PC/Docs/gone.txt"))
 	if !os.IsNotExist(err) {
 		t.Fatal(err)
