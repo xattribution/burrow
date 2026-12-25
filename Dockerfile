@@ -8,7 +8,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags tailscale -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/burrow . \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/burrow . \
  && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" /out/tailscale-LICENSE
 
 # burrow-tether, for Settings > Reach from anywhere: a static musl binary

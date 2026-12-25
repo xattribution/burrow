@@ -10,7 +10,7 @@ package main
 //     one its owner's devices insist on.
 //
 // Until then there is no process, no traffic and no file. tailnet_tsnet.go has Tailscale's
-// side of it, in builds with the tag "tailscale", which the container image is.
+// side of it, in builds with the tag "tailscale", which the container image has.
 
 import (
 	"context"
@@ -46,6 +46,7 @@ var (
 	tailPatience = 15 * time.Minute // for the person at Tailscale's page
 	tailTwins    = 5 * time.Minute  // between looks for the machine's own Tailscale
 	logoutWait   = 15 * time.Second
+	tailRetry    = 15 * time.Second // when it couldn't even start
 )
 
 // tailLook is how things are at Tailscale's side.
@@ -75,7 +76,7 @@ var startTailNode func(dir, name, key string) (tailNode, error)
 
 // tailView is what an admin sees.
 type tailView struct {
-	State   string `json:"state"`             // off, starting, signin, approve, https, cert, on, lost
+	State   string `json:"state"`             // off, starting, signin, refused, approve, https, cert, on, lost
 	Joined  bool   `json:"joined"`            // it has a key, so it can be turned on again without signing in
 	Address string `json:"address,omitempty"` // https://netspline.tail1234.ts.net
 	Page    string `json:"page,omitempty"`    // where to go on at Tailscale
@@ -141,13 +142,28 @@ func (t *tailnet) resume() {
 	}
 	if on := t.a.st.get("tailscale"); on == "1" || on == "" && tailKey() != "" {
 		go func() {
-			t.do.Lock()
-			defer t.do.Unlock()
-			if err := t.start(false); err != nil {
-				log.Printf("tailscale: %v", err)
+			for t.tryAgain(on) {
+				time.Sleep(tailRetry)
 			}
 		}()
 	}
+}
+
+// tryAgain reports whether that is still wanted: it didn't start, and nobody chose otherwise.
+func (t *tailnet) tryAgain(on string) bool {
+	t.do.Lock()
+	defer t.do.Unlock()
+	if t.a.host.isClosed() || t.a.st.get("tailscale") != on {
+		return false
+	}
+	t.mu.Lock()
+	was := t.note
+	t.mu.Unlock()
+	err := t.start(false)
+	if err != nil && "Tailscale didn't start: "+err.Error() != was {
+		log.Printf("tailscale: %v", err)
+	}
+	return err != nil
 }
 
 // start runs with do held. asked: a person waits for it.
@@ -158,7 +174,11 @@ func (t *tailnet) start(asked bool) error {
 	if on || t.a.host.isClosed() {
 		return nil
 	}
-	n, err := startTailNode(t.dir(), t.hostname(), tailKey())
+	key := tailKey()
+	if asked { // who is there can sign in, and the key may be long used up
+		key = ""
+	}
+	n, err := startTailNode(t.dir(), t.hostname(), key)
 	if err != nil {
 		t.mu.Lock()
 		t.note = "Tailscale didn't start: " + hideKey(err.Error())
@@ -201,6 +221,11 @@ func (t *tailnet) stop() {
 	if t == nil {
 		return
 	}
+	t.mu.Lock()
+	if t.run != nil {
+		t.run.stop() // whoever has do may be waiting for Tailscale
+	}
+	t.mu.Unlock()
 	t.do.Lock()
 	defer t.do.Unlock()
 	t.halt()
@@ -226,6 +251,12 @@ func (t *tailnet) follow(r *tailRun) {
 		t.mu.Lock()
 		settled := t.now.State == "on" || t.now.State == "lost"
 		joined := t.joined
+		if t.now.State == "approve" { // the one who can may be asleep; it is in Tailscale's list by now
+			r.asked = time.Time{}
+			if t.a.st.get("tailscale") != "1" && t.run == r {
+				t.a.st.set("tailscale", "1")
+			}
+		}
 		t.mu.Unlock()
 		if !r.asked.IsZero() && time.Since(r.asked) > tailPatience { // nobody came back from Tailscale's page
 			if !joined {
@@ -275,7 +306,7 @@ func (t *tailnet) take(r *tailRun, l tailLook) {
 		case l.Login != "":
 			v.State, v.Page = "signin", l.Login
 		case r.node.Trouble() != "":
-			v.Note = "Tailscale refused this server: " + hideKey(r.node.Trouble())
+			v.State, v.Note = "refused", "Tailscale refused this server: "+hideKey(r.node.Trouble())
 		}
 	default:
 		r.lostSince = time.Time{}
@@ -308,14 +339,17 @@ func (t *tailnet) take(r *tailRun, l tailLook) {
 func (t *tailnet) connected(r *tailRun, l tailLook) tailView {
 	v := tailView{Until: l.Expires}
 	t.mu.Lock()
-	first, renamed := !t.joined, t.name != l.Name
+	first, was := !t.joined, t.name
 	t.joined, t.name = true, l.Name
 	t.mu.Unlock()
 	if first {
 		t.a.st.set("tailscale", "1")
 	}
-	if first || renamed {
+	if first || was != l.Name {
 		t.a.st.set("tailscale_name", l.Name)
+	}
+	if u, err := url.Parse(t.a.st.get("public_url")); err == nil && was != "" && was != l.Name && webHost(u.Host) == was {
+		t.a.st.set("public_url", "https://"+l.Name) // the old name leads nowhere now
 	}
 	if !r.open {
 		if err := t.openDoors(r); err != nil {
@@ -449,7 +483,7 @@ func (t *tailnet) mark(next http.Handler) http.Handler {
 func (h *hosting) tailFront() http.Handler {
 	ours := h.ours()
 	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if webHost(r.Host) != h.a.tail.host() {
+		if n := h.a.tail.host(); n == "" || webHost(r.Host) != n {
 			http.Error(w, "this server has another name", http.StatusMisdirectedRequest)
 			return
 		}
@@ -581,7 +615,7 @@ func (t *tailnet) cancel() {
 	t.do.Lock()
 	defer t.do.Unlock()
 	t.mu.Lock()
-	joined, r := t.joined, t.run
+	joined, r, listed := t.joined, t.run, t.now.State == "approve"
 	t.mu.Unlock()
 	if joined && r != nil { // it only wasn't signed in again
 		t.halt()
@@ -591,18 +625,30 @@ func (t *tailnet) cancel() {
 	if joined {
 		return
 	}
-	t.halt()
-	_ = os.RemoveAll(t.dir())
+	if listed {
+		if err := t.logout(r); err != nil {
+			log.Printf("tailscale: signing out: %v", err)
+		}
+	}
+	t.end()
 }
 
 func (t *tailnet) off() {
 	t.do.Lock()
 	defer t.do.Unlock()
-	t.a.st.set("tailscale", "0")
+	t.end()
+	t.mu.Lock()
+	t.note = ""
+	t.mu.Unlock()
+}
+
+// end turns it off for good, and keeps the key only if that is good for anything. It may
+// have come into the network until the very end of halt.
+func (t *tailnet) end() {
 	t.halt()
+	t.a.st.set("tailscale", "0")
 	t.mu.Lock()
 	joined := t.joined
-	t.note = ""
 	t.mu.Unlock()
 	if !joined {
 		_ = os.RemoveAll(t.dir())
@@ -614,7 +660,7 @@ func (t *tailnet) connect(ctx context.Context) error {
 	t.do.Lock()
 	t.mu.Lock()
 	r, joined := t.run, t.joined
-	if r != nil && t.now.State == "lost" { // follow reads asked: a new run is simpler than sharing it
+	if r != nil && (t.now.State == "lost" || t.now.State == "refused") { // follow reads asked: a new run is simpler than sharing it
 		r = nil
 	}
 	t.mu.Unlock()
@@ -642,7 +688,6 @@ func (t *tailnet) connect(ctx context.Context) error {
 func (t *tailnet) remove() {
 	t.do.Lock()
 	defer t.do.Unlock()
-	t.a.st.set("tailscale", "0")
 	t.mu.Lock()
 	r, name, lost := t.run, t.name, t.now.State == "lost"
 	t.mu.Unlock()
@@ -660,6 +705,7 @@ func (t *tailnet) remove() {
 		}
 	}
 	t.halt()
+	t.a.st.set("tailscale", "0")
 	_ = os.RemoveAll(t.dir())
 	t.a.st.set("tailscale_name", "")
 	t.mu.Lock()
@@ -681,7 +727,7 @@ func (t *tailnet) logout(r *tailRun) error {
 		if err != nil {
 			return err
 		}
-		if l.State == "Running" && !l.Cut {
+		if (l.State == "Running" || l.State == "NeedsMachineAuth") && !l.Cut {
 			return r.node.Logout(ctx)
 		}
 		if l.State == "NeedsLogin" && l.Login != "" { // it is off the list already

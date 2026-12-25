@@ -967,6 +967,9 @@ await test('server: Tailscale says what it needs, and that it is gone', { scene:
   await p.getByText('turn on MagicDNS and HTTPS Certificates').waitFor(); assert.equal(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), 'https://login.tailscale.com/admin/dns');
   w.tailscaleNext = { state: 'lost', joined: true }; await p.getByText('No longer in your Tailscale network').waitFor(); await btn('Connect').waitFor();
 });
+await test('server: a Tailscale key that was refused leaves signing in there', { scene: 'nas', size: [1440, 900], hash: '#/settings/tailscale', before: w => { w.settings.tailscale = { state: 'refused', joined: false, note: 'Tailscale refused this server: invalid key' }; } }, async ({ p, btn }) => {
+  await p.locator('.set-page').getByText('refused this server').waitFor(); await btn('Connect').click(); await p.getByText('Waiting for you to sign in to Tailscale').waitFor();
+});
 await test('server: at its Tailscale address, turning that off asks first', { scene: 'nas', size: [1440, 900], hash: '#/settings/tailscale', before: w => { w.settings.tailscale = { state: 'on', joined: true, here: true, address: 'https://netspline.tail1234.ts.net' }; } }, async ({ p, w, btn }) => {
   await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Cancel' }).click(); assert.equal(w.settings.tailscale.state, 'on');
   await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click(); await btn('Turn on').waitFor();

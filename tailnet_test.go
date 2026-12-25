@@ -3,18 +3,20 @@
 package main
 
 // The server in a Tailscale network, against Tailscale's own test control server: no
-// account, no internet. go test -tags tailscale -run Tailnet .
+// account, no internet. go test -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -run Tailnet .
 
 import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -24,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -121,18 +124,25 @@ func (w *tailWorld) node(name string) (last *tailcfg.Node) {
 	return last
 }
 
-// forget is an admin deleting the machine: control knows nothing of it any more.
+// forget is an admin deleting the machine: control knows nothing of it any more, and hangs
+// up on it.
 func (w *tailWorld) forget(n *tailcfg.Node) {
 	v := reflect.ValueOf(w.c).Elem()
 	mu := (*sync.Mutex)(unsafe.Pointer(v.FieldByName("mu").UnsafeAddr()))
 	nodes := *(*map[key.NodePublic]*tailcfg.Node)(unsafe.Pointer(v.FieldByName("nodes").UnsafeAddr()))
 	let := *(*map[key.NodePublic]struct{})(unsafe.Pointer(v.FieldByName("nodeKeyAuthed").UnsafeAddr()))
+	updates := v.FieldByName("updates")
+	updates = reflect.NewAt(updates.Type(), unsafe.Pointer(updates.UnsafeAddr())).Elem()
 	mu.Lock()
 	defer mu.Unlock()
 	for k, o := range nodes {
 		if o.ID == n.ID {
 			delete(nodes, k)
 			delete(let, k)
+			if line := updates.MapIndex(reflect.ValueOf(n.ID)); line.IsValid() {
+				line.Close()
+				updates.SetMapIndex(reflect.ValueOf(n.ID), reflect.Value{})
+			}
 		}
 	}
 }
@@ -323,6 +333,15 @@ func TestTailnet(t *testing.T) {
 	if r, err := hc.Get("http://" + tailName + "/help?x=1"); err != nil || r.StatusCode != 308 || r.Header.Get("Location") != at+"/help?x=1" {
 		t.Fatal(r, err)
 	}
+	// Tailscale's own small server, which would answer everyone in the network, isn't in this build
+	for _, s := range w.node("netspline").Hostinfo.Services().All() {
+		if s.Proto == tailcfg.PeerAPI4 || s.Proto == tailcfg.PeerAPI6 {
+			t.Error("another door:", s.Proto, s.Port)
+		}
+	}
+	if b := unnamed(t, phone, "GET / HTTP/1.0\r\n\r\n"); !strings.Contains(b, " 421 ") {
+		t.Error("without a name it answers", b)
+	}
 	// a port nobody opened
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	if c, err := phone.Dial(ctx, "tcp", tailName+":47823"); err == nil {
@@ -365,6 +384,23 @@ func TestTailnet(t *testing.T) {
 	if _, err := os.Stat(h.a.tail.dir()); !os.IsNotExist(err) {
 		t.Fatal("the key is still there", err)
 	}
+}
+
+// unnamed is what the port for browsers answers to q as it stands.
+func unnamed(t *testing.T, s *tsnet.Server, q string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := s.Dial(ctx, "tcp", tailName+":443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true, ServerName: tailName})
+	defer tc.Close()
+	_ = tc.SetDeadline(time.Now().Add(20 * time.Second))
+	_, _ = io.WriteString(tc, q)
+	b, _ := io.ReadAll(tc)
+	return string(b)
 }
 
 func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }
@@ -581,7 +617,6 @@ func TestTailnetTrouble(t *testing.T) {
 	w.c.CompleteAuth(b.tail("connect").Page)
 	b.tailUntil("on")
 	w.forget(w.node("netspline"))
-	w.http.CloseClientConnections()
 	b.tailUntil("lost")
 
 	// out of the network with nobody to tell
@@ -682,6 +717,222 @@ func TestTailnetOnlyName(t *testing.T) {
 	b = h.browser("192.168.5.7").login(homeURL, "ann")
 	if v := b.tailUntil("on"); !strings.Contains(v.Note, "https://"+tailName) {
 		t.Fatalf("%+v", v)
+	}
+}
+
+// spied keeps what the test control server doesn't: the keys given, and who signed out.
+type spied struct {
+	tailNode
+	out *atomic.Int32
+}
+
+func (n spied) Logout(ctx context.Context) error {
+	err := n.tailNode.Logout(ctx)
+	if err == nil {
+		n.out.Add(1)
+	}
+	return err
+}
+
+func spyOnTailnet(t *testing.T) (key *atomic.Value, out *atomic.Int32) {
+	real := startTailNode
+	key, out = new(atomic.Value), new(atomic.Int32)
+	startTailNode = func(dir, name, k string) (tailNode, error) {
+		key.Store(k)
+		n, err := real(dir, name, k)
+		if err != nil {
+			return nil, err
+		}
+		return spied{n, out}, nil
+	}
+	t.Cleanup(func() { startTailNode = real })
+	return key, out
+}
+
+// Whoever has to approve the machine may be asleep. The server waits, also across a restart.
+func TestTailnetApproval(t *testing.T) {
+	w := newTailWorld(t)
+	w.c.RequireMachineAuth = true
+	_, out := spyOnTailnet(t)
+	was := tailPatience
+	tailPatience = 2 * time.Second
+	t.Cleanup(func() { tailPatience = was })
+	h := newHostEnv(t, "Music")
+	h.user("ann", true)
+	b := h.browser("192.168.5.7").login(homeURL, "ann")
+	w.c.CompleteAuth(b.tail("connect").Page)
+	b.tailUntil("approve")
+	time.Sleep(2 * tailPatience)
+	if v := b.tailUntil("approve"); v.Page != tailMachines {
+		t.Fatalf("%+v", v)
+	}
+	h.restart()
+	b = h.browser("192.168.5.7").login(homeURL, "ann")
+	b.tailUntil("approve")
+	n := w.node("netspline")
+	n.MachineAuthorized = true
+	w.c.UpdateNode(n)
+	w.expire(n, time.Time{})
+	b.tailUntil("on")
+	b.tail("remove")
+	if out.Load() != 1 {
+		t.Fatal("Tailscale wasn't told")
+	}
+
+	// Cancel instead: it goes off Tailscale's list, and stays off after a restart
+	w.c.CompleteAuth(b.tail("connect").Page)
+	b.tailUntil("approve")
+	if v := b.tail("cancel"); v.State != "off" || v.Joined {
+		t.Fatalf("%+v", v)
+	}
+	if out.Load() != 2 {
+		t.Fatal("it is still waiting there")
+	}
+	h.restart()
+	if _, err := os.Stat(h.a.tail.dir()); !os.IsNotExist(err) || h.a.st.get("tailscale") == "1" {
+		t.Fatal("it asks again by itself", err)
+	}
+}
+
+// A key that ran out is still in the container's settings. Connect opens Tailscale's page.
+func TestTailnetOldKey(t *testing.T) {
+	w := newTailWorld(t)
+	t.Setenv("BURROW_TAILSCALE_KEY", "tskey-auth-old")
+	w.c.RequireAuthKey = "tskey-auth-good"
+	key, _ := spyOnTailnet(t)
+	h := newHostEnv(t, "Music")
+	h.user("ann", true)
+	b := h.browser("192.168.5.7").login(homeURL, "ann")
+	if v := b.tailUntil("refused"); !strings.Contains(v.Note, "refused") || strings.Contains(v.Note, "tskey") {
+		t.Fatalf("%+v", v)
+	}
+	if key.Load() != "tskey-auth-old" {
+		t.Fatal("it didn't use the key")
+	}
+	w.c.RequireAuthKey = "" // it refuses who has no key, too, which Tailscale doesn't
+	if v := b.tail("connect"); v.State != "signin" || v.Page == "" || key.Load() != "" {
+		t.Fatalf("%+v", v)
+	}
+	b.tail("cancel") // what a person chose counts more than the key
+	if h.a.st.get("tailscale") != "0" {
+		t.Fatal("it tries again at the next start")
+	}
+}
+
+// Its owner gives it another name at Tailscale. The old one leads nowhere from then on.
+func TestTailnetRenamed(t *testing.T) {
+	w := newTailWorld(t)
+	w.c.DNSConfig.CertDomains = []string{"other.tail1234.ts.net"}
+	h := newHostEnv(t, "Music")
+	h.user("ann", true)
+	b := w.joined(h)
+	b.want(200, "PUT", homeURL+"/api/settings", map[string]any{"public_url": "https://" + tailName})
+	n := w.node("netspline")
+	n.Name = "other.tail1234.ts.net."
+	w.c.UpdateNode(n)
+	w.expire(n, time.Time{})
+	if err := soon(func() error {
+		if v := b.tailUntil("on"); v.Address != "https://other.tail1234.ts.net" {
+			return fmt.Errorf("%+v", v)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	x := w.over(h, w.visitor("phone"), h.browser("203.0.113.9"))
+	x.want(200, "GET", "https://other.tail1234.ts.net/v1/config", nil)
+	var s Share
+	b.want(200, "POST", homeURL+"/api/shares", map[string]any{"path": "Music/in Music.txt", "mode": "link", "expires_hours": 24}).into(t, &s)
+	if !s.Tailnet || !strings.HasPrefix(s.URL, "https://other.tail1234.ts.net/s/") {
+		t.Fatalf("links go to a name that is gone: %+v", s)
+	}
+}
+
+// Two servers with one state folder would be one machine twice, and take the network from
+// each other. The second waits until the first is gone, as when a container is replaced.
+func TestTailnetTwice(t *testing.T) {
+	w := newTailWorld(t)
+	was := tailRetry
+	tailRetry = 100 * time.Millisecond
+	t.Cleanup(func() { tailRetry = was })
+	h := newHostEnv(t, "Music")
+	h.user("ann", true)
+	b := w.joined(h)
+	if n, err := startTailNode(h.a.tail.dir(), "netspline", ""); err == nil {
+		n.Close()
+		t.Fatal("it started twice with one key")
+	}
+	b.tailUntil("on")
+	h.stop()
+	other, err := startTailNode(h.a.tail.dir(), "netspline", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	b = h.browser("192.168.5.7").login(homeURL, "ann")
+	if err := soon(func() error {
+		if v := b.tailUntil("off"); !strings.Contains(v.Note, "another server") {
+			return fmt.Errorf("%+v", v)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
+	b.tailUntil("on")
+}
+
+// slowNode comes into the network at the very moment someone turns it off.
+type slowNode struct {
+	asked, go_ chan struct{}
+	once       sync.Once
+}
+
+func (n *slowNode) Look(context.Context) (tailLook, error) {
+	n.once.Do(func() { close(n.asked) })
+	<-n.go_
+	return tailLook{State: "Running", Name: tailName, IP: netip.MustParseAddr("100.64.0.9")}, nil
+}
+func (n *slowNode) Changed() <-chan struct{}            { return nil }
+func (n *slowNode) Trouble() string                     { return "" }
+func (n *slowNode) Listen(string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+func (n *slowNode) Cert(context.Context, string) error  { return nil }
+func (n *slowNode) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return nil, io.EOF
+}
+func (n *slowNode) Logout(context.Context) error { return nil }
+func (n *slowNode) Close()                       {}
+
+func TestTailnetOffWhileItJoins(t *testing.T) {
+	real := startTailNode
+	t.Cleanup(func() { startTailNode = real })
+	for _, do := range []string{"off", "cancel"} {
+		n := &slowNode{asked: make(chan struct{}), go_: make(chan struct{})}
+		startTailNode = func(dir, _, _ string) (tailNode, error) { return n, os.MkdirAll(dir, 0o700) }
+		h := newHostEnv(t, "Music")
+		tl := h.a.tail
+		tl.do.Lock()
+		_ = tl.start(true)
+		tl.do.Unlock()
+		<-n.asked
+		done := make(chan struct{})
+		go func() { defer close(done); map[string]func(){"off": tl.off, "cancel": tl.cancel}[do]() }()
+		if err := soon(func() error {
+			if s := tl.view(nil).State; s != "off" {
+				return errors.New(s)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		close(n.go_)
+		<-done
+		if h.a.st.get("tailscale") == "1" {
+			t.Error(do, "didn't last: it is on again after a restart")
+		}
+		if _, err := os.Stat(tl.dir()); tl.view(nil).Joined != (err == nil) {
+			t.Error(do, "threw the key away and says it has one:", err)
+		}
 	}
 }
 

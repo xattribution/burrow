@@ -2,7 +2,7 @@
 import { h, put, btn, busy, api, post, row, section, errorLine, fail, copy, confirm } from './util.js';
 
 const AT = '/api/app/tailscale';
-const SETTLED = ['off', 'on', 'lost'];
+const SETTLED = ['off', 'on', 'lost', 'refused'];
 const day = t => new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 const page = (v, label, main) => h('a', { class: 'btn' + (main ? ' primary' : ''), href: v.page, target: '_blank', rel: 'noopener' }, label);
 
@@ -10,7 +10,7 @@ const OPEN = 'You have this server open at its Tailscale address. That stops wor
 const leaving = what => (what === 'off' ? confirm({ title: 'Turn off Tailscale?', text: OPEN, action: 'Turn off' }) : confirm({ title: 'Remove from Tailscale?', text: OPEN, action: 'Remove' }));
 
 // tailValue is the line under its name in the list of settings
-export const tailValue = v => ({ off: 'Off', on: v.address?.slice(8), signin: 'Waiting for you to sign in', approve: 'Waiting for approval', https: 'On for your devices', lost: 'No longer connected' }[v.state] || 'Connecting');
+export const tailValue = v => ({ off: 'Off', on: v.address?.slice(8), signin: 'Waiting for you to sign in', refused: 'Not connected', approve: 'Waiting for approval', https: 'On for your devices', lost: 'No longer connected' }[v.state] || 'Connecting');
 
 export function tailPage(v, tell) {
   const box = h('div', {}), err = errorLine();
@@ -37,6 +37,7 @@ export function tailPage(v, tell) {
   const LOOK = {
     off: () => [row(v.joined ? 'Off' : 'Not connected', act('connect', v.joined ? 'Turn on' : 'Connect', main), { note: v.note }), v.page && tailscale()],
     signin: () => [row('Waiting for you to sign in to Tailscale'), tailscale(), stop()],
+    refused: () => [row('Not connected', act('connect', 'Connect', main), { note: v.note })],
     approve: () => [row('Waiting for approval in Tailscale'), tailscale(), stop()],
     https: () => [row('On for your devices', null, { note: v.note || 'For browsers too, turn on MagicDNS and HTTPS Certificates in Tailscale' }), tailscale(), off()],
     on: () => { const c = btn('Copy', () => copy(v.address, c), { ic: 'copy', cls: 'copy', 'aria-label': 'Copy the address' }); return [[row(h('span', { class: 'mono' }, v.address.slice(8)), c, { note: v.note }), row(v.until ? `Signed in until ${day(v.until)}` : 'On', off())]]; },

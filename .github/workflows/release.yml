@@ -75,7 +75,7 @@ jobs:
           sudo --preserve-env=BURROW_SMB_DIR,BURROW_SMB_PORT ci/smb-server.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: The server in a Tailscale network, which only the image has
         run: |
-          go vet -tags tailscale . && go test -c -tags tailscale -o tailnet.test .
+          go vet -tags tailscale,ts_omit_debug,ts_omit_peerapiserver . && go test -c -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -o tailnet.test .
           sudo ./tailnet.test -test.run Tailnet -test.timeout 10m
           rm tailnet.test
       - run: go vet ./... && go test ./...

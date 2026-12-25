@@ -890,6 +890,7 @@ trouble-server | another burrow-connect seems to be running: …
 burrow-nas | another connection already has that name
 trouble-drive | another copy of the app is already running this drive
 never: programs tell each other this, people see something else | another device did it
+tailscale | another server uses this state folder
 never: sent again by itself | arrived damaged
 burrow-settings | at most 8 addresses
 never: only a broken or foreign program gets to see it | bad body

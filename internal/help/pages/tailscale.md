@@ -22,10 +22,10 @@ For a browser, Tailscale has to give out certificates. If it doesn't yet, the pa
 
 | What it says | What it means |
 |---|---|
-| **Not connected** | It was never connected, or it was removed |
+| **Not connected** | It was never connected, or it was removed, or Tailscale refused the key it was given |
 | **Connecting** | It waits for Tailscale. Without internet it keeps trying, and everything else on the server works |
 | **Waiting for you to sign in to Tailscale** | Go on at Tailscale's page. After 15 minutes it gives up |
-| **Waiting for approval in Tailscale** | Your network only takes machines an admin approved. Do that in Tailscale |
+| **Waiting for approval in Tailscale** | Your network only takes machines an admin approved. Do that in Tailscale. It waits as long as that takes |
 | **Getting a certificate** | This takes about half a minute. If it fails, it says why and tries again |
 | **On for your devices** | Devices use it. Browsers need the two switches above |
 | **Signed in until …** | Tailscale signs machines out after a while. In its list of machines you can turn that off with **Disable key expiry** |
@@ -64,7 +64,7 @@ Make a key in Tailscale under **Settings**, **Keys**, and put it into the contai
 BURROW_TAILSCALE_KEY: tskey-auth-…
 ```
 
-The server connects when it starts. It needs the key once, so take the line out afterwards. If someone chose **Turn off**, it stays off.
+The server connects when it starts. It needs the key once, so take the line out afterwards. If someone chose **Turn off**, it stays off. **Connect** always opens Tailscale's page and leaves the key aside.
 
 ## Turn it off
 
@@ -74,7 +74,7 @@ The server connects when it starts. It needs the key once, so take the line out 
 
 Tailscale's own program library runs inside {server}, without rights on the NAS: no network interface, no `/dev/net/tun`. Tailscale learns the machine's name, its addresses and when it is online, as from any other machine. It doesn't see your files, and {server} sends it no logs. Its Funnel, which would open the machine to the internet, is never turned on.
 
-Two ports answer in the network. 443 is the address for browsers, with Tailscale's certificate. 47824 is for your devices, which insist on the server's own certificate as they do everywhere.
+Two ports answer in the network. 443 is the address for browsers, with Tailscale's certificate. 47824 is for your devices, which insist on the server's own certificate as they do everywhere. If you rename the machine in Tailscale, the server takes the new name for its address and for links it has there; links made before stop working.
 
 The machine's key is in `tailscale` in the state folder, for the server's user only. It isn't in what `burrow backup` writes.
 
@@ -83,11 +83,12 @@ The machine's key is in `tailscale` in the state folder, for the server's user o
 | Message | What to do |
 |---|---|
 | Tailscale doesn't answer. This server keeps trying. | The server has no way to the internet, or a firewall is in between |
-| Tailscale refused this server: … | The key in `BURROW_TAILSCALE_KEY` is wrong, used up or too old. Make a new one |
+| Tailscale refused this server: … | The key in `BURROW_TAILSCALE_KEY` is wrong, used up or too old. Choose **Connect** and sign in, or make a new one and start the container again |
 | Tailscale has no certificate for this server yet: … | It tries again every ten minutes |
 | Tailscale itself can't be reached right now. Devices that are connected stay connected. | Nothing to do. It connects again by itself |
 | Tailscale didn't answer, so … is still on its list. Delete it there. | Choose **Open Tailscale** and delete the machine |
+| Tailscale didn't start: another server uses this state folder | Two containers have the same state folder. Stop one, and this one connects by itself |
 | Tailscale didn't start: … | Check that the state folder can be written to and isn't full |
-| BURROW_SERVE_CONNECT in the container's settings says …. Change it to …. | Do that and start the container again |
+| BURROW_SERVE_CONNECT in the container's settings says …. Change it to …. | Do that and start the container again. Devices that signed in at the old name have to sign in again, so it is better to keep the name |
 | this server has another name | The address leads here, but with a name the server doesn't have. Use the one in Settings |
 | Opens only in your Tailscale network. | The link has the Tailscale address. For people outside, give the server [a public address](burrow#open-it-to-the-internet) |

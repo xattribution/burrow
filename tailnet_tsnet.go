@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/netip"
 	"os"
@@ -13,12 +14,18 @@ import (
 
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
+	"tailscale.com/feature/buildfeatures"
 	"tailscale.com/ipn"
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 )
 
 func init() { startTailNode = openTsNode }
+
+// Tailscale's library also has a small server of its own that answers everyone in the
+// network, and ways for Tailscale to look into this process, its environment included. The
+// tags ts_omit_peerapiserver and ts_omit_debug leave them out, and nothing builds without.
+var _ = map[bool]bool{true: true, buildfeatures.HasPeerAPIServer || buildfeatures.HasDebug: false}
 
 // tsNode is the machine in the network, from Tailscale's own library (tsnet). Funnel, which
 // would open it to the internet, is never asked for, and what an older run may have left of
@@ -27,6 +34,7 @@ type tsNode struct {
 	s       *tsnet.Server
 	lc      *local.Client
 	stop    context.CancelFunc
+	unlock  func()
 	changed chan struct{}
 
 	mu      sync.Mutex
@@ -47,17 +55,22 @@ func openTsNode(dir, name, key string) (tailNode, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, err
 	}
-	n := &tsNode{changed: make(chan struct{}, 1), s: &tsnet.Server{
+	unlock, err := lockState(dir)
+	if err != nil {
+		return nil, errors.New("another server uses this state folder")
+	}
+	n := &tsNode{unlock: unlock, changed: make(chan struct{}, 1), s: &tsnet.Server{
 		Dir: dir, Hostname: name, AuthKey: key,
 		UserLogf: func(string, ...any) {}, // would log the address to sign in at
 	}}
 	n.s.Logf = n.hear
 	if err := n.s.Start(); err != nil {
+		unlock()
 		return nil, err
 	}
-	var err error
 	if n.lc, err = n.s.LocalClient(); err != nil {
 		n.s.Close()
+		unlock()
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -149,10 +162,14 @@ func (n *tsNode) Look(ctx context.Context) (l tailLook, err error) {
 	if l.State == "Running" {
 		n.mu.Lock()
 		done := n.cleared
-		n.trouble, n.cleared = "", true
+		n.trouble = ""
 		n.mu.Unlock()
 		if !done {
-			err = n.plain(ctx)
+			if err = n.plain(ctx); err == nil {
+				n.mu.Lock()
+				n.cleared = true
+				n.mu.Unlock()
+			}
 		}
 	}
 	return l, err
@@ -194,4 +211,5 @@ func (n *tsNode) Logout(ctx context.Context) error { return n.lc.Logout(ctx) }
 func (n *tsNode) Close() {
 	n.stop()
 	_ = n.s.Close()
+	n.unlock()
 }
