@@ -143,7 +143,6 @@ struct Welcome: View {
                 .focused($typing)
                 .accessibilityLabel(a.rawValue)
                 .onSubmit { give(a) }
-                .disabled(busy != nil)
             #if os(iOS)
                 .keyboardType(a == .server ? .URL : .asciiCapable).submitLabel(.go)
                 .padding(.horizontal, 16).frame(minHeight: 52).background(.fill.tertiary, in: .rect(cornerRadius: 14))
@@ -209,7 +208,7 @@ struct Welcome: View {
             var bad = ""
             do { try await f(model.calls) } catch is CancellationError {} catch { bad = error.localizedDescription }
             await model.refresh()
-            if !Task.isCancelled { (busy, why) = (nil, bad) }
+            if !Task.isCancelled { (busy, why, typing) = (nil, bad, asking != nil) }
         }
     }
 }

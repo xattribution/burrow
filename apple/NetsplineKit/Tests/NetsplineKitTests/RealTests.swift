@@ -83,13 +83,13 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
 
         // for certain people
         #expect(await n.linkPeople(nas)?.providers.map(\.id) == ["google"])
-        var c = ShareChange()
-        c.people = ["mom@gmail.com"]
-        let only = try await n.makeLink(nas, "Photos/Red boat.png", c)
+        var who = ShareChange()
+        who.people = ["mom@gmail.com"]
+        let only = try await n.makeLink(nas, "Photos/Red boat.png", who)
         #expect(only.limited && only.people == ["mom@gmail.com"])
         #expect(try await n.shares(nas).first { $0.id == only.id }?.people == ["mom@gmail.com"])
-        (c.people, c.anyone) = (nil, true)
-        #expect(try await n.change(nas, only.id, c).limited == false)
+        (who.people, who.anyone) = (nil, true)
+        #expect(try await n.change(nas, only.id, who).limited == false)
         try await n.deleteLink(nas, only.id)
         #expect(try await n.search("boat").results.contains { $0.entry.name == "Red boat.png" })
     }

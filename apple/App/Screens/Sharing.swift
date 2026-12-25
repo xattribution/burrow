@@ -136,7 +136,7 @@ struct LinkFields: View {
                 #if os(iOS)
                     .keyboardType(.emailAddress).textContentType(.emailAddress).submitLabel(.done)
                 #endif
-                    .onSubmit { if add() { on = .address } }
+                    .onSubmit { add(); Task { on = .address } } // the next one follows
                     .onChange(of: o.address) { if o.address.dropFirst().contains(where: { $0.isWhitespace || ",;".contains($0) }) { add() } else { wrong = "" } }
                 if new, can?.mail == true { Toggle("Email Them the Link", isOn: $o.mail) }
             }
@@ -313,10 +313,15 @@ struct LinkSections: View {
     let share: Share
     let off: () -> Void
     @Environment(\.model) private var model
-    @State private var o = LinkOptions()
+    @State private var o: LinkOptions
     @State private var png: Data?
     @State private var why = ""
     @State private var turn: Task<Void, Never>?
+
+    init(device: String, link: Binding<Share?>, share: Share, off: @escaping () -> Void) {
+        (self.device, _link, self.share, self.off) = (device, link, share, off)
+        _o = State(initialValue: LinkOptions(share)) // from the start: a line that isn't on screen yet does nothing
+    }
 
     var body: some View {
         Section {
@@ -337,10 +342,7 @@ struct LinkSections: View {
         }
         Section { Code(png: png).frame(maxWidth: .infinity) }
             .listRowBackground(Color.clear)
-            .task(id: share.id) {
-                o = LinkOptions(share)
-                png = try? await model.calls.qrCode(device, share.id)
-            }
+            .task(id: share.id) { png = try? await model.calls.qrCode(device, share.id) }
     }
 
     @ViewBuilder private var buttons: some View {

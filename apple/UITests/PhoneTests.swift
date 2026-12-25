@@ -23,6 +23,10 @@ import XCTest
 
     private func row(_ name: String) -> XCUIElement { app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
 
+    private func says(_ e: XCUIElement, _ any: [String]) -> XCUIElement {
+        e.descendants(matching: .any).matching(NSCompoundPredicate(orPredicateWithSubpredicates: any.map { NSPredicate(format: "label CONTAINS %@", $0) })).firstMatch
+    }
+
     /// A list only has the rows near the screen.
     private func find(_ name: String) -> XCUIElement {
         _ = app.collectionViews.cells.firstMatch.waitForExistence(timeout: 20)
@@ -57,7 +61,7 @@ import XCTest
         let web = see(app.webViews.firstMatch, 120), add = web.buttons["Add this device"] // long on a simulator that was just started
         if !add.waitForExistence(timeout: 8) { // else the page still knows her
             _ = see(web.textFields.firstMatch, 40)
-            sleep(1) // the page puts the cursor there
+            web.textFields.firstMatch.tap()
             web.textFields.firstMatch.typeText("mara")
             app.typeText("\t") // the keyboard may cover the next field
             sleep(1)
@@ -125,9 +129,8 @@ import XCTest
         app.launch()
         _ = see(app.collectionViews.cells.firstMatch)
         app.buttons["Devices"].firstMatch.tap()
-        let atlas = see(row("Atlas"))
-        for w in ["Direct", "Home network", "Tailscale", "VPN", "Through localhost:48824"] where atlas.label.contains(w) { print("WAY", w) }
-        XCTAssertFalse(atlas.label.hasSuffix("On"), "how it is connected isn't said: \(atlas.label)")
+        let ways = ["Direct", "Home network", "Tailscale", "VPN", "Through localhost:48824"]
+        _ = see(says(row("Atlas"), ways), 15) // how it is connected, and not only that it is on
         picture("10 devices")
         app.buttons["Transfers"].firstMatch.tap()
         picture("11 transfers")
@@ -145,17 +148,20 @@ import XCTest
         XCTAssertFalse(make.isEnabled)
         f.typeText("mom\n")
         _ = see(app.staticTexts["“mom” isn’t an email address."])
-        f.typeText("@gmail.com\nsam@example.com")
+        f.typeText("@gmail.com\n")
+        sleep(1)
+        f.typeText("sam@example.com")
         picture("12 for certain people")
         see(make).tap()
         _ = see(app.staticTexts["sam@example.com"])
+        sleep(1)
+        picture("13 the link")
         see(app.buttons["Remove sam@example.com"]).tap()
         XCTAssertTrue(app.staticTexts["sam@example.com"].waitForNonExistence(timeout: 5))
         sleep(1)
-        picture("13 the link")
         app.buttons["Done"].firstMatch.tap()
         app.buttons["Links"].firstMatch.tap()
-        XCTAssertTrue(see(row("Budget 2027.txt")).label.contains("For 1 person"))
+        _ = see(says(row("Budget 2027.txt"), ["For 1 person"]))
         picture("14 links")
     }
 
