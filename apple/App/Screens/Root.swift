@@ -26,6 +26,12 @@ enum Tabs: Hashable { case files, transfers, devices, search, device(String) }
 struct Main: View {
     @Environment(Model.self) private var model
     @State private var tab = Tabs.files
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var width
+        private var sidebar: Bool { width == .regular }
+    #else
+        private let sidebar = true
+    #endif
 
     var body: some View {
         TabView(selection: $tab) {
@@ -35,13 +41,15 @@ struct Main: View {
             Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: Tabs.devices) { DevicesPlace() }
                 .badge(model.state?.joins.count ?? 0)
             Tab(value: Tabs.search, role: .search) { SearchPlace() }
-            TabSection("Devices") { // Files lists them all, so they need no room in a bar
-                ForEach(model.others) { d in
-                    Tab(d.name, systemImage: d.symbol, value: Tabs.device(d.id)) { DevicePlace(device: d) }
-                        .tabPlacement(.sidebarOnly)
+            if sidebar { // Files lists them all, so they need no room in a bar, nor a More in it
+                TabSection("Devices") {
+                    ForEach(model.others) { d in
+                        Tab(d.name, systemImage: d.symbol, value: Tabs.device(d.id)) { DevicePlace(device: d) }
+                            .tabPlacement(.sidebarOnly)
+                    }
                 }
+                .tabPlacement(.sidebarOnly)
             }
-            .tabPlacement(.sidebarOnly)
         }
         .tabViewStyle(.sidebarAdaptable)
         #if os(iOS)

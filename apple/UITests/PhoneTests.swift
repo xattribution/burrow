@@ -35,7 +35,7 @@ import XCTest
             app.alerts.buttons["Continue"].tap()
             see(app.buttons["Sign in with a password"]).tap()
             see(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"]).tap()
-            let web = see(app.webViews.firstMatch, 40)
+            let web = see(app.webViews.firstMatch, 120) // long on a simulator that was just started
             _ = see(web.textFields.firstMatch, 40)
             sleep(1) // the page puts the cursor there
             web.textFields.firstMatch.typeText("mara")
@@ -111,6 +111,7 @@ import XCTest
         picture("10 devices")
         app.buttons["Transfers"].firstMatch.tap()
         picture("11 transfers")
+        XCTAssertFalse(app.buttons["More"].exists, "too many places for the bar")
     }
 
     func test5Start() { measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)]) { app.launch() } }
