@@ -63,13 +63,14 @@ function icon(name, cls = '') {
   s.append(p);
   return s;
 }
+// browserOf says in two words what someone opened a link with.
+const browserOf = ua => {
+  const b = /curl|wget|bot|python/i.exec(ua)?.[0] || (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '');
+  const on = /iPhone|iPad/.exec(ua)?.[0] || (/Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '');
+  return b || on ? h('small', {}, [b, on].filter(Boolean).join(', ')) : null;
+};
 // put replaces el's children, skipping null and false (replaceChildren would print "null").
 function put(el, ...kids) { el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); }
-function info(text) {
-  return h('button', { type: 'button', class: 'info', 'aria-label': 'More about this' }, 'i', h('span', { class: 'tip', role: 'tooltip' }, text));
-}
-addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.info').forEach(b => b.dataset.dismissed = ''); });
-addEventListener('pointerover', e => { const b = e.target.closest?.('.info'); if (b) delete b.dataset.dismissed; });
 
 async function api(path, opts = {}) {
   const o = { method: opts.method || 'GET', headers: { 'X-Burrow': '1' }, signal: opts.signal };
@@ -183,7 +184,7 @@ function loginScreen(next) {
   if (others?.code_for) return codeScreen(next, others.code_for);
   const err = h('p', { class: 'err', role: 'alert' });
   const codeField = h('label', { class: 'field', hidden: true }, h('span', {}, 'Authenticator code'),
-    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.')); // no info button: it would open under the pointer that just pressed Sign in
+    h('input', { name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', class: 'mono' }), h('small', { class: 'muted' }, 'From your authenticator app, or a recovery code.'));
   const f = h('form', {},
     h('h1', {}, h('img', { src: appIcon(), alt: '' }), appName()),
     hosting() ? signInWhere(next) : null,
@@ -211,7 +212,7 @@ async function setupScreen(st, key = '') {
     const err = h('p', { class: 'err', role: 'alert' });
     const f = h('form', {},
       h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
-      h('label', { class: 'field' }, h('span', {}, 'Setup key', info('Printed in the container log on first start. Only needed when setting up from outside your local network.')), h('input', { name: 'key', required: true, class: 'mono', autofocus: true })),
+      h('label', { class: 'field' }, h('span', {}, 'Setup key, from the container\u2019s log'), h('input', { name: 'key', required: true, class: 'mono', autofocus: true })),
       err, h('button', { class: 'btn primary', type: 'submit' }, 'Continue'));
     f.addEventListener('submit', async e => {
       e.preventDefault();
@@ -228,9 +229,9 @@ async function setupScreen(st, key = '') {
   const f = h('form', {},
     h('h1', {}, h('img', { src: appIcon(), alt: '' }), 'Set up ' + appName()),
     h('label', { class: 'field' }, h('span', {}, 'Admin username'), h('input', { name: 'user', autocomplete: 'username', required: true, value: 'admin' })),
-    h('label', { class: 'field' }, h('span', {}, 'Password', info('At least 10 characters. If you forget it: docker exec burrow burrow reset-password <username>')), h('input', { name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })),
-    h('label', { class: 'field' }, h('span', {}, 'Public address', info('The https address people will open, for example https://share.example.com. Links and QR codes use it. Leave empty to use whatever address you open Burrow on.')), h('input', { name: 'url', placeholder: 'https://share.example.com', inputmode: 'url' })),
-    h('div', { class: 'field' }, h('span', {}, 'Folders to index and share', info('Top-level folders of the library mount. Unchecked folders are invisible to search, browsing, links and MCP.')), checks),
+    h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true, placeholder: '10 characters or more' })),
+    h('label', { class: 'field' }, h('span', {}, 'Public address'), h('input', { name: 'url', placeholder: 'https://share.example.com', inputmode: 'url' })),
+    h('div', { class: 'field' }, h('span', {}, 'Folders to index and share'), checks),
     err,
     h('button', { class: 'btn primary', type: 'submit' }, 'Finish setup'));
   f.addEventListener('submit', async e => {
@@ -439,7 +440,7 @@ function fileTable(entries, { search, terms = [] }) {
       h('td', { class: 'name' },
         h('span', {}, kindIcon(e),
           e.dir ? h('a', { class: 'label', href: browseHref(e.path, e.dev), onclick: ev => { ev.preventDefault(); openEntry(e); } }, name) : h('span', { class: 'label' }, name),
-          h('span', { class: 'flags' }, e.shared ? h('span', { title: `${e.shared} active link${e.shared > 1 ? 's' : ''}` }, icon('link')) : null, e.fav ? h('span', { title: 'Favorite' }, icon('star')) : null)),
+          h('span', { class: 'flags' }, e.shared ? h('span', { role: 'img', 'aria-label': `${e.shared} active link${e.shared > 1 ? 's' : ''}` }, icon('link')) : null, e.fav ? h('span', { role: 'img', 'aria-label': 'Favorite' }, icon('star')) : null)),
         search ? h('span', { class: 'where' }, highlight(parentOf(e.path) || '/', terms)) : h('span', { class: 'where phone-meta' }, e.dir ? fmtDate(e.mtime) : `${fmtSize(e.size)}, ${fmtDate(e.mtime)}`)),
       h('td', { class: 'r num muted' }, e.dir ? '' : fmtSize(e.size)),
       h('td', { class: 'r num muted hide-s' }, fmtDate(e.mtime)));
@@ -547,7 +548,7 @@ async function openPanelFor(path, dev = '') {
   else if (d.preview === 'pdf') pv = h('iframe', { src: raw, title: e.name });
   else if (d.preview === 'text') { pv = h('pre', {}, 'Loading…'); fetch(raw).then(r => (dev && !r.ok ? 'This can’t be shown right now.' : r.text())).then(t => pv.textContent = t.slice(0, 20000)); }
 
-  const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite', title: 'Favorite',
+  const favBtn = h('button', { class: 'iconbtn', 'aria-pressed': e.fav ? 'true' : 'false', 'aria-label': 'Favorite',
     onclick: async () => {
       const on = favBtn.getAttribute('aria-pressed') !== 'true';
       if (on) await api('/api/favorites', { method: 'POST', body: { path: e.path } }); else await api('/api/favorites?path=' + encodeURIComponent(e.path), { method: 'DELETE' });
@@ -627,9 +628,9 @@ function newLinkForm(e, done) {
       h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
       h('div', { class: 'grid2' },
         h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', type: 'text', autocomplete: 'off', placeholder: 'None' })),
-        h('label', { class: 'field' }, h('span', {}, 'Download limit', info('Each browser counts once per file, whether it previews or downloads it. Download all counts once.')), h('input', { name: 'max', type: 'number', min: 0, placeholder: 'None' }))),
+        h('label', { class: 'field' }, h('span', {}, 'Download limit'), h('input', { name: 'max', type: 'number', min: 0, placeholder: 'None' }))),
       h('label', { class: 'field' }, h('span', {}, 'Note to recipient'), h('textarea', { name: 'note', rows: 2 })),
-      h('label', { class: 'field' }, h('span', {}, 'Custom link name', info('Optional. Replaces the random part of the link, e.g. /s/taxes-for-mom. Random links are much harder to guess.')), h('input', { name: 'slug', class: 'mono', autocomplete: 'off', placeholder: 'Random' })),
+      h('label', { class: 'field' }, h('span', {}, 'Custom link name'), h('input', { name: 'slug', class: 'mono', autocomplete: 'off', placeholder: 'Random, or taxes-for-mom' })),
       err,
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Create link'), h('button', { class: 'btn', type: 'button', onclick: () => wrap.replaceChildren(openBtn) }, 'Cancel')));
     f.addEventListener('submit', async ev => {
@@ -655,7 +656,7 @@ function linksList(shares, changed) {
 function linkCard(s, changed) {
   const st = shareState(s);
   const qrBox = h('div', { class: 'qr', hidden: true });
-  const qrBtn = h('button', { class: 'iconbtn', title: 'QR code', 'aria-label': 'QR code', 'aria-pressed': 'false', onclick: () => {
+  const qrBtn = h('button', { class: 'iconbtn', 'aria-label': 'QR code', 'aria-pressed': 'false', onclick: () => {
     const on = qrBox.hidden;
     qrBox.hidden = !on;
     qrBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -724,9 +725,7 @@ async function collectionEditor(x, changed) {
   return h('div', {},
     h('h3', {}, 'Contents'),
     items.length || ups.length ? h('table', { class: 'files' }, h('tbody', {}, items, ups)) : h('p', { class: 'muted' }, 'Empty.'),
-    h('div', { class: 'row', style: 'margin-top:8px' }, ME.admin ? [h('button', { class: 'btn', onclick: () => fileIn.click() }, icon('up'), 'Upload files'), fileIn, h('button', { class: 'btn', onclick: () => pickFolder(take, folderIn) }, icon('folder'), 'Upload folder')] : null,
-      info(ME.admin ? `Add files from any folder with Add to shared folder, or upload new ones here. Uploads are saved to ${v.upload_folder}, which is created with the first upload. Library items are linked, not copied, so changes to them show up for recipients right away.`
-        : 'Add files from any folder you can share with Add to shared folder. Items are linked, not copied, so changes to them show up for recipients right away.')));
+    h('div', { class: 'row', style: 'margin-top:8px' }, ME.admin ? [h('button', { class: 'btn', onclick: () => fileIn.click() }, icon('up'), 'Upload files'), fileIn, h('button', { class: 'btn', onclick: () => pickFolder(take, folderIn) }, icon('folder'), 'Upload folder')] : null));
 }
 
 async function openFolderPanel(addPath) {
@@ -736,7 +735,7 @@ async function openFolderPanel(addPath) {
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'label', required: true, placeholder: 'Trip photos for Dad' })),
     addPath ? h('p', { class: 'muted' }, 'Starts with ', h('b', {}, addPath)) : null,
-    h('div', { class: 'field' }, h('span', {}, 'Expires', info('The link and everything in it stop working at this time. You can extend it later.')), exp.el),
+    h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', autocomplete: 'off', placeholder: 'None' })),
     h('label', { class: 'field' }, h('span', {}, 'Note to recipient'), h('textarea', { name: 'note', rows: 2 })),
     ME.admin ? h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'up' }), 'Recipients can add files')) : null,
@@ -812,7 +811,7 @@ async function openSharePanel(id) {
     events.length ? h('table', { class: 'files' }, h('tbody', {}, events.map(ev => h('tr', {},
       h('td', { class: 'num muted' }, fmtDate(ev.ts)),
       h('td', {}, EVENT_TEXT[ev.kind] || ev.kind, ev.detail ? h('span', { class: 'where' }, ev.detail) : null),
-      h('td', { class: 'r mono muted', title: ev.ua }, ev.ip))))) : h('p', { class: 'muted' }, 'Nobody has opened this link yet.'));
+      h('td', { class: 'r muted' }, h('span', { class: 'mono' }, ev.ip), browserOf(ev.ua)))))) : h('p', { class: 'muted' }, 'Nobody has opened this link yet.'));
 }
 // what others are sending through a link, or have sent: looked at again while it is on screen
 function sendsList(x) {
@@ -839,7 +838,7 @@ async function openDropPanel() {
   const exp = expiryControl(st.default_expiry_hours);
   const err = h('p', { class: 'err' });
   const f = h('form', { class: 'stack' },
-    h('label', { class: 'field' }, h('span', {}, 'Name', info('Also the folder name the uploads are saved in, inside the drop folder.')), h('input', { name: 'label', required: true, placeholder: 'Photos from Mom' })),
+    h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'label', required: true, placeholder: 'Photos from Mom' })),
     h('div', { class: 'field' }, h('span', {}, 'Expires'), exp.el),
     h('label', { class: 'field' }, h('span', {}, 'Password'), h('input', { name: 'pw', autocomplete: 'off', placeholder: 'None' })),
     h('label', { class: 'field' }, h('span', {}, 'Note on the upload page'), h('textarea', { name: 'note', rows: 2 })),
@@ -874,7 +873,7 @@ async function viewActivity(s, seq) {
         h('td', { class: 'num muted' }, fmtDate(e.ts)),
         h('td', {}, EVENT_TEXT[e.kind] || e.kind, e.detail ? h('span', { class: 'where' }, e.detail) : null),
         h('td', { class: 'mono' }, e.share),
-        h('td', { class: 'r mono muted hide-s', title: e.ua }, e.ip))))));
+        h('td', { class: 'r muted hide-s' }, h('span', { class: 'mono' }, e.ip), browserOf(e.ua)))))));
     return;
   }
   const since = { '': 7, '1': 1, '30': 30, '180': 180 }[s.sort] || 7;
@@ -996,7 +995,7 @@ function grantsEditor(grants) {
     access.addEventListener('change', check);
     path.addEventListener('change', check);
     check();
-    const row = h('div', { class: 'grant' }, path, access, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', title: 'Remove', onclick: () => row.remove() }, icon('x')), note);
+    const row = h('div', { class: 'grant' }, path, access, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', onclick: () => row.remove() }, icon('x')), note);
     list.append(row);
     return path;
   };
@@ -1006,7 +1005,7 @@ function grantsEditor(grants) {
     return { path: r.querySelector('input').value.trim(), read: a !== 'none', share: a === 'share' || a === 'all', write: a === 'write' || a === 'all' };
   }).filter(g => g.path);
   const el = h('div', { class: 'field' },
-    h('span', {}, 'Folder access', info('Each folder includes everything inside it. The most specific folder wins, so No access on a subfolder hides it inside a folder they can view. Edit (upload, new folders, rename, delete to trash) also needs the folder mounted writable. Links a user made stop working if they lose share access.')),
+    h('span', {}, 'Folder access'),
     list, options,
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => addRow().focus() }, 'Add folder')));
   return { el, read };
@@ -1032,9 +1031,9 @@ async function openUserPanel(id) {
     isNew ? h('label', { class: 'field' }, h('span', {}, 'Username'), h('input', { name: 'username', required: true, autocomplete: 'off', spellcheck: 'false' })) : null,
     invites ? h('label', { class: 'field' }, h('span', {}, 'Signs in with'), invites) : null,
     own ? h('p', { class: 'muted' }, 'This is you. Change your password and two-factor sign-in in ', h('a', { href: '?view=settings', onclick: e => { e.preventDefault(); nav({ view: 'settings', user: '' }); } }, 'Settings'), '.')
-      : h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password', info('At least 10 characters. Setting a new one signs the user out everywhere' + (hosting() ? ', and takes their computers and phones off their account.' : '.'))),
-      h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '' : 'Unchanged' })),
-    h('label', { class: 'field' }, h('span', {}, 'Role', info('Admins see every folder and manage users and settings.')), role),
+      : h('label', { class: 'field' }, h('span', {}, isNew ? 'Password' : 'New password, signs them out everywhere'),
+      h('input', { name: 'pw', type: 'password', autocomplete: 'new-password', minlength: 10, required: isNew, placeholder: isNew ? '10 characters or more' : 'Unchanged' })),
+    h('label', { class: 'field' }, h('span', {}, 'Role'), role),
     grantsBox,
     isNew ? null : h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'off', checked: u.disabled }), 'Account turned off')),
     err,
@@ -1074,10 +1073,9 @@ async function openUserPanel(id) {
       } }, 'New invitation link') : null,
       u.username !== ME.user ? h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
         const b = ev.currentTarget;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Delete ${u.username}`; return; }
+        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Delete ${u.username} and all their links`; return; }
         try { await api('/api/users/' + u.id, { method: 'DELETE' }); nav({ user: '' }); } catch (x) { actErr.textContent = x.message; }
-      } }, 'Delete user') : null,
-      u.username !== ME.user ? info('Deleting turns off every link this user made. Files are never touched.') : null),
+      } }, 'Delete user') : null),
     actErr,
     h('h3', {}, 'Phones'),
     devicesList(true, d => d.user_id === u.id)];
@@ -1113,7 +1111,7 @@ function folderListEditor(paths) {
   const add = (p = '') => {
     const input = h('input', { value: p, list: 'token-folder-options', class: 'mono', placeholder: 'Folder, e.g. DOCUMENTS/Taxes', 'aria-label': 'Folder', autocomplete: 'off', spellcheck: 'false',
       oninput: e => { clearTimeout(t); t = setTimeout(() => folderSuggest(options, e.target.value.trim()), 150); }, onfocus: e => folderSuggest(options, e.target.value.trim()) });
-    const row = h('div', { class: 'grant folder' }, input, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', title: 'Remove', onclick: () => row.remove() }, icon('x')));
+    const row = h('div', { class: 'grant folder' }, input, h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Remove folder', onclick: () => row.remove() }, icon('x')));
     list.append(row);
     return input;
   };
@@ -1161,15 +1159,15 @@ function tokenPanel(tok, tools, mcpURL, changed) {
   const f = h('form', { class: 'stack' },
     h('label', { class: 'field' }, h('span', {}, 'Name'), name),
     h('div', { class: 'field' },
-      h('span', {}, 'Tools', info('Ask: Claude Code asks you before every call, in every permission mode, and offers no “don’t ask again”. Other MCP clients may treat it like On. On: the client’s own permission settings decide. Off: the token doesn’t offer the tool at all.')),
+      h('span', {}, 'Tools'),
       presets, toolList),
     h('div', { class: 'field' },
-      h('span', {}, 'Folders', info('A token never reaches further than your account. Limited to some folders, it searches, reads, shares and edits only inside them, and sees only the links that point there.')),
+      h('span', {}, 'Folders'),
       h('div', { class: 'checks' }, h('label', {}, whereAll, 'Every folder your account can see'), h('label', {}, whereSome, 'Only these folders'),
         whereNone ? h('label', {}, whereNone, 'None on the NAS') : null),
       folderBox),
     others ? others.el : null,
-    h('div', { class: 'field' }, h('span', {}, 'REST API', info('Off: the token works only at the MCP endpoint. On: it also works for the REST API, with the same folders, and with sharing and editing only if it offers a share or edit tool.')),
+    h('div', { class: 'field' }, h('span', {}, 'REST API'),
       h('div', { class: 'checks' }, h('label', {}, apiBox, 'Scripts can also use this token on the REST API'))),
     err,
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Create token' : 'Save changes'), saved));
@@ -1239,7 +1237,7 @@ async function viewSettings(s, seq) {
   if (seq !== routeSeq) return;
   CURRENT = [];
   put($('#sub'), h('b', {}, 'Settings'));
-  const section = (title, help, body, save) => {
+  const section = (title, body, save) => {
     const saved = h('span', { class: 'saved' });
     const err = h('span', { class: 'err' });
     const f = h('form', { class: 'stack' }, body, save ? h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'), saved, err) : null);
@@ -1248,7 +1246,7 @@ async function viewSettings(s, seq) {
       e.preventDefault(); err.textContent = ''; saved.textContent = '';
       try { const note = await save(f); SETTINGS = null; saved.textContent = typeof note === 'string' ? note : 'Saved ' + new Date().toLocaleTimeString('en-US', { hour12: false }); loadNav(); } catch (x) { err.textContent = x.message; }
     });
-    return [h('h2', { id: title.startsWith('Home address') ? 'home-address' : null }, title, help ? [' ', info(help)] : null), f];
+    return [h('h2', { id: title.startsWith('Home address') ? 'home-address' : null }, title), f];
   };
   const themeSel = h('select', { onchange: e => setTheme(e.target.value) }, [['', 'Match system'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localGet('theme') || '') === v }, l)));
   const mcpURL = (st.public_url || location.origin) + '/mcp';
@@ -1257,48 +1255,48 @@ async function viewSettings(s, seq) {
     st.unnamed_proxies ? proxyNote(st.unnamed_proxies) : null,
     admin && ME.connect ? connectSection(ME.connect) : null,
     admin && hosting() ? providersSection() : null,
-    admin ? [section('Public address', 'Share links and QR codes are built from this address.',
+    admin ? [section('Public address',
       h('input', { name: 'url', value: st.public_url, placeholder: location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { public_url: f.url.value } })),
-    section(hosting() ? 'Home address for phones and computers' : 'Home address for phones', hosting() ? 'Computers and phones use this address on your home network, and go through the proxy everywhere else. Leave it empty to use the address you last opened this page on at home.' : 'Paired phones use this address on your home network and the public address everywhere else. Leave it empty to use the address of this browser tab when you pair.',
+    section(hosting() ? 'Home address for phones and computers' : 'Home address for phones',
       h('input', { name: 'lan', value: st.lan_url, placeholder: hosting() ? ME.connect.home || 'https://192.168.1.10:47823' : location.origin, inputmode: 'url' }),
       f => api('/api/settings', { method: 'PUT', body: { lan_url: f.lan.value } }).then(() => { if (hosting()) ME.connect.home = f.lan.value || ME.connect.home; })),
-    section('Public port', `Port ${st.public_addr || '(off)'} is the one to forward from your reverse proxy. ` + (hosting() ? `Under ${hostOf(ME.connect.url)} it serves this page and your devices. Under every other name it serves share links, and nothing else unless you turn it on here.` : 'It always serves share links, and nothing else unless you turn it on here.'),
+    section(`Public port ${st.public_addr || '(off)'}`,
       h('div', { class: 'checks' },
         h('label', {}, h('input', { type: 'checkbox', name: 'pui', checked: st.public_ui }), hosting() ? 'Serve the web UI under every name, and take API tokens from the internet' : 'Also serve the web UI and its API'),
         h('label', {}, h('input', { type: 'checkbox', name: 'pmcp', checked: st.public_mcp }), 'Also serve MCP (still needs an API token)')),
       f => api('/api/settings', { method: 'PUT', body: { public_ui: f.pui.checked, public_mcp: f.pmcp.checked } })),
-    section('Reach from anywhere', 'Paired phones reach Burrow away from home over tethersys, with no port forwarded on your router: directly when the two networks allow it, through an encrypted relay when they don\u2019t. It carries what the public port serves (the phone app and share links), still end-to-end encrypted, and only for phones paired here. Removing a phone cuts it off.',
+    section('Reach from anywhere',
       [h('div', { class: 'checks' }, h('label', {}, h('input', { type: 'checkbox', name: 'tether', checked: st.tether }), 'Let paired phones reach Burrow without a port forward')), tetherStatus()],
       f => api('/api/settings', { method: 'PUT', body: { tether: f.tether.checked } }).then(() => setTimeout(() => viewSettingsTether(), 1500))),
-    section('Libraries', `Top-level folders inside ${st.data_dir}. Only checked folders can be searched, browsed or shared.`,
+    section('Libraries',
       h('div', { class: 'checks' }, st.roots.map(r => h('label', {}, h('input', { type: 'checkbox', name: 'root', value: r.name, checked: r.enabled }), r.name))),
       f => api('/api/settings', { method: 'PUT', body: { roots: [...f.querySelectorAll('input[name=root]:checked')].map(i => i.value) } })),
-    section('Connected NAS', 'Other Burrow servers and SMB shares this Burrow reaches for you. Each shows up as a library; give people access to it in Users like any folder. Passwords and tokens are stored encrypted and never shown again. Search and share links cover this NAS only, for now.',
+    section('Connected NAS',
       remotesEditor(), null),
-    section('Hidden names', 'One name or pattern per line, matched against each file and folder name. * and ? work as wildcards. Matching items are skipped everywhere.',
-      h('textarea', { name: 'ex', rows: 6, class: 'mono' }, st.excludes),
+    section('Hidden names',
+      h('textarea', { name: 'ex', rows: 6, 'aria-label': 'Hidden names', placeholder: '*.tmp\n@eaDir', class: 'mono' }, st.excludes),
       f => api('/api/settings', { method: 'PUT', body: { excludes: f.ex.value } })),
-    section('Link defaults', null,
+    section('Link defaults',
       h('div', { class: 'grid2' },
-        h('label', { class: 'field' }, h('span', {}, 'Default expiry (hours)', info('Used when a link is created without choosing an expiry. 0 means links never expire by default.')), h('input', { name: 'exp', type: 'number', min: 0, value: st.default_expiry_hours })),
-        h('label', { class: 'field' }, h('span', {}, 'File drop size limit (MB per file)', info('Files other people send you through drops and shared folders. 0 means no limit. Burrow always stops before the disk is full.')), h('input', { name: 'mb', type: 'number', min: 0, value: st.max_upload_mb }))),
+        h('label', { class: 'field' }, h('span', {}, 'Default expiry (hours, 0 for never)'), h('input', { name: 'exp', type: 'number', min: 0, value: st.default_expiry_hours })),
+        h('label', { class: 'field' }, h('span', {}, 'File drop size limit (MB per file, 0 for none)'), h('input', { name: 'mb', type: 'number', min: 0, value: st.max_upload_mb }))),
       f => api('/api/settings', { method: 'PUT', body: { default_expiry_hours: Number(f.exp.value), max_upload_mb: Number(f.mb.value) } })),
-    section('Admin access', 'Optional. Comma-separated IPs or CIDR ranges allowed to open this admin page and the API, e.g. 192.168.1.0/24, 100.64.0.0/10. Share links keep working from anywhere. Leave empty to allow any network.',
-      h('input', { name: 'cidrs', value: st.admin_cidrs, placeholder: 'Any network', class: 'mono' }),
+    section('Admin access',
+      h('input', { name: 'cidrs', value: st.admin_cidrs, placeholder: 'Any, or 192.168.1.0/24, 100.64.0.0/10', class: 'mono' }),
       f => api('/api/settings', { method: 'PUT', body: { admin_cidrs: f.cidrs.value } }))] : null,
-    section('Phones', 'The Burrow app browses, shares, backs up and syncs your files. A paired phone acts as you, with your folder access, and talks to Burrow end-to-end encrypted, so even your reverse proxy only sees scrambled data. Remove a phone to cut it off at once.' + (hosting() ? ` Phones that signed in to ${appName()} are under Devices.` : ''),
+    section('Phones',
       (() => { const devs = devicesList(false); return [devs, pairPhone(() => devs.reload())]; })(), null),
-    section('MCP and API tokens', 'Tokens let an LLM client (or a script) work with your files through the MCP endpoint. A token reaches no further than your account, and only as far as you set: which tools, which folders, and whether Claude Code asks you before each call. Tokens can\u2019t change account settings. Delete one to cut its access.',
+    section('MCP and API tokens',
       [h('dl', { class: 'facts' }, h('dt', {}, 'MCP endpoint'), h('dd', { class: 'mono' }, mcpURL)), tokenList(tokens, tools, mcpURL)], null),
     hosting() ? linkedSection() : null,
-    section('Password', hosting() ? 'Changing it signs you out in other browsers. Your computers and phones stay signed in; remove one under Devices.' : null,
+    section('Password',
       h('div', { class: 'grid2' },
         ME.connect?.no_password ? null : h('label', { class: 'field' }, h('span', {}, 'Current password'), h('input', { name: 'cur', type: 'password', autocomplete: 'current-password', required: true })),
-        h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true }))),
+        h('label', { class: 'field' }, h('span', {}, 'New password'), h('input', { name: 'nw', type: 'password', autocomplete: 'new-password', minlength: 10, required: true, placeholder: '10 characters or more' }))),
       async f => { const r = await api('/api/password', { guess: true, method: 'POST', body: { current: f.cur?.value || '', new: f.nw.value } }); f.reset(); if (ME.connect?.no_password) boot(); return r.note; }),
     twoFactorSection(st),
-    section('Appearance', null, h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
+    section('Appearance', h('label', { class: 'field inline' }, h('span', {}, 'Theme'), themeSel), null),
     h('h2', {}, 'Account'),
     h('p', {}, `Signed in as ${st.user}${admin ? ', an admin' : ''}.${admin ? ` Index rescans every ${st.scan_hours} hours.` : ''} Version ${ME.version}.`),
     h('button', { class: 'btn', onclick: async () => { if (hosting()) stopConnect(); await api('/api/logout', { method: 'POST' }); boot(); } }, 'Sign out')));
@@ -1346,7 +1344,7 @@ function twoFactorSection(st) {
       f.code.focus();
     } }, 'Set up two-factor sign-in')));
   }
-  return [h('h2', { id: 'two-factor' }, 'Two-factor sign-in', ' ', info('After your password, sign-in asks for a code from an authenticator app. API tokens for MCP are not affected; delete a token to cut its access.')), box];
+  return [h('h2', { id: 'two-factor' }, 'Two-factor sign-in'), box];
 }
 
 function localGet(k) { try { return localStorage.getItem('burrow.' + k); } catch { return null; } }
@@ -1657,7 +1655,7 @@ function remotesEditor() {
   };
   load();
   const kind = h('select', { name: 'kind', 'aria-label': 'Kind' }, h('option', { value: 'smb' }, 'SMB share'), h('option', { value: 'burrow' }, 'Another Burrow'));
-  const field = (label, attrs, help) => h('label', { class: 'field' }, h('span', {}, label, help ? [' ', info(help)] : null), h('input', { autocomplete: 'off', spellcheck: 'false', ...attrs }));
+  const field = (label, attrs) => h('label', { class: 'field' }, h('span', {}, label), h('input', { autocomplete: 'off', spellcheck: 'false', ...attrs }));
   const shares = h('datalist', { id: 'smb-shares' });
   const smb = h('div', { class: 'grid2' },
     field('Address', { name: 'host', placeholder: '192.168.1.20', class: 'mono' }),
@@ -1672,11 +1670,11 @@ function remotesEditor() {
     field('Domain', { name: 'domain', placeholder: 'Optional' }));
   const bur = h('div', { class: 'grid2', hidden: true },
     field('Address', { name: 'url', placeholder: 'https://burrow.example.com', inputmode: 'url', class: 'mono' }),
-    field('API token', { name: 'token', type: 'password', autocomplete: 'off' }, 'Make one on that Burrow in Settings, MCP and API tokens, with API access on. It decides which of its folders this one reaches.'),
-    field('Certificate fingerprint', { name: 'pin', class: 'mono', placeholder: 'Only for a self-signed certificate' }, 'The SHA-256 fingerprint that Burrow prints in its log at startup.'));
+    field('API token', { name: 'token', type: 'password', autocomplete: 'off', placeholder: 'From Settings, MCP and API tokens there' }),
+    field('Certificate fingerprint', { name: 'pin', class: 'mono', placeholder: 'Only for a self-signed certificate' }));
   const err = h('span', { class: 'err' });
   const f = h('form', { class: 'stack' },
-    h('div', { class: 'grid2' }, field('Name', { name: 'name', required: true, placeholder: 'Office NAS' }, 'The library name people see. It can\u2019t be changed later.'), h('label', { class: 'field' }, h('span', {}, 'Kind'), kind)),
+    h('div', { class: 'grid2' }, field('Name, for good', { name: 'name', required: true, placeholder: 'Office NAS' }), h('label', { class: 'field' }, h('span', {}, 'Kind'), kind)),
     smb, bur, field('Start in folder', { name: 'folder', placeholder: 'Optional, e.g. Projects/2026', class: 'mono' }),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Connect'), err));
   const smbBody = () => ({ host: f.host.value.trim(), port: Number(f.port.value) || 0, user: f.user.value, password: f.password.value, domain: f.domain.value });

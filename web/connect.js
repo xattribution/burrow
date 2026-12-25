@@ -22,14 +22,14 @@ const nasName = () => devices().find(d => d.this)?.name || 'this NAS';
 const nameOf = id => (id ? deviceOf(id)?.name || (C.state ? 'a removed device' : 'another device') : nasName());
 
 const HOW = {
-  home: ['On your network', 'Files go straight across your own network.'],
-  direct: ['Over the internet', 'Files go straight between the device and this NAS.'],
-  relay: ['Over the internet', 'The device holds a connection to this NAS, and files go through it.'],
-  ready: ['On', 'The connection is made when you open something on it.'],
+  home: 'On your network',
+  direct: 'Over the internet',
+  relay: 'Over the internet',
+  ready: 'On',
 };
 function linkText(d) {
   if (d.this) return 'This server';
-  if (isOn(d)) return (HOW[d.link] || HOW.ready)[0];
+  if (isOn(d)) return HOW[d.link] || HOW.ready;
   if (d.online) return 'On, but out of reach';
   return d.last_seen ? `Off, last seen ${fmtWhen(d.last_seen)}` : 'Off';
 }
@@ -161,10 +161,10 @@ function deviceNav(link, s) {
   const list = others().filter(withFiles);
   return [
     h('h3', {}, 'Devices'),
-    link([h('span', { class: 'hide-s' }, 'All devices'), h('span', { class: 'mobile-only' }, 'Devices')], 'devices', { view: 'devices' }, s.view === 'devices', waiting ? h('span', { class: 'count num', title: `${waiting} waiting to join` }, waiting) : null),
+    link([h('span', { class: 'hide-s' }, 'All devices'), h('span', { class: 'mobile-only' }, 'Devices')], 'devices', { view: 'devices' }, s.view === 'devices', waiting ? h('span', { class: 'count num', 'aria-label': `${waiting} waiting to join` }, waiting) : null),
     list.map(d => {
       const a = link(d.name, kindOf(d.kind), { view: 'browse', dev: d.id }, s.view === 'browse' && s.dev === d.id && !s.path,
-        h('span', { class: 'onoff ' + (isOn(d) ? 'on' : 'off'), title: linkText(d) }, h('span', { class: 'sr' }, isOn(d) ? 'On' : 'Off')));
+        h('span', { class: 'onoff ' + (isOn(d) ? 'on' : 'off') }, h('span', { class: 'sr' }, isOn(d) ? 'On' : 'Off')));
       const all = isOn(d) ? foldersOf(d) : [], here = f => s.view === 'browse' && s.dev === d.id && (s.path === f.path || s.path.startsWith(f.path + '/'));
       // with many devices their folders would push Links and Settings out of sight
       const held = unfolded === d.id; // something is dragged over it
@@ -200,7 +200,7 @@ addEventListener('click', e => { if (!e.target.closest('.more, .more-menu')) clo
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('#more-menu')?.hidden === false) { e.stopImmediatePropagation(); closeMore(true); } }, true);
 
 function deviceCrumb(s) {
-  const inner = [icon(kindOf(deviceOf(s.dev)?.kind)), h('span', { class: 'crumb-dev', title: nameOf(s.dev) }, nameOf(s.dev))];
+  const inner = [icon(kindOf(deviceOf(s.dev)?.kind)), h('span', { class: 'crumb-dev' }, nameOf(s.dev))];
   return s.path ? h('a', { href: browseHref('', s.dev), onclick: e => { e.preventDefault(); nav({ path: '', sel: '' }); } }, inner) : h('b', { 'aria-current': 'page' }, inner);
 }
 const onDevice = dev => [h('dt', {}, 'On'), h('dd', {}, nameOf(dev))];
@@ -562,7 +562,7 @@ function devicePanel(d) {
     h('dl', { class: 'facts' },
       h('dt', {}, 'Kind'), h('dd', {}, kindWord(d.kind).replace(/^d/, 'D')),
       d.this ? [h('dt', {}, 'Address'), h('dd', {}, hostOf(ME.connect.url))]
-        : [h('dt', {}, 'Connection'), h('dd', {}, h('span', { class: 'withinfo' }, linkState(d), isOn(d) ? info((HOW[d.link] || HOW.ready)[1]) : null))],
+        : [h('dt', {}, 'Connection'), h('dd', {}, linkState(d))],
       withFiles(d) && !list.length ? [h('dt', {}, 'Folders'), h('dd', {}, d.folders ? String(d.folders) : 'None')] : null,
       d.this ? null : [h('dt', {}, 'Can add devices'), h('dd', {}, d.manager ? 'Yes' : 'No')]),
     files ? [
@@ -574,13 +574,13 @@ function devicePanel(d) {
         if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = `Remove ${d.name}`; return; }
         b.disabled = true;
         try { await api('/api/app/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); await readConnect(); nav({ dev: '' }, true); } catch (x) { err.textContent = x.message; b.disabled = false; }
-      } }, 'Remove device'), info('It’s signed out and can’t open your files any more, and you can’t open its files here. Nothing on it is deleted, including what it copied.')),
+      } }, 'Remove device')),
     err);
 }
 function renameNAS(d) {
   const err = h('span', { class: 'err' }), saved = h('span', { class: 'saved' });
   const f = h('form', { class: 'dstack' },
-    h('label', { class: 'field' }, h('span', {}, 'Name', info('What people see on their computers and phones, on every account.')), h('input', { name: 'name', value: d.name, required: true, maxlength: 60, autocomplete: 'off' })),
+    h('label', { class: 'field' }, h('span', {}, 'Name'), h('input', { name: 'name', value: d.name, required: true, maxlength: 60, autocomplete: 'off' })),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Rename'), saved, err));
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -596,7 +596,7 @@ function renameNAS(d) {
 // whether e was that; the caller sends again with the value of field().
 function passwordAgain() {
   const input = h('input', { type: 'password', name: 'again', autocomplete: 'current-password' });
-  const label = h('span', {}, `Password for ${ME.user}`, info('Asked because you signed in a while ago. Adding a device lasts longer than this sign-in.'));
+  const label = h('span', {}, `Password for ${ME.user}`);
   const el = h('label', { class: 'field', hidden: true }, label, input);
   return {
     el,
@@ -685,7 +685,8 @@ function bySignIn() {
 function byCode() {
   const box = h('div', { class: 'dstack' }), err = h('p', { class: 'err', role: 'alert' }), pw = passwordAgain();
   const f = h('form', { class: 'dstack' }, pw.el, err,
-    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Show code'), info('A code adds one device without signing in on it. Whoever has it gets into your account, so show it to nobody. It works once, for an hour.')));
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Show code')),
+    h('p', { class: 'muted' }, 'Whoever has the code gets into your account. It works once, for an hour.'));
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
     const b = f.querySelector('button[type=submit]');
@@ -851,7 +852,7 @@ function providersSection() {
 
 // ---------- settings and tokens ----------
 function connectSection(c) {
-  return [h('h2', {}, 'Connect ', info('This Burrow also signs in your computers and phones. The address comes from BURROW_SERVE_CONNECT in the container’s settings.')),
+  return [h('h2', {}, 'Connect'),
     h('dl', { class: 'facts' }, h('dt', {}, 'Address'), h('dd', { class: 'mono' }, c.url || 'Not set')),
     c.error ? h('p', { class: 'err', role: 'alert' }, h('b', {}, 'Connect didn’t start. '), c.error)
       : h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => nav({ view: 'devices', dev: '', tab: '' }) }, icon('devices'), 'Show devices'))];
@@ -869,7 +870,7 @@ function devicePicks(chosen) {
     draw(isOn(d) ? foldersOf(d).map(e => e.name) : []);
     return h('div', { class: 'far' }, h('b', {}, d.name), box);
   });
-  const el = h('div', { class: 'field' }, h('span', {}, 'Folders on other devices', info('Read only, whatever the tools above allow. This NAS asks the device, so the device has to be on.')),
+  const el = h('div', { class: 'field' }, h('span', {}, 'Folders on other devices, read only'),
     rows.length ? rows : h('p', { class: 'muted' }, known ? 'No other device shares files.' : 'Your devices can’t be shown right now. What was chosen before stays chosen.'));
   const read = () => {
     if (!known) return chosen;

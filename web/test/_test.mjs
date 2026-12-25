@@ -135,17 +135,9 @@ for (const scene of ['off', 'on']) {
     await p.locator('.checks input').first().waitFor();
     for (const e of await p.locator('.checks input').all()) { const r = await e.boundingBox(); assert.deepEqual([r.width, r.height], [17, 17]); }
   });
-  for (const scheme of ['light', 'dark']) await test(`${scene}: help in Settings stays on a phone’s screen, ${scheme}`, { scene, scheme, size: [412, 900], url: '/?view=settings' }, async ({ p }) => {
-    await p.getByText('New token').first().waitFor();
-    const n = await p.locator('.page .info').count();
-    assert.ok(n > 5);
-    for (let i = 0; i < n; i++) {
-      const b = p.locator('.page .info').nth(i);
-      if (!await b.isVisible()) continue;
-      await b.scrollIntoViewIfNeeded(); await b.hover();
-      const r = await b.locator('.tip').boundingBox();
-      assert.ok(r.x >= 0 && r.x + r.width <= 412, `${await b.locator('.tip').textContent()}: ${r.x} to ${r.x + r.width}`);
-    }
+  for (const url of ['/?view=settings', '/?view=users&user=2', '/?view=shares', '/?path=DOCUMENTS', '/?view=drops']) await test(`${scene}: nothing explains itself over the page, ${url}`, { scene, size: [412, 900], url }, async ({ p }) => {
+    await p.waitForTimeout(400);
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('[title]:not(iframe), [role=tooltip], .info, .tip')].map(e => e.outerHTML.slice(0, 120))), []);
   });
   await test(`${scene}: first setup`, { scene, before: w => { w.setup = w.signed = false; } }, async ({ p, w, btn }) => {
     await p.getByText(scene === 'on' ? 'Set up Netspline' : 'Set up Burrow').waitFor();
@@ -708,7 +700,7 @@ for (const size of [[412, 900], [1280, 850]]) for (const scheme of ['light', 'da
       const bg = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3] > 250) return c; } return [255, 255, 255]; };
       if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
       for (const e of document.querySelectorAll('#app *, dialog *, #tray *')) {
-        if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !e.checkVisibility({ visibilityProperty: true }) || e.closest('.sr, .tip, option')) continue;
+        if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !e.checkVisibility({ visibilityProperty: true }) || e.closest('.sr, option')) continue;
         const r = e.getBoundingClientRect();
         if (!e.closest('.side, .files, .crumbs') && (r.right > innerWidth + 1 || r.left < -1)) out.push('cut off: ' + e.textContent.slice(0, 40));
         const [a, b] = [lum(rgb(getComputedStyle(e).color)), lum(bg(e))].sort((x, y) => y - x), q = (a + .05) / (b + .05);
