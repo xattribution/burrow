@@ -1,0 +1,16 @@
+{
+ "from": "nas",
+ "narrow": false,
+ "open": "#/ai",
+ "size": [1240, 820],
+ "do": [
+  { "click": "role=switch[name=\"Netspline Share\"]" },
+  { "wait": "text=\"Commands for Claude Code\"" }
+ ],
+ "crop": ".set-page",
+ "pad": [16, 88, 0, 16],
+ "marks": [
+  { "target": "role=switch[name=\"Netspline Share\"]", "n": 1 },
+  { "target": "role=button[name=\"Copy the address of Netspline Share\"]", "n": 2 }
+ ]
+}
