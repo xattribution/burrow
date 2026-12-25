@@ -394,7 +394,11 @@ class AccountClient(
 
     private inline fun change(crossinline f: (Inner) -> Inner) {
         s.update { f(it) }
-        // two changes at once: whoever publishes last has looked at the newest
+        show()
+    }
+
+    /** Two changes at once: whoever publishes last has looked at the newest. */
+    private fun show() {
         do {
             val n = s.value
             _state.value = n.view()
@@ -997,8 +1001,8 @@ class AccountClient(
 
     /** Makes [n] the list in use and lets go of whoever is no longer on it. */
     private suspend fun adopt(n: Roster, me: Identity, mine: Boolean = false) {
-        change { i ->
-            if (i.me !== me) return@change i
+        s.update { i ->
+            if (i.me !== me) return@update i
             val gone = me.id !in n
             val before = i.roster?.recovery?.id
             val now = n.recovery?.id
@@ -1018,7 +1022,11 @@ class AccountClient(
                 joins = if (gone) emptyList() else i.joins.filter { it.device.id !in n },
             )
         }
-        save()
+        try {
+            save() // before it is shown: an app that is closed now must not come back as if nothing had happened
+        } finally {
+            show()
+        }
         if (s.value.removed) live?.cancel()
     }
 
