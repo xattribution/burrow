@@ -419,6 +419,9 @@ func (a *App) redirectShare(u *User, s Share, to string, move bool) error {
 		return badFolder{err}
 	}
 	if s.InLibrary && rel == s.Path {
+		if move {
+			a.moveArrived(u, s, rel)
+		}
 		return nil
 	}
 	abs, _, err := a.resolve(rel)
@@ -438,7 +441,7 @@ func (a *App) redirectShare(u *User, s Share, to string, move bool) error {
 	if olderr != nil { // it is gone, and what was in it too
 		return nil
 	}
-	_, _ = a.st.exec(`UPDATE receive_files SET dir=? WHERE share_id=? AND done=1 AND dir=''`, old, s.ID)
+	_, _ = a.st.exec(`UPDATE receive_files SET dir=? WHERE share_id=? AND done=1 AND dir=''`, s.Path, s.ID)
 	x := &rxLink{a: a, s: s, abs: old}
 	parts, ids := x.unfinished()
 	for i, name := range parts {
@@ -452,9 +455,7 @@ func (a *App) redirectShare(u *User, s Share, to string, move bool) error {
 		release()
 	}
 	if move {
-		a.moveArrived(u, s.Path, rel, a.strs(`SELECT target FROM receive_files WHERE share_id=? AND done=1 AND dir=?`, s.ID, old), func(top string) {
-			_, _ = a.st.exec(`UPDATE receive_files SET dir='' WHERE share_id=? AND done=1 AND dir=? AND (target=? OR (target>=? AND target<?))`, s.ID, old, top, top+"/", top+"0")
-		})
+		a.moveArrived(u, s, rel)
 	}
 	return nil
 }
@@ -464,7 +465,11 @@ func (a *App) redirectDrop(u *User, s Share, rel, abs string, move bool) error {
 	if _, err := a.st.exec(`UPDATE shares SET path=?, in_library=1 WHERE id=?`, rel, s.ID); err != nil {
 		return err
 	}
-	_, _ = a.st.exec(`UPDATE send_files SET dir=? WHERE scope=? AND done=1 AND dir=''`, old, scope)
+	was := s.Path
+	if !s.InLibrary {
+		was = old
+	}
+	_, _ = a.st.exec(`UPDATE send_files SET dir=? WHERE scope=? AND done=1 AND dir=''`, was, scope)
 	_, _ = a.st.exec(`UPDATE sends SET root=? WHERE scope=?`, abs, scope)
 	d := &sendDest{root: old}
 	for _, id := range a.strs(`SELECT id FROM send_files WHERE scope=? AND done=0 AND got>0`, scope) {
@@ -472,25 +477,46 @@ func (a *App) redirectDrop(u *User, s Share, rel, abs string, move bool) error {
 			a.resetSendFile(d, id)
 		}
 	}
-	if move && s.InLibrary {
-		a.moveArrived(u, s.Path, rel, a.strs(`SELECT saved FROM send_files WHERE scope=? AND done=1 AND dir=?`, scope, old), func(top string) {
-			_, _ = a.st.exec(`UPDATE send_files SET dir='' WHERE scope=? AND done=1 AND dir=? AND (saved=? OR (saved>=? AND saved<?))`, scope, old, top, top+"/", top+"0")
-		})
+	if move {
+		a.moveArrived(u, s, rel)
 	}
 	return nil
 }
 
-// moveArrived moves what a link brought, never over something that is there.
-func (a *App) moveArrived(u *User, from, to string, saved []string, moved func(top string)) {
-	tops := map[string]bool{}
-	for _, p := range saved {
-		top, _, _ := strings.Cut(p, "/")
-		if top == "" || tops[top] {
-			continue
+// arrivedIn is the folder dir, which is a path in the library, or on the disk for what came
+// to a drop folder outside of it.
+func (a *App) arrivedIn(dir string) string {
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	abs, _, err := a.resolve(dir)
+	if err != nil {
+		return filepath.Join(a.cfg.StateDir, "gone")
+	}
+	return abs
+}
+
+// moveArrived brings along what a link has brought into the folders it led to before, never
+// over something that is there.
+func (a *App) moveArrived(u *User, s Share, to string) {
+	table, name, key, id := "receive_files", "target", "share_id", s.ID
+	if s.Mode == "drop" {
+		table, name, key, id = "send_files", "saved", "scope", "s/"+s.ID
+	}
+	for _, dir := range a.strs(`SELECT DISTINCT dir FROM `+table+` WHERE `+key+`=? AND done=1 AND dir<>''`, id) {
+		if filepath.IsAbs(dir) {
+			continue // not a place one can move from here
 		}
-		tops[top] = true
-		if _, _, err := a.moveJob(u, path.Join(from, top), path.Join(to, top)); err == nil {
-			moved(top)
+		tops := map[string]bool{}
+		for _, p := range a.strs(`SELECT `+name+` FROM `+table+` WHERE `+key+`=? AND done=1 AND dir=?`, id, dir) {
+			top, _, _ := strings.Cut(p, "/")
+			if top == "" || tops[top] {
+				continue
+			}
+			tops[top] = true
+			if _, _, err := a.moveJob(u, path.Join(dir, top), path.Join(to, top)); err == nil {
+				_, _ = a.st.exec(`UPDATE `+table+` SET dir='' WHERE `+key+`=? AND done=1 AND dir=? AND (`+name+`=? OR (`+name+`>=? AND `+name+`<?))`, id, dir, top, top+"/", top+"0")
+			}
 		}
 	}
 }

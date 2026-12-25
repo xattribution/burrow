@@ -1,0 +1,277 @@
+// The app against the real program: a server as it runs in the container and a computer
+// that joins it, each with folders of its own, and a browser at both. Nothing is stood in
+// for except Google itself.
+//
+//   node web/app/test/_real.mjs [name part]
+//
+// Needs Go, openssl and Playwright with Chromium. BURROW_BIN=<program> skips building,
+// SHOTS=<folder> keeps a picture of every place.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execFileSync, execSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { png } from './_mock.mjs';
+
+const need = createRequire(import.meta.url);
+let pw;
+try { pw = need('playwright'); } catch { pw = createRequire(process.env.NODE_PATH ? process.env.NODE_PATH + '/' : execSync('npm root -g').toString().trim() + '/')('playwright'); }
+const root = fileURLToPath(new URL('../../..', import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'real-'));
+const at = (...p) => path.join(tmp, ...p), pick = process.argv[2] || '', SHOTS = process.env.SHOTS || '';
+const PASS = 'correct horse battery';
+const wait = ms => new Promise(ok => setTimeout(ok, ms));
+const until = async (fn, what, n = 200) => { let last; for (let i = 0; i < n; i++) { try { if (await fn()) return; last = null; } catch (x) { last = x; } await wait(100); } assert.fail(`never happened: ${what}${last ? ' ' + last.message : ''}`); };
+const free = () => new Promise(ok => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const write = (p, data) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+const sum = b => crypto.createHash('sha256').update(b).digest('hex');
+const noise = (n, seed) => { const b = Buffer.alloc(n); let x = seed * 2654435761 >>> 0; for (let i = 0; i < n; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; b[i] = x; } return b; };
+
+const bin = process.env.BURROW_BIN || at('burrow');
+if (!process.env.BURROW_BIN) execFileSync('go', ['build', '-o', bin, '.'], { cwd: root, stdio: 'inherit' });
+execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1', '-keyout', at('key.pem'), '-out', at('cert.pem')], { stdio: 'ignore' });
+
+// ---- the server's folders ----
+write(at('data/Photos/Lake/Red boat.png'), png(320, 240, 3)); write(at('data/Photos/Lake/Crossing.png'), png(320, 240, 8)); write(at('data/Photos/Lake/Route.txt'), 'Day 1  To the lake\nDay 2  Back\n');
+write(at('data/Documents/Budget 2027.txt'), 'income 12, rent 9\n'); write(at('data/Family/Christmas/List.txt'), 'candles\n'); write(at('data/Backups/old.bin'), noise(4096, 9));
+fs.mkdirSync(at('drop')); fs.mkdirSync(at('state')); fs.mkdirSync(at('stun'));
+
+const [home, pub] = [await free(), await free()], CONNECT = `https://localhost:${pub}`, HOME = `https://127.0.0.1:${home}`;
+const logs = {}, running = {};
+function run(name, args, env) {
+  const p = running[name] = spawn(bin, args, { env: { PATH: process.env.PATH, HOME: at('home'), SSL_CERT_FILE: at('cert.pem'), ...env } });
+  logs[name] = '';
+  p.stdout.on('data', d => { logs[name] += d; }); p.stderr.on('data', d => { logs[name] += d; });
+  return p;
+}
+const server = () => run('server', [], { BURROW_ADDR: `127.0.0.1:${home}`, BURROW_PUBLIC_ADDR: `127.0.0.1:${pub}`, BURROW_DATA: at('data'), BURROW_DROP: at('drop'), BURROW_STATE: at('state'), BURROW_TLS_CERT: at('cert.pem'), BURROW_TLS_KEY: at('key.pem'), BURROW_SERVE_CONNECT: CONNECT, BURROW_NAME: 'Atlas', BURROW_CONNECT_STUN_ADDR: '127.0.0.1:0', BURROW_CONNECT_GOOGLE_CLIENT_ID: '1234.apps.example', BURROW_CONNECT_GOOGLE_CLIENT_SECRET: 'not-a-secret' });
+const stopped = p => new Promise(ok => { p.once('exit', ok); p.kill('SIGTERM'); });
+server();
+await until(() => /listening|public port on/.test(logs.server) || /public port/.test(logs.server), 'the server starts');
+
+const browser = await pw.chromium.launch();
+const errors = [];
+async function person(size = [1440, 900], more = {}) {
+  const cx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, ignoreHTTPSErrors: true, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'], ...more });
+  const p = await cx.newPage();
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', e => errors.push(String(e.stack || e)));
+  p.on('console', c => { if (c.type() === 'error' && /Content Security|Refused/.test(c.text())) errors.push(c.text()); });
+  p.on('response', r => { if (r.status() >= 500 && !/\/api\/peer\//.test(r.url())) errors.push(`${r.status()} ${r.url()}`); });
+  p.btn = n => p.getByRole('button', { name: n, exact: true });
+  p.act = async (row, what) => { const f = p.locator('.file', { hasText: row }).first(); await f.hover(); await f.getByRole('button', { name: /^Actions for/ }).click(); await p.getByRole('menuitem', { name: what, exact: true }).click(); };
+  p.add = async what => { await p.btn('New').first().click(); await p.getByRole('menuitem', { name: what, exact: true }).click(); };
+  p.api = (u, o) => p.evaluate(async ([u, o]) => { const r = await fetch(u, { headers: { 'X-Burrow': '1', 'Content-Type': 'application/json' }, ...o }); return r.json(); }, [u, o]);
+  p.at = async h => { await p.goto(p.url().split('#')[0].split('?')[0] + h); };
+  return p;
+}
+let failed = 0, ran = 0;
+async function test(name, fn) {
+  // each builds on the ones before, so a name part only says where to stop
+  if (failed) { console.log('skip ' + name); return; }
+  ran++;
+  try { errors.length = 0; await fn(); assert.deepEqual(errors, []); console.log('ok   ' + name); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.stack || e).split('\n').slice(0, 10).join('\n     ')}`); if (SHOTS) for (const [i, c] of browser.contexts().entries()) await c.pages()[0]?.screenshot({ path: path.join(SHOTS, `failed-${i}.png`) }).catch(() => {}); console.log(Object.entries(logs).map(([k, v]) => `--- ${k}\n${v.split('\n').slice(-12).join('\n')}`).join('\n')); }
+  if (pick && name.includes(pick)) { await end(); process.exit(failed ? 1 : 0); }
+}
+async function end() { await browser.close(); for (const p of Object.values(running)) p.kill('SIGKILL'); fs.rmSync(tmp, { recursive: true, force: true }); }
+
+const p = await person();
+let link = '', pc, atlas = '', tower = '';
+
+await test('set up with the key from the log', async () => {
+  await p.setExtraHTTPHeaders({ 'X-Forwarded-For': '203.0.113.9' }); // through a proxy: only on the server itself no key is asked for
+  await p.goto(CONNECT + '/');
+  await p.getByLabel('Setup key').fill('wrong key'); await p.btn('Continue').click(); await p.getByText('That key is wrong').waitFor();
+  await p.getByLabel('Setup key').fill(/Setup key: (\S+)/.exec(logs.server)[1]); await p.btn('Continue').click();
+  await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill(PASS); await p.getByLabel('Backups').uncheck();
+  await p.btn('Finish').click();
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  await p.locator('main').getByRole('link', { name: 'Photos' }).waitFor();
+  assert.equal(await p.locator('main').getByText('Backups').count(), 0, 'left out');
+  await until(async () => (await p.api('/api/app/state')).host.folders.find(f => f.name === 'Photos')?.files === 3, 'the folders are counted', 700);
+  atlas = (await p.api('/api/app/state')).devices.find(d => d.this).id;
+});
+await test('sign out and in: a wrong password, a right one, and the way to Google', async () => {
+  await p.at('/#/settings/sign-in'); await p.btn('Sign out').click();
+  await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill('wrong'); await p.btn('Sign in').click();
+  await p.getByText('Wrong username or password').waitFor();
+  const [to] = await Promise.all([p.waitForRequest(r => r.url().startsWith('https://accounts.google.com/')), p.route('https://accounts.google.com/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: 'Google' })).then(() => p.btn('Continue with Google').click())]);
+  const q = new URL(to.url()).searchParams;
+  assert.deepEqual([q.get('client_id'), q.get('redirect_uri')], ['1234.apps.example', CONNECT + '/signin/google/callback']);
+  await p.goto(CONNECT + '/'); await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill(PASS); await p.btn('Sign in').click();
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+});
+await test('the home address shows the same app, and old bookmarks lead to the same places', async () => {
+  const q = await person();
+  await q.goto(HOME + '/?path=Photos%2FLake'); await q.getByLabel('Username').fill('mara'); await q.getByLabel('Password').fill(PASS);
+  assert.equal(await q.btn('Continue with Google').count(), 0, 'Google only knows the other address');
+  await q.btn('Sign in').click(); await q.getByRole('heading', { name: 'Lake', level: 1 }).waitFor();
+  await q.context().close();
+});
+await test('a folder: preview, picture, text, new folder, rename, move, delete and undo', async () => {
+  await p.at(`/#/files/${atlas}/Photos/Lake`);
+  await p.getByRole('link', { name: 'Red boat.png' }).click(); await p.locator('.preview .look.has img').waitFor();
+  assert.ok(await p.locator('.preview img').evaluate(i => i.naturalWidth) === 320, 'the picture itself');
+  await p.getByRole('link', { name: 'Route.txt' }).click(); await p.locator('.preview pre', { hasText: 'To the lake' }).waitFor();
+  await p.add('New folder'); await p.getByLabel('Name', { exact: true }).fill('Best of'); await p.btn('Create').click(); await p.getByRole('link', { name: 'Best of' }).waitFor();
+  await p.act('Route.txt', 'Rename'); await p.getByLabel('Name', { exact: true }).fill('Plan.txt'); await p.btn('Rename').click(); await until(() => fs.existsSync(at('data/Photos/Lake/Plan.txt')), 'renamed');
+  await p.act('Crossing.png', 'Move'); await p.locator('.pick-list').getByText('Best of').click(); await p.btn('Move here').click(); await until(() => fs.existsSync(at('data/Photos/Lake/Best of/Crossing.png')), 'moved');
+  await p.act('Plan.txt', 'Delete'); await until(() => !fs.existsSync(at('data/Photos/Lake/Plan.txt')), 'deleted');
+  await p.btn('Undo').click(); await until(() => fs.existsSync(at('data/Photos/Lake/Plan.txt')), 'and back');
+});
+await test('dragging a file onto a folder moves it', async () => {
+  await p.at(`/#/files/${atlas}/Photos/Lake`);
+  await p.locator('.file', { hasText: 'Plan.txt' }).dragTo(p.locator('.file', { hasText: 'Best of' }));
+  await until(() => fs.existsSync(at('data/Photos/Lake/Best of/Plan.txt')), 'moved');
+  await p.btn('Undo').click(); await until(() => fs.existsSync(at('data/Photos/Lake/Plan.txt')), 'and back');
+});
+const big = noise(19 << 20, 4);
+await test('uploading a file and a whole folder', async () => {
+  write(at('from/Trip/day 1/a.bin'), noise(200000, 1)); write(at('from/Trip/day 2/b.bin'), noise(300, 2)); write(at('from/Trip/empty.txt'), '');
+  await p.at(`/#/files/${atlas}/Family`);
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.btn('Upload').click()]);
+  write(at('from/Film.mov'), big); await fc.setFiles(at('from/Film.mov'));
+  await until(() => fs.existsSync(at('data/Family/Film.mov')), 'the file arrives'); assert.equal(sum(fs.readFileSync(at('data/Family/Film.mov'))), sum(big));
+  await p.evaluate(() => { delete window.showDirectoryPicker; });
+  await p.btn('New').first().click(); const [fd] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('menuitem', { name: 'Upload folder' }).click()]);
+  await fd.setFiles(at('from/Trip'));
+  await until(() => fs.existsSync(at('data/Family/Trip/empty.txt')) && fs.existsSync(at('data/Family/Trip/day 2/b.bin')), 'the folder arrives');
+  assert.equal(sum(fs.readFileSync(at('data/Family/Trip/day 1/a.bin'))), sum(noise(200000, 1)));
+  await p.getByRole('link', { name: 'Trip', exact: true }).first().waitFor();
+});
+await test('a computer signs in, is approved by its six digits, and its files are here', async () => {
+  write(at('pc/Work/Plan for spring.txt'), 'sow, water, wait\n'); write(at('pc/Work/Clip.mov'), noise(9 << 20, 7));
+  run('pc', ['app', '--shell'], { XDG_CONFIG_HOME: at('pcstate'), BURROW_ADDR: '127.0.0.1:0' });
+  await until(() => /"url"/.test(logs.pc), 'the app starts');
+  pc = await person([1100, 800]);
+  await pc.goto(JSON.parse(logs.pc.split('\n').find(l => l.includes('"url"'))).url);
+  await pc.btn('Use my own server').first().click(); await pc.getByPlaceholder('connect.example.com').fill(`localhost:${pub}`); await pc.btn('Use this server').click();
+  const [r] = await Promise.all([pc.waitForResponse(x => x.url().endsWith('/api/app/signin') && x.request().method() === 'POST'), pc.btn('Sign in with a password').click()]);
+  const consent = await p.context().newPage(); await consent.goto((await r.json()).url);
+  await consent.getByRole('button', { name: /^(Allow|Yes|Continue|Sign in)/ }).first().click();
+  await p.at('/#/files');
+  await p.getByRole('button', { name: 'Review' }).click();
+  await until(async () => /\d/.test(await pc.locator('.digits-out').innerText().catch(() => '')), 'the digits show');
+  const digits = (await pc.locator('.digits-out').innerText()).replace(/\D/g, '');
+  const f = p.getByLabel('The six digits shown on the new device');
+  await f.fill('000000' === digits ? '111111' : '000000'); await p.btn('Approve').click(); await p.locator('.panel .err').waitFor();
+  await until(async () => { await f.fill((await pc.locator('.digits-out').innerText()).replace(/\D/g, '')); await p.btn('Approve').click(); return p.getByRole('heading', { name: 'Approved' }).waitFor({ timeout: 2000 }).then(() => true); }, 'approved', 5);
+  // the question takes no answer in its first moment, when a tap may have been meant for something else
+  await until(async () => { await pc.getByRole('button', { name: /^Yes/ }).click({ timeout: 500 }).catch(() => {}); return (await pc.api('/api/app/state')).phase === 'ready'; }, 'it is on');
+  await p.btn('Done').click(); await consent.close();
+  await pc.api('/api/app/folders', { method: 'POST', body: JSON.stringify({ path: at('pc/Work') }) }); await pc.api('/api/app/device', { method: 'PATCH', body: JSON.stringify({ name: 'Tower' }) });
+  await p.at('/#/devices'); await p.locator('main').getByRole('link', { name: /^Tower/ }).click();
+  await p.locator('.side').getByText('Work').click(); await p.getByRole('link', { name: 'Plan for spring.txt' }).click(); await p.locator('.preview pre', { hasText: 'sow, water' }).waitFor();
+  tower = (await p.api('/api/app/state')).devices.find(d => !d.this).id;
+});
+await test('search finds files on both', async () => {
+  await p.keyboard.press('Escape'); await p.keyboard.press('/'); await p.keyboard.type('plan');
+  await p.getByRole('link', { name: 'Plan for spring.txt' }).waitFor(); await p.getByRole('link', { name: 'Plan.txt' }).waitFor();
+  await p.getByRole('heading', { name: 'Tower' }).waitFor(); await p.getByRole('heading', { name: 'Atlas' }).waitFor();
+});
+await test('a link: a password, what a visitor sees, who came, turned off and on', async () => {
+  await p.at(`/#/files/${atlas}/Photos`); await p.act('Lake', 'Share link');
+  await p.locator('.panel').getByRole('switch', { name: 'Password' }).check(); await p.getByLabel('Password for this link').fill('red boat');
+  await p.btn('Make link').click(); await p.btn('Copy link').click();
+  link = await p.evaluate(() => navigator.clipboard.readText()); assert.ok(link.startsWith(CONNECT + '/s/'), link);
+  const v = await person([412, 900]); await v.goto(link); await v.locator('input[type=password], input[name=password]').first().fill('red boat'); await v.keyboard.press('Enter'); await v.getByText('Red boat.png').first().waitFor(); await v.context().close();
+  await p.at('/#/links'); await p.locator('main').getByRole('link', { name: /^Lake/ }).click(); await p.locator('.side').getByText('Opened').first().waitFor();
+  await p.locator('.side').getByRole('button', { name: 'Turn off' }).click(); await until(async () => [404, 410].includes((await p.context().request.get(link)).status()), 'it is off');
+  await p.btn('Undo').click(); await until(async () => (await p.context().request.get(link)).status() === 401, 'and asks for its password again');
+});
+await test('receive files: the folder chosen, sorted by sender, changed while the link stays', async () => {
+  await p.at(`/#/files/${atlas}/Family`); await p.btn('Receive files').click();
+  await p.getByLabel('Name', { exact: true }).fill('Photos from Greta'); await p.locator('.folder-field').click();
+  await p.locator('.panel').getByRole('button', { name: 'New folder' }).last().click(); await p.getByLabel('Name of the new folder').fill('Greta'); await p.btn('Create').click(); await p.btn('Save in Greta').click();
+  await p.getByRole('radio', { name: 'By sender' }).check({ force: true }); await p.btn('Make link').click(); await p.btn('Copy link').click();
+  const url = await p.evaluate(() => navigator.clipboard.readText()); assert.match(url, /\/send#/);
+  const send = async (who, name, data) => {
+    const g = await person([412, 900]); await g.goto(url);
+    write(at('greta', name), data); await g.locator('input[type=file]').first().setInputFiles(at('greta', name)); await g.getByLabel(/Your name/).fill(who);
+    await g.getByRole('button', { name: /^Send 1 file/ }).click(); await g.getByRole('heading', { name: 'Everything is sent' }).waitFor({ timeout: 20000 }); await g.context().close();
+  };
+  await send('Greta', 'one.bin', noise(3 << 20, 5));
+  assert.equal(sum(fs.readFileSync(at('data/Family/Greta/Greta/one.bin'))), sum(noise(3 << 20, 5)));
+  await p.locator('.panel .folder-field').click(); await p.getByLabel('Search folders').fill('christmas'); await p.locator('.pick-list').getByText('Christmas').click(); await p.btn('Save in Christmas').click();
+  await p.btn('Move the others too').click(); await until(() => fs.existsSync(at('data/Family/Christmas/Greta/one.bin')), 'what had arrived came along');
+  await send('Ola', 'two.bin', noise(2000, 6)); assert.ok(fs.existsSync(at('data/Family/Christmas/Ola/two.bin')), 'the next goes there, through the same link');
+  await p.at('/#/transfers'); await p.locator('.over', { hasText: 'From Greta to Christmas on Atlas' }).waitFor(); await p.locator('.over', { hasText: 'From Ola' }).waitFor();
+});
+await test('receive files with a password, into a folder of the computer', async () => {
+  await p.at(`/#/files/${tower}/Work`); await p.btn('Receive files').click(); await p.getByLabel('Name', { exact: true }).fill('Plans');
+  await p.locator('.panel').getByRole('switch', { name: 'Password' }).check(); await p.getByLabel('Password for this link').fill('red boat'); await p.btn('Make link').click(); await p.btn('Copy link').waitFor();
+  assert.ok((await p.api(`/api/peer/${tower}/api/shares`)).some(s => s.mode === 'drop' && s.path === 'Work'));
+  await p.at(`/#/files/${atlas}/Documents`); await p.btn('Receive files').click(); await p.getByLabel('Name', { exact: true }).fill('Papers');
+  await p.locator('.panel').getByRole('switch', { name: 'Password' }).check(); await p.getByLabel('Password for this link').fill('red boat'); await p.btn('Make link').click(); await p.btn('Copy link').click();
+  const url = await p.evaluate(() => navigator.clipboard.readText()), g = await person([412, 900]); assert.match(url, /\/s\//);
+  await g.goto(url); await g.locator('input[type=password], input[name=password]').first().fill('red boat'); await g.keyboard.press('Enter');
+  write(at('greta/lease.txt'), 'two years'); await g.locator('input[type=file]').first().setInputFiles(at('greta/lease.txt'));
+  await until(async () => { if (fs.existsSync(at('data/Documents/lease.txt'))) return true; await g.getByRole('button', { name: /^Send/ }).click({ timeout: 300 }).catch(() => {}); return false; }, 'it is in the folder itself'); await g.context().close();
+});
+await test('copying from the computer to the server: paused, the server restarted, and on', async () => {
+  await p.at(`/#/files/${tower}/Work`); await p.act('Clip.mov', 'Copy to');
+  await p.locator('.pick-list').getByRole('button', { name: /^Atlas/ }).click(); await p.locator('.pick-list').getByText('Documents').click(); await p.btn('Copy to Documents').click();
+  await until(() => fs.existsSync(at('data/Documents/Clip.mov')), 'it is there'); assert.equal(sum(fs.readFileSync(at('data/Documents/Clip.mov'))), sum(noise(9 << 20, 7)));
+  write(at('pc/Work/Long.mov'), noise(60 << 20, 8));
+  const id = (await p.api('/api/app/copy', { method: 'POST', body: JSON.stringify({ from: { device: tower, path: 'Work/Long.mov' }, to: { device: '', path: 'Documents/Long.mov' } }) })).id;
+  await p.api('/api/app/copy/' + id, { method: 'POST', body: '{"action":"pause"}' });
+  await until(async () => ['paused', 'done'].includes((await p.api('/api/app/copy')).find(c => c.id === id)?.state), 'it is paused');
+  if (!fs.existsSync(at('data/Documents/Long.mov'))) {
+    await stopped(running.server); server(); await until(async () => (await p.api('/api/app/copy')).find(c => c.id === id)?.state === 'paused', 'and still is after a restart');
+    await p.at('/#/transfers'); await p.reload(); await p.getByRole('button', { name: 'Go on with Long.mov' }).click();
+  }
+  await until(() => fs.existsSync(at('data/Documents/Long.mov')), 'it arrives', 400); assert.equal(sum(fs.readFileSync(at('data/Documents/Long.mov'))), sum(noise(60 << 20, 8)));
+});
+await test('activity shows what was added and who opened the link', async () => {
+  await p.at('/#/activity');
+  await p.getByText('Budget 2027.txt').or(p.getByText(/files added/)).first().waitFor(); await p.getByText(/Lake opened/).first().waitFor();
+});
+await test('people: one with two folders sees only those, and can be turned off', async () => {
+  await p.at('/#/settings/people'); await p.btn('Add person').click();
+  await p.getByLabel('Username').fill('lena'); await p.getByRole('radio', { name: 'A password' }).check({ force: true }); await p.locator('.panel').getByLabel('Password', { exact: true }).fill(PASS);
+  await p.locator('.panel').getByRole('button', { name: 'Add folder' }).click(); await p.locator('.pick-list').getByText('Photos').click(); await p.btn('Add').click();
+  await p.locator('.panel').getByRole('button', { name: 'Add person' }).last().click(); await p.getByRole('heading', { name: 'lena' }).waitFor(); await p.getByLabel('What Photos is open for').selectOption('write');
+  const l = await person([412, 900], { hasTouch: true, isMobile: true });
+  await l.goto(CONNECT); await l.getByLabel('Username').fill('lena'); await l.getByLabel('Password').fill(PASS); await l.btn('Sign in').click();
+  await l.locator('main').getByRole('link', { name: 'Photos' }).waitFor(); assert.equal(await l.locator('main').getByText('Family').count(), 0);
+  assert.equal((await l.api('/api/app/state')).host.folders.length, 1);
+  await p.getByLabel('Can sign in').uncheck(); await until(async () => { await l.reload(); return l.getByRole('heading', { name: 'Sign in' }).isVisible(); }, 'she is out'); await l.context().close();
+});
+await test('settings: every page opens, what is set stays, and the index is read again', async () => {
+  for (const id of ['sign-in', 'look', 'people', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about']) { await p.at('/#/settings/' + id); await p.locator('.set-page .content > *').first().waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `settings-${id}.png`) }); }
+  await p.at('/#/settings/links'); await p.getByRole('radio', { name: '30 days' }).check({ force: true }); await until(async () => (await p.api('/api/settings')).default_expiry_hours === 720, 'kept');
+  await p.at('/#/settings/folders'); await p.getByLabel('Backups').check(); await until(async () => (await p.api('/api/settings')).roots.find(r => r.name === 'Backups').enabled, 'shown now');
+  await p.at('/#/settings/direct'); await Promise.all([p.waitForResponse(/\/api\/app\/stun/), p.btn('Check').click()]); await wait(300); await p.getByRole('radio', { name: 'Off', exact: true }).check({ force: true }); await until(async () => (await p.api('/api/settings')).stun === 'off', 'off');
+  await p.at('/#/settings/storage'); await p.btn('Scan now').click(); await p.getByText('Scanning every folder').waitFor();
+  assert.ok(!JSON.stringify(await p.api('/api/settings')).includes('not-a-secret'));
+});
+await test('a shared folder with something from two places', async () => {
+  await p.at(`/#/files/${atlas}/Photos`); await p.act('Lake', 'Add to shared folder'); await p.locator('.panel').getByText('New shared folder').click();
+  await p.getByLabel('Name', { exact: true }).fill('For Dad'); await p.btn('Make link').click(); await p.btn('Copy link').click();
+  const url = await p.evaluate(() => navigator.clipboard.readText());
+  await p.at(`/#/files/${atlas}/Documents`); await p.act('Budget 2027.txt', 'Add to shared folder'); await p.locator('.panel').getByText('For Dad').click(); await p.getByText('is in For Dad').waitFor();
+  const v = await person(); await v.goto(url); await v.getByText('Lake').first().waitFor(); await v.getByText('Budget 2027.txt').first().waitFor(); await v.context().close();
+});
+await test('a key for an AI, and favorites', async () => {
+  await p.at('/#/ai'); await p.btn('Make a key').click(); await p.getByLabel('Which AI is it for').fill('Claude'); await p.locator('dialog').getByLabel('Photos').check(); await p.btn('Make key').click(); await p.btn('Copy key').waitFor(); await p.btn('Done').click();
+  await p.at(`/#/files/${atlas}/Photos`); await p.act('Lake', 'Add to favorites'); await p.locator('#places').getByRole('link', { name: 'Lake' }).waitFor();
+});
+await test('a computer that is off says so, and can be removed', async () => {
+  await stopped(running.pc); await p.at(`/#/files/${tower}`);
+  await until(async () => (await p.api('/api/app/state')).devices.find(d => d.id === tower).online === false, 'it is off', 600);
+  await p.reload(); await p.getByText(/Tower is off|Tower is offline|Off/).first().waitFor();
+  await p.at('/#/devices/' + tower); await p.getByRole('button', { name: 'Remove from account' }).click(); await p.getByLabel('Type Tower to confirm').fill('tower'); await p.btn('Remove device').click();
+  await until(async () => (await p.api('/api/app/state')).devices.length === 1, 'it is gone');
+});
+if (SHOTS && !failed) for (const [n, size, m] of [['desktop', [1440, 900], {}], ['fold', [880, 980], { hasTouch: true, isMobile: true }], ['phone', [412, 915], { hasTouch: true, isMobile: true }]]) for (const colorScheme of ['light', 'dark']) {
+  const q = await person(size, { ...m, colorScheme }); await q.goto(CONNECT); await q.screenshot({ path: path.join(SHOTS, `door-${n}-${colorScheme}.png`) });
+  await q.getByLabel('Username').fill('mara'); await q.getByLabel('Password').fill(PASS); await q.btn('Sign in').click(); await q.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  for (const [k, h] of [['home', '#/files'], ['folder', `#/files/${atlas}/Photos/Lake?see=Red+boat.png`], ['links', '#/links'], ['transfers', '#/transfers'], ['devices', '#/devices'], ['activity', '#/activity'], ['settings', '#/settings'], ['sign-in', '#/settings/sign-in']]) { await q.at('/' + h); await q.waitForLoadState('networkidle').catch(() => {}); await wait(400); await q.screenshot({ path: path.join(SHOTS, `${k}-${n}-${colorScheme}.png`) }); }
+  await q.context().close();
+}
+await end();
+console.log(failed ? `${failed} failed after ${ran}` : `all ${ran} passed`);
+process.exit(failed ? 1 : 0);

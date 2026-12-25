@@ -745,7 +745,7 @@ func (x *rxLink) row(f receive.File) (r rxRow, ok bool) {
 func (x *rxLink) finished(ids []int64) error {
 	return x.a.st.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
-			if _, err := tx.Exec(`UPDATE receive_files SET done=1, updated=?, dir=CASE WHEN (SELECT path FROM shares WHERE id=?)=? THEN '' ELSE ? END WHERE id=?`, now(), x.s.ID, x.s.Path, x.abs, id); err != nil {
+			if _, err := tx.Exec(`UPDATE receive_files SET done=1, updated=?, dir=CASE WHEN (SELECT path FROM shares WHERE id=?)=? THEN '' ELSE ? END WHERE id=?`, now(), x.s.ID, x.s.Path, x.s.Path, id); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(`DELETE FROM receive_units WHERE file=?`, id); err != nil {

@@ -269,7 +269,9 @@ func (x *rxLink) lookAgain() {
 		var id int64
 		var target, dir string
 		_ = rows.Scan(&id, &target, &dir)
-		if dir == "" {
+		if dir != "" {
+			dir = x.a.arrivedIn(dir)
+		} else {
 			dir = abs
 		}
 		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(target))); errors.Is(err, fs.ErrNotExist) {

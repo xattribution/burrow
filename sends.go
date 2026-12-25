@@ -481,7 +481,7 @@ func (a *App) stillArrived(d *sendDest, f *sendFile) bool {
 	}
 	root, dir := d.root, ""
 	if _ = a.st.db.QueryRow(`SELECT dir FROM send_files WHERE id=?`, f.ID).Scan(&dir); dir != "" { // the link led elsewhere then
-		root = dir
+		root = a.arrivedIn(dir)
 	}
 	fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f.Saved)))
 	return err == nil && fi.Mode().IsRegular() && fi.Size() == f.Size

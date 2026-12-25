@@ -5,6 +5,7 @@ import { changed } from './cache.js';
 import { panel } from './side.js';
 import { folderField, remember } from './choose.js';
 import { receive } from './receive.js';
+import { M } from './moves.js';
 import { thumb } from './list.js';
 
 // reach: links are only as good as the address the device could give them
@@ -112,7 +113,7 @@ export function linkView(dev, s, { another, onoff, changed: tell }) {
     named && h('label', { class: 'field' }, h('span', {}, 'Name'), named),
     recv && h('div', { class: 'field' }, h('span', {}, 'Save in'), folderField({ dev, path: s.path, note: s.outside && `Uploads of ${nameOf(dev)}` }, async x => {
       remember(x);
-      const had = s.received > 0 && !s.outside;
+      const had = !s.outside && ((M.receives || []).find(r => r.id === s.id) || s).received > 0; // the list knows what came since
       if (await save({ path: x.path }) && had) toast(`New files go to ${base(x.path)}`, 'Move the others too', () => save({ path: x.path, move: true }));
     }, true)),
     o.el,
