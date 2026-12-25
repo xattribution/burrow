@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -36,6 +37,7 @@ const (
 	rateEnough = 12 << 20 // bytes a second no other way is tried for
 	bigBody    = 256 << 10
 	retryOther = 10 * time.Minute
+	lookSoon   = 5 * time.Second
 )
 
 var linkOrder = []string{linkHome, linkTailscale, linkVPN, linkDirect, linkRelay}
@@ -63,7 +65,7 @@ func kindOf(c net.Conn) string {
 	switch {
 	case to.IsLoopback():
 		return linkHome
-	case inTailnet(to), inTailnet(from):
+	case inTailnet(to), inTailnet(from) && (to.IsPrivate() || onTunnel(from)): // some mobile networks use that range too
 		return linkTailscale
 	case onTunnel(from):
 		return linkVPN
@@ -171,13 +173,13 @@ type peerRoute struct {
 	used  atomic.Int64 // when some last did, or a request began
 
 	mu      sync.Mutex
-	busy    int // requests under way
-	big     int // of those, with much in them
+	busy    int            // requests under way
+	big     map[*flow]bool // of those, with much in them
 	watched bool
 }
 
 func newRoute(kind, addr, base string, hc *http.Client) *peerRoute {
-	r := &peerRoute{kind: kind, addr: addr, base: base, hc: hc}
+	r := &peerRoute{kind: kind, addr: addr, base: base, hc: hc, big: map[*flow]bool{}}
 	r.life, r.end = context.WithCancel(context.Background())
 	return r
 }
@@ -192,7 +194,7 @@ func (r *peerRoute) count(n int) {
 func (r *peerRoute) load() (busy, big int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.busy, r.big
+	return r.busy, len(r.big)
 }
 
 func (r *peerRoute) inUse() bool {
@@ -208,6 +210,47 @@ type flow struct {
 	big  bool
 	over bool
 	stop func()
+	turn time.Time     // since when it waits for whoever reads the answer or writes the request
+	rest time.Duration // how long it did, since spare was asked
+}
+
+// waits: the way itself has nothing to do until those at its ends have.
+func (f *flow) waits(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := time.Now()
+	if !f.turn.IsZero() {
+		f.rest += now.Sub(f.turn)
+	}
+	if f.turn = (time.Time{}); on {
+		f.turn = now
+	}
+}
+
+func (f *flow) spare() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.turn.IsZero() {
+		now := time.Now()
+		f.rest += now.Sub(f.turn)
+		f.turn = now
+	}
+	d := f.rest
+	f.rest = 0
+	return d
+}
+
+// held: for most of the last second what is under way on r waited for its ends, like a
+// video that is paused. How much came then says nothing about the way.
+func (r *peerRoute) held() bool {
+	r.mu.Lock()
+	fs := slices.Collect(maps.Keys(r.big))
+	r.mu.Unlock()
+	var d time.Duration
+	for _, f := range fs {
+		d += f.spare()
+	}
+	return d > time.Duration(len(fs))*time.Second/2
 }
 
 func (f *flow) add(n int) {
@@ -217,7 +260,7 @@ func (f *flow) add(n int) {
 	if f.n += int64(n); f.n >= bigBody && !f.big && !f.over {
 		f.big = true
 		f.r.mu.Lock()
-		f.r.big++
+		f.r.big[f] = true
 		f.r.mu.Unlock()
 	}
 }
@@ -232,18 +275,20 @@ func (f *flow) done() {
 	f.stop()
 	f.r.mu.Lock()
 	defer f.r.mu.Unlock()
-	if f.r.busy--; f.big {
-		f.r.big--
-	}
+	f.r.busy--
+	delete(f.r.big, f)
 }
 
 type flowReader struct {
 	io.Reader
-	f *flow
+	f    *flow
+	sent bool
 }
 
 func (r flowReader) Read(b []byte) (int, error) {
+	r.f.waits(r.sent)
 	n, err := r.Reader.Read(b)
+	r.f.waits(!r.sent)
 	r.f.add(n)
 	return n, err
 }
@@ -271,14 +316,15 @@ func (p *peer) send(rt *peerRoute, req *http.Request) (*http.Response, error) {
 	rt.mu.Unlock()
 	req = req.WithContext(ctx)
 	if req.Body != nil && req.Body != http.NoBody {
-		req.Body = flowSend{flowReader{req.Body, f}, req.Body}
+		req.Body = flowSend{flowReader{req.Body, f, true}, req.Body}
 	}
 	resp, err := rt.hc.Do(req)
 	if err != nil {
 		f.done()
 		return nil, err
 	}
-	resp.Body = flowBody{flowReader{resp.Body, f}, resp.Body}
+	f.waits(true)
+	resp.Body = flowBody{flowReader{resp.Body, f, false}, resp.Body}
 	return resp, nil
 }
 
@@ -293,11 +339,34 @@ type flowSend struct {
 // a few small requests.
 type measure struct {
 	rtt  time.Duration
-	rate float64 // bytes a second, of transfers that had enough to send
-	n    int     // how often that was looked at
+	rate float64       // bytes a second, of transfers that had enough to send
+	n    int           // how often that was looked at
+	at   time.Time     // the last time
+	then time.Duration // the delay around that time
 }
 
 func (m *measure) known() bool { return m.n >= 4 }
+
+func (m *measure) pinged(took time.Duration) {
+	m.rtt = took
+	if m.n == 0 {
+		return
+	}
+	if m.then == 0 {
+		m.then = took
+	} else if took < m.then/2 { // a VPN that found a straight way: it isn't the same one any more
+		m.forget()
+	}
+}
+
+// fresh: what was seen a while ago may have changed since.
+func (m *measure) fresh() {
+	if time.Since(m.at) > retryOther {
+		m.forget()
+	}
+}
+
+func (m *measure) forget() { m.rate, m.n, m.then = 0, 0, 0 }
 
 // of is called with mu held.
 func (p *peer) of(kind string) *measure {
@@ -362,7 +431,7 @@ func (p *peer) ping(ctx context.Context, rt *peerRoute) bool {
 		}
 	}
 	p.mu.Lock()
-	p.of(rt.kind).rtt = best
+	p.of(rt.kind).pinged(best)
 	p.mu.Unlock()
 	return true
 }
@@ -459,26 +528,32 @@ func (p *peer) better(ctx context.Context, rt *peerRoute) *peerRoute {
 		return found
 	}
 	_, big := rt.load()
-	quicker := func(a, b *peerRoute, times float64) bool {
-		if big == 0 {
-			p.ping(ctx, a)
-			p.ping(ctx, b)
-		}
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return beats(*p.of(a.kind), *p.of(b.kind), times, big > 0)
-	}
 	if rt.kind == linkRelay {
-		if found == nil || quicker(rt, found, 1.2) {
+		// connecting is not enough: something has to come through as well
+		if found == nil || !p.ping(ctx, found) || big == 0 && p.ping(ctx, rt) && p.quicker(rt, found, 1.2, false) || big > 0 && p.quicker(rt, found, 1.2, true) {
 			return nil
 		}
 		return found
 	}
 	// a VPN can lead through a server of its own that is slower
-	if far, err := p.relayed(); err == nil && quicker(far, rt, 1.5) {
+	far, err := p.relayed()
+	if err != nil || big == 0 && !p.ping(ctx, far) {
+		return nil
+	}
+	if big == 0 && !p.ping(ctx, rt) || p.quicker(far, rt, 1.5, big > 0) {
 		return far
 	}
 	return nil
+}
+
+func (p *peer) quicker(a, b *peerRoute, times float64, loaded bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	m := p.of(b.kind)
+	if p.route != b {
+		m.fresh()
+	}
+	return beats(*p.of(a.kind), *m, times, loaded)
 }
 
 // change puts to in the place of from, unless something else has by now. What is under way
@@ -519,9 +594,20 @@ func (p *peer) lookLocked(rt *peerRoute) {
 			p.change(rt, to)
 		}
 		p.mu.Lock()
-		p.looking, p.since = false, time.Now()
+		p.looking, p.since = false, looked(to)
+		if p.again { // a network that just came may not carry anything yet
+			p.again, p.since = false, time.Now().Add(lookSoon-upgradeEvery)
+		}
 		p.mu.Unlock()
 	}()
+}
+
+// looked is when the next look counts from after one that found to.
+func looked(to *peerRoute) time.Time {
+	if to != nil && to.kind != linkHome && to.kind != linkRelay { // it may be slow; don't wait a minute to find out
+		return time.Now().Add(lookSoon - upgradeEvery)
+	}
+	return time.Now()
 }
 
 // peek finds out how the device is connected when nobody has opened anything on it yet,
@@ -633,7 +719,7 @@ func (p *peer) guard(rt *peerRoute) {
 		case <-t.C:
 		}
 		rt.mu.Lock()
-		busy, big := rt.busy, rt.big
+		busy, big := rt.busy, len(rt.big)
 		if busy > 0 {
 			idle = 0
 		} else if idle += time.Second; idle > 5*time.Second {
@@ -662,11 +748,12 @@ func (p *peer) guard(rt *peerRoute) {
 			}
 		}
 		// the first seconds only fill buffers
-		if big == 0 {
+		if held := rt.held(); big == 0 {
 			full = 0
-		} else if full++; full > 2 {
+		} else if full++; full > 2 && !held {
 			p.mu.Lock()
 			m := p.of(rt.kind)
+			m.at = time.Now()
 			if m.n++; m.rate == 0 {
 				m.rate = float64(n)
 			} else {
@@ -688,13 +775,24 @@ func (p *peer) maybeTry(rt *peerRoute, big int) {
 	}
 	p.mu.Lock()
 	m, far := p.of(rt.kind), p.of(linkRelay)
-	try := p.route == rt && p.trial == nil && !p.looking && m.known() && m.rate < rateEnough && !far.known() && time.Since(p.tried) > retryOther
+	far.fresh()
+	try := p.route == rt && p.trial == nil && !p.looking && m.known() && m.rate < rateEnough
+	known := far.known()
+	if known {
+		try = try && beats(*far, *m, 1.5, true)
+	} else {
+		try = try && time.Since(p.tried) > retryOther
+	}
 	p.mu.Unlock()
 	if !try {
 		return
 	}
 	to, err := p.relayed()
 	if err != nil {
+		return
+	}
+	if known {
+		p.change(rt, to)
 		return
 	}
 	p.mu.Lock()
@@ -732,6 +830,7 @@ func (p *peer) roamed() {
 	if rt == nil || p.dead {
 		return
 	}
+	p.again = true
 	if !rt.inUse() {
 		p.route, p.trial = nil, nil
 		rt.hc.CloseIdleConnections()
@@ -811,7 +910,7 @@ func ownAddrs() map[netip.Addr]bool {
 		return nil
 	}
 	for _, i := range ifs {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagRunning == 0 || i.Flags&net.FlagLoopback != 0 {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagRunning == 0 || i.Flags&net.FlagLoopback != 0 || forContainers(i.Name) {
 			continue
 		}
 		as, _ := i.Addrs()

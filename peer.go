@@ -73,6 +73,7 @@ type peer struct {
 
 	// see ways.go
 	looking  bool
+	again    bool // look once more soon after
 	peeked   time.Time
 	measures map[string]*measure
 	trial    *peerRoute // route is only being tried, and this is the one before
@@ -213,10 +214,7 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 			return nil, nil, err
 		}
 		p.mu.Lock()
-		p.route, p.trial, p.since = rt, nil, time.Now()
-		if rt.kind != linkHome && rt.kind != linkRelay { // it may be slow; don't wait a minute to find out
-			p.since = p.since.Add(5*time.Second - upgradeEvery)
-		}
+		p.route, p.trial, p.since = rt, nil, looked(rt)
 		p.mu.Unlock()
 		defer p.c.changed()
 		if s != nil && time.Now().Before(s.expires) { // the session doesn't depend on the path

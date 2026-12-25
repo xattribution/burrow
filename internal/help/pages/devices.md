@@ -23,7 +23,7 @@ Open **Devices**. Your own device is at the top, the others are below it with a 
 | **On, but out of reach from here** | It's connected to the server, but no connection from here got through |
 | **Offline since** a time | The device is off, asleep, or has no internet |
 
-{app} picks the best way by itself, in the order of the table. There is nothing to set. It looks again when a network comes or goes, and about each minute while you use a device that isn't on the home network. A file that is under way goes on over the new way. A VPN that turns out slower than the server isn't used, because some VPNs lead through a slow server of their own.
+{app} picks the best way by itself, in the order of the table. There is nothing to set. It looks again when a network comes or goes, and about each minute while you use a device that isn't on the home network. A file that is under way goes on over the new way. A VPN that turns out slower than the server isn't used, because some VPNs lead through a slow server of their own. While you use the device it is tried again after a while.
 
 The list of folders on the left has the same in a word: **Home**, **Tailscale**, **VPN**, **Direct**, **Via server**, **Cloudflare**.
 

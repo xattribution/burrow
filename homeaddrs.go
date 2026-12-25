@@ -322,12 +322,17 @@ func (c *acct) lanAddrs() []string {
 	return out[:min(len(out), homeMost)]
 }
 
+// forContainers: a network between this computer and its containers. It comes and goes with them.
+func forContainers(name string) bool {
+	return strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "veth")
+}
+
 func ifaceURLs(port string) []string {
 	var out, six []string
 	tail4 := false
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || strings.HasPrefix(i.Name, "docker") || strings.HasPrefix(i.Name, "br-") || strings.HasPrefix(i.Name, "veth") {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || forContainers(i.Name) {
 			continue
 		}
 		as, _ := i.Addrs()
@@ -367,6 +372,18 @@ func (a *App) browserWay(r *http.Request) string {
 	}
 	ip, ok := hostIP(r.Host)
 	if !ok {
+		h := strings.ToLower(r.Host)
+		if x, _, err := net.SplitHostPort(h); err == nil {
+			h = x
+		}
+		if strings.HasSuffix(h, ".ts.net") {
+			return linkTailscale
+		}
+		for _, end := range []string{".local", ".lan", ".home.arpa"} { // names that lead nowhere else
+			if strings.HasSuffix(h, end) || !strings.Contains(h, ".") {
+				return linkHome
+			}
+		}
 		return linkRelay
 	}
 	switch {

@@ -15,11 +15,13 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -29,6 +31,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -267,7 +270,11 @@ func (b *box) run(dir string) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	cmd := exec.Command("ip", "netns", "exec", b.ns, os.Args[0], "-test.run=^TestNetnsBox$", "-test.timeout=20m")
+	bin := os.Args[0]
+	if v := os.Getenv("BURROW_TEST_OLD_" + b.name); v != "" { // this test built with an older version
+		bin = v
+	}
+	cmd := exec.Command("ip", "netns", "exec", b.ns, bin, "-test.run=^TestNetnsBox$", "-test.timeout=20m")
 	cmd.Env = append(os.Environ(), "BURROW_TEST_BOX="+b.name, "BURROW_TEST_SOCK="+sock, "SSL_CERT_FILE="+filepath.Join(dir, "ca.pem"), "BURROW_TEST_KEY="+filepath.Join(dir, "key.pem"),
 		"BURROW_CONNECT_URL="+netnsServer, "HTTPS_PROXY=", "HTTP_PROXY=", "https_proxy=", "http_proxy=", "ALL_PROXY=", "all_proxy=")
 	cmd.Stdout, cmd.Stderr = logTo, logTo
@@ -345,16 +352,73 @@ func TestNetnsBox(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var spied spy
+		conf := &tls.Config{Certificates: []tls.Certificate{crt}, NextProtos: []string{"h2", "http/1.1"}}
 		ln, err := net.Listen("tcp", "198.51.100.1:443")
+		if err == nil && os.Getenv("BURROW_TEST_SPY") != "" {
+			front := ln
+			if ln, err = net.Listen("tcp", "127.0.0.1:0"); err == nil {
+				conf.NextProtos = []string{"http/1.1"} // to read what is said
+				go spied.stand(front, ln.Addr().String(), conf)
+			}
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
 		go func() {
-			_ = s.Serve(context.Background(), ln, &tls.Config{Certificates: []tls.Certificate{crt}, NextProtos: []string{"h2", "http/1.1"}})
+			_ = s.Serve(context.Background(), ln, conf)
 		}()
 		s.AddLogin("Ann", "correct horse battery")
 		say("/login", func(q url.Values) (string, error) {
 			return s.SignInAs(q.Get("at"), "ann", "correct horse battery"), nil
+		})
+		var mu sync.Mutex
+		var seen []string
+		say("/pose", func(q url.Values) (string, error) {
+			other, _ := brokertest.Cert(t, "stranger")
+			ln, err := net.Listen("tcp", q.Get("at"))
+			if err != nil {
+				return "", err
+			}
+			go func() {
+				for {
+					c, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func() {
+						defer c.Close()
+						h := ""
+						s := tls.Server(c, &tls.Config{GetConfigForClient: func(i *tls.ClientHelloInfo) (*tls.Config, error) { h = i.ServerName; return nil, nil }, Certificates: []tls.Certificate{other}})
+						_ = s.Handshake()
+						_ = s.SetReadDeadline(time.Now().Add(5 * time.Second))
+						b, _ := io.ReadAll(s)
+						mu.Lock()
+						defer mu.Unlock()
+						seen = append(seen, fmt.Sprintf("name %q, %d bytes", h, len(b)))
+					}()
+				}
+			}()
+			return "", nil
+		})
+		say("/posed", func(url.Values) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, s := range seen {
+				if s != `name "", 0 bytes` {
+					return "", errors.New(s)
+				}
+			}
+			return fmt.Sprintf("%d connections without a name or a byte", len(seen)), nil
+		})
+		say("/leak", func(url.Values) (string, error) {
+			if db, _ := filepath.Glob(s.DBPath + "*"); len(db) > 0 {
+				for _, f := range db {
+					b, _ := os.ReadFile(f)
+					spied.look(b)
+				}
+			}
+			return spied.told()
 		})
 	} else {
 		boxDevice(t, role, say)
@@ -365,6 +429,84 @@ func TestNetnsBox(t *testing.T) {
 	}
 	go func() { _ = http.Serve(ln, m) }()
 	<-end
+}
+
+// spy stands before the server and reads all that is said to it and by it.
+type spy struct {
+	mu    sync.Mutex
+	read  int64
+	found map[string]bool
+}
+
+// look finds the devices' own addresses in b, also in base64.
+func (s *spy) look(b []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.found == nil {
+		s.found = map[string]bool{}
+	}
+	s.read += int64(len(b))
+	for _, a := range []string{"192.168.77.", "100.64.0.", ":47823"} {
+		pats := []string{a}
+		for i := range 3 {
+			e := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", i) + a))
+			pats = append(pats, e[(i*8+5)/6:(len(a)+i)*8/6])
+		}
+		for _, p := range pats {
+			if at := bytes.Index(b, []byte(p)); at >= 0 {
+				s.found[fmt.Sprintf("%s in %q", a, b[max(0, at-60):min(len(b), at+40)])] = true
+			}
+		}
+	}
+}
+
+func (s *spy) told() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.read < 1<<20 {
+		return "", fmt.Errorf("only %d bytes were read", s.read)
+	}
+	return fmt.Sprint(slices.Collect(maps.Keys(s.found))), nil
+}
+
+func (s *spy) stand(ln net.Listener, to string, conf *tls.Config) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			a := tls.Server(c, conf)
+			b, err := tls.Dial("tcp", to, &tls.Config{ServerName: "connect.test", NextProtos: conf.NextProtos})
+			if err != nil {
+				a.Close()
+				return
+			}
+			pipe := func(to, from net.Conn) {
+				defer to.Close()
+				defer from.Close()
+				buf := make([]byte, 64<<10)
+				keep := 0 // what was cut in two is seen too
+				for {
+					n, err := from.Read(buf[keep:])
+					if n > 0 {
+						s.look(buf[:keep+n])
+						if _, err := to.Write(buf[keep : keep+n]); err != nil {
+							return
+						}
+						k := min(32, keep+n)
+						copy(buf, buf[keep+n-k:keep+n])
+						keep = k
+					}
+					if err != nil {
+						return
+					}
+				}
+			}
+			go pipe(a, b)
+			pipe(b, a)
+		}()
+	}
 }
 
 func boxDevice(t *testing.T, role string, say func(string, func(url.Values) (string, error))) {
@@ -426,6 +568,16 @@ func boxDevice(t *testing.T, role string, say func(string, func(url.Values) (str
 		return "", soon(func() error { return online(c) })
 	})
 	say("/id", func(url.Values) (string, error) { return myID(c), nil })
+	say("/sum", func(q url.Values) (string, error) { // what was sent here is whole
+		f, err := os.Open(filepath.Join(files, q.Get("name")))
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		h := sha256.New()
+		n, _ := io.Copy(h, f)
+		return "", sameSum(h.Sum(nil), n)
+	})
 	say("/link", func(q url.Values) (string, error) { return link(q.Get("id")), nil })
 	say("/presence", func(q url.Values) (string, error) {
 		c.mu.Lock()
@@ -687,6 +839,77 @@ func TestRoutes(t *testing.T) {
 			w.pc.call("/make", url.Values{"name": {"a"}, "mb": {"200"}})
 			w.move("send", "a", func(at func(int64)) { at(10); atHome(w, true) }).wants(t, "home", 9*time.Second)
 		}},
+		{"VPN gets quicker", func(t *testing.T, w *world) { // it began over a VPN server and then found the straight way
+			atHome(w, false)
+			w.vpn.set(90*time.Millisecond, 4)
+			w.nas.call("/make", url.Values{"name": {"a"}, "mb": {"500"}})
+			w.move("read", "a", func(at func(int64)) { at(60); w.vpn.set(5*time.Millisecond, 100) }).wants(t, "tailscale", 4*time.Second)
+		}},
+		{"two ways just as good", func(t *testing.T, w *world) {
+			atHome(w, false)
+			w.vpn.set(40*time.Millisecond, 38)
+			w.nas.call("/make", url.Values{"name": {"a"}, "mb": {"700"}})
+			l := w.move("read", "a", nil)
+			l.wants(t, "tailscale", 4*time.Second)
+			if len(l.Links) > 1 {
+				t.Error("it went to and fro: ", l.Links)
+			}
+		}},
+		{"nothing at all for a while", func(t *testing.T, w *world) {
+			w.nas.call("/make", url.Values{"name": {"a"}, "mb": {"100"}})
+			w.pc.call("/make", url.Values{"name": {"b"}, "mb": {"100"}})
+			for how, name := range map[string]string{"read": "a", "send": "b"} {
+				w.move(how, name, func(at func(int64)) {
+					at(20)
+					w.vpn.dead.Store(true)
+					w.wan.dead.Store(true)
+					atHome(w, false)
+					time.Sleep(12 * time.Second)
+					w.wan.dead.Store(false)
+				}).wants(t, "relay", 40*time.Second)
+				w.vpn.dead.Store(false)
+				atHome(w, true)
+				time.Sleep(5 * time.Second)
+			}
+			w.nas.call("/sum", url.Values{"name": {"sent-b"}})
+		}},
+		{"in and out", func(t *testing.T, w *world) {
+			w.nas.call("/make", url.Values{"name": {"a"}, "mb": {"300"}})
+			w.pc.call("/make", url.Values{"name": {"b"}, "mb": {"300"}})
+			for how, name := range map[string]string{"read": "a", "send": "b"} {
+				w.move(how, name, func(at func(int64)) {
+					for i := range 4 {
+						at(int64(20 + 20*i))
+						atHome(w, i%2 == 1)
+					}
+				}).wants(t, "home", 10*time.Second)
+			}
+			w.nas.call("/sum", url.Values{"name": {"sent-b"}})
+		}},
+		{"a stranger's network", func(t *testing.T, w *world) { // where another machine has the NAS's address
+			w.srv.ip("link", "add", "br1", "type", "bridge")
+			w.srv.ip("addr", "add", "192.168.77.2/24", "dev", "br1")
+			w.srv.ip("link", "set", "br1", "up")
+			w.srv.call("/pose", url.Values{"at": {"192.168.77.2:47823"}})
+			atHome(w, false)
+			w.srv.ip("link", "set", "ppc", "master", "br1")
+			atHome(w, true)
+			w.nas.call("/make", url.Values{"name": {"a"}, "mb": {"30"}})
+			w.move("read", "a", nil).wants(t, "tailscale", 4*time.Second)
+			w.vpn.dead.Store(true)
+			w.move("read", "a", nil).wants(t, "relay", 12*time.Second)
+			t.Log("the other machine got: ", w.srv.call("/posed", nil))
+			atHome(w, false)
+			w.srv.ip("link", "set", "ppc", "master", "br0")
+			w.srv.ip("addr", "del", "192.168.77.2/24", "dev", "br1") // else it answers for it at home too
+			time.Sleep(3 * time.Second)                              // on the way
+			atHome(w, true)
+			time.Sleep(10 * time.Second)
+			w.move("read", "a", nil).wants(t, "home", 4*time.Second)
+			if s := w.srv.call("/leak", nil); s != "[]" {
+				t.Error("the server knows ", s)
+			}
+		}},
 		{"what it costs", func(t *testing.T, w *world) { // two ways that are about as good, for minutes
 			atHome(w, false)
 			w.vpn.set(20*time.Millisecond, 40)
@@ -711,6 +934,11 @@ func TestRoutes(t *testing.T) {
 			}
 		}},
 	} {
-		t.Run(c.name, func(t *testing.T) { c.run(t, newWorld(t)) })
+		t.Run(c.name, func(t *testing.T) {
+			if strings.Contains(c.name, "stranger") {
+				t.Setenv("BURROW_TEST_SPY", "1")
+			}
+			c.run(t, newWorld(t))
+		})
 	}
 }

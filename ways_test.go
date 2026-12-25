@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -41,6 +42,7 @@ func TestKindOfWay(t *testing.T) {
 		{"fd7a:115c:a1e0::5", "fd7a:115c:a1e0::9", linkTailscale},
 		{"192.168.1.5", "203.0.113.7", linkDirect},
 		{"192.168.1.5", "2001:db8::7", linkDirect},
+		{"100.80.1.2", "203.0.113.7", linkDirect}, // a mobile network that gives out such addresses
 	} {
 		if k := kindOf(named{nil, c[0], c[1]}); k != c[2] {
 			t.Errorf("%s to %s: %s, want %s", c[0], c[1], k, c[2])
@@ -123,6 +125,103 @@ func TestSlowerWaysLose(t *testing.T) {
 		if c.want && beats(c.b, c.a, 1.2, c.loaded) {
 			t.Errorf("%s: it would go back at once", c.name)
 		}
+	}
+}
+
+// A video that is paused, or a slow program, says nothing about the way.
+func TestSlowReaderIsNoSlowWay(t *testing.T) {
+	rt := newRoute(linkVPN, "", "", nil)
+	f := &flow{r: rt, stop: func() {}}
+	b := make([]byte, 2*bigBody)
+	in := flowReader{bytes.NewReader(b), f, false} // answers at once
+	f.waits(true)
+	_, _ = in.Read(b)
+	if _, big := rt.load(); big != 1 {
+		t.Fatal(big)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if !rt.held() {
+		t.Fatal("the reader took its time and the way was blamed")
+	}
+	if rt.held() {
+		t.Fatal("counted twice")
+	}
+	slow, w := io.Pipe()
+	go func() { time.Sleep(600 * time.Millisecond); w.Close() }()
+	_, _ = flowReader{slow, f, false}.Read(b)
+	if rt.held() {
+		t.Fatal("the way was slow and the reader was blamed")
+	}
+	slow, w = io.Pipe()
+	go func() { time.Sleep(600 * time.Millisecond); w.Close() }()
+	_, _ = flowReader{slow, f, true}.Read(b)
+	if !rt.held() {
+		t.Fatal("what is sent came slowly and the way was blamed")
+	}
+	f.done()
+	if busy, big := rt.load(); busy != -1 || big != 0 {
+		t.Fatal(busy, big)
+	}
+}
+
+// The server can be quick to reach and still refuse, for example when the month is used up.
+func TestNoChangeToAWayThatRefuses(t *testing.T) {
+	pc, laptop, _ := twoDevices(t, 0)
+	c := laptop.n.a.acct
+	p, err := c.peer(pc.id())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	rt, _, err := p.session(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	pins := c.devices[p.id].P.Pins
+	c.devices[p.id].P.LAN = nil
+	c.mu.Unlock()
+	vpn := newRoute(linkVPN, "", rt.base, directClient(pins))
+	set := func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.route, p.measures = vpn, map[string]*measure{linkVPN: {rtt: time.Second, rate: 1e5, n: 9, at: time.Now()}, linkRelay: {rtt: time.Millisecond, rate: 1e7, n: 9, at: time.Now()}}
+	}
+	far, err := p.relayed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	set()
+	if to := p.better(ctx, vpn); to == nil || to.kind != linkRelay {
+		t.Fatal("the quicker way wasn't taken: ", to)
+	}
+	was := relayClient.Transport
+	defer func() { relayClient.Transport = was }()
+	relayClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.String(), far.base) {
+			return &http.Response{StatusCode: 402, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"used up","code":"plan_ended"}`)), Request: r}, nil
+		}
+		return was.RoundTrip(r)
+	})
+	set()
+	if to := p.better(ctx, vpn); to != nil {
+		t.Fatal("changed to ", to.kind)
+	}
+}
+
+func TestAVPNThatFoundAStraightWay(t *testing.T) {
+	m := &measure{rate: 4e5, n: 9, at: time.Now()}
+	m.pinged(180 * time.Millisecond)
+	m.pinged(150 * time.Millisecond)
+	if m.fresh(); !m.known() {
+		t.Fatal("forgotten for nothing")
+	}
+	if m.pinged(12 * time.Millisecond); m.known() {
+		t.Fatal("still taken for the slow one")
+	}
+	m = &measure{rate: 4e5, n: 9, at: time.Now().Add(-retryOther - time.Second)}
+	if m.fresh(); m.known() {
+		t.Fatal("never asked again")
 	}
 }
 
@@ -292,6 +391,7 @@ func TestBrowserWay(t *testing.T) {
 	for _, c := range []struct{ host, hdr, want string }{
 		{"192.168.5.10:47823", "", linkHome}, {"100.64.1.2:47823", "", linkTailscale}, {"netspline.example.com", "", linkRelay},
 		{"192.168.5.10", "Cf-Ray", linkRelay}, {"192.168.5.10", "X-Forwarded-For", linkRelay}, {"203.0.113.9:47823", "", linkDirect},
+		{"truenas.local:47823", "", linkHome}, {"nas:47823", "", linkHome}, {"nas.tail1234.ts.net", "", linkTailscale}, {"nas.local", "X-Forwarded-For", linkRelay},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "https://"+c.host+"/", nil)
 		if c.hdr != "" {

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Two devices, a server, a home network, a VPN and the internet, in network namespaces.
 # Which way files take, and how long they stand still when a network comes or goes.
-# Needs root, iproute2 and /dev/net/tun. Takes about ten minutes.
+# Needs root, iproute2 and /dev/net/tun. Takes about twenty minutes.
 #   sh ci/routes-test.sh [scenario]
 set -e
 cd "$(dirname "$0")/.."
