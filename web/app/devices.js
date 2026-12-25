@@ -110,7 +110,7 @@ export function joinCode({ nas } = {}) {
   const shown = v => {
     const c = btn(nas ? 'Copy setup file' : 'Copy join code', () => copy(nas ? compose(v.code) : v.code, c), { ic: 'copy', cls: 'primary copy' });
     put(box, nas
-      ? [h('p', {}, 'Save this as ', h('b', {}, 'compose.yaml'), ' on the NAS and put your folders in it. Then run ', h('code', {}, 'docker compose up -d'), ` next to it. The server it starts is Burrow, the open-source program ${APP} is built on.`), h('pre', { class: 'code', tabindex: 0, 'aria-label': 'Setup file' }, compose(v.code))]
+      ? [h('p', {}, 'Save this as ', h('b', {}, 'compose.yaml'), ' on the NAS and put your folders in it. Then run ', h('code', {}, 'docker compose up -d'), ` next to it.`), h('pre', { class: 'code', tabindex: 0, 'aria-label': 'Setup file' }, compose(v.code))]
       : h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: v.qr, alt: 'QR code that adds a device', width: 200, height: 200 })),
         h('div', { class: 'qr-side' }, h('p', {}, `Scan this with the phone\u2019s camera, or paste the code into ${APP} on a computer.`), h('code', { class: 'join-code' }, v.code))),
     h('div', { class: 'actions start' }, c), h('p', { class: 'fine' }, `Works once, until ${when(v.expires)}. Anyone who has it can add a device, so don\u2019t post it anywhere.`));
@@ -145,32 +145,8 @@ function apps() {
     const got = p => (v.connect?.downloads || []).find(d => d.platform === p && /^https:\/\//.test(d.url));
     const list = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']].map(([p, name]) => [p, name, got(p)]).filter(x => x[2]);
     put(box, list.length > 0 && h('div', { class: 'section' }, list.map(([p, name, d]) => h('a', { class: 'row', href: d.url, rel: 'noopener' }, icon(kindOf(p).icon, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `${APP} for ${name}`), h('span', { class: 'note num' }, [d.version, d.size].filter(Boolean).join(', '))), icon('download', 'go')))),
-      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.', h('div', { class: 'actions start' }, c)), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ', then approve it here.')), h('h2', {}, 'Or with a code'), joinCode());
+      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.', h('div', { class: 'actions start' }, c)), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ' and choose ', h('b', {}, 'Add this device'), '.')), h('h2', {}, 'Or with a code'), joinCode());
   });
-  return box;
-}
-
-// pairPhone: for the phone app from before there were accounts
-function pairPhone(done) {
-  const box = h('div', { class: 'join' }), err = errorLine();
-  const b = btn('Show QR code', () => busy(b, async () => {
-    put(err);
-    try {
-      const d = await post('/api/devices/pair'), left = h('span', { class: 'num' }), c = btn('Copy link', () => copy(d.link, c), { ic: 'copy', cls: 'copy' });
-      put(box, h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: d.qr, alt: 'QR code that pairs a phone', width: 200, height: 200 })), h('div', { class: 'qr-side' }, h('p', {}, 'In the Burrow app, tap Pair with Burrow and scan this.'), h('p', { class: 'fine' }, 'Works once, for another ', left))), h('div', { class: 'actions start' }, c), err);
-      const tick = async () => {
-        if (!box.isConnected) { api('/api/devices/pair/' + d.id, { method: 'DELETE' }).catch(() => {}); return; }
-        const s = Math.max(0, Math.round(d.expires - Date.now() / 1000));
-        left.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-        const st = await api('/api/devices/pair/' + d.id).catch(() => ({ status: 'waiting' }));
-        if (st.status === 'paired') { done(); toast(`${st.device.name} is paired`); dispatchEvent(new Event('phones-changed')); return; }
-        if (st.status === 'expired') { put(box, b, err); fail(err, new Error('That code ran out.')); return; }
-        setTimeout(tick, 2000);
-      };
-      tick();
-    } catch (x) { fail(err, x); }
-  }), { cls: 'primary big', autofocus: true });
-  put(box, b, err);
   return box;
 }
 
@@ -179,12 +155,12 @@ export async function addDevice() {
   let stop;
   await panel('Add a device', close => {
     const pane = h('div', {});
-    const show = v => put(pane, v === 'old' ? pairPhone(close) : v === 'nas' ? joinCode({ nas: true }) : S.state.host ? apps() : [h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account, then approve it here.'] : 'Sign in there with the same account, then approve it here.')),
+    const show = v => put(pane, v === 'nas' ? joinCode({ nas: true }) : S.state.host ? apps() : [h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account. If this asks about it, approve it here.'] : 'Sign in there with the same account, then approve it here.')),
       h('h2', {}, 'Or with a code'), joinCode()]);
     show('any');
     // when the new device appears, say so and get out of the way
     stop = onState(() => { const n = devices().find(d => !known.has(d.id)); if (n) { close(); toast(`${n.name} was added`, 'Show', () => go(href('devices', [n.id]))); } });
-    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server'], ...(S.state.host ? [['old', 'Burrow app']] : [])], 'any', show), pane);
+    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server']], 'any', show), pane);
   });
   stop?.();
 }

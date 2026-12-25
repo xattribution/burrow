@@ -139,7 +139,7 @@ A key made in **AI access** works for scripts as well if you turn on **Scripts c
 
 ## Phones with the older app
 
-A phone with the {server} app is paired and not signed in. Choose **Add device**, then **Burrow app**, and scan the picture with that app within a few minutes. **… is paired** says that it worked. **That code ran out.** means that you have to make a new one. To take a phone off, open **Devices** and choose **Remove …**.
+A phone with the {server} app that was paired before goes on working. It shows under **Devices**, **Paired phones**, and **Remove** takes it off. New phones get {app} and sign in.
 
 ## If something goes wrong
 

@@ -322,7 +322,6 @@ search | Search didn't work
 server-app | Settings couldn't be read
 remove-device | Something is wrong with your device list.
 server-app | Stopped …
-server-app | That code ran out.
 server-app | That device didn't answer.
 remove-device | That device isn't on your account any more
 approve-device | That device stopped asking
@@ -364,7 +363,6 @@ server-app | … is in …
 share-folder | … is no longer shared
 ai-access | … is off
 server-app | … is on
-server-app | … is paired
 ai-share | … is removed
 open-files | … isn't in this folder any more
 join-code | … was added
