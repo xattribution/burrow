@@ -465,7 +465,7 @@ func isFile(p string) bool {
 }
 
 // heldSpace is the room that everything else on its way to the same volume still needs:
-// sends, transfers by code, uploads of the app and the drive, and those of older pages.
+// sends, transfers by code, copies, and uploads of the app and the drive.
 func (a *App) heldSpace(dir, except string) int64 {
 	rows, err := a.st.db.Query(`SELECT s.root, sum(f.size-f.got) FROM sends s JOIN send_files f ON f.send=s.id AND f.done=0 WHERE s.done=0 AND s.updated>? AND s.id<>? GROUP BY s.root`, now()-sendHold, except)
 	if err != nil {
@@ -491,15 +491,6 @@ func (a *App) heldSpace(dir, except string) int64 {
 	read(rows, func(p string) string { return p })
 	if rows, err := a.st.db.Query(`SELECT dir, sum(size-off) FROM uploads WHERE done='' AND updated>? GROUP BY dir`, now()-sendHold); err == nil {
 		read(rows, func(p string) string { abs, _, _ := a.resolve(p); return abs })
-	}
-	if rows, err := a.st.db.Query(`SELECT share_id, sum(size-off) FROM drop_uploads WHERE saved='' AND updated>? GROUP BY share_id`, now()-sendHold); err == nil {
-		read(rows, func(id string) string {
-			s, err := a.getShare(id)
-			if err != nil {
-				return ""
-			}
-			return a.uploadDir(s)
-		})
 	}
 	a.rx.live.mu.Lock()
 	for _, t := range a.rx.live.m {
