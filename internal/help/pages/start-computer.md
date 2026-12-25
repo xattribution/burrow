@@ -11,7 +11,7 @@ It takes about five minutes. Your files stay where they are, and nothing is shar
 ## What you need
 
 - **Windows** 10 or later
-- **Mac**: macOS 12 or later
+- **Mac**: macOS 26 or later
 - **Linux**: Debian, Ubuntu or another system that installs `.deb` packages. It says so if a part is missing
 - A Google or Apple account. If you or someone you know runs a server, you need [its address](own-connect#tell-your-devices-about-it) and what it asks for, often [a username and password](password)
 

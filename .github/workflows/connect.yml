@@ -166,10 +166,8 @@ jobs:
           mkdir -p dist/mac
           for a in arm64 amd64; do
             CGO_ENABLED=0 GOARCH=$a go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/mac/node-$a .
-            (cd desktop && CGO_ENABLED=1 GOARCH=$a CGO_CFLAGS=-mmacosx-version-min=12.0 CGO_LDFLAGS=-mmacosx-version-min=12.0 go build -tags production -trimpath -ldflags "-s -w" -o ../dist/mac/shell-$a .)
           done
           lipo -create -output "dist/mac/$APP_SLUG-node" dist/mac/node-arm64 dist/mac/node-amd64
-          lipo -create -output "dist/mac/$APP_NAME" dist/mac/shell-arm64 dist/mac/shell-amd64
           desktop/package/mac.sh "$VERSION" dist/mac
       - name: Start
         run: |
