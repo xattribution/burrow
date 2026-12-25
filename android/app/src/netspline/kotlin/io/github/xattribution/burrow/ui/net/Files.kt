@@ -228,7 +228,7 @@ fun kindOf(name: String) = kinds[name.substringAfterLast('.', "").lowercase()] ?
 private fun <T> Cells(items: List<T>, cell: @Composable (T) -> Unit) {
     val rail = LocalRoom.current.rail
     BoxWithConstraints(Modifier.padding(horizontal = lineEdge)) {
-        val n = if (rail) (maxWidth / 180.dp).toInt().coerceIn(1, 4) else 1
+        val n = if (!rail) 1 else if (maxWidth < 560.dp) 2 else if (maxWidth < 1000.dp) 3 else 4
         Column {
             for (row in items.chunked(n)) Row { for (x in row) Box(Modifier.weight(1f)) { cell(x) }; repeat(n - row.size) { Spacer(Modifier.weight(1f)) } }
         }

@@ -112,6 +112,11 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
         compose.waitForIdle()
         // pictures come from the server and are decoded beside the app's own clock
         pictures(12)
+        if (PICTURES.isNotEmpty()) {
+            // a picture fades in from the first time it is drawn, which is when one is taken here
+            captureScreenRoboImage("build/first-look.png")
+            pictures(8)
+        }
         captureScreenRoboImage("$SHOTS/$what-$name.png")
         compose.places("$SHOTS/$what-$name.json")
     }
