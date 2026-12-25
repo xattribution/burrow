@@ -1,5 +1,5 @@
 {
- "from": "nas",
+ "from": "burrow",
  "open": "",
  "size": [
   1120,
@@ -7,19 +7,13 @@
  ],
  "do": [
   {
-   "click": "#content >> text=\"Studio PC\""
+   "click": "#content >> text=\"Documents\""
   },
   {
-   "wait": ".crumbs >> text=\"Studio PC\""
+   "click": "#content >> text=\"Packing list Norway.txt\""
   },
   {
-   "click": "#content .files >> text=\"Documents\""
-  },
-  {
-   "click": "#content >> text=\"Norway route.txt\""
-  },
-  {
-   "wait": "#panel >> text=\"Studio PC\""
+   "wait": "#panel >> role=link[name=\"Download\"]"
   }
  ],
  "crop": [
@@ -33,7 +27,7 @@
    "label": "Save it here"
   },
   {
-   "target": ".crumbs >> text=\"Studio PC\"",
+   "target": ".crumbs >> text=\"Documents\"",
    "label": "Where you are"
   }
  ],

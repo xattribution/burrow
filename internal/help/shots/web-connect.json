@@ -1,31 +1,18 @@
 {
  "from": "nas",
- "open": "?view=settings",
- "size": [
-  900,
-  2900
- ],
- "crop": [
-  ".page > h2:nth-of-type(1)",
-  "#home-address + form"
- ],
- "pad": [
-  16,
-  24,
-  16,
-  72
- ],
- "marks": [
-  {
-   "target": "role=button[name=\"Show devices\"]",
-   "label": "It runs"
-  },
-  {
-   "target": "input[name=lan]",
-   "n": 3,
-   "side": "left"
-  }
- ],
  "narrow": false,
- "css": ".side { visibility: hidden }"
+ "open": "#/settings/address",
+ "size": [
+  1120,
+  640
+ ],
+ "crop": "main",
+ "pad": 0,
+ "css": ".nav, .bar { visibility: hidden }",
+ "marks": [],
+ "do": [
+  {
+   "wait": "text=\"Address at home\""
+  }
+ ]
 }

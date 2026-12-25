@@ -1,13 +1,15 @@
 {
  "from": "nas",
+ "narrow": false,
  "asking": true,
  "answer": {
   "/api/app/joins/*/open": {},
   "/api/app/joins/*/approve": {}
  },
+ "open": "#/files",
  "size": [
-  900,
-  620
+  1120,
+  560
  ],
  "do": [
   {
@@ -15,27 +17,27 @@
   },
   {
    "fill": [
-    "input[name=digits]",
+    "input.digits",
     "482913"
    ]
   }
  ],
- "crop": "dialog",
+ "crop": ".panel",
  "pad": [
-  24,
-  64,
-  24,
-  64
+  0,
+  0,
+  0,
+  72
  ],
+ "css": ".nav, .bar, main { visibility: hidden }",
  "marks": [
   {
-   "target": "input[name=digits]",
+   "target": "input.digits",
    "n": 2
   },
   {
    "target": "role=button[name=\"Approve\"]",
    "n": 3
   }
- ],
- "narrow": false
+ ]
 }

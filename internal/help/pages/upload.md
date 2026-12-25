@@ -17,9 +17,9 @@ If the files are on the computer you're using and the folder is on another devic
 
 You can also drag files or whole folders from your desktop into the window. Drop them on a folder in the list to put them in there. {app} says where they will go.
 
-A panel in the corner shows how far they are. Choose **Pause** to stop one for now and **Resume** to go on, or the cross to cancel it.
+At the foot of the navigation you see how far they are, on a small screen at the bottom. Open it with the arrow. There, choose **Pause** to stop one for now and **Resume** to go on, or the cross to cancel it.
 
-![The panel with three uploads, and the button Pause](upload-tray)
+![A folder while three files are uploaded: the line at the foot of the navigation says so](upload-tray)
 
 ## If the connection breaks
 

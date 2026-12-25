@@ -1,6 +1,23 @@
 // The page behind a link that takes files: choosing and dropping files and folders, and
 // what is on screen while they go. send.js does the sending. Without scripts the form
 // still sends files, in one request.
+
+// ---- a page with files to look at ----
+for (const t of document.querySelectorAll('time[datetime]')) t.textContent = new Date(t.dateTime).toLocaleString('en-US', { month: 'short', day: 'numeric', year: Math.abs(Date.now() - new Date(t.dateTime)) > 300 * 864e5 ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' }); // the server writes its own time zone
+document.getElementById('find')?.addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase();
+  let n = 0;
+  for (const li of document.getElementById('list').children) n += !(li.hidden = !(li.querySelector('.fname') || li.querySelector('a')).textContent.toLowerCase().includes(q));
+  document.getElementById('nothing').hidden = n > 0;
+});
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, video, audio, pre')) return;
+  if (e.key === 'ArrowLeft') document.getElementById('prev')?.click();
+  if (e.key === 'ArrowRight') document.getElementById('next')?.click();
+});
+for (const pre of document.querySelectorAll('[data-text]')) fetch(pre.dataset.text).then(async r => { pre.textContent = r.ok ? await r.text() : 'This file can\u2019t be shown.'; }, () => { pre.textContent = 'This file can\u2019t be shown.'; });
+
+// ---- a page that takes files ----
 // with this page's version, so an update never mixes old and new
 const { Send, readDrop, readFolder, readFiles, size, count, time } = await import('./send.js' + new URL(import.meta.url).search);
 
@@ -11,7 +28,7 @@ function page() {
   const $ = id => document.getElementById(id);
   const input = $('files'), zone = form.querySelector('.zone'), rows = $('queue'), button = $('send'), sum = $('up-sum'), line = $('up-line'), more = $('up-more'), bad = $('up-bad'), bar = $('up-bar'), clear = $('clear'), pw = $('up-pw');
   const base = new URL(form.action).pathname.replace(/upload$/, 'send-'), here = base.replace(/\/send-$/, '');
-  const max = Number(form.dataset.max || 0);
+  const max = Number(form.dataset.max || 0), short = 'short' in form.dataset; // the consumer edition's page says less
   // storage can be blocked; nothing here depends on it
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* blocked */ } return ''; };
   const who = store('burrow-who') || [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36)).join('');
@@ -31,16 +48,29 @@ function page() {
       if (max) got.items = got.items.filter(i => i.file.size <= max || !got.bad.push({ path: i.path, error: `over the ${size(max)} limit` }));
       send.add(got);
       draw();
-      if (!send.running) await guess();
+      if (!send.running) { await guess(); await offer(); }
     });
   }
   let guessed = 0;
   async function guess() {
     est = '';
     if (send.bytes < 64 * 1048576) return;
+    if (program && send.bytes > 20 * 1024 ** 3) return void (guessed ||= await send.measure()); // the line about the program says it
     if (!guessed) { est = ', measuring your connection'; draw(); guessed = await send.measure(); }
     est = guessed ? `, ${time(send.bytes / guessed)} at the speed just measured` : '';
     draw();
+  }
+  // the program for very large sends, where this link can take it
+  const program = $('up-program');
+  let progURL;
+  async function offer() {
+    if (!program) return;
+    if (send.bytes > 20 * 1024 ** 3) progURL ??= await fetch(base + 'program', { method: 'POST' }).then(r => (r.ok ? r.json() : {}), () => ({})).then(d => d.url || '');
+    program.hidden = send.running || !(send.bytes > 20 * 1024 ** 3 && progURL);
+    if (program.hidden) return;
+    const t = guessed ? time(send.bytes / guessed) : '', a = document.createElement('a');
+    a.href = progURL; a.textContent = 'Get the program';
+    program.replaceChildren(t ? `Here ${t}, with this page open. With the program ${t} or less, and it goes on by itself after a break. ` : 'This page has to stay open the whole time. The program goes on by itself after a break. ', a);
   }
   input.addEventListener('change', () => { const l = [...input.files]; input.value = ''; if (l.length) take(async () => readFiles(l)); });
   addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); zone.classList.add('over'); } });
@@ -60,7 +90,7 @@ function page() {
     i.addEventListener('change', () => { const l = [...i.files]; i.value = ''; if (l.length) take(async () => readFiles(l)); });
     if ('webkitdirectory' in i) folder.addEventListener('click', () => i.click()); else folder.hidden = true;
   }
-  clear.addEventListener('click', () => { fresh(); draw(); });
+  clear.addEventListener('click', () => { fresh(); draw(); if (program) program.hidden = true; });
   $('pick').hidden = false;
   $('zone-main').textContent = 'Drop files or folders here';
 
@@ -85,13 +115,15 @@ function page() {
       let r = items.get(k);
       if (!r) {
         r = { li: document.createElement('li'), name: document.createElement('span'), at: document.createElement('span'), bar: document.createElement('progress') };
-        r.name.textContent = t.name + (t.dir ? '/' : '');
+        r.name.textContent = t.name + (t.dir && !$('i-folder') ? '/' : '');
+        const pic = $(t.dir ? 'i-folder' : 'i-file')?.content.cloneNode(true);
+        if (pic) r.li.append(pic);
         r.li.append(r.name, r.at, r.bar);
         rows.append(r.li); items.set(k, r);
       }
       const all = t.done === t.files, begun = busy || t.sent > 0;
-      text(r.at, all && s.state === 'done' ? 'sent' : t.failed && !busy ? `${count(t.failed, 'file')} not sent` : t.dir ? (begun ? `${t.done.toLocaleString('en-US')} of ${count(t.files, 'file')}, ` : count(t.files, 'file') + ', ') + size(t.bytes) : begun && t.bytes ? `${Math.floor(t.sent / t.bytes * 100)}% of ${size(t.bytes)}` : size(t.bytes), all && s.state === 'done' ? 'done' : t.failed && !busy ? 'err' : 'muted num');
-      r.bar.hidden = !begun; r.bar.max = t.bytes || 1; r.bar.value = all ? t.bytes || 1 : t.sent;
+      text(r.at, all && s.state === 'done' ? (short ? size(t.bytes) : 'sent') : t.failed && !busy ? `${count(t.failed, 'file')} not sent` : t.dir ? (begun ? `${t.done.toLocaleString('en-US')} of ${count(t.files, 'file')}, ` : count(t.files, 'file') + ', ') + size(t.bytes) : begun && t.bytes ? `${Math.floor(t.sent / t.bytes * 100)}% of ${size(t.bytes)}` : size(t.bytes), all && s.state === 'done' && !short ? 'done' : t.failed && !busy ? 'err' : 'muted num');
+      r.bar.hidden = !begun || short && s.state === 'done'; r.bar.max = t.bytes || 1; r.bar.value = all ? t.bytes || 1 : t.sent;
     }
     const rest = tops.size - show.length;
     text($('up-rest'), rest > 0 ? `and ${rest.toLocaleString('en-US')} more` : '');
@@ -108,7 +140,8 @@ function page() {
       changed.length && `Changed since sending began, so sent from the start: ${names(changed)}.`,
       renamed.length && `Saved under another name, because theirs was taken: ${names(renamed.map(i => ({ path: `${i.path} as ${i.saved}` })))}.`,
       s.retries && `${count(s.retries, 'request')} had to be repeated${s.waited > 30 ? `, ${time(s.waited)} spent waiting` : ''}. Last reason: ${s.problem}.`,
-      busy && 'Keep this page open and in front: browsers slow down pages in the background. If it closes, choose the same files or folders again, and only what is missing is sent.'].filter(Boolean).join(' '), 'muted');
+      busy && (short ? 'Keep this page open. If it closes, choose the same files again and only the rest is sent.' : 'Keep this page open and in front: browsers slow down pages in the background. If it closes, choose the same files or folders again, and only what is missing is sent.')].filter(Boolean).join(' '), short ? 'fine' : 'muted');
+    zone.classList.toggle('small', n > 0); zone.hidden = short && done;
     const key = failed.length + (failed[0]?.path || '') + busy;
     if (bad.dataset.k !== key) {
       bad.dataset.k = key; bad.hidden = !failed.length;
@@ -146,6 +179,7 @@ function page() {
     const s = send;
     s.live.forEach(x => x.abort()); // the measuring, if it is still going
     said = '';
+    if (program) program.hidden = true;
     holdScreen(true);
     const keep = setInterval(() => { if (s.id) { store('burrow-send|' + here, s.id); clearInterval(keep); } }, 500);
     await s.run();

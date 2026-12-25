@@ -1,56 +1,44 @@
 {
-  "open": "#/devices/d-desk",
+ "open": "#/devices/d-desk",
+ "size": [
+  1120,
+  600
+ ],
+ "do": [
+  {
+   "wait": ".side >> text=\"Recently deleted\""
+  }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": ".nav a >> nth=3",
+   "n": 1
+  },
+  {
+   "target": ".side a:has-text(\"Recently deleted\")",
+   "n": 2
+  }
+ ],
+ "narrow": {
   "size": [
-    1000,
-    640
+   372,
+   640
   ],
   "do": [
-    {
-      "wait": "text=\"Recently deleted\""
-    }
+   {
+    "wait": "a:has-text(\"Recently deleted\") >> visible=true"
+   }
   ],
-  "crop": [
-    ".nav a >> nth=0",
-    ".nav a >> nth=4",
-    ".top",
-    "a:has-text(\"Recently deleted\")"
-  ],
-  "pad": [
-    12,
-    40,
-    60,
-    12
-  ],
+  "crop": ".side",
+  "pad": 0,
+  "css": ".nav, .bar { visibility: hidden }",
   "marks": [
-    {
-      "target": ".nav a[data-view=devices]",
-      "n": 1
-    },
-    {
-      "target": "a:has-text(\"Recently deleted\")",
-      "n": 2
-    }
-  ],
-  "narrow": {
-    "size": [
-      372,
-      700
-    ],
-    "crop": [
-      "a:has-text(\"Show its files\")",
-      "a:has-text(\"Recently deleted\")"
-    ],
-    "pad": [
-      40,
-      12,
-      60,
-      12
-    ],
-    "marks": [
-      {
-        "target": "a:has-text(\"Recently deleted\")",
-        "n": 2
-      }
-    ]
-  }
+   {
+    "target": ".side a:has-text(\"Recently deleted\")",
+    "n": 2
+   }
+  ]
+ }
 }

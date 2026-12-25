@@ -27,25 +27,24 @@
   <p class="who">{{template "i-device" "windows"}}Office PC</p>
   <div class="screen">
     <p class="path">Pictures</p>
-    <ul class="files">
+    <ul class="mini">
       <li>{{template "i-folder"}}<span>2025</span></li>
       <li class="sel"><span class="thumb">{{template "photo"}}</span><span>Lake at dawn.jpg</span></li>
       <li>{{template "i-file"}}<span>Floor plan.pdf</span></li>
       <li>{{template "i-file"}}<span>Budget.xlsx</span></li>
     </ul>
   </div>
-  <p class="cap">The photo is here, and stays here.</p>
 </div>
 <div class="ways">
   <div class="way direct">
     <span class="line" aria-hidden="true"></span>
     <p><strong>Straight to your phone</strong>Encrypted. Used whenever they can reach each other.</p>
-    <span class="line" aria-hidden="true"></span><svg class="tip" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 7-10 7z"/></svg>
+    <span class="line" aria-hidden="true"></span><svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 7-10 7z"/></svg>
   </div>
   <div class="way relay">
     <span class="line" aria-hidden="true"></span>
     <p><strong>{{template "i-lock"}}Through {{.Name}} Connect</strong>Only if there's no direct way. We pass it on sealed, can't open it, and keep no copy.</p>
-    <span class="line" aria-hidden="true"></span><svg class="tip" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 7-10 7z"/></svg>
+    <span class="line" aria-hidden="true"></span><svg class="arrow" viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 7-10 7z"/></svg>
   </div>
 </div>
 <div class="end phone">
@@ -55,12 +54,11 @@
     <p class="path">Lake at dawn.jpg</p>
     <p class="from">On Office PC</p>
   </div>
-  <p class="cap">You see it here, wherever you are.</p>
 </div>
 </figure>
 
 <h2 id="how">How it works</h2>
-<ol class="box steps">
+<ol class="box how3">
 <li>
   <h3>Install it and sign in</h3>
   <p>On a Windows PC, Mac or Linux computer, a phone, or a NAS. Sign in with Google or Apple. There's no new password.</p>
@@ -69,12 +67,12 @@
 <li>
   <h3>Add your second device</h3>
   <p>It shows six digits. Type them on the first one. That's how your devices know it's you, and not someone else, or us.</p>
-  <div class="bit" aria-hidden="true"><span class="digits">482 913</span></div>
+  <div class="bit" aria-hidden="true"><span class="sixes">482 913</span></div>
 </li>
 <li>
   <h3>Choose folders</h3>
   <p>Nothing is chosen for you, and nothing is moved. The folders you pick show up on your other devices.</p>
-  <ul class="bit col picks" aria-hidden="true"><li><span class="tick on">{{template "i-check"}}</span>Pictures</li><li><span class="tick on">{{template "i-check"}}</span>Taxes</li><li><span class="tick"></span>Desktop</li></ul>
+  <ul class="bit col ticked" aria-hidden="true"><li><span class="tick on">{{template "i-check"}}</span>Pictures</li><li><span class="tick on">{{template "i-check"}}</span>Taxes</li><li><span class="tick"></span>Desktop</li></ul>
 </li>
 </ol>
 
@@ -83,7 +81,7 @@
 <div class="shown" aria-hidden="true">
 <div class="drive">
   <p class="path">{{.Name}} drive</p>
-  <ul class="files">
+  <ul class="mini">
     <li>{{template "i-device" "windows"}}<span>Office PC</span><span class="st on">{{template "i-on"}}On</span></li>
     <li>{{template "i-device" "mac"}}<span>MacBook</span><span class="st">{{template "i-moon"}}Asleep</span></li>
     <li>{{template "i-device" "nas"}}<span>NAS</span><span class="st on">{{template "i-on"}}On</span></li>
@@ -136,7 +134,7 @@
 
 <h2 id="download">Download</h2>
 <ul class="box rows get">
-{{range .Downloads}}<li{{if .URL}} data-platform="{{.Platform}}"{{end}}>{{template "i-device" .Platform}}<p><strong>{{platform .Platform}}</strong>{{if .URL}}{{if .Version}}<span>Version {{.Version}}{{if .Size}}, {{.Size}}{{end}}</span>{{end}}{{if .SHA256}}<details><summary>Checksum</summary><code>{{.SHA256}}</code></details>{{end}}{{end}}</p>
+{{range .Downloads}}<li{{if .URL}} data-platform="{{.Platform}}"{{end}}>{{template "i-device" .Platform}}<div><p><strong>{{platform .Platform}}</strong>{{if and .URL .Version}}<span>Version {{.Version}}{{if .Size}}, {{.Size}}{{end}}</span>{{end}}</p>{{if and .URL .SHA256}}<details><summary>Checksum</summary><code>{{.SHA256}}</code></details>{{end}}</div>
 {{if .URL}}<a class="btn" href="{{.URL}}" aria-label="{{if eq .Platform "nas"}}Set up on a NAS or server{{else}}Download for {{platform .Platform}}{{end}}">{{if eq .Platform "nas"}}Set up{{else}}Download{{end}}</a>{{else}}<span class="no">Not available yet</span>{{end}}</li>
 {{end}}</ul>
 

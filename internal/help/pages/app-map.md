@@ -28,7 +28,7 @@ The search field at the top of **Files** looks through [all devices at once](sea
 
 - **A number on Devices** means that a new device wants to join. A message at the top of the other screens says so too.
 - **A message at the top** tells you about something to do, such as a plan that ended or a recovery code to replace. It goes away when it's done.
-- **A panel in the corner** shows uploads and downloads while they run.
+- **A line at the foot of the navigation** shows uploads and downloads while they run.
 
 ## On an Android phone
 

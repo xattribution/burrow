@@ -1,12 +1,49 @@
 {
-  "open": "#/settings",
-  "do": [{ "wait": "text=\"Folders on this device\"" }],
-  "size": [860, 900],
-  "crop": [".nav a >> nth=0", ".nav a >> nth=4", ".group:has(> h2:text(\"Folders on this device\"))"], "pad": [12, 24, 12, 0],
-  "world": { "drive": { "path": "C:\\Users\\Mara\\Netspline" } },
-  "marks": [
-    { "target": ".nav a[data-view=settings]", "n": 1 },
-    { "target": "role=button[name=\"Add folder\"]", "n": 2 }
+ "open": "#/settings",
+ "do": [
+  {
+   "wait": "text=\"Folders on this device\""
+  }
+ ],
+ "size": [
+  1120,
+  720
+ ],
+ "crop": "body",
+ "pad": 0,
+ "world": {
+  "drive": {
+   "path": "C:\\Users\\Mara\\Netspline"
+  }
+ },
+ "marks": [
+  {
+   "target": ".nav a[data-view=settings]",
+   "n": 1
+  },
+  {
+   "target": "role=button[name=\"Add folder\"]",
+   "n": 2
+  }
+ ],
+ "narrow": {
+  "crop": "main",
+  "pad": 0,
+  "do": [
+   {
+    "wait": "text=\"Folders on this device\""
+   }
   ],
-  "narrow": { "crop": "body", "pad": 0, "do": [{ "wait": "text=\"Folders on this device\"" }], "size": [372, 760] }
+  "size": [
+   372,
+   760
+  ],
+  "css": ".nav, .bar { visibility: hidden }",
+  "marks": [
+   {
+    "target": "role=button[name=\"Add folder\"]",
+    "n": 2
+   }
+  ]
+ }
 }

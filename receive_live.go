@@ -451,27 +451,35 @@ func (a *App) receiveList(r *http.Request) ([]receiveView, error) {
 	}
 	out := []receiveView{}
 	for _, s := range all {
-		v := receiveView{Share: s, Transfers: []transfer{}}
-		rows, err := a.st.db.Query(`SELECT `+transferCols+` FROM receive_transfers WHERE share_id=? ORDER BY started DESC, id`, s.ID)
+		ts, err := a.transfersOf(s.ID)
 		if err != nil {
 			return nil, err
 		}
-		var ts []*transfer
-		for rows.Next() {
-			if t, err := scanTransfer(rows); err == nil {
-				ts = append(ts, t)
-			}
+		out = append(out, receiveView{Share: s, Transfers: ts})
+	}
+	return out, nil
+}
+
+func (a *App) transfersOf(share string) ([]transfer, error) {
+	rows, err := a.st.db.Query(`SELECT `+transferCols+` FROM receive_transfers WHERE share_id=? ORDER BY started DESC, id`, share)
+	if err != nil {
+		return nil, err
+	}
+	var ts []*transfer
+	for rows.Next() {
+		if t, err := scanTransfer(rows); err == nil {
+			ts = append(ts, t)
 		}
-		rows.Close()
-		a.rx.live.mu.Lock()
-		for _, t := range ts {
-			if l := a.rx.live.m[liveKey(s.ID, t.ID)]; l != nil {
-				t = l
-			}
-			v.Transfers = append(v.Transfers, t.shown())
+	}
+	rows.Close()
+	a.rx.live.mu.Lock()
+	defer a.rx.live.mu.Unlock()
+	out := []transfer{}
+	for _, t := range ts {
+		if l := a.rx.live.m[liveKey(share, t.ID)]; l != nil {
+			t = l
 		}
-		a.rx.live.mu.Unlock()
-		out = append(out, v)
+		out = append(out, t.shown())
 	}
 	return out, nil
 }
@@ -484,7 +492,7 @@ func (a *App) apiTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.ownedShare(userOf(r), r.PathValue("id"))
-	if err != nil || s.Mode != "receive" {
+	if err != nil || s.Mode != "receive" && s.Mode != "drop" {
 		httpErr(w, 404, "share not found")
 		return
 	}

@@ -118,11 +118,6 @@ form.stack { display: grid; gap: 10px; }
 .secret { font-family: var(--mono); font-size: 13px; padding: 8px; background: var(--surface); overflow-wrap: anywhere; user-select: all; }
 pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px; overflow: auto; margin: 0; }
 
-/* info tooltip (O3) */
-.info { position: relative; inline-size: 16px; block-size: 16px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: none; color: var(--ink-2); font: 700 13px/1 var(--font); cursor: help; }
-.tip { position: absolute; inset-block-start: calc(100% + 6px); inset-inline-start: -8px; z-index: 20; inline-size: max-content; max-inline-size: 34ch; padding: 6px 8px; background: var(--ink); color: var(--paper); font-weight: 400; font-size: 13px; line-height: 1.4; text-align: start; visibility: hidden; }
-.info:hover .tip, .info:focus-visible .tip { visibility: visible; }
-.info[data-dismissed] .tip { visibility: hidden; }
 
 /* charts on the overview page */
 .chart { display: grid; grid-template-columns: minmax(90px, max-content) 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; max-inline-size: 760px; }
@@ -178,9 +173,7 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
   .grid2 { grid-template-columns: 1fr; }
   .panel { inline-size: 100vw; }
   /* help opens under its heading, within the page, instead of running off its right edge */
-  .page .info { position: static; }
   .page :is(h2, .field > span) { position: relative; }
-  .page .tip { inset-inline: 0 auto; max-inline-size: min(34ch, 100%); }
 }
 
 /* With hosting on this is Netspline: the app's own colors (web/app/tokens.css), here and in
@@ -204,7 +197,6 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 [data-connect] .panel .files .hide-s { display: none; } /* or its Remove button is out of sight */
 [data-connect] .panel .files td.muted { white-space: normal; }
 [data-connect] .gate .btn { justify-content: center; }
-[data-connect] .gate .tip { max-inline-size: 24ch; }
 
 .sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .onoff { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 400; color: var(--ink-2); white-space: nowrap; }
@@ -266,7 +258,6 @@ pre.code { font: 13px/1.5 var(--mono); background: var(--surface); padding: 10px
 
 .devs td { block-size: 60px; }
 .devs .phone-line { display: none; }
-.withinfo { display: inline-flex; align-items: center; gap: 8px; }
 .dstack { display: grid; gap: 14px; }
 .dstack p, .dlg p { margin: 0; }
 .devfolders { display: grid; }

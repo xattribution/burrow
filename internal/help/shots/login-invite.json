@@ -1,56 +1,50 @@
 {
-  "from": "login",
-  "who": "mara",
-  "open": "/setup#BCDF-GHJK-LMNP-QRST",
-  "size": [
-    760,
-    760
-  ],
-  "do": [
-    {
-      "fill": [
-        "#username",
-        "jonas"
-      ]
-    },
-    {
-      "fill": [
-        "#password",
-        "only-for-pictures"
-      ]
-    }
-  ],
-  "crop": [
-    "h1",
-    "form"
-  ],
-  "pad": [
-    24,
-    110,
-    24,
-    110
-  ],
-  "marks": [
-    {
-      "target": "#username",
-      "n": 2
-    },
-    {
-      "target": "#password",
-      "n": 3
-    },
-    {
-      "target": "role=button[name=\"Make login\"]",
-      "n": 4
-    }
-  ],
-  "narrow": {
-    "pad": [
-      24,
-      8,
-      24,
-      8
-    ]
+ "from": "login",
+ "who": "mara",
+ "open": "/setup#BCDF-GHJK-LMNP-QRST",
+ "size": [
+  760,
+  880
+ ],
+ "do": [
+  {
+   "fill": [
+    "#username",
+    "jonas"
+   ]
   },
-  "css": ".fine { visibility: hidden }"
+  {
+   "fill": [
+    "#password",
+    "only-for-pictures"
+   ]
+  }
+ ],
+ "crop": "main",
+ "pad": [
+  0,
+  110,
+  0,
+  110
+ ],
+ "marks": [
+  {
+   "target": "#username",
+   "n": 2
+  },
+  {
+   "target": "#password",
+   "n": 3
+  },
+  {
+   "target": "role=button[name=\"Make login\"]",
+   "n": 4
+  }
+ ],
+ "narrow": {
+  "pad": 0,
+  "css": ".fine { visibility: hidden } .fields { gap: 22px !important }",
+  "crop": "main"
+ },
+ "css": ".fine { visibility: hidden } .fields { gap: 14px !important }"
 }

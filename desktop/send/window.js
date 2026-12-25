@@ -2,8 +2,10 @@
 // which button was pressed. The program knows the files; this page never does.
 (() => {
   const main = document.getElementById('main'), live = document.getElementById('live');
-  const ICONS = { check: 'M4.5 10.5l3.6 3.6 7.4-8.2', warn: 'M10 3.2L18 16.8H2zM10 8.4v3.6m0 2.2v.1', x: 'M5.5 5.5l9 9m0-9l-9 9', file: 'M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15', folder: 'M2.8 15.2V5.6c0-.6.4-1 1-1h4l1.8 2h6.6c.6 0 1 .4 1 1v7.6c0 .6-.4 1-1 1H3.8c-.6 0-1-.4-1-1z', up: 'M10 12.5v-9M6.2 7.1L10 3.3l3.8 3.8M4 16.5h12' };
+  const ICONS = { check: 'M4.5 10.5l3.6 3.6 7.4-8.2', warn: 'M10 3.2L18 16.8H2zM10 8.4v3.6m0 2.2v.1', x: 'M5.5 5.5l9 9m0-9l-9 9', file: 'M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15', up: 'M10 12.5v-9M6.2 7.1L10 3.3l3.8 3.8M4 16.5h12' };
+  const folder = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" class="i folder" viewBox="0 0 24 24" aria-hidden="true"><path class="f-back" d="M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z"/><path class="f-front" d="M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z"/></svg>', 'image/svg+xml').documentElement;
   function icon(n, cls = '') {
+    if (n === 'folder') return folder.cloneNode(true);
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     s.setAttribute('class', 'i ' + cls); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[n]); s.append(p);
     return s;
@@ -47,31 +49,29 @@
     const n = v.picks.length;
     return [
       h('h1', { tabindex: -1 }, 'Send files'),
-      v.last && h('section', { class: 'box' }, h('p', {}, h('strong', {}, `${v.last} isn\u2019t all sent yet.`), ' It goes on where it stopped.'), h('div', { class: 'acts' }, btn('Go on', async () => { await act('last')(); await act('start')(); }, 'main'), btn('Forget it', act('forget')))),
-      h('section', { class: 'box' },
-        need ? h('label', { class: 'field' }, h('span', {}, 'The code or link you were given'), field)
+      v.last && h('div', { class: 'stack' }, h('p', {}, h('strong', {}, `${v.last} isn\u2019t all sent yet.`)), h('div', { class: 'acts' }, btn('Go on', async () => { await act('last')(); await act('start')(); }, 'main'), btn('Forget it', act('forget')))),
+      h('div', { class: 'stack' },
+        need ? h('label', { class: 'field' }, h('span', {}, 'Code or link'), field)
           : h('div', { class: 'field' }, h('span', {}, 'Goes to'), h('div', { class: 'code' }, icon('check', 'ok'), h('code', {}, v.code.replace(/@.*/, '')), btn('Change', () => { changing = true; draw(); document.getElementById('code').focus(); }))),
         err(true),
-        h('div', { class: 'zone' + (n ? ' small' : '') }, !n && icon('up'), h('p', {}, n ? 'Drop more here' : 'Drop files or folders here'), h('div', { class: 'acts' }, btn('Choose files', act('files')), btn('Choose a folder', act('folder')))),
-        n > 0 && h('ul', { class: 'picks' }, v.picks.map((p, i) => h('li', {}, icon(p.dir ? 'folder' : 'file'), h('span', { title: p.path }, p.name), h('button', { type: 'button', class: 'x', 'aria-label': `Leave out ${p.name}`, onclick: act('drop', i) }, icon('x'))))),
-        h('label', { class: 'field' }, h('span', {}, 'Your name, so they know who it\u2019s from'), who),
+        h('div', { class: 'zone' + (n ? ' small' : '') }, !n && icon('up'), h('p', {}, n ? 'Drop more here' : 'Drop files or folders here'), h('div', { class: 'acts' }, btn('Choose files', act('files')), btn('Choose folder', act('folder')))),
+        n > 0 && h('ul', { class: 'picks' }, v.picks.map((p, i) => h('li', {}, icon(p.dir ? 'folder' : 'file'), h('span', {}, p.name), h('button', { type: 'button', class: 'iconbtn', 'aria-label': `Leave out ${p.name}`, onclick: act('drop', i) }, icon('x'))))),
+        h('label', { class: 'field' }, h('span', {}, 'Your name'), who),
         err(false),
-        h('button', { type: 'button', class: 'btn main big', id: 'go', disabled: !n || !v.code, onclick: async () => { await act('who', who.value)(); await act('start')(); } }, 'Send')),
-      h('p', { class: 'fine foot' }, 'Only the person who gave you the code can read what you send.')];
+        h('button', { type: 'button', class: 'btn main big', id: 'go', disabled: !n || !v.code, onclick: async () => { await act('who', who.value)(); await act('start')(); } }, 'Send'))];
   }
   function run() {
     const r = v.run, ok = r.phase === 'done';
     return [
       h('h1', { tabindex: -1 }, r.title),
-      v.ask && h('section', { class: 'box', role: 'alertdialog', 'aria-label': 'Close?' }, h('p', {}, h('strong', {}, 'It isn\u2019t all sent yet.'), ' If you close this, start it again later: it goes on where it stopped.'), h('div', { class: 'acts' }, btn('Keep sending', act('stay'), 'main'), btn('Stop and close', act('leave')))),
-      h('section', { class: 'box' },
+      v.ask && h('div', { class: 'stack', role: 'group', 'aria-label': 'Close?' }, h('p', {}, h('strong', {}, 'It isn\u2019t all sent yet.'), ' Start the program again later and it goes on.'), h('div', { class: 'acts' }, btn('Keep sending', act('stay'), 'main'), btn('Stop and close', act('leave')))),
+      h('div', { class: 'stack' },
         !r.ended && r.note && h('p', {}, r.note),
         !r.ended && h('progress', { 'aria-label': 'How much is sent' }),
         r.ended ? h('p', { class: ok && !r.failed_count ? 'head ok' : '' }, ok && !r.failed_count && icon('check'), h('strong', {}, r.detail)) : h('p', { class: 'num', id: 'detail' }),
         !r.ended && h('p', { class: 'fine num', id: 'count' }), !r.ended && h('p', { class: 'fine', id: 'way' }),
-        ok && h('p', {}, 'You can close this window, and delete the program if you don\u2019t need it again.'),
+        ok && h('p', {}, 'You can close this window.'),
         r.ended && r.failed_count > 0 && h('ul', { class: 'bad-list' }, r.failed.map(f => h('li', {}, h('b', {}, f.path), h('span', {}, f.why))), r.failed_count > r.failed.length && h('li', {}, `and ${r.failed_count - r.failed.length} more`)),
-        !r.ended && h('p', { class: 'fine' }, 'Your computer stays awake until everything is there.'),
         h('div', { class: 'acts' }, !r.ended && r.paused !== 'there' && btn(r.paused ? 'Go on' : 'Pause', act(r.paused ? 'resume' : 'pause')), !r.ended && btn('Stop', act('stop')),
           r.ended && !ok && btn('Try again', act('start'), 'main'), ok && r.failed_count > 0 && btn('Try those again', act('start'), 'main'), r.ended && btn(ok ? 'Send more' : 'Back', act('more')), ok && btn('Close', act('leave'))))];
   }

@@ -7,8 +7,10 @@
   const UNIT = 2 << 20, END = 64 << 10, PACK = 4 << 20, PACKED = 200, STREAMS = 5; // a browser opens six connections; one is for news
 
   // ---- small things ----
-  const ICONS = { check: 'M4.5 10.5l3.6 3.6 7.4-8.2', warn: 'M10 3.2L18 16.8H2zM10 8.4v3.6m0 2.2v.1', x: 'M5.5 5.5l9 9m0-9l-9 9', file: 'M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15', folder: 'M2.8 15.2V5.6c0-.6.4-1 1-1h4l1.8 2h6.6c.6 0 1 .4 1 1v7.6c0 .6-.4 1-1 1H3.8c-.6 0-1-.4-1-1z', down: 'M10 3.5v9m-3.8-3.6L10 12.7l3.8-3.8M4 16.5h12', up: 'M10 12.5v-9M6.2 7.1L10 3.3l3.8 3.8M4 16.5h12' };
+  const ICONS = { check: 'M4.5 10.5l3.6 3.6 7.4-8.2', warn: 'M10 3.2L18 16.8H2zM10 8.4v3.6m0 2.2v.1', x: 'M5.5 5.5l9 9m0-9l-9 9', file: 'M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15', down: 'M10 3.5v9m-3.8-3.6L10 12.7l3.8-3.8M4 16.5h12', up: 'M10 12.5v-9M6.2 7.1L10 3.3l3.8 3.8M4 16.5h12' };
+  const folder = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" class="i folder" viewBox="0 0 24 24" aria-hidden="true"><path class="f-back" d="M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z"/><path class="f-front" d="M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z"/></svg>', 'image/svg+xml').documentElement;
   function icon(n, cls = '') {
+    if (n === 'folder') return folder.cloneNode(true);
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     s.setAttribute('class', 'i ' + cls); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[n]); s.append(p);
     return s;
@@ -113,7 +115,7 @@
 
   // The program gets the code in its file name, so nobody has to paste it. A file name
   // can't have a colon, and http addresses are only for tests.
-  function link(p, cls = 'main big') {
+  function link(p, cls = HERE ? '' : 'main big') {
     const name = p.system === 'windows' && location.protocol === 'https:' ? `${NAME} Send ${withServer().replace(':', '+')}.exe` : p.file;
     return h('a', { class: 'btn ' + cls, href: '/send/get/' + p.file, download: name }, icon('down'), `Download for ${{ windows: 'Windows', mac: 'Mac' }[p.system]}`);
   }
@@ -122,28 +124,31 @@
   function windowsSteps() {
     const p = find('windows'), named = location.protocol === 'https:';
     return h('ol', { class: 'steps' },
-      h('li', {}, h('div', {}, link(p), h('p', { class: 'fine' }, `One file, ${size(p.size)}. Nothing gets installed.`))),
+      h('li', {}, h('div', {}, link(p), h('p', { class: 'fine' }, `${size(p.size)}, nothing to install`))),
       h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Open it'), ' from your downloads.'), h('p', { class: 'fine' }, 'If Windows says it protected your PC, choose More info, then Run anyway.'))),
-      h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Drop your files or folders'), ' into its window and choose Send.'), named ? h('p', { class: 'fine' }, 'It already knows where they go.') : copyRow(withServer(), 'Copy code'))));
+      h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Drop your files or folders'), ' into its window and choose Send.'), !named && copyRow(withServer(), 'Copy code'))));
   }
   function macSteps() {
     const p = find('mac');
     return h('ol', { class: 'steps' },
-      h('li', {}, h('div', {}, link(p), h('p', { class: 'fine' }, `${size(p.size)}. Nothing gets installed.`))),
+      h('li', {}, h('div', {}, link(p), h('p', { class: 'fine' }, `${size(p.size)}, nothing to install`))),
       h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Open the download'), `, then ${NAME} Send in it, and paste this code:`), copyRow(withServer(), 'Copy code'))),
       h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Drop your files or folders'), ' into its window and choose Send.'))));
   }
   const lineSteps = mac => h('ol', { class: 'steps' },
     h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Open Terminal'), mac ? '. Press Command and the space bar, type Terminal, press Return.' : ' on your computer.'))),
-    h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Paste this line'), ' and press Return. It gets the program and starts it. Nothing gets installed.'), copyRow(line(), 'Copy'))),
+    h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Paste this line'), ' and press Return.'), copyRow(line(), 'Copy'))),
     h('li', {}, h('div', {}, h('p', {}, h('b', {}, 'Drag your files or folders'), ' into the Terminal window and press Return.'))));
 
-  function programBox() {
+  // the program is the main way where this page can't send by itself, else it waits below
+  function program() {
     const term = find('terminal'), ways = { windows: find('windows') && windowsSteps, mac: find('mac') ? macSteps : term && (() => lineSteps(true)), linux: term && (() => lineSteps(false)) };
-    if (phone) return Object.values(ways).some(Boolean) && h('section', { class: 'box' }, h('h2', {}, 'A lot to send?'), h('p', {}, 'Open this link on the computer that has the files.'), copyRow(location.href, 'Copy link'));
-    const mine = ways[system], others = [['windows', 'On a Windows PC'], ['mac', 'On a Mac'], ['linux', 'On Linux']].filter(([s]) => ways[s] && s !== system);
-    if (!mine && !others.length) return null;
-    return h('section', { class: 'box' }, mine && mine(), others.map(([s, t]) => h('details', {}, h('summary', {}, mine ? t : t), ways[s]())));
+    if (!Object.values(ways).some(Boolean)) return null;
+    if (phone) return HERE ? null : h('section', {}, h('h2', {}, 'From a computer'), copyRow(location.href, 'Copy link'));
+    const folded = (t, f) => h('details', {}, h('summary', {}, t), f());
+    const all = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux']].filter(([s]) => ways[s]), others = all.filter(([s]) => s !== system).map(([s, t]) => folded(t, ways[s]));
+    if (HERE) return h('section', {}, folded(`With the ${NAME} Send program`, () => h('div', { class: 'stack' }, ways[system]?.(), others)));
+    return h('div', { class: 'stack' }, ways[system]?.(), others);
   }
 
   const state = h('p', { class: 'state', role: 'status' }), box = h('div', {});
@@ -152,8 +157,9 @@
   function ask(wrong) {
     const err = h('p', { class: 'err', role: 'alert' }), f = h('input', { type: 'text', id: 'code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'BS-' });
     const go = async e => { e.preventDefault(); if (await parse(f.value)) location.hash = f.value.trim().replace(/^.*#/, ''); else put(err, icon('warn'), h('span', {}, 'That isn\u2019t the whole code. Copy it again, from BS- to the end.')); };
-    put(main, h('h1', { tabindex: -1 }, 'Send files'), h('p', { class: 'lead' }, wrong ? 'This link isn\u2019t complete. Open it again from the message it came in, or paste the code here.' : 'Paste the code you got from the person who wants your files.'),
-      h('form', { class: 'box', onsubmit: go }, h('label', { class: 'field' }, h('span', {}, 'Code'), f), err, h('button', { type: 'submit', class: 'btn main' }, 'Go on')));
+    main.classList.add('small');
+    put(main, h('h1', { tabindex: -1 }, 'Send files'), wrong && h('p', {}, 'This link isn\u2019t complete. Open it again from the message it came in, or paste the code.'),
+      h('form', { class: 'stack', onsubmit: go }, h('label', { class: 'field' }, h('span', {}, 'Code'), f), err, h('button', { type: 'submit', class: 'btn main big' }, 'Go on')));
   }
 
   async function check() {
@@ -163,25 +169,26 @@
       const r = await fetch('/send/' + code.handle, { cache: 'no-store', headers: HERE ? { 'X-Burrow-Code': code.key } : {}, signal: AbortSignal.timeout?.(10000) }), v = await r.json().catch(() => ({}));
       if (mine !== seen) return;
       if (r.ok && HERE) return void here(v);
+      if (HERE && !main.childElementCount) put(main, h('h1', { tabindex: -1 }, 'Send files'), state); // not yet: say why
       if (r.ok) {
-        tell('check', 'ok', 'The other computer is on and ready.');
+        tell('check', 'ok', 'The other computer is on.');
         if (!box.childElementCount) {
-          const b = h('section', { class: 'box' }, h('h2', {}, phone ? 'Send from this phone' : 'Or without the program'), h('p', {}, phone ? 'Choose photos or files in your browser. Keep the page open until everything is there.' : 'You can also send right here in the browser. That\u2019s fine for a few files. The program is faster, and after a break it goes on by itself.'),
-            h('a', { class: 'btn' + (phone || !programs.length ? ' main big' : ''), href: `${v.page}#${code.text}` }, 'Send in the browser'));
-          if (v.page) put(box, b);
-          else if (!programs.length) put(box, h('section', { class: 'box' }, h('h2', {}, 'There\u2019s no program here yet'), h('p', {}, `Ask the person who sent the link for the ${NAME} Send program, and give it this code:`), copyRow(withServer(), 'Copy code')));
-          else if (phone) put(box, h('section', { class: 'box' }, h('h2', {}, 'This needs a computer'), h('p', {}, 'The files can\u2019t be sent from a phone here. Open this link on a computer.')));
+          const first = phone || !programs.length;
+          if (v.page) put(box, h(first ? 'div' : 'section', {}, h('a', { class: 'btn' + (first ? ' main big' : ''), href: `${v.page}#${code.text}` }, first ? 'Choose files' : 'Send in the browser')));
+          else if (!programs.length) put(box, h('div', { class: 'stack' }, h('p', {}, `Ask the person who sent the link for the ${NAME} Send program, and give it this code.`), copyRow(withServer(), 'Copy code')));
+          else if (phone) put(box, h('p', {}, 'These files can only be sent from a computer. Open the link there.'));
         }
       } else if (r.status === 410) return gone(r.headers.get('X-Burrow-Code-State'));
       else if (HERE && r.status === 404) return gone('missing');
-      else if (r.status === 404) { put(box); tell('warn', 'warn', programs.length && !phone ? 'The other computer can\u2019t be reached right now. It may be off or asleep. You can start the program anyway: it waits and begins when that computer is back.' : 'The other computer can\u2019t be reached right now. It may be off or asleep. This page keeps looking.'); }
+      else if (r.status === 404) { put(box); tell('warn', 'warn', programs.length && !phone ? 'The other computer is off or asleep. Start the program anyway: it begins when that computer is back.' : 'The other computer is off or asleep. This page keeps looking.'); }
       else throw new Error();
-    } catch { if (mine === seen) tell('warn', 'warn', navigator.onLine === false ? 'You\u2019re offline. This page goes on when you\u2019re back.' : 'The server didn\u2019t answer. This page keeps trying.'); }
+    } catch { if (mine === seen && HERE && !main.childElementCount) put(main, h('h1', { tabindex: -1 }, 'Send files'), state); if (mine === seen) tell('warn', 'warn', navigator.onLine === false ? 'You\u2019re offline. This page goes on when you\u2019re back.' : 'The server didn\u2019t answer. This page keeps trying.'); }
     timer = setTimeout(function again() { if (document.hidden) timer = setTimeout(again, 3000); else check(); }, 10000);
   }
   function gone(why) {
     clearTimeout(timer); seen++;
-    put(main, h('h1', { tabindex: -1 }, why === 'expired' ? 'This link has ended' : why === 'revoked' ? 'This link was turned off' : 'This link doesn\u2019t work any more'), h('p', { class: 'lead' }, 'Ask the person who gave it to you for a new one.'));
+    main.classList.add('small');
+    put(main, h('h1', { tabindex: -1 }, why === 'expired' ? 'This link has ended' : why === 'revoked' ? 'This link was turned off' : 'This link doesn\u2019t work'), h('p', {}, 'Ask the person who sent it for a new one.'));
   }
 
   async function start() {
@@ -189,11 +196,13 @@
     clearTimeout(timer); seen++;
     code = await parse(location.hash);
     if (!code) return ask(location.hash.length > 1);
+    main.classList.remove('small');
     put(box);
-    put(main, h('h1', { tabindex: -1 }, 'Send your files'),
-      h('p', { class: 'lead' }, 'Someone gave you this link to get files from you. They go straight into a folder on that person\u2019s computer, however large they are. You don\u2019t need an account.'), state);
-    tell('up', '', 'Looking for the other computer.');
-    if (!HERE) main.append(...[phone && box, programBox(), !phone && box].filter(Boolean));
+    if (HERE) put(main); // empty until it is known what they are for, so that nothing moves
+    else {
+      put(main, h('h1', { tabindex: -1 }, 'Send files'), state, ...[phone && box, program(), !phone && box].filter(Boolean));
+      tell('up', '', 'Looking for the other computer.');
+    }
     check();
   }
 
@@ -237,10 +246,9 @@
   // ---- sending from here ----
   let up = null;
   function here(info) {
-    tell('check', 'ok', info.name ? `The files go into \u201c${info.name}\u201d.` : 'The other computer is on and ready.');
-    const p = programs.length && !phone && programBox();
     const open = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-    main.append(...[open && h('p', { class: 'box' }, 'This page isn\u2019t encrypted. Someone on the same network could see what you send.'), info.note && h('p', { class: 'box' }, info.note), p, form(info)].filter(Boolean));
+    document.title = info.name || 'Send files';
+    put(main, h('h1', { tabindex: -1 }, info.name || 'Send files'), info.note && h('p', { class: 'said' }, info.note), open && h('p', { class: 'err' }, icon('warn'), h('span', {}, 'This page isn\u2019t encrypted. Someone on the same network could see what you send.')), form(info), program());
   }
   function form(info) {
     const picked = []; // {path, file, again}, or {path, dir}
@@ -255,7 +263,7 @@
       if (!window.showDirectoryPicker) return dir.click();
       try { take(await readFolder(await window.showDirectoryPicker())); } catch (e) { if (e.name !== 'AbortError') dir.click(); }
     };
-    const zone = h('div', { class: 'zone' }, icon('up'), !phone && h('p', {}, 'Drop files or folders here'), h('div', { class: 'acts' }, btn('Choose files', () => one.click()), !phone && btn('Choose a folder', folder)), info.left >= 0 && h('p', { class: 'fine' }, `Up to ${size(info.left)}.`));
+    const zone = h('div', { class: 'zone' }, icon('up'), !phone && h('p', {}, 'Drop files or folders here'), h('div', { class: 'acts' }, btn('Choose files', () => one.click()), !phone && btn('Choose folder', folder)), info.left >= 0 && h('p', { class: 'fine' }, `Up to ${size(info.left)}`));
     const top = p => p.split('/')[0];
     const same = x => `${x.path}\n${x.dir ? 'dir' : `${x.file.size} ${x.file.lastModified}`}`;
     function take(got) {
@@ -269,8 +277,8 @@
       const groups = new Map();
       for (const x of picked) { const k = x.dir || x.path.includes('/') ? top(x.path) + '/' : x.path, g = groups.get(k) || { n: 0, size: 0 }; if (!x.dir) { g.n++; g.size += x.file.size; } groups.set(k, g); }
       const shown = [...groups].slice(0, 100);
-      put(list, shown.map(([k, g]) => h('li', {}, icon(k.endsWith('/') ? 'folder' : 'file'), h('span', { title: k }, k.replace(/\/$/, '')), h('small', { class: 'fine num' }, k.endsWith('/') ? `${plural(g.n, 'file')}, ${size(g.size)}` : size(g.size)),
-        h('button', { type: 'button', class: 'x', 'aria-label': `Leave out ${k.replace(/\/$/, '')}`, onclick: () => { for (let i = picked.length; i--;) if (picked[i].path === k || (k.endsWith('/') && (picked[i].path + '/').startsWith(k))) picked.splice(i, 1); bad = bad.filter(b => !(b[0] + '/').startsWith(k.replace(/\/?$/, '/'))); add([]); } }, icon('x')))),
+      put(list, shown.map(([k, g]) => h('li', {}, icon(k.endsWith('/') ? 'folder' : 'file'), h('span', {}, k.replace(/\/$/, '')), h('small', { class: 'fine num' }, k.endsWith('/') ? `${plural(g.n, 'file')}, ${size(g.size)}` : size(g.size)),
+        h('button', { type: 'button', class: 'iconbtn', 'aria-label': `Leave out ${k.replace(/\/$/, '')}`, onclick: () => { for (let i = picked.length; i--;) if (picked[i].path === k || (k.endsWith('/') && (picked[i].path + '/').startsWith(k))) picked.splice(i, 1); bad = bad.filter(b => !(b[0] + '/').startsWith(k.replace(/\/?$/, '/'))); add([]); } }, icon('x')))),
       groups.size > 100 && h('li', {}, h('span', {}, `and ${plural(groups.size - 100, 'more')}`.replace('mores', 'more'))));
       list.hidden = !picked.length; go.disabled = !picked.length; zone.classList.toggle('small', !!picked.length);
       const fs = picked.filter(x => !x.dir);
@@ -282,8 +290,8 @@
       e.preventDefault(); zone.classList.remove('over');
       take(await readDrop(e.dataTransfer));
     });
-    const sec = h('section', { class: 'box' }, programs.length && !phone ? h('h2', {}, 'Or send in the browser') : null, zone, one, dir, list, err,
-      h('label', { class: 'field' }, h('span', {}, 'Your name, so they know who it\u2019s from'), who), go);
+    const sec = h('div', { class: 'stack' }, zone, one, dir, list, err,
+      h('label', { class: 'field' }, h('span', {}, 'Your name'), who), go);
     async function begin() {
       if (!who.value.trim()) { put(err, icon('warn'), h('span', {}, 'Type your name first.')); who.focus(); return; }
       try { localStorage.setItem('burrow.send.name', who.value.trim()); } catch { /* storage can be off */ }
@@ -317,7 +325,7 @@
       const same = new Map();
       for (const f of [...this.files].sort((a, b) => a.s - b.s || a.m - b.m)) { f.n = same.get(f.p) || 0; same.set(f.p, f.n + 1); }
       this.total = this.files.reduce((n, f) => n + f.s, 0); this.count = this.files.length;
-      this.el = h('section', { class: 'box' });
+      this.el = h('div', { class: 'stack' });
     }
     async send(method, what, body, onprogress) {
       if (this.lines && !this.lines.bad && body instanceof Blob) {
@@ -520,10 +528,10 @@
           live && this.held && h('p', {}, 'The other side paused this. It goes on when they let it.'),
           live && h('progress', { 'aria-label': 'How much is sent' }), live && (this.line = h('p', { class: 'num' })), live && (this.more = h('p', { class: 'fine num' })),
           this.failed.length > 0 && this.end && h('ul', { class: 'bad-list' }, this.failed.slice(0, 200).map(([p, why]) => h('li', {}, h('b', {}, p), h('span', {}, why)))),
-          live && h('p', { class: 'fine' }, 'Keep this page open and your device awake. If it closes, open the link again and choose the same files: it goes on where it stopped.'),
+          live && h('p', { class: 'fine' }, 'Keep this page open. If it closes, choose the same files again and only the rest is sent.'),
           h('div', { class: 'acts' }, live && btn(this.paused ? 'Go on' : 'Pause', () => { this.paused = !this.paused; if (this.paused) for (const x of this.open) x.abort(); this.draw(); }), live && btn('Stop', () => this.stop()),
             !live && (this.failed.length > 0 || this.state === 'stopped') && btn('Retry', () => this.retry(), 'main'),
-            !live && btn('Send more', () => { up = null; document.title = 'Send files'; start(); }, this.failed.length || this.state === 'stopped' ? '' : 'main')));
+            !live && btn('Send more', () => { up = null; document.title = 'Send files'; start(); }, '')));
       }
       if (this.end) return;
       const bar = this.el.querySelector('progress');

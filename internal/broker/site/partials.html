@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
 <title>{{.title}}</title>
 <link rel="icon" href="/site/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site/tokens.css">
@@ -34,7 +34,10 @@
 {{define "i-lock"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="7.5" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></svg>{{end}}
 {{define "i-moon"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 11.8A6.6 6.6 0 0 1 8.2 4a6.6 6.6 0 1 0 7.8 7.8z"/></svg>{{end}}
 {{define "i-on"}}<svg class="i solid" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4.5"/></svg>{{end}}
-{{define "i-folder"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.8 15.2V5.6c0-.6.4-1 1-1h4l1.8 2h6.6c.6 0 1 .4 1 1v7.6c0 .6-.4 1-1 1H3.8c-.6 0-1-.4-1-1z"/></svg>{{end}}
+{{define "i-folder"}}<svg class="i folder" viewBox="0 0 24 24" aria-hidden="true"><path class="f-back" d="M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z"/><path class="f-front" d="M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z"/></svg>{{end}}
+{{define "mark"}}<img class="mark" src="/site/favicon.svg" alt="" width="48" height="48">{{end}}
+{{define "end"}}</body>
+</html>{{end}}
 {{define "i-file"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 17V3h6.5L15 6.5V17zM11.5 3v3.5H15"/></svg>{{end}}
 {{define "i-device"}}{{if eq . "android" "phone" "iphone" "ios"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2"/><path d="M9 15h2"/></svg>{{else if eq . "nas"}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="5.5" rx="1.5"/><rect x="3" y="11" width="14" height="5.5" rx="1.5"/><path d="M6 6.2h.1M6 13.8h.1"/></svg>{{else}}<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5"/><path d="M7 17h6"/></svg>{{end}}{{end}}
 
@@ -48,4 +51,4 @@
 <p class="hint" id="password-note">At least 10 characters. A few words together work well.</p>
 {{template "show" "password"}}{{end}}
 
-{{define "show"}}<label class="check" hidden><input type="checkbox" data-show="{{.}}">Show password</label>{{end}}
+{{define "show"}}<label class="check wait"><input type="checkbox" data-show="{{.}}">Show password</label>{{end}}

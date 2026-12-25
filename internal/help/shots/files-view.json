@@ -1,38 +1,33 @@
 {
-  "open": "#/files/d-desk/Photos/Garden?open=Tomatoes in July.jpg",
-  "size": [
-    1240,
-    620
-  ],
-  "do": [
-    {
-      "wait": ".shot"
-    }
-  ],
-  "crop": "dialog.viewer",
-  "pad": 0,
-  "marks": [
-    {
-      "target": "dialog.viewer >> role=button[name=\"Share\"]",
-      "label": "Make a link",
-      "side": "bottom"
-    },
-    {
-      "target": "dialog.viewer >> role=button[name=\"Close\"]",
-      "label": "Back to the folder",
-      "side": "bottom"
-    }
-  ],
-  "narrow": {
-    "size": [
-      372,
-      680
-    ],
-    "marks": [
-      {
-        "target": "dialog.viewer >> role=button[name=\"Share\"]",
-        "label": "Make a link"
-      }
-    ]
+ "open": "#/files/d-desk/Photos/Garden?open=Tomatoes in July.jpg",
+ "size": [
+  1240,
+  620
+ ],
+ "do": [
+  {
+   "wait": ".shot"
   }
+ ],
+ "crop": "dialog.viewer",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "dialog.viewer >> role=button[name=\"Share\"]",
+   "label": "Make a link",
+   "side": "bottom"
+  },
+  {
+   "target": "dialog.viewer >> role=button[name=\"Close\"]",
+   "label": "Back to the folder",
+   "side": "bottom"
+  }
+ ],
+ "narrow": {
+  "size": [
+   372,
+   680
+  ],
+  "marks": []
+ }
 }

@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	text "text/template"
 	"time"
 
+	"burrow/internal/look"
 	"burrow/internal/product"
 )
 
@@ -259,13 +261,14 @@ func csp(page string) string {
 	case "account.html":
 		form += " https://checkout.stripe.com https://billing.stripe.com"
 	}
-	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; " +
 		"base-uri 'none'; frame-ancestors 'none'; form-action " + form
 }
 
 func headers(w http.ResponseWriter, page string) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", csp(page))
+	h.Set("Link", "</site/"+look.Main+">; rel=preload; as=font; type=\"font/woff2\"; crossorigin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	switch page {
@@ -312,8 +315,14 @@ func Static() http.Handler {
 	types := map[string]string{".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/site/")
+		if look.Font(w, name) {
+			return
+		}
 		ct, ok := types[path.Ext(name)]
 		b, err := fs.ReadFile(files, name)
+		if name == "site.css" {
+			b = append(slices.Clone(look.CSS), b...)
+		}
 		if !ok || err != nil {
 			http.NotFound(w, r)
 			return

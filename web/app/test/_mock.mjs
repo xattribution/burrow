@@ -304,7 +304,8 @@ const ROOT = path.join(APP, '../..'), PAGE = path.join(ROOT, 'internal/sendpage'
 export const CODE = 'BS-000G-40R4-0M30-E209-185G-R3EZ'; // the bytes 0 to 13; the last one checks them
 export const HANDLE = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('burrow-v1 receive handle'), Buffer.from([...Array(14).keys()])])).digest('hex').slice(0, 32);
 const PAGEKEY = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('burrow-v1 receive page'), Buffer.from([...Array(14).keys()])])).digest('base64url');
-const asset = f => { const n = path.basename(f), at = path.join(PAGE, n); return fs.existsSync(at) && TYPE[extOf(n)] ? [TYPE[extOf(n)], fs.readFileSync(at)] : null; };
+const LOOK = path.join(PAGE, '..', 'look'); // what sendpage.Asset puts in front of send.css
+const asset = f => { const n = path.basename(f), at = path.join(n.endsWith('.woff2') ? LOOK : PAGE, n); if (n === 'send.css') return [TYPE.css, Buffer.concat([path.join(LOOK, 'page.css'), at].map(x => fs.readFileSync(x)))]; if (n.endsWith('.woff2')) return ['font/woff2', fs.readFileSync(at)]; return fs.existsSync(at) && TYPE[extOf(n)] ? [TYPE[extOf(n)], fs.readFileSync(at)] : null; };
 const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${srv.address().port}`, close: () => { srv.closeAllConnections(); srv.close(); } })));
 
 // sendPage: with here it is the device itself, which takes files as receive.go does;
@@ -322,7 +323,7 @@ export function sendPage(s) {
     if (u.pathname === '/send') {
       const list = (s.programs || []).map(([system, file, size]) => `<data hidden value="${file}" data-system="${system}" data-size="${size}"></data>`).join('');
       const html = fs.readFileSync(path.join(PAGE, 'page.html'), 'utf8').replace('{{.Name}}', 'Netspline').replace('{{.Base}}', 'netspline-send').replace('{{if .Here}} data-here{{end}}', s.here ? ' data-here' : '').replace(/\{\{range[^]*\{\{end\}\}/, list);
-      r.writeHead(200, { 'Content-Type': TYPE.html, 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'" }); return r.end(html);
+      r.writeHead(200, { 'Content-Type': TYPE.html, 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'" }); return r.end(html);
     }
     if (parts[1] === 'page') { const a = asset(parts[2]); if (!a) return send(404, {}); r.writeHead(200, { 'Content-Type': a[0] }); return r.end(a[1]); }
     if (parts[1] === 'get') { r.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return r.end('program'); }

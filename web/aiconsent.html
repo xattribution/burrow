@@ -3,37 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
 <title>Connect an AI</title>
 <link rel="icon" href="/assets/netspline.svg">
-<link rel="stylesheet" href="/assets/base.css">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/nunito-sans-latin-wght-normal.woff2">
+<link rel="stylesheet" href="/assets/page.css">
 <style nonce="NONCE">
-:root { --accent: #0066d6; --on-accent: #ffffff; --ok: #1c7c36; --bad: #c9261d; } /* as [data-connect] in app.css */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #2f8fff; --on-accent: #00112b; --ok: #3ccb5d; --bad: #ff5c52; } }
-main { max-inline-size: 560px; margin: 0 auto; padding: 32px 16px 48px; display: grid; gap: 16px; }
-h1 { font-size: 22px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
-h2 { font-size: 15px; margin: 0 0 6px; }
-p { margin: 0; overflow-wrap: anywhere; }
-form { display: grid; gap: 18px; }
-fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
-legend { font-weight: 700; padding: 0; margin-block-end: 6px; }
-.field { display: grid; gap: 4px; }
-.pick { display: flex; align-items: center; gap: 8px; min-block-size: 40px; overflow-wrap: anywhere; }
-.pick input { flex: none; inline-size: 18px; block-size: 18px; min-block-size: 0; margin: 0; accent-color: var(--accent); }
-.dir { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dir .pick { flex: 1; min-inline-size: 0; }
-.in { padding-inline-start: 26px; }
-.may { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; }
-.row { display: flex; flex-wrap: wrap; gap: 10px; }
-.btn { min-block-size: 40px; }
-input[type=text], input[type=password], select { min-block-size: 40px; inline-size: 100%; }
-.may select { inline-size: auto; }
-.mono { overflow-wrap: anywhere; }
-[hidden] { display: none !important; }
+.sheet { display: grid; align-content: start; gap: 16px; } .sheet > * + * { margin-top: 0; }
+.sheet:has(.wait) { min-height: 420px; align-content: center; justify-items: center; }
+form { display: grid; gap: 24px; }
+legend { font-size: var(--t-l); font-weight: 650; padding: 0; margin-block-end: 8px; }
+.pick { display: flex; align-items: center; gap: 12px; min-block-size: 44px; cursor: pointer; }
+.pick .i { margin-inline-end: -4px; }
+.dir { display: flex; align-items: center; } .dir .pick { flex: 1; min-inline-size: 0; }
+.iconbtn .i { transition: rotate var(--fast); } .iconbtn[aria-expanded=true] .i { rotate: 90deg; }
+.in { padding-inline-start: 32px; }
+.may { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 16px; min-block-size: 44px; }
+.may select { min-inline-size: 184px; }
 </style>
 </head>
 <body>
-<main id="page" aria-live="polite"><p class="muted">One moment.</p></main>
+<main id="page" class="sheet" aria-live="polite"><p class="muted wait">One moment</p></main>
 <script nonce="NONCE">
 'use strict';
 const page = document.getElementById('page'), id = new URLSearchParams(location.search).get('connect'), here = '/?connect=' + id;
@@ -48,6 +39,8 @@ function h(tag, props, ...kids) {
   el.append(...kids.flat().filter(x => x != null));
   return el;
 }
+const NS = 'http://www.w3.org/2000/svg', svg = (cls, ...paths) => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('class', 'i ' + cls); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); for (const [d, c] of paths) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); if (c) p.setAttribute('class', c); s.append(p); } return s; };
+const folder = () => svg('folder', ['M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z', 'f-back'], ['M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z', 'f-front']);
 const show = (...kids) => page.replaceChildren(...kids.flat().filter(Boolean));
 async function api(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers: { 'X-Burrow': '1', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
@@ -58,22 +51,22 @@ async function api(path, method = 'GET', body) {
 }
 const signIn = again => location.replace('/?' + (again ? 'again=1&' : '') + 'next=' + encodeURIComponent(here));
 const over = (title, x) => show(h('h1', {}, title), h('p', {}, x.message),
-  x.redirect ? h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => location.assign(x.redirect) }, 'Go back')) : null);
+  x.redirect ? h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: () => location.assign(x.redirect) }, 'Go back')) : null);
 
 // one folder that can be ticked and looked into
 function dir(e, chosen) {
   const box = h('input', { type: 'checkbox', checked: chosen.has(e.path), onchange: () => { box.checked ? chosen.add(e.path) : chosen.delete(e.path); } });
   const kids = h('div', { class: 'in', hidden: true });
-  const more = h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', 'aria-label': 'Folders in ' + e.name, onclick: async () => {
+  const more = h('button', { class: 'iconbtn', type: 'button', 'aria-expanded': 'false', 'aria-label': 'Folders in ' + e.name, onclick: async () => {
     kids.hidden = !kids.hidden;
     more.setAttribute('aria-expanded', String(!kids.hidden));
     if (kids.hidden || kids.childNodes.length) return;
     try {
       const list = (await api('/api/ls?path=' + encodeURIComponent(e.path))).entries.filter(x => x.dir);
-      kids.replaceChildren(...(list.length ? list.map(x => dir(x, chosen)) : [h('p', { class: 'muted' }, 'No folders in here.')]));
+      kids.replaceChildren(...(list.length ? list.map(x => dir(x, chosen)) : [h('p', { class: 'muted' }, 'No folders in here')]));
     } catch (x) { kids.replaceChildren(h('p', { class: 'err' }, x.message)); }
-  } }, 'Open');
-  return h('div', {}, h('div', { class: 'dir' }, h('label', { class: 'pick' }, box, h('span', {}, e.name)), more), kids);
+  } }, svg('', ['M9.5 6l6 6-6 6']));
+  return h('div', {}, h('div', { class: 'dir' }, h('label', { class: 'pick' }, box, folder(), h('span', {}, e.name)), more), kids);
 }
 
 async function start() {
@@ -83,7 +76,7 @@ async function start() {
   document.title = 'Connect ' + c.name;
   const b = x => h('b', {}, x);
   const who = c.local ? ['A program on the computer you are using now asks for this. It says it is ', b(c.name), '. Go on only if you just started it.']
-    : c.checked ? [b(c.host), ' asks for this. The answer goes to ', b(c.back_to), '.']
+    : c.checked ? c.host === c.back_to ? [b(c.host), ' asks for this.'] : [b(c.host), ' asks for this. The answer goes to ', b(c.back_to), '.']
     : ['A program that calls itself ', b(c.name), ' asks for this. Nobody checked that name. The answer goes to ', b(c.host), '. Go on only if you just started this in ' + c.name + ' yourself and ' + c.host + ' belongs to it.'];
 
   const name = h('input', { type: 'text', name: 'name', value: c.name, maxlength: 60, autocomplete: 'off', required: true });
@@ -125,7 +118,7 @@ async function start() {
 
   const err = h('p', { class: 'err', role: 'alert' });
   const again = h('div', { hidden: true });
-  const go = h('button', { class: 'btn primary', type: 'submit' }, 'Connect');
+  const go = h('button', { class: 'btn main', type: 'submit' }, 'Connect');
   const answer = async allow => {
     err.textContent = '';
     const body = { allow, name: name.value };
@@ -176,12 +169,12 @@ async function start() {
     h('label', { class: 'field' }, h('span', {}, 'Name'), name),
     ask.waits ? h('p', {}, 'An admin has to allow it before it can share anything.') : null,
     again, err,
-    h('div', { class: 'row' }, go, h('button', { class: 'btn', type: 'button', onclick: () => answer(false) }, 'Cancel')));
+    h('div', { class: 'acts' }, go, h('button', { class: 'btn', type: 'button', onclick: () => answer(false) }, 'Cancel')));
   if (files) { may.share.id = 'may-share'; may.edit.id = 'may-edit'; }
   show(
     h('h1', {}, 'Connect ' + c.name + ' to ' + ask.server_name + '?'),
     h('p', {}, who),
-    h('p', {}, 'You are signed in as ', h('b', {}, ask.user), '. ', h('a', { href: '/?again=1&next=' + encodeURIComponent(here) }, 'Use another username')),
+    h('p', {}, 'Signed in as ', h('b', {}, ask.user), '. ', h('a', { href: '/?again=1&next=' + encodeURIComponent(here) }, 'Use another username')),
     files ? null : h('p', {}, 'It can hand files to your other AIs and get what they send to it. It can’t see your files.'),
     form);
 }

@@ -1,0 +1,32 @@
+{
+ "from": "nas",
+ "narrow": {
+  "size": [
+   380,
+   760
+  ],
+  "marks": []
+ },
+ "open": "#/files",
+ "size": [
+  1240,
+  820
+ ],
+ "do": [
+  {
+   "wait": "main >> text=\"Movies\""
+  }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": "#q",
+   "label": "Search everything"
+  },
+  {
+   "target": "role=button[name=\"New\"]",
+   "label": "Add something"
+  }
+ ]
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>{{if .File}}{{.File.Name}}{{else if .Title}}{{.Title}}{{else}}Shared files{{end}}</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/nunito-sans-latin-wght-normal.woff2">
+<link rel="stylesheet" href="/assets/page.css?v={{version}}">
+<script type="module" src="/assets/share.js?v={{version}}"></script>
+</head>
+<body>
+{{if ne .State "active"}}<main class="sheet small">
+{{if eq .State "missing"}}<h1>This link doesn't work</h1>
+<p>It may be incomplete, or the files were moved. Ask the person who sent it for a new one.</p>
+{{else if eq .State "expired"}}<h1>This link has ended</h1>
+<p>It worked until {{template "time" .S.Expires}}. Ask the person who sent it for a new one.</p>
+{{else if eq .State "revoked"}}<h1>This link was turned off</h1>
+<p>Ask the person who sent it for a new one.</p>
+{{else if eq .State "used-up"}}<h1>This link reached its limit</h1>
+<p>It allowed {{.S.MaxDL}} download{{if ne .S.MaxDL 1}}s{{end}}. Ask the person who sent it for a new one.</p>
+{{else if eq .State "throttled" "locked"}}<h1>{{if eq .State "locked"}}Too many wrong passwords{{else}}Too many tries{{end}}</h1>
+<p>Wait 15 minutes, then open the link again.</p>
+{{else}}<h1>This link doesn't work anymore</h1>
+<p>Ask the person who sent it for a new one.</p>
+{{end}}</main>
+{{else if .NeedPW}}<main class="sheet small">
+<h1>{{if .Title}}{{.Title}}{{else}}Shared files{{end}}</h1>
+<form method="post" action="/s/{{.S.ID}}/auth" class="stack">
+<div class="field"><label class="name" for="pw">Password</label>
+<input id="pw" name="password" type="password" autocomplete="current-password" required autofocus{{if .PWError}} aria-invalid="true" aria-describedby="pw-err"{{end}}>
+{{if .PWError}}<p class="err" id="pw-err" role="alert">That password is wrong.</p>{{end}}</div>
+<button class="btn main big" type="submit">Open</button>
+</form>
+</main>
+{{else if eq .S.Mode "drop"}}<main class="sheet">
+<h1>{{if .Title}}{{.Title}}{{else}}Send files{{end}}</h1>
+{{if .S.Note}}<p class="said">{{.S.Note}}</p>{{end}}
+{{if .Uploaded}}<p class="ok"><b>Sent {{.Uploaded}} file{{if ne .Uploaded 1}}s{{end}}.</b></p>{{end}}
+{{template "send" .}}
+{{if .S.Expires}}<p class="fine">Until {{template "time" .S.Expires}}</p>{{end}}
+</main>
+{{else if .File}}{{if or .Crumbs .Preview}}<main class="sheet wide">
+{{template "crumbs" .}}
+<div class="top"><div><h1>{{.File.Name}}</h1>
+<p>{{size .File.Size}}{{if and .S.Expires (eq .Sub "")}}, until {{template "time" .S.Expires}}{{end}}</p></div>
+<a class="btn main" href="{{.At .Sub "dl"}}">{{icon "download"}}Download</a></div>
+{{if and .S.Note (eq .Sub "")}}<p class="said">{{.S.Note}}</p>{{end}}
+<div class="stage{{if eq .Preview "audio"}} sound{{else if eq .Preview "image" "video"}} bare{{end}}" id="stage">
+{{if eq .Preview "image"}}<img src="{{.At .Sub "raw"}}" alt="{{.File.Name}}">
+{{else if eq .Preview "video"}}<video src="{{.At .Sub "raw"}}" controls preload="metadata" playsinline></video>
+{{else if eq .Preview "audio"}}<audio src="{{.At .Sub "raw"}}" controls preload="metadata"></audio>
+{{else if eq .Preview "pdf"}}<iframe src="{{.At .Sub "raw"}}" title="{{.File.Name}}"></iframe>
+{{else if eq .Preview "text"}}<pre tabindex="0" aria-label="{{.File.Name}}" data-text="{{.At .Sub "raw"}}"></pre>
+{{else}}<span class="pic">{{icon .File.Kind}}</span>{{end}}
+</div>
+</main>
+{{else}}<main class="sheet small one">
+<span class="pic">{{icon .File.Kind}}</span>
+<h1>{{.File.Name}}</h1>
+<p class="muted">{{size .File.Size}}{{if .S.Expires}}, until {{template "time" .S.Expires}}{{end}}</p>
+{{if .S.Note}}<p class="said">{{.S.Note}}</p>{{end}}
+<a class="btn main big" href="{{.At .Sub "dl"}}">Download</a>
+</main>
+{{end}}{{else}}<main class="sheet wide">
+{{if .Sub}}{{template "crumbs" .}}{{end}}
+<div class="top"><div><h1>{{if .Sub}}{{.Here}}{{else}}{{.Title}}{{end}}</h1>
+<p>{{.Holds}}{{if and .S.Expires (eq .Sub "")}}, until {{template "time" .S.Expires}}{{end}}</p></div>
+{{if .Entries}}<a class="btn main" href="{{.At .Sub "zip"}}">{{icon "download"}}Download all</a>{{end}}</div>
+{{if and .S.Note (eq .Sub "")}}<p class="said">{{.S.Note}}</p>{{end}}
+{{if gt (len .Entries) 30}}<p class="find"><input type="search" id="find" placeholder="Find in this folder" aria-label="Find in this folder" autocomplete="off"></p>{{end}}
+{{if .Tiles}}<ul class="tiles" id="list">
+{{range .Entries}}{{$sub := join $.Sub .Name}}<li><a href="{{$.At $sub ""}}"><span class="pic">{{icon .Kind}}{{if .IsDir}}{{else}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}</span><span class="fname">{{.Name}}</span></a></li>
+{{end}}</ul>
+{{else}}<ul class="files" id="list">
+{{range .Entries}}{{$sub := join $.Sub .Name}}<li><span class="pic">{{if .IsDir}}{{icon "folder"}}{{else}}{{icon .Kind}}{{if eq .Kind "image"}}<img loading="lazy" src="{{$.At $sub "thumb"}}" alt="">{{end}}{{end}}</span><a href="{{$.At $sub ""}}">{{.Name}}</a><span>{{if not .IsDir}}{{size .Size}}{{end}}</span><span class="when">{{day .Mtime}}</span>{{if .IsDir}}<a class="iconbtn" href="{{$.At $sub "zip"}}" aria-label="Download {{.Name}}">{{else}}<a class="iconbtn" href="{{$.At $sub "dl"}}" aria-label="Download {{.Name}}">{{end}}{{icon "download"}}</a></li>
+{{end}}</ul>
+{{end}}{{if not .Entries}}<p class="none">{{if .Sub}}This folder is empty.{{else}}Nothing here yet.{{end}}</p>{{end}}
+<p class="none" id="nothing" hidden>No file has that name.</p>
+{{if and (eq .S.Mode "collection") .S.AllowUp (eq .Sub "")}}<section>
+<h2>Add files</h2>
+{{if .Uploaded}}<p class="ok"><b>Sent {{.Uploaded}} file{{if ne .Uploaded 1}}s{{end}}.</b></p>{{end}}
+{{template "send" .}}
+</section>{{end}}
+</main>
+{{end}}</body>
+</html>
+{{define "time"}}<time datetime="{{iso .}}">{{date .}}</time>{{end}}
+{{define "crumbs"}}{{if .Crumbs}}<nav class="crumbs" aria-label="Folder">{{range $i, $c := .Above}}{{if $i}}<span aria-hidden="true">/</span>{{end}}<a href="{{$.At $c.Sub ""}}">{{if not $i}}{{icon "back"}}{{end}}{{$c.Name}}</a>{{end}}{{if or .Prev .Next}}<span class="turn">{{if .Prev}}<a class="iconbtn" id="prev" href="{{.At .Prev ""}}" aria-label="Previous file">{{icon "back"}}</a>{{else}}<span class="iconbtn"></span>{{end}}{{if .Next}}<a class="iconbtn" id="next" href="{{.At .Next ""}}" aria-label="Next file">{{icon "chevron"}}</a>{{else}}<span class="iconbtn"></span>{{end}}</span>{{end}}</nav>{{end}}{{end}}
+{{define "send"}}<form id="drop" class="drop stack" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-short data-max="{{.MaxUpload}}"{{if eq .S.Mode "collection"}} data-reload="1"{{end}}>
+<noscript><style>#pick, #zone-main { display: none !important; } #files { position: static !important; width: auto; height: auto; clip-path: none; } #send { display: flex !important; }</style></noscript>
+<div class="zone">{{icon "upload"}}
+<label class="zone-main" id="zone-main" for="files">Drop files or folders here</label>
+<p class="acts" id="pick"><button class="btn" type="button" id="pick-files">Choose files</button><button class="btn" type="button" id="pick-folder">Choose folder</button></p>
+<input class="sr" id="files" name="files" type="file" multiple tabindex="-1" aria-label="Files">
+{{if .MaxUpload}}<p class="fine">Up to {{size .MaxUpload}} each</p>{{end}}</div>
+<ul id="queue" class="queue"></ul>
+<p id="up-rest" class="muted" hidden></p>
+<p id="up-sum" class="sum" role="status" hidden></p>
+<p id="up-program" hidden></p>
+<progress id="up-bar" class="whole" aria-label="Sent so far" hidden></progress>
+<p id="up-line" class="muted" role="status" hidden></p>
+<div id="up-pw" class="stack" hidden>
+<div class="field"><label class="name" for="pw2">Password</label>
+<input id="pw2" type="password" autocomplete="current-password" form="">
+<p class="err" hidden>That password is wrong.</p></div>
+<button class="btn" type="button">Go on</button>
+</div>
+<ul id="up-bad" class="bad" hidden></ul>
+<p id="up-more" class="fine" hidden></p>
+<p class="acts"><button class="btn main" type="submit" id="send" hidden>Send</button><button class="btn" type="button" id="clear" hidden>Clear list</button></p>
+<template id="i-folder">{{icon "folder"}}</template><template id="i-file">{{icon "file"}}</template>
+</form>{{end}}

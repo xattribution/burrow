@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"burrow/internal/receive"
 
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
@@ -459,6 +463,9 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 	if p.Sort != nil && (*p.Sort == "day" || *p.Sort == "sender" && s.Mode == "receive" || *p.Sort == "") {
 		_, _ = a.st.exec(`UPDATE shares SET sort=? WHERE id=?`, *p.Sort, id)
 	}
+	if s.Mode == "drop" && (p.Password != nil || p.MaxBytes != nil && *p.MaxBytes > 0) {
+		a.dropReceive(s) // the code of the sending program (programLink) would get around both
+	}
 	if s.Mode == "drop" && p.MaxBytes != nil {
 		_, _ = a.st.exec(`UPDATE shares SET max_bytes=? WHERE id=?`, max(*p.MaxBytes, 0), id)
 	}
@@ -590,6 +597,50 @@ var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	"kindv":   func(k string) bool { return k == "image" || k == "video" || k == "audio" },
 }).ParseFS(webFS, "web/share.html"))
 
+// visitTmpl is the same page in the look of the consumer edition (internal/look).
+var visitTmpl = template.Must(template.New("").Funcs(template.FuncMap{
+	"size":    humanSize,
+	"version": func() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) },
+	"date": func(t int64) string {
+		if d := time.Unix(t, 0); time.Until(d).Abs() > 300*24*time.Hour {
+			return d.Format("Jan 2, 2006, 3:04 PM")
+		} else {
+			return d.Format("Jan 2, 3:04 PM")
+		}
+	},
+	"iso":  func(t int64) string { return time.Unix(t, 0).UTC().Format(time.RFC3339) },
+	"day":  func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006") },
+	"join": func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
+	"icon": visitIcon,
+}).ParseFS(webFS, "web/visit.html"))
+
+// the app's own icons (web/app/util.js)
+var visitIcons = map[string]string{
+	"file":     "M7 3.5h6.5L18.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM13.5 3.5v5h5",
+	"image":    "M5.5 4.5h13a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V6a1.5 1.5 0 0 1 1.5-1.5zM4 16l4.5-4.5 4 4 2.5-2.5 5 4.5M15.2 9h.01",
+	"video":    "M4.5 6h10A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5v-9A1.5 1.5 0 0 1 4.5 6zM16 10.5l5-2.5v8l-5-2.5",
+	"audio":    "M9 17.5V6l10-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+	"doc":      "M7 3.5h6.5L18.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM13.5 3.5v5h5M9 12.5h6M9 16h4",
+	"archive":  "M4 5h16v4H4zM5.5 9v9A1.5 1.5 0 0 0 7 19.5h10a1.5 1.5 0 0 0 1.5-1.5V9M10 12.5h4",
+	"code":     "M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5",
+	"3d":       "M12 3.5l7.5 4.25v8.5L12 20.5l-7.5-4.25v-8.5zM4.5 7.75L12 12l7.5-4.25M12 12v8.5",
+	"download": "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14",
+	"upload":   "M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19.5h14",
+	"back":     "M14.5 6l-6 6 6 6",
+	"chevron":  "M9.5 6l6 6-6 6",
+}
+
+func visitIcon(kind string) template.HTML {
+	if kind == "folder" {
+		return `<svg class="i folder" viewBox="0 0 24 24" aria-hidden="true"><path class="f-back" d="M2.5 6.7c0-1.2.9-2.1 2.1-2.1h4c.6 0 1.1.2 1.5.6l1.5 1.5h7.8c1.2 0 2.1.9 2.1 2.1V14h-19z"/><path class="f-front" d="M2.5 10.5c0-1.1.8-1.9 1.9-1.9h15.2c1.1 0 1.9.8 1.9 1.9v6.8c0 1.2-.9 2.1-2.1 2.1H4.6c-1.2 0-2.1-.9-2.1-2.1z"/></svg>`
+	}
+	d := visitIcons[kind]
+	if d == "" {
+		d = visitIcons["file"]
+	}
+	return template.HTML(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="` + d + `"/></svg>`)
+}
+
 type sharePage struct {
 	S         Share
 	Title     string
@@ -603,6 +654,82 @@ type sharePage struct {
 	PWError   bool
 	Uploaded  int
 	MaxUpload int64
+
+	Prev, Next string // the files beside this one
+}
+
+// At is the address of a file or folder in the link, or of what to do with it.
+func (p sharePage) At(sub, action string) string {
+	u := "/s/" + p.S.ID
+	if action != "" {
+		u += "/" + action
+	}
+	if sub != "" {
+		u += "?p=" + url.QueryEscape(sub)
+	}
+	return u
+}
+
+func (p sharePage) Here() string { return path.Base(p.Sub) }
+
+// Above is the way back up.
+func (p sharePage) Above() []crumb { return p.Crumbs[:max(len(p.Crumbs)-1, 0)] }
+
+// Tiles: a folder of pictures is looked through, not read.
+func (p sharePage) Tiles() bool {
+	n := 0
+	for _, e := range p.Entries {
+		if e.IsDir {
+			return false
+		}
+		if thumbExts[e.Ext] {
+			n++
+		}
+	}
+	return n > 0 && n*5 >= len(p.Entries)*4
+}
+
+func (p sharePage) Holds() string {
+	dirs, files, bytes := 0, 0, int64(0)
+	for _, e := range p.Entries {
+		if e.IsDir {
+			dirs++
+		} else {
+			files, bytes = files+1, bytes+e.Size
+		}
+	}
+	count := func(n int, what string) string {
+		if n != 1 {
+			what += "s"
+		}
+		return fmt.Sprintf("%d %s", n, what)
+	}
+	switch {
+	case dirs == 0:
+		return count(files, "file") + ", " + humanSize(bytes)
+	case files == 0:
+		return count(dirs, "folder")
+	}
+	return count(dirs, "folder") + ", " + count(files, "file")
+}
+
+// beside finds the files before and after the one shown, in the order of the list.
+func (p *sharePage) beside(all []Entry) {
+	sortEntries(all)
+	dir, was, seen := strings.TrimSuffix(p.Sub, path.Base(p.Sub)), "", false
+	for _, e := range all {
+		if e.IsDir {
+			continue
+		}
+		if seen {
+			p.Next = dir + e.Name
+			return
+		}
+		if e.Name == path.Base(p.Sub) {
+			p.Prev, seen = was, true
+		}
+		was = dir + e.Name
+	}
 }
 
 type crumb struct{ Name, Sub string }
@@ -811,32 +938,45 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if info.IsDir() {
-		des, _ := os.ReadDir(abs)
-		for _, d := range des {
-			if a.idx.excluded(d.Name()) || d.Type()&os.ModeSymlink != 0 {
-				continue
-			}
-			if !owner.canReach(rel+"/"+d.Name(), permShare) {
-				continue
-			}
-			fi, err := d.Info()
-			if err != nil || (!fi.IsDir() && !fi.Mode().IsRegular()) {
-				continue
-			}
-			e := entryFromInfo(strings.TrimPrefix(strings.TrimPrefix(rel+"/"+d.Name(), s.Path), "/"), fi)
-			pg.Entries = append(pg.Entries, e)
-		}
+		pg.Entries = a.entriesFor(owner, abs, rel, pg.Sub)
 		sortEntries(pg.Entries)
 	} else {
-		e := entryFromInfo(strings.TrimPrefix(strings.TrimPrefix(rel, s.Path), "/"), info)
+		e := entryFromInfo(cmp.Or(strings.TrimPrefix(strings.TrimPrefix(rel, s.Path), "/"), info.Name()), info)
 		pg.File = &e
 		pg.Preview = previewKind(e)
+		if pg.Sub != "" && a.netspline() {
+			pg.beside(a.entriesFor(owner, filepath.Dir(abs), path.Dir(rel), cleanRel(path.Dir(pg.Sub))))
+		}
 	}
 	if pg.Sub == "" {
 		a.logShare(r, s.ID, "view", "")
 	}
 	a.renderShare(w, 200, pg)
 }
+
+// entriesFor lists the folder abs as visitors may see it. lib is its path in the library,
+// "" for an upload folder, and sub its path inside the link.
+func (a *App) entriesFor(owner *User, abs, lib, sub string) (out []Entry) {
+	des, _ := os.ReadDir(abs)
+	for _, d := range des {
+		if a.idx.excluded(d.Name()) || d.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if lib != "" && !owner.canReach(lib+"/"+d.Name(), permShare) {
+			continue
+		}
+		fi, err := d.Info()
+		if err != nil || (!fi.IsDir() && !fi.Mode().IsRegular()) {
+			continue
+		}
+		out = append(out, entryFromInfo(strings.TrimPrefix(sub+"/"+d.Name(), "/"), fi))
+	}
+	return out
+}
+
+// netspline: this is the consumer edition, on someone's computer or as a server that
+// signs in their devices. Its visitors see its look; Burrow's keep the page they know.
+func (a *App) netspline() bool { return a.cfg.App || a.showsApp() }
 
 // countsAsDownload is false for range requests that resume past byte 0.
 func countsAsDownload(r *http.Request) bool {
@@ -935,9 +1075,37 @@ func (a *App) renderShare(w http.ResponseWriter, code int, pg sharePage) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
 	w.WriteHeader(code)
-	if err := shareTmpl.ExecuteTemplate(w, "share.html", pg); err != nil {
+	t, name := shareTmpl, "share.html"
+	if a.netspline() {
+		t, name = visitTmpl, "visit.html"
+	}
+	if err := t.ExecuteTemplate(w, name, pg); err != nil {
 		log.Printf("share template: %v", err)
 	}
+}
+
+// programLink gives a visitor who has a lot to send the page with the sending program. The
+// program needs a code, so the link gets one, for the same folder and with the same end. A
+// new password or a limit ends the code (patchShare).
+func (a *App) programLink(w http.ResponseWriter, r *http.Request, s Share) {
+	server := a.codeServer(a.baseURL(r))
+	if r.Method != http.MethodPost || s.Mode != "drop" || !s.InLibrary || s.maxDrop > 0 || a.maxUploadBytes() > 0 || !a.netspline() || (server == a.baseURL(r) && !a.sendPage().Has()) {
+		http.NotFound(w, r)
+		return
+	}
+	a.shareMu.Lock()
+	defer a.shareMu.Unlock()
+	c := receive.Code{Server: server}
+	get := func() error {
+		return a.st.db.QueryRow(`SELECT secret FROM receives WHERE share_id=?`, s.ID).Scan(&c.Secret)
+	}
+	if get() != nil {
+		if err := a.saveReceive(s.ID, 0); err != nil || get() != nil {
+			httpErr(w, 500, "could not make a code")
+			return
+		}
+	}
+	writeJSON(w, map[string]string{"url": c.Link()})
 }
 
 // maxUploadBytes is the size limit per uploaded file an admin has set; 0 is none.
@@ -965,6 +1133,10 @@ func (a *App) handleDrop(w http.ResponseWriter, r *http.Request, s Share, action
 			return
 		}
 		a.renderShare(w, 200, sharePage{S: s, Title: s.Label, State: "active", Uploaded: n})
+		return
+	}
+	if action == "send-program" {
+		a.programLink(w, r, s)
 		return
 	}
 	if send, ok := strings.CutPrefix(action, "send-"); ok {

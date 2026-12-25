@@ -780,12 +780,12 @@ async function page(name, serve1, s, { ua = 'windows', size = [1100, 900], hash 
   await cx.close(); m.close();
 }
 await page('link: Windows gets the program, and the code never leaves the browser', sendPage, { programs: PROGRAMS, page: 'https://quiet-otter.links.example/send' }, { hash: '#' + CODE }, async ({ p, s }) => {
-  await p.getByText('The other computer is on and ready.').waitFor();
+  await p.getByText('The other computer is on.').waitFor();
   assert.equal(await p.getByRole('link', { name: 'Download for Windows' }).getAttribute('href'), '/send/get/netspline-send.exe');
   assert.equal(await p.getByRole('link', { name: 'Send in the browser' }).getAttribute('href'), 'https://quiet-otter.links.example/send#' + CODE);
   assert.ok(s.log.includes('GET /send/' + HANDLE));
   assert.ok(!s.log.some(l => l.includes('BS-')));
-  await p.getByText('On Linux').click(); await p.getByText('curl -fLo').last().waitFor();
+  await p.getByText('Linux', { exact: true }).click(); await p.getByText('curl -fLo').last().waitFor();
 });
 await page('link: on Linux a line to paste, with the code in it', sendPage, { programs: PROGRAMS }, { hash: '#' + CODE.toLowerCase(), ua: 'linux' }, async ({ p, btn }) => {
   await btn('Copy').click();
@@ -793,21 +793,21 @@ await page('link: on Linux a line to paste, with the code in it', sendPage, { pr
   assert.ok(l.includes(`'${CODE}@http`) && l.includes('/send/get/netspline-send-$(uname -s)-$(uname -m)'), l);
 });
 await page('link: the other computer is off, a phone, no program, and codes that are over', sendPage, { online: false, programs: PROGRAMS }, { hash: '#' + CODE }, async ({ p, s, btn }) => {
-  await p.getByText('it waits and begins when that computer is back').waitFor();
-  s.online = true; await p.reload(); await p.getByText('on and ready').waitFor();
-  s.programs = []; await p.reload(); await p.getByText('There\u2019s no program here yet').waitFor();
+  await p.getByText('it begins when that computer is back').waitFor();
+  s.online = true; await p.reload(); await p.getByText('The other computer is on.').waitFor();
+  s.programs = []; await p.reload(); await p.getByText('for the Netspline Send program, and give it this code').waitFor();
   s.state = 'revoked'; await p.reload(); await p.getByRole('heading', { name: 'This link was turned off' }).waitFor();
   s.state = ''; await p.goto(p.url().split('#')[0] + '#BS-000G-40R4-0M30-E209-185G-R3EY'); // one character wrong
   await p.getByLabel('Code').fill('BS-000G'); await btn('Go on').click(); await p.getByText('That isn\u2019t the whole code.').waitFor();
-  await p.getByLabel('Code').fill('Hi, use ' + CODE); await btn('Go on').click(); await p.getByText('on and ready').waitFor();
+  await p.getByLabel('Code').fill('Hi, use ' + CODE); await btn('Go on').click(); await p.getByText('The other computer is on.').waitFor();
 });
 await page('link: a phone sends in the browser', sendPage, { programs: PROGRAMS, page: 'https://quiet-otter.links.example/send' }, { hash: '#' + CODE, ua: 'phone', size: [412, 915] }, async ({ p }) => {
-  await p.getByRole('heading', { name: 'Send from this phone' }).waitFor();
+  assert.equal(await p.getByRole('link', { name: 'Choose files' }).getAttribute('href'), 'https://quiet-otter.links.example/send#' + CODE);
   assert.equal(await p.getByRole('link', { name: /Download/ }).count(), 0);
 });
 const bytesOf = (n, seed) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 31 + seed + (i >> 9)) & 255; return b; };
 for (const slow of [false, true]) await page(`link: the browser sends, a broken line is no trouble${slow ? ', without the browser\u2019s own SHA-256' : ''}`, sendPage, { here: true, drop: 3 }, { hash: '#' + CODE, init: slow ? 'Object.defineProperty(crypto, "subtle", { value: undefined })' : undefined }, async ({ p, s, btn }) => {
-  await p.getByText('The files go into \u201cMovies\u201d.').waitFor();
+  await p.getByRole('heading', { name: 'Movies' }).waitFor();
   const files = [['notes.txt', 0], ['a.jpg', 70001], ['b.jpg', 2 << 20], ['clip.mov', (9 << 20) + 5]].map(([name, n], i) => ({ name, mimeType: 'x/y', buffer: bytesOf(n, i) }));
   await p.locator('input[type=file]').first().setInputFiles(files);
   await p.locator('input[type=file]').first().setInputFiles([{ name: 'bad~name', mimeType: 'x/y', buffer: Buffer.from('x') }]);
@@ -841,7 +841,7 @@ await page('window: paste a link, choose, send, pause, close', sendWindow, {}, {
   await p.getByText('That isn\u2019t the whole code.').waitFor();
   await p.locator('#code').fill('https://connect.example.com/send#' + CODE);
   await p.getByText(CODE).waitFor();
-  await btn('Choose a folder').click(); await btn('Choose files').click();
+  await btn('Choose folder').click(); await btn('Choose files').click();
   await btn('Leave out Final cut.mov').click();
   await p.locator('#who').fill('Jonas'); await btn('Send').click();
   await p.getByRole('heading', { name: 'Sending to \u201cMovies\u201d' }).waitFor();

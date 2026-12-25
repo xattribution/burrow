@@ -1,12 +1,41 @@
 {
-  "open": "#/ai",
-  "world": { "tokens": [] },
-  "size": [820, 620],
-  "do": [{ "wait": "text=\"No AI can read your files\"" }],
-  "crop": [".nav a >> nth=0", ".nav a >> nth=4", ".top", ".empty"], "pad": [16, 24, 8, 0],
-  "marks": [
-    { "target": ".nav a[data-view=ai]", "n": 1 },
-    { "target": "role=button[name=\"Make a key\"]", "n": 2 }
+ "open": "#/ai",
+ "world": {
+  "tokens": []
+ },
+ "size": [
+  1120,
+  560
+ ],
+ "do": [
+  {
+   "wait": "text=\"No AI can read your files\""
+  }
+ ],
+ "crop": "body",
+ "pad": 0,
+ "marks": [
+  {
+   "target": ".nav a[data-view=ai]",
+   "n": 1
+  },
+  {
+   "target": "role=button[name=\"Make a key\"]",
+   "n": 2
+  }
+ ],
+ "narrow": {
+  "crop": "body",
+  "pad": 0,
+  "size": [
+   372,
+   640
   ],
-  "narrow": { "crop": "body", "pad": 0, "size": [372, 640] }
+  "marks": [
+   {
+    "target": "role=button[name=\"Make a key\"]",
+    "n": 2
+   }
+  ]
+ }
 }

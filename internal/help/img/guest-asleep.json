@@ -2,13 +2,13 @@
  "name": "guest-asleep",
  "recipe": "6c60d8fdf485",
  "wide": {
-  "w": 520,
-  "h": 389,
+  "w": 488,
+  "h": 334,
   "marks": []
  },
  "narrow": {
   "w": 372,
-  "h": 453,
+  "h": 480,
   "marks": []
  }
 }

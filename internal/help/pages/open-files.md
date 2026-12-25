@@ -51,7 +51,7 @@ For anything else, such as Word files, use [the drive](drive) and open it with i
 - A folder: choose the three dots, then **Download as zip**. You get one file with everything in it.
 - Several at once: [select them](change-files#several-at-once), then **Download**.
 
-In the desktop app, files go to your Downloads folder. A panel in the corner shows how far they are. When one is there, choose **Show** to see it. If a file with the same name is there already, the new one gets a number.
+In the desktop app, files go to your Downloads folder. A line at the foot of the navigation shows how far they are. When one is there, choose **Show** to see it. If a file with the same name is there already, the new one gets a number.
 
 ## See the details
 

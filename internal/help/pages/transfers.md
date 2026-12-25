@@ -19,7 +19,7 @@ The device with the folder has to be on while they send. It stays awake for it.
 
 You can change all of this later under **Links**, while the link stays the same. When you choose another folder there, what comes next goes to it, and **Move the others too** brings along what has arrived. A file that is halfway goes on in the new folder. A link leads to one device: for another one, choose **Make another like this**.
 
-A link with a password works in the browser only. Without one, the sender can also use the program, which is faster and goes on by itself.
+Senders can use their browser, or [a small program](#use-a-code) that is faster and goes on by itself. Behind a link with a password the page offers the program once more than 20 GB are chosen, with the time it will take.
 
 **Transfers** shows who is sending, how much has arrived, how fast, and whether it goes through the server. You can pause or stop it, and let it go on after a stop. When it is under **Done**, all files are there and each one was compared with its checksum. Click it to open the folder. The cross takes away the entry, not the files.
 
@@ -29,10 +29,9 @@ The link only lets people add files. They can't see, change or replace anything.
 
 ## Use a code
 
-If you got a link, open it. The page offers a small program for your computer, and usually you can also send right there in the browser.
+If you got a link, open it. Drop your files or folders on the page, type your name and choose **Send**. Keep the page open until it says **Everything is sent**.
 
-- **The program** is the better way for a lot of data. It's one file and nothing gets installed. It uses more connections at once, keeps your computer awake and looks for a direct way to the other device.
-- **In the browser**, drop your files or folders on the page. Keep the page open until it says **Everything is sent**.
+For a lot of data there's a small program for your computer, at the foot of the page. It's one file and nothing gets installed. It uses more connections at once, keeps your computer awake and looks for a direct way to the other device. If the page can't reach the other device by itself, the program is the first thing it shows.
 
 With {app} on this computer, open **Transfers**, choose **Send files**, paste the code and choose the files.
 
@@ -69,6 +68,7 @@ If the other disk is full, it waits and goes on once there is room. Before the f
 | Transfers couldn't be read | {app} on this computer didn't answer. Choose **Try again** |
 | the folder these files go to can't be reached right now | Its disk or NAS isn't there. It goes on when it's back |
 | can't receive files in Films: … | {app} may not write there. Choose another folder |
+| could not make a code | The server couldn't save it. Reload the page and try again |
 | its name is too long | Rename that file, then **Retry** |
 | there are too many folders inside each other | More than 64. Move the inner ones up |
 | it is too large | No disk holds a file of that size |

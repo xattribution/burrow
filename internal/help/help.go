@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"burrow/internal/look"
 	"burrow/internal/product"
 )
 
@@ -326,6 +327,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b = h.zip
 		}
 		send(w, r, b)
+	case look.Font(w, name):
 	case types[ext] != "":
 		if !strings.HasPrefix(name, "img/") {
 			name = "web/" + name
@@ -367,7 +369,7 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, nam
 	}
 	hd := w.Header()
 	hd.Set("Content-Type", "text/html; charset=utf-8")
-	hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	if status != http.StatusOK {
 		hd.Set("Cache-Control", "no-store")
 		w.WriteHeader(status)

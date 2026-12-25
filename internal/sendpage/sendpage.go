@@ -12,8 +12,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
+	"burrow/internal/look"
 	"burrow/internal/product"
 )
 
@@ -62,7 +64,10 @@ func (p Page) list() []program {
 	return out
 }
 
-const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+// Has says whether there is a program to get here.
+func (p Page) Has() bool { return len(p.list()) > 0 }
+
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 
 // Routes adds the page, what it loads and the programs.
 func (p Page) Routes(mux *http.ServeMux) {
@@ -88,7 +93,13 @@ var types = map[string]string{".css": "text/css; charset=utf-8", ".js": "text/ja
 // uses some of them too.
 func Asset(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
+	if look.Font(w, name) {
+		return
+	}
 	b, err := files.ReadFile(path.Base(name))
+	if name == "send.css" {
+		b = append(slices.Clone(look.CSS), b...)
+	}
 	if types[path.Ext(name)] == "" || err != nil {
 		http.NotFound(w, r)
 		return

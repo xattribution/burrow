@@ -53,6 +53,7 @@ tether.go        Reach from anywhere: runs burrow-tether, invites phones, the br
 tether/          burrow-tether (Rust): the tethersys bridge, and `connect` for a computer
 *_test.go        integration tests through real HTTP (httptest): permissions, security, devices, writes
 web/             embedded UI: index.html, app.js, app.css, base.css, share.html, share.js, share.css, fonts, favicon
+internal/look/   the components and typeface of every page visitors of the consumer edition see: web/visit.html (its share pages), web/ailink.html, web/aiconsent.html, internal/sendpage, internal/broker/site, desktop/send
 android/         the phone app: shared/ (Kotlin Multiplatform core) and app/ (Jetpack Compose); see section 16
 deploy/truenas-app.yaml   TrueNAS "Install via YAML" template
 compose.yaml, install.sh, Dockerfile, .github/workflows/release.yml
