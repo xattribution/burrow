@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.netspline.app.look</string>
+		<string>com.netspline.app.photos</string>
+		<string>com.netspline.app.send.*</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -22,6 +28,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Netspline connects your devices directly when they are on the same network.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Netspline sends the photos you choose, and new ones when you turn on Photo Backup, to your own devices.</string>
 	<key>NetsplineServer</key>
 	<string>$(NETSPLINE_SERVER)</string>
 	<key>UIApplicationSceneManifest</key>
@@ -29,6 +37,12 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

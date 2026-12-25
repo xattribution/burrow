@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Root: View {
     @Environment(Model.self) private var model
+    @State private var desk = Desk()
 
     var body: some View {
         @Bindable var model = model
@@ -15,73 +16,99 @@ struct Root: View {
                 Color.clear
             }
         }
+        .environment(desk)
         .alert(model.trouble ?? "", isPresented: Binding { model.trouble != nil } set: { if !$0 { model.trouble = nil } }) {}
+        .onChange(of: model.wanted, initial: true) {
+            guard let w = model.wanted, model.state?.phase == .ready else { return }
+            desk.go(w)
+            model.wanted = nil
+        }
     }
 }
 
-enum Tabs: Hashable { case files, transfers, devices, search, device(String) }
-
 /// The places. The system decides how they look: a bar at the foot of an iPhone, a sidebar on
-/// the Mac, either on an iPad.
+/// the Mac, either on an iPad and an open iPhone Duo.
 struct Main: View {
     @Environment(Model.self) private var model
-    @State private var tab = Tabs.files
+    @Environment(Desk.self) private var desk
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var width
-        private var sidebar: Bool { width == .regular }
+        private var wide: Bool { width == .regular }
     #else
-        private let sidebar = true
+        private let wide = true
     #endif
 
     var body: some View {
-        TabView(selection: $tab) {
-            Tab("Files", systemImage: "folder", value: Tabs.files) { FilesPlace() }
-            Tab("Transfers", systemImage: "arrow.up.arrow.down", value: Tabs.transfers) { TransfersPlace() }
-                .badge(model.copies.count(where: \.running))
-            Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: Tabs.devices) { DevicesPlace() }
+        @Bindable var desk = desk
+        TabView(selection: $desk.tab) {
+            Tab("Files", systemImage: "folder", value: Tabs.files) { Place(tab: .files) { FilesPlace(wide: wide) } }
+                .badge(wide ? 0 : model.asks.count)
+            Tab("Links", systemImage: "link", value: Tabs.links) { Place(tab: .links) { LinksPlace() } }
+            Tab("Transfers", systemImage: "arrow.up.arrow.down", value: Tabs.transfers) { Place(tab: .transfers) { TransfersPlace() } }
+                .badge(model.moving)
+            Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: Tabs.devices) { Place(tab: .devices) { DevicesPlace() } }
                 .badge(model.state?.joins.count ?? 0)
-            Tab(value: Tabs.search, role: .search) { SearchPlace() }
-            if sidebar { // Files lists them all, so they need no room in a bar, nor a More in it
+            Tab(value: Tabs.search, role: .search) { Place(tab: .search) { SearchPlace() } }
+            if wide { // in a bar Files leads to them, so they need no room in it, nor a More
                 TabSection("Devices") {
                     ForEach(model.others) { d in
-                        Tab(d.name, systemImage: d.symbol, value: Tabs.device(d.id)) { DevicePlace(device: d) }
+                        Tab(d.name, systemImage: d.symbol, value: Tabs.device(d.id)) { Place(tab: .device(d.id)) { DeviceFiles(device: d) } }
                             .tabPlacement(.sidebarOnly)
                     }
+                }
+                .tabPlacement(.sidebarOnly)
+                TabSection("More") {
+                    Tab("Activity", systemImage: "clock", value: Tabs.activity) { Place(tab: .activity) { ActivityPage() } }.tabPlacement(.sidebarOnly)
+                    Tab("AIs", systemImage: "sparkles", value: Tabs.ais) { Place(tab: .ais) { AIsPage() } }.badge(model.asks.count).tabPlacement(.sidebarOnly)
+                    Tab("Recently Deleted", systemImage: "trash", value: Tabs.deleted) { Place(tab: .deleted) { DeletedPage() } }.tabPlacement(.sidebarOnly)
+                    Tab("Settings", systemImage: "gear", value: Tabs.settings) { Place(tab: .settings) { SettingsPage() } }.tabPlacement(.sidebarOnly)
                 }
                 .tabPlacement(.sidebarOnly)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         #if os(iOS)
-        .tabBarMinimizeBehavior(.onScrollDown)
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .background(Anchor(show: desk.show))
+        #else
+            .quickLookPreview($desk.shown)
         #endif
+            .sheet(item: $desk.sheet) { SheetView(sheet: $0) }
+            .focusedSceneValue(\.desk, desk)
+            .onChange(of: wide) {
+                // what only the sidebar has is reached another way when an iPhone Duo is folded
+                guard !wide else { return }
+                switch desk.tab {
+                case .activity: desk.go(Wanted(tab: .files, stop: .activity))
+                case .ais: desk.go(Wanted(tab: .files, stop: .ais))
+                case .deleted: desk.go(Wanted(tab: .files, stop: .deleted))
+                case .settings: desk.go(Wanted(tab: .files, stop: .settings))
+                case .device: desk.tab = .files
+                default: break
+                }
+            }
+    }
+}
+
+struct SheetView: View {
+    let sheet: Desk.Sheet
+    var body: some View {
+        switch sheet {
+        case .share(let d, let e): ShareSheet(device: d, entry: e)
+        case .receive(let s): ReceiveSheet(start: s)
+        case .approve(let j): ApproveSheet(join: j)
+        case .addDevice: AddDeviceSheet()
+        case .move(let d, let es): MoveSheet(device: d, entries: es)
+        case .copy(let d, let es): CopySheet(device: d, entries: es)
+        case .send(let u): SendSheet(files: u)
+        case .info(let d, let e): InfoSheet(device: d, entry: e)
+        }
     }
 }
 
 extension Device {
-    var symbol: String {
-        switch kind {
-        case .windows, .linux: "desktopcomputer"
-        case .mac: "macbook"
-        case .nas: "externaldrive.connected.to.line.below"
-        case .android: "smartphone"
-        case .ios: "iphone"
-        case .web: "globe"
-        case .other: "desktopcomputer"
-        }
-    }
-    var word: String {
-        switch kind {
-        case .windows: "Windows PC"
-        case .linux: "Linux computer"
-        case .mac: "Mac"
-        case .nas: "NAS"
-        case .android: "Android phone"
-        case .ios: "iPhone"
-        case .web: "Browser"
-        case .other: "Device"
-        }
-    }
+    var symbol: String { kindSymbol(kind.rawValue) }
+    var word: String { kindWord(kind.rawValue) }
     /// How it is reached, or since when it isn't.
     var standing: String {
         switch link {
@@ -92,9 +119,31 @@ extension Device {
         case .ready: return "On"
         case .offline:
             guard let t = lastSeen, t.timeIntervalSince1970 > 0 else { return "Offline" }
-            return "Offline since " + t.formatted(date: Calendar.current.isDateInToday(t) ? .omitted : .abbreviated, time: .shortened)
+            return "Offline since \(t.plain)"
         }
     }
 }
 
-extension Int64 { var bytes: String { formatted(.byteCount(style: .file)) } }
+nonisolated func kindSymbol(_ k: String) -> String {
+    switch k {
+    case "mac": "macbook"
+    case "nas": "xserve"
+    case "android": "smartphone"
+    case "ios": "iphone"
+    case "web": "globe"
+    default: "desktopcomputer"
+    }
+}
+
+nonisolated func kindWord(_ k: String) -> String {
+    switch k {
+    case "windows": "Windows PC"
+    case "linux": "Linux computer"
+    case "mac": "Mac"
+    case "nas": "NAS"
+    case "android": "Android phone"
+    case "ios": "iPhone or iPad"
+    case "web": "Browser"
+    default: "Device"
+    }
+}

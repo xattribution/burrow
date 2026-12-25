@@ -35,6 +35,10 @@ struct Welcome: View {
             Button("Cancel", role: .cancel) {}
             Button("Continue") { give(a) }
         }
+        .onChange(of: model.offered, initial: true) {
+            guard let c = model.offered else { return }
+            (typed, asking, model.offered) = (c, .join, nil)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -68,6 +72,7 @@ struct Welcome: View {
             ForEach(state.devices) { d in Label(d.name, systemImage: d.symbol).frame(maxWidth: .infinity, alignment: .leading) }
             wide("They’re all mine") { n in try await n.checked(devices: state.devices.filter { !$0.this }.map(\.id)) }.buttonStyle(.borderedProminent)
         default:
+            Mark().padding(.bottom, 4)
             title(state.phase == .removed ? "This device was removed from your account" : "Sign in")
             if let e = state.signin?.error, !e.isEmpty { Text(e).foregroundStyle(.red) }
             ways
@@ -85,12 +90,16 @@ struct Welcome: View {
             VStack(spacing: 12) {
                 ForEach(s.own ? s.providers ?? [] : ["apple", "google"], id: \.self) { p in
                     Button { signIn(p) } label: {
-                        Group { if p == "apple" { Label("Continue with Apple", systemImage: "apple.logo") } else { Text(p == "google" ? "Continue with Google" : "Sign in with a password") } }
-                            .frame(maxWidth: .infinity)
+                        HStack(spacing: 8) {
+                            if p == "apple" { Image(systemName: "apple.logo") }
+                            if p == "google" { Image(.google).resizable().frame(width: 18, height: 18) }
+                            Text(p == "apple" ? "Continue with Apple" : p == "google" ? "Continue with Google" : "Sign in with a password").fontWeight(.medium)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
+                    .modifier(Way(provider: p))
                 }
             }
-            .buttonStyle(.borderedProminent)
             .disabled(busy)
         }
     }
@@ -146,5 +155,25 @@ struct Welcome: View {
             await model.refresh()
             busy = false
         }
+    }
+}
+
+/// Apple and Google both say how their button looks.
+private struct Way: ViewModifier {
+    let provider: String
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        switch provider {
+        case "apple": content.buttonStyle(.borderedProminent).tint(scheme == .dark ? .white : .black).foregroundStyle(scheme == .dark ? .black : .white)
+        case "google": content.buttonStyle(.bordered).tint(.primary)
+        default: content.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// The app's own drawing, as on its icon.
+struct Mark: View {
+    var body: some View {
+        Image(.mark).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
     }
 }

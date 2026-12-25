@@ -1,0 +1,303 @@
+import NetsplineKit
+import SwiftUI
+
+/// What can be set about a link.
+struct LinkOptions: Equatable {
+    enum Ends: Hashable { case hours(Int), date, never }
+    var ends = Ends.hours(168)
+    var date = Date(timeIntervalSinceNow: 7 * 86400)
+    var password = false
+    var word = ""
+    var limited = false
+    var limit = ""
+    var said = false
+    var note = ""
+    var own = false
+    var slug = ""
+
+    init() {}
+    init(_ s: Share) {
+        if let e = s.ends {
+            let h = Int((e.timeIntervalSince(s.created) / 3600).rounded())
+            (ends, date) = ([24, 168, 720].contains(h) ? .hours(h) : .date, e)
+        } else { ends = .never }
+        password = s.hasPassword
+        let n = s.takes ? s.maxBytes >> 30 : s.maxDownloads
+        (limited, limit) = (n > 0, n > 0 ? String(n) : "")
+        (said, note) = (!s.note.isEmpty, s.note)
+    }
+
+    func fill(_ c: inout ShareChange, takes: Bool) {
+        end(&c)
+        if password, !word.isEmpty { c.password = word }
+        if limited, let n = Int64(limit), n > 0 { if takes { c.maxBytes = n << 30 } else { c.maxDownloads = n } }
+        if said, !note.isEmpty { c.note = note }
+        if own, !slug.isEmpty { c.slug = slug.trimmingCharacters(in: .whitespaces) }
+    }
+
+    func end(_ c: inout ShareChange) {
+        switch ends {
+        case .hours(let h): c.expiresHours = Double(h)
+        case .date: c.expiresAt = date
+        case .never: c.expiresHours = -1
+        }
+    }
+
+    var complete: Bool { (!password || !word.isEmpty) && (!limited || Int64(limit) ?? 0 > 0) && (!own || slug.count >= 6) }
+}
+
+/// The lines of a form for them. With `save` each change counts at once.
+struct LinkFields: View {
+    @Binding var o: LinkOptions
+    let takes: Bool
+    /// A code to send with is its own password.
+    var code = false
+    var new = false
+    var had = false
+    var save: ((ShareChange) -> Void)?
+    @FocusState private var on: Field?
+    private enum Field { case word, limit, note, slug }
+
+    var body: some View {
+        Section {
+            Picker("Ends After", selection: $o.ends) {
+                Text("1 day").tag(LinkOptions.Ends.hours(24))
+                Text("7 days").tag(LinkOptions.Ends.hours(168))
+                Text("30 days").tag(LinkOptions.Ends.hours(720))
+                Text("Date").tag(LinkOptions.Ends.date)
+                Text("Never").tag(LinkOptions.Ends.never)
+            }
+            .onChange(of: o.ends) { send { o.end(&$0) } }
+            if o.ends == .date { DatePicker("Date", selection: $o.date, in: Date.now..., displayedComponents: [.date]).onChange(of: o.date) { send { o.end(&$0) } } }
+        }
+        Section {
+            if !code {
+                toggle("Password", $o.password, .word) { $0.password = "" }
+                if o.password { TextField(had ? "New password" : "Password", text: $o.word).plainText().focused($on, equals: .word).onSubmit { if !o.word.isEmpty { send { $0.password = o.word } } } }
+            }
+            toggle(takes ? "Size Limit" : "Download Limit", $o.limited, .limit) { if takes { $0.maxBytes = 0 } else { $0.maxDownloads = 0 } }
+            if o.limited {
+                HStack {
+                    TextField(takes ? "50" : "10", text: $o.limit).focused($on, equals: .limit).onSubmit(limit)
+                    #if os(iOS)
+                        .keyboardType(.numberPad)
+                    #endif
+                        .accessibilityLabel(takes ? "Size limit in GB" : "Number of downloads")
+                    Text(takes ? "GB" : "downloads").foregroundStyle(.secondary)
+                }
+            }
+            toggle("Message", $o.said, .note) { $0.note = "" }
+            if o.said { TextField(takes ? "All the ones from the lake, please" : "The photos from our week at the lake", text: $o.note, axis: .vertical).focused($on, equals: .note) }
+            if new, !takes {
+                toggle("Address", $o.own, .slug) { _ in }
+                if o.own { TextField("lake-photos", text: $o.slug).plainText().focused($on, equals: .slug) }
+            }
+        }
+        .onChange(of: on) { was, _ in // a number pad and a message have no return key
+            if was == .limit { limit() }
+            if was == .note { send { $0.note = o.note } }
+            if was == .word, !o.word.isEmpty { send { $0.password = o.word } }
+        }
+    }
+
+    private func toggle(_ t: String, _ b: Binding<Bool>, _ f: Field, off: @escaping (inout ShareChange) -> Void) -> some View {
+        Toggle(t, isOn: Binding { b.wrappedValue } set: { v in
+            withAnimation { b.wrappedValue = v }
+            if v { on = f } else { send(off) }
+        })
+    }
+
+    private func limit() { if let n = Int64(o.limit), n > 0 { send { if takes { $0.maxBytes = n << 30 } else { $0.maxDownloads = n } } } }
+
+    private func send(_ f: (inout ShareChange) -> Void) {
+        guard let save else { return }
+        var c = ShareChange()
+        f(&c)
+        save(c)
+    }
+}
+
+extension View {
+    func plainText() -> some View {
+        autocorrectionDisabled()
+        #if os(iOS)
+            .textInputAutocapitalization(.never)
+        #endif
+    }
+}
+
+/// A link to a file or folder: the one that is there already, or a new one.
+struct ShareSheet: View {
+    let device: String
+    let entry: Entry
+    @Environment(Model.self) private var model
+    @State private var link: Share?
+    @State private var looked = false
+    @State private var o = LinkOptions()
+    @State private var why = ""
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Picture(device: device, entry: entry)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.name).font(.headline)
+                            Text(([model.name(device)] + entry.path.split(separator: "/").dropLast().map(String.init)).joined(separator: " / ")).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: { if !why.isEmpty { Text(why).foregroundStyle(.red) } }
+                if let link { LinkSections(device: device, link: $link, share: link) { self.link = nil } } else { LinkFields(o: $o, takes: false, new: true) }
+            }
+            .formStyle(.grouped)
+            .sheetTitle("Share Link")
+            .toolbar {
+                if link == nil {
+                    Closing()
+                    ToolbarItem(placement: .confirmationAction) { Button("Make Link", action: make).buttonStyle(.borderedProminent).disabled(busy || !looked || !o.complete) }
+                } else {
+                    Closing(done: true)
+                    ToolbarItem(placement: .secondaryAction) { Button("Make Another Link", systemImage: "plus") { (link, o) = (nil, LinkOptions()) } }
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .task {
+            link = try? await model.calls.shares(device, of: entry.path).first { $0.mode == "link" && $0.on }
+            looked = true
+        }
+    }
+
+    private func make() {
+        (busy, why) = (true, "")
+        Task {
+            var c = ShareChange()
+            o.fill(&c, takes: false)
+            do { link = try await model.calls.makeLink(device, entry.path, c) } catch let e as NetsplineError where e.away { why = "\(model.name(device)) didn’t answer. Links are made on the device that has the file." } catch { why = error.localizedDescription }
+            busy = false
+        }
+    }
+}
+
+/// A link through which others send files into a folder.
+struct ReceiveSheet: View {
+    var start: Spot?
+    @Environment(Model.self) private var model
+    @State private var path: [Step] = []
+    @State private var to: Spot?
+    @State private var name = ""
+    @State private var sort = ""
+    @State private var o = LinkOptions()
+    @State private var link: Share?
+    @State private var why = ""
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Form {
+                if let link, let to { LinkSections(device: to.device, link: $link, share: link) { self.link = nil } } else {
+                    Section("Name") { TextField("Photos from Mom", text: $name) }
+                    Section {
+                        FolderField(spot: to)
+                        Picker("Sort into Folders", selection: $sort) {
+                            Text("No").tag("")
+                            Text("By sender").tag("sender")
+                            Text("By day").tag("day")
+                        }
+                    } header: { Text("Save In") } footer: { if !why.isEmpty { Text(why).foregroundStyle(.red) } }
+                    LinkFields(o: $o, takes: true)
+                }
+            }
+            .formStyle(.grouped)
+            .sheetTitle("Receive Files")
+            .choosing(Choice(title: "Save In", action: "Save Here") { x in (to, path) = (x, []) })
+            .toolbar {
+                if link == nil {
+                    Closing()
+                    ToolbarItem(placement: .confirmationAction) { Button("Make Link", action: make).buttonStyle(.borderedProminent).disabled(busy || to == nil || !o.complete) }
+                } else { Closing(done: true) }
+            }
+        }
+        .onAppear { if to == nil { to = start ?? Used.all().first { model.device($0.device)?.online == true } } }
+    }
+
+    private func make() {
+        guard let to else { return }
+        (busy, why) = (true, "")
+        Task {
+            var c = ShareChange()
+            o.fill(&c, takes: true)
+            (c.label, c.sort) = (name.trimmingCharacters(in: .whitespaces), sort)
+            do {
+                link = try await model.calls.receive(to.device, into: to.path, c)
+                Used.add(to)
+                await model.readReceives()
+                #if os(iOS)
+                    await model.engine.notices.ask() // so that one hears when something arrives
+                #endif
+            } catch let e as NetsplineError where e.away { why = "\(model.name(to.device)) didn’t answer." } catch { why = error.localizedDescription }
+            busy = false
+        }
+    }
+}
+
+/// A link that exists: its address, what is set about it, its code.
+struct LinkSections: View {
+    let device: String
+    @Binding var link: Share?
+    let share: Share
+    let off: () -> Void
+    @Environment(Model.self) private var model
+    @State private var o = LinkOptions()
+    @State private var png: Data?
+    @State private var why = ""
+
+    var body: some View {
+        Section {
+            Text(share.url.replacing(/^https:\/\//, with: "")).font(.callout.monospaced()).textSelection(.enabled)
+            if let u = URL(string: share.url) { ShareLink(item: u) { Label("Share…", systemImage: "square.and.arrow.up") } }
+            CopyButton(title: "Copy Link", text: share.url)
+            Button("Turn Off", systemImage: "xmark.circle", role: .destructive) {
+                Task {
+                    var c = ShareChange()
+                    c.revoked = true
+                    if await save(c) { off() }
+                }
+            }
+            .foregroundStyle(.red)
+        } footer: {
+            if !why.isEmpty { Text(why).foregroundStyle(.red) } else if let r = reach { Text(r) }
+        }
+        LinkFields(o: $o, takes: share.takes, code: share.mode == "receive", had: share.hasPassword) { c in Task { await save(c) } }
+        Section { Code(png: png).frame(maxWidth: .infinity) }
+            .listRowBackground(Color.clear)
+            .task(id: share.id) {
+                o = LinkOptions(share)
+                png = try? await model.calls.qrCode(device, share.id)
+            }
+    }
+
+    /// Links are only as good as the address the device could give them.
+    private var reach: String? {
+        let on = model.name(device)
+        if share.reach == "offline" { return "\(on) isn’t connected to the server right now, so the link doesn’t work yet." }
+        if share.reach == "old" { return "\(on) has an older version that can’t receive files. Update it first." }
+        guard let h = URL(string: share.url)?.host() else { return nil }
+        if h == "localhost" || h == "::1" || h.hasPrefix("127.") { return "This link only opens on \(on) itself. It has no address other people can reach right now." }
+        if h.hasPrefix("10.") || h.hasPrefix("192.168.") || h.contains(/^172\.(1[6-9]|2\d|3[01])\./) || h.contains(/^f[cde]/) && h.contains(":") { return "This link only opens on your own network." }
+        return model.device(device)?.kind == .nas ? nil : "\(share.takes ? "Takes files" : "Opens") while \(on) is on."
+    }
+
+    @discardableResult
+    private func save(_ c: ShareChange) async -> Bool {
+        do {
+            var s = try await model.calls.change(device, share.id, c)
+            if s.url.isEmpty { s.url = share.url }
+            (link, why) = (s, "")
+            return true
+        } catch let e as NetsplineError where e.away { why = "\(model.name(device)) didn’t answer, so that wasn’t saved." } catch { why = error.localizedDescription }
+        return false
+    }
+}

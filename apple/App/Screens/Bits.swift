@@ -1,0 +1,179 @@
+import NetsplineKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A symbol, a name and what is to say about it.
+struct Row<Trailing: View>: View {
+    let symbol: String
+    var color: Color?
+    let title: String
+    var note = ""
+    var gray = false
+    @ViewBuilder var trailing: Trailing
+    @ScaledMetric private var side = 32.0
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).frame(width: side).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(gray ? .secondary : .primary)
+                if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 0)
+            trailing
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension Row where Trailing == EmptyView {
+    init(_ symbol: String, _ title: String, _ note: String = "", color: Color? = nil, gray: Bool = false) { self.init(symbol: symbol, color: color, title: title, note: note, gray: gray) { EmptyView() } }
+}
+
+/// The small picture of a file, or its symbol until there is one.
+struct Picture: View {
+    let device: String
+    let entry: Entry
+    /// Fills what room there is, for the grid. Otherwise as large as a line needs.
+    var large = false
+    @Environment(Model.self) private var model
+    @State private var image: Image?
+    @ScaledMetric private var side = 40.0
+
+    var body: some View {
+        Group {
+            if large {
+                Rectangle().fill(.fill.quaternary)
+                    .overlay {
+                        if let image { image.resizable().scaledToFill() } else {
+                            VStack(spacing: 4) {
+                                Image(systemName: entry.symbol).font(.system(size: entry.dir ? 56 : 34)).foregroundStyle(tint)
+                                if !entry.dir, !entry.ext.isEmpty { Text(entry.ext).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    .clipShape(.rect(cornerRadius: 12))
+            } else if let image {
+                image.resizable().scaledToFill().frame(width: side, height: side).clipShape(.rect(cornerRadius: 6))
+            } else {
+                Image(systemName: entry.symbol).font(entry.dir ? .title : .title2).foregroundStyle(tint).frame(width: side, height: side)
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: "\(device)/\(entry.path)/\(entry.mtime.timeIntervalSince1970)") {
+            guard ["image", "video"].contains(entry.kind) else { return image = nil }
+            image = await Pictures.shared.get(model.calls, device, entry)
+        }
+    }
+
+    private var tint: AnyShapeStyle { entry.dir ? AnyShapeStyle(Color(.folder)) : AnyShapeStyle(.secondary) }
+}
+
+extension Entry {
+    var symbol: String {
+        if dir { return "folder.fill" }
+        return switch kind {
+        case "image": "photo"
+        case "video": "film"
+        case "audio": "music.note"
+        case "archive": "zipper.page"
+        case "code": "chevron.left.forwardslash.chevron.right"
+        case "3d": "cube"
+        case "doc": "text.document"
+        default: "document"
+        }
+    }
+    /// For what is known only by its path.
+    nonisolated static func guess(_ path: String, dir: Bool, size: Int64 = 0, at: Date) -> Entry {
+        let t = dir ? nil : UTType(filenameExtension: (path as NSString).pathExtension)
+        let k = t.map { $0.conforms(to: .image) ? "image" : $0.conforms(to: .audio) ? "audio" : $0.conforms(to: .audiovisualContent) ? "video" : $0.conforms(to: .archive) ? "archive" : $0.conforms(to: .content) ? "doc" : "other" } ?? ""
+        return Entry(path: path, dir: dir, size: size, mtime: at, kind: k)
+    }
+}
+
+@MainActor final class Pictures {
+    static let shared = Pictures()
+    private final class Kept { let image: Image?; init(_ i: Image?) { image = i } }
+    private let kept = NSCache<NSString, Kept>()
+
+    func get(_ calls: Netspline, _ device: String, _ e: Entry) async -> Image? {
+        let key = "\(device)/\(e.path)/\(e.mtime.timeIntervalSince1970)" as NSString
+        if let k = kept.object(forKey: key) { return k.image }
+        guard let d = try? await calls.thumbnail(device, e) else { return nil }
+        #if os(iOS)
+            let i = await UIImage(data: d)?.byPreparingForDisplay().map { Image(uiImage: $0) }
+        #else
+            let i = NSImage(data: d).map { Image(nsImage: $0) }
+        #endif
+        kept.setObject(Kept(i), forKey: key)
+        return i
+    }
+}
+
+/// Copies, and says so on itself for a moment.
+struct CopyButton: View {
+    let title: String
+    let text: String
+    @State private var done = 0
+
+    var body: some View {
+        Button(done > 0 ? "Copied" : title, systemImage: done > 0 ? "checkmark" : "document.on.document") {
+            #if os(iOS)
+                UIPasteboard.general.string = text
+            #else
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            #endif
+            done += 1
+        }
+        .contentTransition(.symbolEffect(.replace))
+        .sensoryFeedback(.success, trigger: done) { _, n in n > 0 }
+        .task(id: done) {
+            guard done > 0 else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { done = 0 }
+        }
+    }
+}
+
+/// A picture of a code, on white in the dark too, so that a camera can read it.
+struct Code: View {
+    let png: Data?
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(.white)
+            if let png, let i = picture(png) { i.interpolation(.none).resizable().scaledToFit().padding(12) }
+        }
+        .frame(width: 200, height: 200)
+        .accessibilityLabel("QR code")
+    }
+
+    private func picture(_ d: Data) -> Image? {
+        #if os(iOS)
+            UIImage(data: d).map { Image(uiImage: $0) }
+        #else
+            NSImage(data: d).map { Image(nsImage: $0) }
+        #endif
+    }
+}
+
+extension View {
+    /// A title over a sheet's form, small on a phone.
+    @ViewBuilder func sheetTitle(_ t: String) -> some View {
+        #if os(iOS)
+            navigationTitle(t).navigationBarTitleDisplayMode(.inline)
+        #else
+            navigationTitle(t).frame(minWidth: 420, minHeight: 420)
+        #endif
+    }
+}
+
+struct Closing: ToolbarContent {
+    @Environment(\.dismiss) private var dismiss
+    var done = false
+    var body: some ToolbarContent {
+        ToolbarItem(placement: done ? .confirmationAction : .cancellationAction) {
+            if done { Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() } } else { Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() } }
+        }
+    }
+}

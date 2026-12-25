@@ -9,7 +9,12 @@ import SwiftUI
     @MainActor final class Engine {
         let calls: Netspline?
         let problem: String
+        let backup = Backup()
+        let notices = Notices()
+        let background = Background()
+        private(set) var active = false
         private var asleep = false
+        private var held = 0
         private var more = UIBackgroundTaskIdentifier.invalid
 
         init() {
@@ -22,17 +27,48 @@ import SwiftUI
 
         /// The system suspends the app soon after it leaves the screen. What is on its way to
         /// another device gets the half minute there is, and goes on when the app is back.
-        func scene(_ s: ScenePhase, busy: Bool) {
+        /// Where the system gives more, `hold` says so.
+        func scene(_ s: ScenePhase, _ model: Model) {
             switch s {
             case .background:
-                guard busy else { return rest() }
+                active = false
+                background.plan(backup: backup.plan.on)
+                guard held == 0 else { return }
+                guard model.sending else { return rest() }
                 more = UIApplication.shared.beginBackgroundTask { [weak self] in self?.rest() }
             case .active:
+                active = true
                 over()
-                if asleep { calls?.wake() }
-                asleep = false
+                wake()
+                notices.seen()
+                Task {
+                    await Inbox.send(model)
+                    await backup.run(model)
+                }
             default: break
             }
+        }
+
+        func hold() {
+            held += 1
+            wake()
+        }
+
+        func release() {
+            held -= 1
+            if held == 0, !active { rest() }
+        }
+
+        func sending(_ model: Model) { background.sending(model) }
+
+        func heard(_ model: Model) {
+            notices.look(model)
+            Inbox.tell(model)
+        }
+
+        private func wake() {
+            if asleep { calls?.wake() }
+            asleep = false
         }
 
         private func rest() {
@@ -67,7 +103,9 @@ import SwiftUI
             calls = Netspline(program)
         }
 
-        func scene(_: ScenePhase, busy _: Bool) {}
+        func scene(_: ScenePhase, _: Model) {}
+        func sending(_: Model) {}
+        func heard(_: Model) {}
         func stop() { program.stop() }
     }
 
