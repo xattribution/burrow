@@ -12,6 +12,9 @@ public struct Share: Codable, Hashable, Identifiable, Sendable {
     public var created: Date
     /// 1970 for a link that doesn't end.
     public var expires: Date
+    public var ends: Date? { expires.timeIntervalSince1970 > 0 ? expires : nil }
+    public var takes: Bool { mode == "receive" || mode == "drop" }
+    public var on: Bool { state == "active" }
     @Or public var hasPassword: Bool
     @Or public var maxDownloads: Int64
     @Or public var downloads: Int64
@@ -22,6 +25,14 @@ public struct Share: Codable, Hashable, Identifiable, Sendable {
     @Or public var maxBytes: Int64
     @Or public var received: Int
     @Or public var receivedBytes: Int64
+    public var lastAccess: Date?
+    /// How what arrives is put into folders: "", sender or day.
+    @Or public var sort: String
+    /// Its files go to a place of the server's own, not into a folder a person sees.
+    @Or public var outside: Bool
+    @Or public var items: Int
+    /// offline or old, when a link that takes files doesn't work right now.
+    @Or public var reach: String
     public var device: String?
     public var transfers: [Arrival]?
 }
@@ -38,8 +49,13 @@ public struct Arrival: Codable, Hashable, Identifiable, Sendable {
     @Or public var bytesDone: Int64
     @Or public var left: Int64
     @Or public var link: String
+    @Or public var speed: Int64
+    @Or public var failed: Int
+    /// The names the files have here, the first few.
+    @Many public var saved: [String]
     public var started: Date?
     public var updated: Date?
+    public var running: Bool { ["looking", "sending", "waiting", "paused"].contains(state) }
 }
 
 /// What a new link is, or what changes on one. What is nil stays, or is as usual there.
@@ -49,10 +65,16 @@ public struct ShareChange: Codable, Sendable {
     public var label: String?
     public var note: String?
     public var expiresAt: Date?
+    /// -1 for a link that doesn't end.
+    public var expiresHours: Double?
     public var password: String?
     public var maxDownloads: Int64?
     public var maxBytes: Int64?
     public var sort: String?
+    /// The end of the address, when the person chose one.
+    public var slug: String?
+    /// With another path: what has arrived goes there too.
+    public var move: Bool?
     public var revoked: Bool?
     public init() {}
 }
@@ -86,7 +108,13 @@ extension Netspline {
         return try await call("POST", on(device, "shares"), body: x)
     }
     public func change(_ device: String, _ share: String, _ how: ShareChange) async throws -> Share { try await call("PATCH", on(device, "shares/\(share)"), body: how) }
-    public func deleteLink(_ device: String, _ share: String) async throws { try await act("DELETE", on(device, "shares/\(share)"), query: [("purge", "1")]) }
+    /// uploads: also what was sent to it, where that has a folder of its own.
+    public func deleteLink(_ device: String, _ share: String, uploads: Bool = false) async throws { try await act("DELETE", on(device, "shares/\(share)"), query: [("purge", uploads ? "1" : nil)]) }
+    /// The links that take files on one device. They have a list of their own.
+    public func receives(_ device: String) async throws -> [Share] {
+        struct Said: Codable { @Many var receives: [Share] }
+        return try await call("GET", on(device, "receives"), query: [("drops", "1")], as: Said.self).receives
+    }
     public func events(_ device: String, _ share: String, limit: Int = 200) async throws -> [LinkEvent] {
         try await call("GET", on(device, "shares/\(share)/events"), query: [("limit", String(limit))], as: [LinkEvent]?.self) ?? []
     }

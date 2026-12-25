@@ -39,6 +39,16 @@ public struct AppState: Codable, Equatable, Sendable {
         /// A page of the server where this device can be let in.
         @Or public var at: String
     }
+    public struct Plan: Codable, Equatable, Sendable {
+        /// trial, active, past_due, ended or self_hosted
+        @Or public var state: String
+        public var until: Date?
+    }
+    /// What went through the server this month, in bytes. No limit is 0.
+    public struct Relay: Codable, Equatable, Sendable {
+        @Or public var used: Int64
+        @Or public var limit: Int64
+    }
     public struct Account: Codable, Equatable, Sendable {
         @Or public var email: String
         @Or public var provider: String
@@ -46,8 +56,11 @@ public struct AppState: Codable, Equatable, Sendable {
         @Or public var lastManager: Bool
         @Or public var recoverySaved: Bool
         @Or public var recoveryExists: Bool
+        /// Why it is time for another recovery code: used or gone.
         @Or public var newCode: String
         @Or public var url: String
+        public var plan: Plan?
+        public var relay: Relay?
     }
     public struct Join: Codable, Equatable, Identifiable, Sendable {
         public var id: String

@@ -14,6 +14,21 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
     @Or public var shared: Int
     @Or public var fav: Bool
     @Or public var remote: String
+
+    /// For something known only by its path, like a change.
+    public init(path: String, dir: Bool = false, size: Int64 = 0, mtime: Date, kind: String = "") {
+        let last = String(path.split(separator: "/").last ?? "")
+        self.path = path
+        self.mtime = mtime
+        _name = Or(wrappedValue: last)
+        _dir = Or(wrappedValue: dir)
+        _size = Or(wrappedValue: size)
+        _kind = Or(wrappedValue: kind)
+        _ext = Or(wrappedValue: dir ? "" : (last as NSString).pathExtension.lowercased())
+        _shared = Or(wrappedValue: 0)
+        _fav = Or(wrappedValue: false)
+        _remote = Or(wrappedValue: "")
+    }
 }
 
 public struct Listing: Codable, Sendable {
@@ -82,8 +97,25 @@ extension Netspline {
     }
 
     public func makeFolder(_ device: String, _ path: String) async throws { try await act("POST", on(device, "fs/mkdir"), body: ["path": path]) }
-    /// Moves or renames. to is the new path itself.
-    public func move(_ device: String, from: String, to: String) async throws { try await act("POST", on(device, "fs/move"), body: ["from": from, "to": to]) }
+    /// Moves or renames. to is the new path itself. From one disk to another that takes a
+    /// while, and is waited for.
+    public func move(_ device: String, from: String, to: String) async throws {
+        struct Said: Codable { @Or var job: String }
+        struct Job: Codable { @Or var state: String; @Or var error: String }
+        let id = try await call("POST", on(device, "fs/move"), body: ["from": from, "to": to], as: Said.self).job
+        while !id.isEmpty {
+            let j = try await call("GET", on(device, "jobs/\(id)"), as: Job.self)
+            if j.state == "failed" { throw NetsplineError(j.error.isEmpty ? "It couldn’t be moved" : j.error) }
+            if j.state == "done" { return }
+            try await Task.sleep(for: .milliseconds(800))
+        }
+    }
+    /// What a folder holds, with everything below it.
+    public func holds(_ device: String, _ path: String) async throws -> (items: Int64, bytes: Int64) {
+        struct Said: Codable { @Or var items: Int64; @Or var totalSize: Int64 }
+        let s = try await call("GET", on(device, "info"), query: [("path", path)], as: Said.self)
+        return (s.items, s.totalSize)
+    }
     /// To Recently deleted, at most 1000 at once.
     public func delete(_ device: String, _ paths: [String]) async throws -> [Deletion] { try await call("POST", on(device, "fs/delete"), body: ["paths": paths]) }
     public func deleted(_ device: String) async throws -> [Deleted] { try await call("GET", on(device, "trash"), as: [Deleted]?.self) ?? [] }
