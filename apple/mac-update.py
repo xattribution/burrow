@@ -4,7 +4,8 @@
     apple/mac-update.py <published Netspline.app> <new Netspline.app> <burrow-connect> [work folder]
 
 Both run with a home folder of their own, against a sign-in server on this Mac, so nothing
-of the person whose Mac it is gets touched. Works over SSH: the new app starts hidden there.
+of the person whose Mac it is gets touched, except what the new app keeps
+in the settings of com.netspline.desktop: without the app on this Mac, delete those after. Works over SSH: the new app starts hidden there.
 """
 import http.cookiejar, json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request
 

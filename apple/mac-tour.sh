@@ -8,8 +8,9 @@ APP="$HERE/build/dd/Build/Products/Debug/Netspline.app"
 OUT="$HERE/build/mac-tour" H="$HERE/build/mac-home" S=https://localhost:48824 D="$HERE/build/server"
 rm -f "$HERE/build/netspline-node" # one that trusts the server of the tests: that takes Go 1.27
 (cd "$HERE/.." && CGO_ENABLED=0 go build -trimpath -o "$HERE/build/netspline-node" .)
-xcodebuild -quiet -project "$HERE/Netspline.xcodeproj" -scheme 'Netspline Mac' -derivedDataPath "$HERE/build/dd" -destination 'generic/platform=macOS' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+xcodebuild -quiet -project "$HERE/Netspline.xcodeproj" -scheme 'Netspline Mac' -derivedDataPath "$HERE/build/dd" -destination 'generic/platform=macOS' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PRODUCT_BUNDLE_IDENTIFIER=com.netspline.desktop.tour build
 rm -rf "$OUT"; mkdir -p "$OUT"
+trap 'defaults delete com.netspline.desktop.tour 2> /dev/null || true' EXIT # the settings are the only thing that home doesn't hold
 if [ "${1:-}" != keep ]; then
   "$HERE/test-server.sh" scene
   rm -rf "$H"; mkdir -p "$H/Desktop" "$H/Documents/Taxes" "$H/Downloads" "$H/Pictures" "$H/Movies" "$H/Library"

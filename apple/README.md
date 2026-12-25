@@ -53,7 +53,7 @@ apple/mac-tour.sh       # a picture of every screen in build/mac-tour, and a che
 apple/mac-update.py /Applications/Netspline.app dist/mac/Netspline.app build/burrow-connect   # an update keeps sign-in, folders and drive
 ```
 
-Both give the app a home folder of its own in `build`. The views draw themselves there, so glass is missing in the pictures and text on it is black in the dark. `mac-tour.sh` needs Go 1.27, because only its programs trust the certificate of the test server. `Netspline --menus` of a debug build prints the menus with their keys.
+Both give the app a home folder of its own in `build`; only its settings are kept by macOS elsewhere, and the first deletes its own. The views draw themselves there, so glass is missing in the pictures and text on it is black in the dark. `mac-tour.sh` needs Go 1.27, because only its programs trust the certificate of the test server. `Netspline --menus` of a debug build prints the menus with their keys.
 
 `desktop/package/mac.sh` makes the disk image from this app, signed and notarized when it is told how.
 
