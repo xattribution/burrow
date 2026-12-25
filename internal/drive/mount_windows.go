@@ -419,6 +419,7 @@ func cloudErr(err error) error {
 func (a *cloudAdapter) FetchPlaceholders(ctx context.Context, req *cloudfiles.Request) ([]cloudfiles.Placeholder, error) {
 	p := a.remoteOf(req.Path)
 	if err := a.d.dir(ctx, p); err != nil {
+		a.d.log("drive: %q can't be listed (online: %v): %s", p, a.d.online(p), Why(err))
 		return nil, cloudErr(err)
 	}
 	var out []cloudfiles.Placeholder

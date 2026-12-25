@@ -344,6 +344,9 @@ type theDrive struct {
 
 func driveOf(t *testing.T, laptop *device) *theDrive {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Setenv("BURROW_DRIVE_TRACE", "1") // CI logs are all there is to go by
+	}
 	d := &theDrive{t: t, opt: drive.Options{Dir: filepath.Join(filepath.Dir(laptop.dir), "drive"), DeviceName: "Laptop", Path: filepath.Join(t.TempDir(), "Drive"), Log: t.Logf}}
 	d.on(laptop)
 	t.Cleanup(func() { d.off() })
@@ -364,14 +367,18 @@ func (d *theDrive) on(laptop *device) {
 	docs := filepath.Join(p, "Study PC", "Docs")
 	if err := soon(func() error {
 		if runtime.GOOS == "windows" { // see bigSource
-			return exec.Command("cmd", "/c", "dir", docs).Run()
+			out, err := exec.Command("cmd", "/c", "dir", "/b", docs).CombinedOutput()
+			if err == nil && !strings.Contains(string(out), "plan.txt") {
+				err = errors.New("it is empty")
+			}
+			d.t.Logf("dir, %s: %s %v", time.Now().Format("05.000"), bytes.TrimSpace(out), err)
+			return err
 		}
 		_, err := os.ReadDir(docs)
 		return err
 	}); err != nil {
 		d.t.Fatal("the other device's folder isn't in the drive: ", err)
 	}
-
 }
 
 func (d *theDrive) off() {

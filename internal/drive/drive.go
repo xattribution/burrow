@@ -117,6 +117,23 @@ type Error struct {
 func (e *Error) Error() string        { return e.msg }
 func (e *Error) Is(target error) bool { return e.is != nil && target == e.is }
 
+// Offline is ErrOffline that remembers why. People read the same sentence; the log gets the reason.
+func Offline(why error) error { return &offline{why} }
+
+type offline struct{ why error }
+
+func (e *offline) Error() string        { return ErrOffline.Error() }
+func (e *offline) Is(target error) bool { return target == ErrOffline }
+
+// Why is err with the reason behind it, for logs.
+func Why(err error) string {
+	var o *offline
+	if errors.As(err, &o) && o.why != nil {
+		return err.Error() + ": " + o.why.Error()
+	}
+	return err.Error()
+}
+
 var (
 	ErrNotExist    error = &Error{"there is no such file or folder", fs.ErrNotExist}
 	ErrExist       error = &Error{"there is already something with this name", fs.ErrExist}

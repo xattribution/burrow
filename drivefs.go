@@ -77,7 +77,7 @@ func (f driveFS) at(p string) (*peer, string, error) {
 	}
 	pe, err := f.c.peer(id)
 	if err != nil {
-		return nil, "", drive.ErrOffline
+		return nil, "", drive.Offline(err)
 	}
 	return pe, rest, nil
 }
@@ -101,7 +101,7 @@ func driveErr(err error) error {
 		case 507:
 			return drive.ErrNoSpace
 		case 502, 503:
-			return drive.ErrOffline
+			return drive.Offline(fmt.Errorf("it answered %d %s", es.Status, es.Msg))
 		}
 		if es.Msg != "" {
 			return errors.New(es.Msg)
@@ -112,7 +112,11 @@ func driveErr(err error) error {
 	case errors.Is(err, errUploadGone), errors.Is(err, errDamaged), errors.Is(err, errKeepsBreaking), errors.Is(err, errCopyChanged), drive.SourceError(err):
 		return err // about the file or the line, not about whether the device is there
 	}
-	return drive.ErrOffline
+	var po *peerOffline
+	if errors.As(err, &po) {
+		err = po.why
+	}
+	return drive.Offline(err)
 }
 
 func infoOf(e Entry) drive.Info {

@@ -326,6 +326,14 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 	}
 }
 
+// offlineBy is errPeerOffline to people, and keeps the reason for the log.
+func offlineBy(why error) error { return &peerOffline{why} }
+
+type peerOffline struct{ why error }
+
+func (e *peerOffline) Error() string        { return errPeerOffline.Error() }
+func (e *peerOffline) Is(target error) bool { return target == errPeerOffline }
+
 func (p *peer) failed(err error, code int) error {
 	p.mu.Lock()
 	rt := p.route
@@ -346,7 +354,7 @@ func (p *peer) broke(rt *peerRoute, err error, code int) error {
 	case errors.Is(err, errChAuth):
 		return errors.New("what answered isn't that device, so nothing was sent")
 	case err != nil:
-		return errPeerOffline
+		return offlineBy(err)
 	case code == 401 || code == 403 || code == 404:
 		return errPeerGone
 	case code == 402:
@@ -354,7 +362,7 @@ func (p *peer) broke(rt *peerRoute, err error, code int) error {
 	case code == 429:
 		return errors.New("too many attempts; wait a few minutes")
 	case code >= 500:
-		return errPeerOffline
+		return offlineBy(fmt.Errorf("it answered %d", code))
 	}
 	return fmt.Errorf("that device answered with error %d", code)
 }
