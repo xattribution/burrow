@@ -110,7 +110,8 @@ func TestLinksForPeople(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, f := range funcs {
-			_, body, ok := strings.Cut(string(src), "\nfunc (a *App) "+f+"(")
+			// a checkout on Windows has other line ends
+			_, body, ok := strings.Cut(strings.ReplaceAll(string(src), "\r\n", "\n"), "\nfunc (a *App) "+f+"(")
 			body, _, _ = strings.Cut(body, "\n}\n")
 			found := regexp.MustCompile(`(?:action == |case |"dl", )"([a-z.-]+)"|"([a-z-]+)":\s+[{h]`).FindAllStringSubmatch(body, -1)
 			if !ok || len(found) == 0 {
