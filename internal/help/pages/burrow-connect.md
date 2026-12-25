@@ -58,6 +58,7 @@ A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) a
 | Message | What to do |
 |---|---|
 | Google needs both the client ID and the client secret | Fill in both |
+| Google doesn't accept that client ID with that secret. | Copy both again from the same client at Google |
 | Apple needs the services ID, the team ID, the key ID and the key | Fill in all four |
 | what was saved can't be read any more. Enter it again | The file `remotes.key` in the state folder is gone or another one. Enter the values again |
 | This comes from the container's settings. Change it there. | A `BURROW_CONNECT_` line sets it |

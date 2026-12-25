@@ -13,6 +13,7 @@ package main
 // asks for the password: a borrowed browser is often signed in to Google too.
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
@@ -319,6 +320,7 @@ func (a *App) apiSetProvider(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "not found")
 		return
 	}
+	var out *broker.Outside
 	del := r.Method == http.MethodDelete
 	if !del && readJSON(r, &in) != nil {
 		httpErr(w, 400, "bad request")
@@ -353,13 +355,29 @@ func (a *App) apiSetProvider(w http.ResponseWriter, r *http.Request) {
 		} else {
 			in.Secret = ""
 		}
-		if _, err := in.open(id); err != nil {
+		var err error
+		if out, err = in.open(id); err != nil {
 			httpErr(w, 400, sentence(err)+".")
 			return
+		}
+		if id == "apple" && was.Outside != nil && in.TeamID != was.conf.TeamID { // Apple names people by the team
+			if who := a.onlyWith(id); who != "" {
+				httpErr(w, 409, fmt.Sprintf("With another team ID %s couldn't sign in any more. Set a password for them first.", who))
+				return
+			}
 		}
 	}
 	if !a.sure(w, r) {
 		return
+	}
+	if out != nil { // a typing mistake here would lock out everyone without a password
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		no := out.Refused(ctx, a.redirectFor(id))
+		cancel()
+		if no {
+			httpErr(w, 400, providerName[id]+" doesn't accept that client ID with that secret.")
+			return
+		}
 	}
 	if del {
 		_, _ = a.st.exec(`DELETE FROM settings WHERE k=?`, confKey(id))
@@ -609,6 +627,21 @@ func (s *signinWith) sweep() {
 	}
 }
 
+// room makes place for one more by dropping what ends first. Anyone can fill these maps, and
+// nobody may be kept from signing in by that.
+func room[T any](m map[string]T, ends func(T) time.Time) {
+	if len(m) < flowsMax {
+		return
+	}
+	first := ""
+	for k, v := range m {
+		if first == "" || ends(v).Before(ends(m[first])) {
+			first = k
+		}
+	}
+	delete(m, first)
+}
+
 // begin keeps a flow and says where the browser goes. It answers for itself when it
 // returns "".
 func (a *App) begin(w http.ResponseWriter, r *http.Request, f *signinFlowWith) string {
@@ -625,24 +658,31 @@ func (a *App) begin(w http.ResponseWriter, r *http.Request, f *signinFlowWith) s
 	s := a.with
 	s.mu.Lock()
 	s.sweep()
-	full := len(s.flows) >= flowsMax
-	if !full {
-		s.flows[state] = f
-	}
+	room(s.flows, func(f *signinFlowWith) time.Time { return f.expires })
+	s.flows[state] = f
 	if c, err := r.Cookie(haltCookie); err == nil {
 		delete(s.halts, c.Value)
 	}
 	s.mu.Unlock()
-	if full {
-		httpErr(w, 503, sentence(errors.New(errBusy))+".")
-		return ""
-	}
 	mode := http.SameSiteLaxMode
 	if f.way.FormPost() { // Apple's answer is a POST from its own site
 		mode = http.SameSiteNoneMode
 	}
 	setShort(w, flowCookie(f.way.id), f.browser, mode)
-	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier, f.what == "confirm" || strings.HasPrefix(f.what, "no-"))
+	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier, f.fresh())
+}
+
+// fresh: the provider has to have the person prove who they are again.
+func (f *signinFlowWith) fresh() bool {
+	return f.what == "confirm" || strings.HasPrefix(f.what, "no-")
+}
+
+// vagueKey: asked for that, a provider didn't say that it did. Google does so for some apps.
+const vagueKey = "signin vague "
+
+// onlyCode: nothing but the authenticator's code can stand in for u's missing password.
+func (a *App) onlyCode(u *User) bool {
+	return u.pwHash == "" && !slices.ContainsFunc(a.linkedWays(u, ""), func(id string) bool { return a.st.get(vagueKey+id) == "" })
 }
 
 // apiSigninStart: {provider, for: login|link|confirm|invite|no-password|no-passwords, next,
@@ -754,9 +794,8 @@ func (a *App) halt(w http.ResponseWriter, r *http.Request, h *halted) {
 	}
 	a.with.mu.Lock()
 	a.with.sweep()
-	if len(a.with.halts) < flowsMax {
-		a.with.halts[id] = h
-	}
+	room(a.with.halts, func(h *halted) time.Time { return h.expires })
+	a.with.halts[id] = h
 	a.with.mu.Unlock()
 	setShort(w, haltCookie, id, http.SameSiteLaxMode)
 	to := h.next
@@ -842,6 +881,9 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 	if f.done != nil {
 		f.done(w, r, id)
 		return
+	}
+	if f.fresh() {
+		a.st.set(vagueKey+way.id, map[bool]string{true: "1"}[now()-provedAt(id) > int64(freshSession/time.Second)])
 	}
 	switch f.what {
 	case "no-password", "no-passwords":
@@ -1006,6 +1048,9 @@ func (a *App) signinState(r *http.Request) map[string]any {
 	}
 	if u := a.enrolling(r); u != nil {
 		out["setup_for"] = u.Name
+		if a.enrollPassword(r, u) {
+			out["setup_password"] = true
+		}
 	} else if u, lacks := a.sessionOf(r); u != nil && lacks {
 		out["note"] = "This server now asks for an authenticator app. Sign in to set it up."
 	}

@@ -90,6 +90,14 @@ func (a *App) enrolling(r *http.Request) *User {
 	return u
 }
 
+// enrollPassword: a browser that is signed in to Google says nothing about who sits at it, so
+// whoever came that way and has a password types it before the second step goes on a phone.
+func (a *App) enrollPassword(r *http.Request, u *User) bool {
+	var created int64
+	_ = a.st.db.QueryRow(`SELECT created FROM sessions WHERE id=?`, a.sessionID(r)).Scan(&created)
+	return u.pwHash != "" && now()-created > int64(freshSession/time.Second)
+}
+
 // requireEnrolling is requireSession that also lets those in who are setting it up.
 func (a *App) requireEnrolling(next http.HandlerFunc) http.HandlerFunc {
 	full := a.requireSession(next)

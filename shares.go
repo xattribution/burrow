@@ -874,6 +874,9 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		if r = a.peopleGate(w, r, s, action); r == nil {
 			return
 		}
+	} else if a.with != nil && doorAction(action) { // the page in front is still open somewhere
+		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
+		return
 	}
 	owner := a.shareOwner(s)
 	s.State = a.shareStateFor(&s, owner)

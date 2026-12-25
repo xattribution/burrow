@@ -58,8 +58,12 @@ func startSharePeople(st *Store) error {
 		return err
 	}
 	_, _ = st.exec(`ALTER TABLE share_events ADD COLUMN who TEXT NOT NULL DEFAULT ''`) // "duplicate column" means already applied
-	_, _ = st.exec(`DELETE FROM share_people WHERE share_id NOT IN (SELECT id FROM shares)`)
-	return nil
+	// Lists of links that are gone, also where an older version made a new one with the same
+	// address. And that version drops the mark when someone changes the password there: the
+	// list still counts.
+	_, _ = st.exec(`DELETE FROM share_people WHERE NOT EXISTS (SELECT 1 FROM shares s WHERE s.id=share_id AND s.created<=added+60)`)
+	_, err := st.exec(`UPDATE shares SET pw_hash='` + peopleMark + `'||pw_hash WHERE pw_hash NOT LIKE '` + peopleMark + `%' AND id IN (SELECT share_id FROM share_people)`)
+	return err
 }
 
 // ---- the list ----
@@ -108,11 +112,11 @@ func cleanPeople(in []string) ([]string, error) {
 			return nil, errPeople{fmt.Errorf("%q isn't an email address", trunc(strings.TrimSpace(s), 100))}
 		}
 		if e = strings.ToLower(e); !slices.Contains(out, e) {
+			if len(out) == peopleMax {
+				return nil, errPeople{fmt.Errorf("a link can be for %d people at most", peopleMax)}
+			}
 			out = append(out, e)
 		}
-	}
-	if len(out) > peopleMax {
-		return nil, errPeople{fmt.Errorf("a link can be for %d people at most", peopleMax)}
 	}
 	return out, nil
 }
@@ -270,14 +274,18 @@ var doorNotes = map[string]string{
 	"unchecked": "That account has no confirmed email address. Use another one.",
 }
 
+// doorAction: what the page in front does, and nothing else of a link.
+func doorAction(action string) bool {
+	return strings.HasPrefix(action, "with-") || action == "in" || action == "code"
+}
+
 // peopleGate lets a request to a limited link pass if its browser proved an address on the
 // list. Otherwise it answers itself and returns nil. Nothing about the link gets out here.
 func (a *App) peopleGate(w http.ResponseWriter, r *http.Request, s Share, action string) *http.Request {
 	who := a.provedAs(r, s)
 	provider, signin := strings.CutPrefix(action, "with-")
-	own := signin || action == "in" || action == "code"
 	if a.onList(s.ID, who) {
-		if own {
+		if doorAction(action) {
 			http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
 			return nil
 		}

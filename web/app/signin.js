@@ -48,7 +48,7 @@ export function signIn(box, site, done) {
   const next = nextStep(), offered = site.connect.signin || {}, brands = offered.providers || [];
   const entered = () => { if (!next || !goNext(next)) done(); };
   const err = errorLine();
-  if (offered.setup_for) { mustEnroll(box, offered.setup_for, entered, () => { put(box); done(); }); return; }
+  if (offered.setup_for) { mustEnroll(box, offered, entered, () => { put(box); done(); }); return; }
   if (offered.code_for) { // after Google or Apple, for someone with two-factor sign-in
     const code = codeField(), go = submit('Continue');
     door(box, 'Sign in', h('form', { onsubmit: e => {
@@ -97,9 +97,10 @@ export function authenticator(d, send, done, more) {
 }
 
 // mustEnroll: this server asks everyone for an authenticator app, and this person has none
-async function mustEnroll(box, who, entered, again) {
+async function mustEnroll(box, { setup_for: who, setup_password }, entered, again) {
   const title = 'Set up an authenticator app', out = btn('Use another username', async () => { await ask('/api/logout', {}).catch(() => {}); again(); }, { cls: 'plain' });
-  try { door(box, title, h('p', {}, `${who} needs one to sign in here.`), authenticator(await ask('/api/2fa/start', {}), code => ask('/api/2fa/enable', { code }), entered), out); } catch (x) { const err = errorLine(); fail(err, x); door(box, title, err, out); }
+  const pass = setup_password && h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  try { door(box, title, h('p', {}, `${who} needs one to sign in here.`), authenticator(await ask('/api/2fa/start', {}), code => ask('/api/2fa/enable', { code, password: pass ? pass.value : '' }), entered, pass && field('Password', pass)), out); } catch (x) { const err = errorLine(); fail(err, x); door(box, title, err, out); }
 }
 
 // forgot answers the same whether there is such a person or not

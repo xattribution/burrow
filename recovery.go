@@ -126,7 +126,8 @@ func (a *App) apiForgot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.ToLower(trunc(strings.TrimSpace(in.User), 64))
-	if !a.limiter.take("forgot:"+limitIP(a.clientIP(r)), 10, time.Hour) || !a.limiter.take("forgot-user:"+name, 5, time.Hour) || !a.limiter.take("forgot-all", 60, time.Hour) {
+	l := a.loginLimits(r, name) // so that strangers can't use up the tries of the person's own browser
+	if !a.limiter.take("forgot:"+l.ip, 10, time.Hour) || !a.limiter.take("forgot-user:"+l.user, 5, time.Hour) {
 		httpErr(w, 429, "Too many attempts. Wait an hour.")
 		return
 	}
@@ -140,7 +141,7 @@ func (a *App) mailReset(name string) {
 		return
 	}
 	to := a.recoveryOf(u)
-	if to == "" {
+	if to == "" || !a.limiter.take("forgot-all", 60, time.Hour) { // counts mails, not made-up names
 		return
 	}
 	tok := randToken(32)

@@ -99,10 +99,12 @@ An older version of {server} opens the same database. It knows the accounts, but
 | Add your … account first. | The same |
 | Open … to change this. | You're at the address at home. Open the other one |
 | This is your only way to sign in. Add another account first. | Add another one, then remove this one |
+| With another team ID … couldn't sign in any more. Set a password for them first. | Apple names people anew for each team. With a password they can add their account again |
 | Add another account for yourself under Signing in. | An invitation is for others |
 | Passwords are off on this server. | Sign in with Google or Apple |
 | Passwords are off on this server. Make a new invitation for them. | Under **People**, choose **New invitation** |
 | Set up your own authenticator app first. | Do that, then require it from everyone |
+| You need the code to confirm changes here. … | You have no password, and Google doesn't say when you signed in. Set a password, then turn the app off |
 | Everyone on this server needs an authenticator app. | An admin decided it, so it can't be turned off |
 | This server asks for the code after Google and Apple too. | **Google and Apple sign-ins count** is off |
 | This server now asks for an authenticator app. Sign in to set it up. | Sign in as always. The next page shows the picture to scan |

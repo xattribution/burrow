@@ -144,7 +144,7 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if a.enrolling(r) != nil { // they showed who they are a moment ago
+	if a.enrolling(r) != nil && !a.enrollPassword(r, u) { // they showed who they are a moment ago
 	} else if u.pwHash == "" && a.with != nil {
 		if !a.passwordAgain(w, r, "") {
 			a.limiter.refund(key)
@@ -184,6 +184,10 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.stepRequired() {
 		httpErr(w, 409, "Everyone on this server needs an authenticator app.")
+		return
+	}
+	if u.TwoFA && a.with != nil && a.onlyCode(u) { // or nothing they do could be confirmed any more
+		httpErr(w, 409, "You need the code to confirm changes here. "+map[bool]string{true: "Google or Apple can't do that for this server.", false: "Set a password first."}[a.passwordsOff()])
 		return
 	}
 	key := "2fa-off:" + strconv.FormatInt(u.ID, 10)
