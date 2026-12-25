@@ -348,6 +348,9 @@ func (d *theDrive) on(laptop *device) {
 		d.t.Skip("the drive can't be mounted here: ", err)
 	}
 	d.path = p
+	if err := soon(func() error { _, err := os.ReadDir(filepath.Join(p, "Study PC", "Docs")); return err }); err != nil {
+		d.t.Fatal("the other device's folder isn't in the drive: ", err)
+	}
 }
 
 func (d *theDrive) off() {

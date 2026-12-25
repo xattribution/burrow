@@ -319,6 +319,7 @@ func (n *fuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint3
 }
 
 func (n *fuseNode) Create(ctx context.Context, name string, flags uint32, _ uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	ctx = toTheEnd(ctx)
 	f, err := n.d.open(ctx, join(n.at(), name), int(flags)|os.O_CREATE)
 	if err != nil {
 		return nil, nil, 0, errno(err)
@@ -327,7 +328,13 @@ func (n *fuseNode) Create(ctx context.Context, name string, flags uint32, _ uint
 	return n.child(ctx, i, out), &fuseFile{f}, 0, 0
 }
 
+// toTheEnd is for what changes something. A signal to the program that asks cancels ctx, and
+// Go programs get one every few milliseconds. They ask again then, and would hear that the
+// folder they are making exists already, or that the file they are deleting doesn't.
+func toTheEnd(ctx context.Context) context.Context { return context.WithoutCancel(ctx) }
+
 func (n *fuseNode) Mkdir(ctx context.Context, name string, _ uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	ctx = toTheEnd(ctx)
 	p := join(n.at(), name)
 	if err := n.d.mkdir(ctx, p); err != nil {
 		return nil, errno(err)
@@ -340,11 +347,11 @@ func (n *fuseNode) Mkdir(ctx context.Context, name string, _ uint32, out *fuse.E
 }
 
 func (n *fuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
-	return errno(n.d.remove(ctx, join(n.at(), name), false))
+	return errno(n.d.remove(toTheEnd(ctx), join(n.at(), name), false))
 }
 
 func (n *fuseNode) Rmdir(ctx context.Context, name string) syscall.Errno {
-	return errno(n.d.remove(ctx, join(n.at(), name), true))
+	return errno(n.d.remove(toTheEnd(ctx), join(n.at(), name), true))
 }
 
 func (n *fuseNode) Rename(ctx context.Context, name string, parent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
@@ -352,7 +359,7 @@ func (n *fuseNode) Rename(ctx context.Context, name string, parent fs.InodeEmbed
 		return syscall.EINVAL
 	}
 	to := join(parent.EmbeddedInode().Path(n.Root()), newName)
-	return errno(n.d.rename(ctx, join(n.at(), name), to, flags&unix.RENAME_NOREPLACE != 0))
+	return errno(n.d.rename(toTheEnd(ctx), join(n.at(), name), to, flags&unix.RENAME_NOREPLACE != 0))
 }
 
 // Statfs gives the space of this computer's disk: what is written here passes
