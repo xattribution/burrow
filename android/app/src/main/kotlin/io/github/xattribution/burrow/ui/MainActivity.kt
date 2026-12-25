@@ -23,12 +23,22 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             pairLink.value = linkOf(intent)
             ask.value = intent?.getStringExtra("ask")
+        } else {
+            pairLink.value = savedInstanceState.getString("link")
+            ask.value = savedInstanceState.getString("ask")
         }
         setContent {
             EditionTheme {
                 EditionUi(link = pairLink.value, onLinkUsed = { pairLink.value = null }, ask = ask.value, onAsked = { ask.value = null })
             }
         }
+    }
+
+    // Android may make this anew before anything of it was on the screen
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("link", pairLink.value)
+        outState.putString("ask", ask.value)
     }
 
     override fun onNewIntent(intent: Intent) {

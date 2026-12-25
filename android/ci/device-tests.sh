@@ -34,7 +34,7 @@ wait_for() {
     sleep 2
   done
   echo "never saw \"$1\" on screen:"; grep -o 'text="[^"]*"' "$W/ui.xml" | sort -u | head -40; tail -30 "$W/server.log"
-  adb logcat -d | grep -iE 'burrow|AndroidRuntime' | tail -60
+  adb logcat -d | grep -iE 'burrow|AndroidRuntime|relaunch|ActivityTaskManager|WindowManager' | grep -vE 'AndroidRuntime: (>>>>|Using default|Leaving lock|Calling main|Shutting down)' | tail -80
   return 1
 }
 tap() {
