@@ -265,7 +265,7 @@ too, through their channel (`/api/peer/<this server>/api/ai/…` in the app). AP
 ```
 GET  /, /app/{file}             the app. web/app/main.js turns ?view=…&path=… of the page before into its own places
 GET  /api/app/state             also "moving": how many transfers run, "free" and "total" of a device (bytes; admins for this server), and
-                                "host": {"user", "admin", "link_hours", "favorites": 3 (how many), "ways": ["google"], "folders": [{"name", "ok", "files", "bytes", "path"? (admins)}]}
+                                "host": {"user", "admin", "link_hours", "favorites": 3 (how many), "ways": ["google"], "ai": {"files", "share", "requests"} as in /api/state, "folders": [{"name", "ok", "files", "bytes", "path"? (admins)}]}
                                 host is there only in the browser of a server. Another "version" than before: the page loads itself once
 GET  /api/app/search?q=&kind=   all devices: {"results": [entry with "device"], "missing": ["<id>"]}
 GET  /api/app/receives?here=1   links that take files and what comes in through each, file drops included; without here=1 of all devices

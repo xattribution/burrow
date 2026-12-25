@@ -102,7 +102,11 @@ func (s *appServer) hostState(u *User, out map[string]any, devices []map[string]
 	slices.SortFunc(fs, func(x, y sharedFolder) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
 	var favs int // how much room they need, before they are read
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM favs WHERE user_id=?`, u.ID).Scan(&favs)
-	out["host"] = map[string]any{"favorites": favs, "user": u.Name, "admin": u.Admin, "link_hours": a.currentSettings(u).DefaultExpiryHours, "folders": fs, "ways": a.with.on()}
+	host := map[string]any{"favorites": favs, "user": u.Name, "admin": u.Admin, "link_hours": a.currentSettings(u).DefaultExpiryHours, "folders": fs, "ways": a.with.on()}
+	if a.ai != nil {
+		host["ai"] = a.ai.state(u) // which of the two servers is on, and how much waits for this person
+	}
+	out["host"] = host
 	out["moving"] = s.moving(u)
 }
 
