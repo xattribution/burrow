@@ -142,15 +142,16 @@ await test('uploading a file and a whole folder', async () => {
   assert.equal(sum(fs.readFileSync(at('data/Family/Trip/day 1/a.bin'))), sum(noise(200000, 1)));
   await p.getByRole('link', { name: 'Trip', exact: true }).first().waitFor();
 });
-await test('a computer signs in, is approved by its six digits, and its files are here', async () => {
+await test('a computer signs in, is approved by its six digits or right on the page, and its files are here', async () => {
   write(at('pc/Work/Plan for spring.txt'), 'sow, water, wait\n'); write(at('pc/Work/Clip.mov'), noise(9 << 20, 7));
   run('pc', ['app', '--shell'], { XDG_CONFIG_HOME: at('pcstate'), BURROW_ADDR: '127.0.0.1:0' });
   await until(() => /"url"/.test(logs.pc), 'the app starts');
   pc = await person([1100, 800]);
   await pc.goto(JSON.parse(logs.pc.split('\n').find(l => l.includes('"url"'))).url);
   await pc.btn('Use my own server').first().click(); await pc.getByPlaceholder('connect.example.com').fill(`localhost:${pub}`); await pc.btn('Use this server').click();
-  const [r] = await Promise.all([pc.waitForResponse(x => x.url().endsWith('/api/app/signin') && x.request().method() === 'POST'), pc.btn('Sign in with a password').click()]);
-  const consent = await p.context().newPage(); await consent.goto((await r.json()).url);
+  const begin = async () => { const [r] = await Promise.all([pc.waitForResponse(x => x.url().endsWith('/api/app/signin') && x.request().method() === 'POST'), pc.btn('Sign in with a password').click()]); return new URL((await r.json()).url); };
+  const old = await begin(); old.searchParams.delete('add'); // an app from before
+  const consent = await p.context().newPage(); await consent.goto(old.href);
   await consent.getByRole('button', { name: /^(Allow|Yes|Continue|Sign in)/ }).first().click();
   await p.at('/#/files');
   await p.getByRole('button', { name: 'Review' }).click();
@@ -161,7 +162,13 @@ await test('a computer signs in, is approved by its six digits, and its files ar
   await until(async () => { await f.fill((await pc.locator('.digits-out').innerText()).replace(/\D/g, '')); await p.btn('Approve').click(); return p.getByRole('heading', { name: 'Approved' }).waitFor({ timeout: 2000 }).then(() => true); }, 'approved', 5);
   // the question takes no answer in its first moment, when a tap may have been meant for something else
   await until(async () => { await pc.getByRole('button', { name: /^Yes/ }).click({ timeout: 500 }).catch(() => {}); return (await pc.api('/api/app/state')).phase === 'ready'; }, 'it is on');
-  await p.btn('Done').click(); await consent.close();
+  await p.btn('Done').click();
+  // signed out, it comes back with one button on the page and nothing to approve
+  await pc.api('/api/app/signout', { method: 'POST' });
+  await pc.reload(); await pc.btn('Sign in with a password').waitFor();
+  await consent.goto((await begin()).href); await consent.getByRole('button', { name: 'Add this device' }).click();
+  await until(async () => (await pc.api('/api/app/state')).phase === 'ready', 'it is on again');
+  assert.equal((await p.api('/api/app/state')).joins?.length || 0, 0); await consent.close();
   await pc.api('/api/app/folders', { method: 'POST', body: JSON.stringify({ path: at('pc/Work') }) }); await pc.api('/api/app/device', { method: 'PATCH', body: JSON.stringify({ name: 'Tower' }) });
   await p.at('/#/devices'); await p.locator('main').getByRole('link', { name: /^Tower/ }).click();
   await p.locator('.side').getByText('Work').click(); await p.getByRole('link', { name: 'Plan for spring.txt' }).click(); await p.locator('.preview pre', { hasText: 'sow, water' }).waitFor();

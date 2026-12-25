@@ -24,6 +24,8 @@ Computers and phones can sign additions and removals. A NAS can't. When two devi
 
 ## Approval
 
+With a server that is your own NAS there are no digits: signing in and choosing **Add this device** is enough. That NAS is one of your devices and has your files anyway, so it signs the new device in itself. It does mean that whoever gets into your Google account, or knows your password and has your second step, can add a device. On any other server the digits stay.
+
 The new device first commits to a random number, the approving device sends its own, then the new device reveals the first. Both work out six digits from these numbers, the keys, and the end of the list each of them sees. Someone in the middle who swaps a key gets the same digits with a chance of one in a million, and has one try for each time you go through it. After three wrong entries the request is turned down.
 
 The last question on the new device, whether the other one says **Approved** with the same digits, closes the way back: only you can see both screens.

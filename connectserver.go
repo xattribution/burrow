@@ -176,8 +176,8 @@ const askTimeout = 8 * time.Second
 // Its errors say what to do.
 func (c *acct) askServer(ctx context.Context, srv string) ([]string, error) {
 	host := hostOf(srv)
-	away := fmt.Errorf("can't reach %s. Check the address, and that the server is running", host)
-	other := fmt.Errorf("something else answers at %s, not a %s server. Check the address", host, product.Connect)
+	away := fmt.Errorf("no server found at %s. Check the address, and that the server is running", host)
+	other := fmt.Errorf("no %s server found at %s, something else answers there. Check the address", product.Name, host)
 	within, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	var answered atomic.Bool

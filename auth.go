@@ -219,6 +219,18 @@ func (a *App) endSession(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: loginCookie(r), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode})
 }
 
+// signedInJustNow: this browser's session began within the last minutes, whatever way. That
+// Google or Apple says when they last asked the person doesn't matter here.
+func (a *App) signedInJustNow(r *http.Request) bool {
+	c, err := r.Cookie(loginCookie(r))
+	if err != nil {
+		return false
+	}
+	var exp int64
+	_ = a.st.db.QueryRow(`SELECT expires FROM sessions WHERE id=?`, sha(c.Value)).Scan(&exp)
+	return exp-int64(sessionTTL/time.Second) > now()-int64(freshSession/time.Second)
+}
+
 func (a *App) sessionUser(r *http.Request) *User {
 	c, err := r.Cookie(loginCookie(r))
 	if err != nil || c.Value == "" {

@@ -110,7 +110,7 @@ await test('own server: typed, checked, named, and back', { scene: 'welcome' }, 
   const field = p.getByRole('textbox', { name: 'Server address' });
   assert.equal(await field.getAttribute('placeholder'), 'connect.example.com');
   await field.fill('off.example.org'); await btn('Use this server').click();
-  await p.locator('dialog').getByText('Can\u2019t reach off.example.org. Check the address, and that the server is running.').waitFor();
+  await p.locator('dialog').getByText('No server found at off.example.org. Check the address, and that the server is running.').waitFor();
   assert.equal(await field.inputValue(), 'off.example.org', 'what was typed stays');
   await field.fill('connect.home.example:8443'); await p.keyboard.press('Enter');
   await text('connect.home.example:8443').waitFor();
@@ -149,8 +149,8 @@ await test('own server: a build without one leads with it, and shows no button t
   await text('connect.home.example').waitFor(); await btn('Continue with Google').waitFor();
   assert.equal(await btn('Use Netspline').count(), 0, 'there is nothing to go back to');
 });
-await test('own server: one that never answered says so, and its buttons come when it does', { scene: 'welcome', before: w => { w.server = { address: 'connect.home.example', own: true, default: true, providers: null, error: 'Can\u2019t reach connect.home.example. Check the address, and that the server is running' }; } }, async ({ p, w, btn, text, poke }) => {
-  await text('Trying again').waitFor(); await p.getByText('Can\u2019t reach connect.home.example.').waitFor();
+await test('own server: one that never answered says so, and its buttons come when it does', { scene: 'welcome', before: w => { w.server = { address: 'connect.home.example', own: true, default: true, providers: null, error: 'No server found at connect.home.example. Check the address, and that the server is running' }; } }, async ({ p, w, btn, text, poke }) => {
+  await text('Trying again').waitFor(); await p.getByText('No server found at connect.home.example.').waitFor();
   assert.equal(await btn('Continue with Google').count(), 0);
   w.server = { ...w.server, providers: ['google'], error: '' }; poke();
   await btn('Continue with Google').waitFor();

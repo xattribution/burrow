@@ -624,7 +624,7 @@ func (a *App) opensProvider(r *http.Request) bool {
 		return false
 	}
 	q := r.URL.Query()
-	return (q.Get("device") != "" || q.Get("user_code") != "") && (q.Get("again") == "1" || a.sessionUser(r) == nil)
+	return (q.Get("device") != "" || q.Get("user_code") != "") && (q.Get("again") == "1" || a.sessionUser(r) == nil || q.Get("add") == "1" && !a.signedInJustNow(r))
 }
 
 func (a *App) openProvider(w http.ResponseWriter, r *http.Request) {

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // The callback side. The platform calls a registered function on one of its
@@ -79,6 +81,7 @@ type Conn struct {
 	id       uintptr
 	key      int64
 	root     string
+	long     sync.Map // folders as deep as root, spelled out
 	p        Provider
 	opt      ConnectOptions
 	ctx      context.Context
@@ -288,7 +291,7 @@ func onCallback(t int32, info *cfCallbackInfo, params unsafe.Pointer) {
 		vol = strings.TrimSuffix(utf16String(info.VolumeGuidName), `\`)
 	}
 	req := &Request{
-		Path:        joinVolume(vol, utf16String(info.NormalizedPath)),
+		Path:        c.spell(joinVolume(vol, utf16String(info.NormalizedPath))),
 		FileSize:    info.FileSize,
 		connKey:     info.ConnectionKey,
 		transferKey: info.TransferKey,
@@ -379,7 +382,7 @@ func onCallback(t int32, info *cfCallbackInfo, params unsafe.Pointer) {
 		rp := (*cfRenameParams)(u)
 		ri := RenameInfo{
 			Dir:           rp.Flags&cfCallbackRenameFlagIsDirectory != 0,
-			Target:        joinVolume(vol, utf16String(rp.Path)),
+			Target:        c.spell(joinVolume(vol, utf16String(rp.Path))),
 			SourceInScope: rp.Flags&cfCallbackRenameFlagSourceInScope != 0,
 			TargetInScope: rp.Flags&cfCallbackRenameFlagTargetInScope != 0,
 		}
@@ -405,6 +408,31 @@ func onCallback(t int32, info *cfCallbackInfo, params unsafe.Pointer) {
 		c.log("rename_completion", "path", req.Path, "source", source, "dir", dir)
 		c.enqueue(func() { c.p.Renamed(req, source, dir) })
 	}
+}
+
+// LongName spells out names like RUNNER~1 in the path of something that exists.
+func LongName(p string) string {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return p
+	}
+	b := make([]uint16, 32<<10)
+	if n, err := windows.GetLongPathName(u, &b[0], uint32(len(b))); err == nil && n > 0 && int(n) < len(b) {
+		return windows.UTF16ToString(b[:n])
+	}
+	return p
+}
+
+// spell gives a path of the drive the spelling of its root, as the provider knows it.
+func (c *Conn) spell(path string) string {
+	return asRoot(path, c.root, func(p string) string {
+		if v, ok := c.long.Load(p); ok {
+			return v.(string)
+		}
+		l := LongName(p)
+		c.long.Store(p, l)
+		return l
+	})
 }
 
 // joinVolume makes an absolute path of the volume's DOS name ("C:") and a

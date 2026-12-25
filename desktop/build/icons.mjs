@@ -99,6 +99,7 @@ imgs.forEach((d, i) => {
   head.writeUInt32LE(d.length, o + 8); head.writeUInt32LE(at, o + 12); at += d.length;
 });
 save('app.ico', Buffer.concat([head, ...imgs]));
+save('../../internal/drive/drive.ico', Buffer.concat([head, ...imgs])); // in Explorer's sidebar
 // .icns: the same idea, sizes named by type
 const icns = [['ic07', 128], ['ic08', 256], ['ic09', 512], ['ic10', 1024], ['ic11', 32], ['ic12', 64], ['ic13', 256], ['ic14', 512]];
 const parts = [];

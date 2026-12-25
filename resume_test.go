@@ -350,21 +350,15 @@ func driveOf(t *testing.T, laptop *device) *theDrive {
 	d := &theDrive{t: t, opt: drive.Options{Dir: filepath.Join(filepath.Dir(laptop.dir), "drive"), DeviceName: "Laptop", Path: filepath.Join(t.TempDir(), "Drive"), Log: t.Logf}}
 	d.on(laptop)
 	t.Cleanup(func() { d.off() })
+	d.listed()
 	return d
 }
 
-func (d *theDrive) on(laptop *device) {
+// listed waits until the other device's folder is there. Only at first: later a file is on
+// its way, and could be over before anyone looks.
+func (d *theDrive) listed() {
 	d.t.Helper()
-	d.m = drive.NewMounter()
-	if err := d.m.Available(); err != nil {
-		d.t.Skip("no drive here: ", err)
-	}
-	p, err := d.m.Mount(context.Background(), driveFS{laptop.n.a.acct}, d.opt)
-	if err != nil {
-		d.t.Skip("the drive can't be mounted here: ", err)
-	}
-	d.path = p
-	docs := filepath.Join(p, "Study PC", "Docs")
+	docs := filepath.Join(d.path, "Study PC", "Docs")
 	if err := soon(func() error {
 		if runtime.GOOS == "windows" { // see bigSource
 			out, err := exec.Command("cmd", "/c", "dir", "/b", docs).CombinedOutput()
@@ -381,6 +375,19 @@ func (d *theDrive) on(laptop *device) {
 	}
 }
 
+func (d *theDrive) on(laptop *device) {
+	d.t.Helper()
+	d.m = drive.NewMounter()
+	if err := d.m.Available(); err != nil {
+		d.t.Skip("no drive here: ", err)
+	}
+	p, err := d.m.Mount(context.Background(), driveFS{laptop.n.a.acct}, d.opt)
+	if err != nil {
+		d.t.Skip("the drive can't be mounted here: ", err)
+	}
+	d.path = p
+}
+
 func (d *theDrive) off() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -392,6 +399,18 @@ func (d *theDrive) off() {
 // sent waits until n bytes of the file in the outbox are over there.
 func (d *theDrive) sent(n int64) {
 	d.t.Helper()
+	began := time.Now()
+	defer func() {
+		d.t.Logf("%s: %d MB over there after %s", began.Format("05.000"), n>>20, time.Since(began).Round(time.Millisecond))
+	}()
+	if runtime.GOOS == "windows" { // a file is there first, and the drive notices it a moment later
+		_ = soon(func() error {
+			if len(d.m.Outbox()) == 0 {
+				return errors.New("not noticed yet")
+			}
+			return nil
+		})
+	}
 	if err := soon(func() error {
 		o := d.m.Outbox()
 		if len(o) == 0 {

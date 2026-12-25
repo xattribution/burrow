@@ -2,7 +2,9 @@ package broker_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"html"
 	"io"
 	"net/http"
@@ -33,6 +35,10 @@ func (u *users) Browser(r *http.Request) (*broker.Person, error) {
 		return nil, nil
 	}
 	return &broker.Person{ID: c.Value, Name: names[c.Value]}, nil
+}
+
+func (u *users) Admit(context.Context, string, account.Public, string) error {
+	return errors.New("not here")
 }
 
 func (u *users) Active(id string) bool {

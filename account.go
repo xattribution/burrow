@@ -884,6 +884,24 @@ type redeemed struct {
 	Devices  int    `json:"devices"`
 	// ApproveAt is a page of a server that is a NAS itself, where this device can be let in.
 	ApproveAt string `json:"approve_at"`
+	Added     bool   `json:"added"` // that NAS put this device on the list already
+}
+
+// admitted: the server is a NAS on this account and let this device in. Its word is enough
+// for a server the person chose: it has the account's files anyway. For the app's own server,
+// which is nobody's NAS, another device has to say so (askApproval).
+func (f *signinFlow) admitted(r *account.Roster) bool {
+	id := f.me.ID()
+	if !f.rd.Added || f.srv == buildServer() || !r.Has(id) {
+		return false
+	}
+	for by, m := range r.Devices {
+		if m.Kind == "nas" && r.AddedBy(id, by) {
+			_, err := r.Key(f.me, 0)
+			return err == nil
+		}
+	}
+	return false
 }
 
 // approvePage is ApproveAt, if it is on the server the person signed in to.
@@ -1031,6 +1049,11 @@ func (c *acct) leavingLocked() bool {
 // startSignin begins signing in through the system browser and returns the address
 // to open there. The browser comes back to a one-time page on this machine.
 func (c *acct) startSignin(provider string) (string, error) {
+	if srv := c.server(); srv != "" && !c.on() { // said here, not by an error page in the browser
+		if _, err := c.askServer(context.Background(), srv); err != nil {
+			return "", err
+		}
+	}
 	c.wayMu.Lock()
 	defer c.wayMu.Unlock()
 	if c.on() {
@@ -1058,6 +1081,9 @@ func (c *acct) startSignin(provider string) (string, error) {
 	c.mu.Unlock()
 	ch := sha256.Sum256([]byte(f.verifier))
 	q := url.Values{"device": {f.me.ID()}, "challenge": {base64.RawURLEncoding.EncodeToString(ch[:])}, "redirect": {f.redirect}, "state": {f.state}, "kind": {c.kind}}
+	if srv != buildServer() { // see admitted
+		q.Set("add", "1")
+	}
 	f.URL = srv + "/signin"
 	if slices.Contains(signinWays, provider) {
 		f.URL += "/" + provider // already chosen in the app
@@ -1238,6 +1264,8 @@ func (c *acct) getOn(ctx context.Context, f *signinFlow) {
 			err = c.enter(r, f.way(false))
 		case f.by != "" && r.Has(id) && r.AddedBy(id, f.by): // the same with the recovery code
 			err = c.enter(r, f.way(true))
+		case f.admitted(r):
+			err = c.enter(r, f.way(false))
 		case !r.HasManager():
 			c.waitFor(f, waitCode, "")
 			sleep(ctx, 15*time.Second) // someone may use the code on another device

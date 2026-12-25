@@ -229,7 +229,31 @@ func (h *hosting) Browser(r *http.Request) (*broker.Person, error) {
 	if _, err := h.ensure(ctx, u.ID); err != nil {
 		return nil, fmt.Errorf("the account of %s: %w", u.Name, err)
 	}
-	return &broker.Person{ID: personID(u), Name: u.Name}, nil
+	return &broker.Person{ID: personID(u), Name: u.Name, Fresh: h.a.signedInJustNow(r), Runs: u.Admin}, nil
+}
+
+// Admit is broker.People. The person signed in here and said that the device is theirs. This
+// Burrow is on their list, so it adds the device.
+func (h *hosting) Admit(ctx context.Context, id string, dev account.Public, kind string) error {
+	if !h.Active(id) {
+		return errors.New("this username is turned off")
+	}
+	uid, _ := strconv.ParseInt(strings.Split(id, ".")[0], 10, 64)
+	c, err := h.ensure(ctx, uid)
+	if err != nil {
+		return err
+	}
+	err = c.change(ctx, func(r *account.Roster, me *account.Identity) (*account.Roster, account.Entry, error) {
+		if r.Has(dev.ID()) && r.AddedBy(dev.ID(), me.ID()) {
+			return nil, account.Entry{}, errApproved
+		}
+		return r.Add(me, dev, kind, kind != "nas")
+	})
+	if err != nil && !errors.Is(err, errApproved) {
+		return err
+	}
+	c.refreshSoon()
+	return nil
 }
 
 // Active is broker.People.
@@ -732,7 +756,7 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 		case strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/r/"): // devices, never the web UI
 			ours.ServeHTTP(w, r)
 			return
-		case r.Method == "GET" && (p == "/signin" || p == "/device"): // what an app opens in the browser
+		case r.Method == "GET" && (p == "/signin" || p == "/device" || strings.HasPrefix(p, "/signin/") && brokerPath(p)): // what an app opens in the browser
 			w.Header().Set("Cache-Control", "no-store, no-transform")
 			http.Redirect(w, r, h.url+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 			return

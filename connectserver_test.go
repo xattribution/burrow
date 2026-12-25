@@ -281,7 +281,7 @@ func TestServerIsAskedFirst(t *testing.T) {
 	})
 	off := httptest.NewServer(nil)
 	off.Close()
-	const cant, else_ = "Can't reach ", "Something else answers at "
+	const cant, else_ = "No server found at ", ", something else answers there"
 	for _, x := range []struct{ name, url, want string }{
 		{"off", off.URL, cant},
 		{"a proxy whose server is off", sends(502, "bad gateway"), cant},

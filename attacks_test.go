@@ -130,6 +130,8 @@ func (e *evil) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(code)
 		out(map[string]any{})
+	case p == "/v1/config":
+		out(map[string]any{"name": "X", "providers": []string{"password"}, "self_hosted": true})
 	case strings.HasPrefix(p, "/v1/joins/"):
 		out(map[string]any{"id": "j", "challenge": e.challenge})
 	default:
@@ -858,9 +860,7 @@ func TestFirstAnswerLost(t *testing.T) {
 	b.signIn(srv, "g@example.test")
 	b.until("trouble", func(s appState) bool { return s.Approve.Error != "" && s.Approve.Waiting == waitConnect })
 	b.do("DELETE", "/api/app/signin", nil, 200, nil)
-	var out struct{ URL string }
-	b.do("POST", "/api/app/signin", nil, 200, &out) // still offline: the key is kept
-	b.do("DELETE", "/api/app/signin", nil, 200, nil)
+	b.do("POST", "/api/app/signin", nil, 400, nil) // still offline: the key is kept
 	b.through(http.DefaultTransport.RoundTrip)
 	b.signIn(srv, "g@example.test")
 	if s := b.ready(); len(s.Devices) != 1 {

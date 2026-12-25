@@ -3,6 +3,7 @@ package drive_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,12 @@ func TestNavigationPane(t *testing.T) {
 	if leftBehind(x.path) == "" {
 		out, err := exec.Command("reg", "query", rootKey, "/s").CombinedOutput()
 		t.Fatalf("no registration for %s: %v\n%s", x.path, err, out)
+	}
+	icon := filepath.Join(x.opt.Dir, "drive.ico")
+	if out, _ := exec.Command("reg", "query", rootKey, "/s", "/v", "IconResource").CombinedOutput(); !strings.Contains(strings.ToLower(string(out)), strings.ToLower(icon+",0")) {
+		t.Errorf("not our icon in the sidebar: %s", out)
+	}
+	if _, err := os.Stat(icon); err != nil {
+		t.Error(err)
 	}
 }

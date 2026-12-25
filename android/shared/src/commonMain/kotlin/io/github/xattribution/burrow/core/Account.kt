@@ -527,6 +527,7 @@ class AccountClient(
     suspend fun startSignin(provider: String?): String = alone {
         loaded()
         if (own() != null) throw AccountException("This phone is already on an account.")
+        askServer(http, s.value.home) // said here, not by an error page in the browser
         stopAsking()
         change { it.blank().copy(error = it.error, brokeOff = it.brokeOff) }
         save()
@@ -535,7 +536,7 @@ class AccountClient(
         val f = SavedSignin(randomWord(32), randomWord(24), nowSeconds() + SIGNIN_LIMIT)
         change { it.blank().copy(me = me, signin = f, brokeOff = it.brokeOff) }
         save() // the app may be closed while the browser is open
-        api().signinUrl(me.id, f.verifier, f.state, kind, provider, "$scheme://signin")
+        api().signinUrl(me.id, f.verifier, f.state, kind, provider, "$scheme://signin", add = s.value.home != defaultServer) // see admitted
     }
 
     /**
@@ -654,6 +655,10 @@ class AccountClient(
                     enter(c.roster, w.signed)
                     return
                 }
+                if (admitted(r, w)) {
+                    enter(r, w.signed)
+                    return
+                }
                 change { it.copy(nobody = !r.hasManager, error = if (r.hasManager) it.error else null) }
                 if (!r.hasManager) {
                     pause(8000)
@@ -675,6 +680,18 @@ class AccountClient(
                 pause(8000)
             }
         }
+    }
+
+    /**
+     * The server is a NAS on this account and let this device in. For a server the person
+     * chose its word is enough: it has the account's files anyway. For the app's own server
+     * another device has to say so.
+     */
+    private fun admitted(r: Roster, w: Waiting): Boolean {
+        if (!w.signed.added || s.value.server == defaultServer || w.me.id !in r) return false
+        if (r.devices[r.addedBy(w.me.id)]?.kind != "nas") return false
+        r.key(w.me)
+        return true
     }
 
     /** Whether [r] holds an entry this device signed itself, sent in a try whose answer got lost. If so, that try worked. */

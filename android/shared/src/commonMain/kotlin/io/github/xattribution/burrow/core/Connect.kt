@@ -72,6 +72,8 @@ data class SignedIn(
     val account: String, val email: String = "", val provider: String = "", val devices: Int = 0,
     /** A page of a server that is a NAS itself, where the person can let this device in. */
     @SerialName("approve_at") val approveAt: String = "",
+    /** That NAS put this device on the list already. */
+    val added: Boolean = false,
 )
 
 @Serializable
@@ -235,9 +237,9 @@ class ConnectApi(val server: String, private val http: ConnectHttp) {
         mapOf("Authorization" to me.authorization("POST", host, url.removePrefix(server), null))
 
     /** The page the browser signs in on. [provider] skips the page that asks which one; [redirect] is the app's own link it ends at. */
-    fun signinUrl(me: String, verifier: String, state: String, kind: String, provider: String?, redirect: String): String {
+    fun signinUrl(me: String, verifier: String, state: String, kind: String, provider: String?, redirect: String, add: Boolean = false): String {
         val challenge = b64url.encode(Crypto.sha256(verifier.encodeToByteArray())).trimEnd('=')
-        val q = listOf("device" to me, "challenge" to challenge, "redirect" to redirect, "state" to state, "kind" to kind)
+        val q = listOf("device" to me, "challenge" to challenge, "redirect" to redirect, "state" to state, "kind" to kind) + if (add) listOf("add" to "1") else emptyList()
         return "$server/signin" + (provider?.let { "/$it" } ?: "") + "?" + q.joinToString("&") { (k, v) -> "$k=${percentEncode(v)}" }
     }
 }

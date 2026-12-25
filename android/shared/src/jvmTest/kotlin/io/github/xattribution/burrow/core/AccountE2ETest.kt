@@ -1322,10 +1322,12 @@ class AccountE2ETest {
         // someone else on the NAS: turned off, on again, and a reset password
         w.web("POST", "/api/users", """{"username":"ben","password":"${NasWorld.PASSWORD}"}""")
         val ben = w.userId("ben")
-        phone("Ben's phone").use { p ->
-            signIn(p, "ben")
-            approve(p, w.person("ben"))
+        Phone(name = "Ben's phone", server = "https://connect.example.test", http = OkHttpConnect(NasWorld.trusting())).use { p ->
+            runBlocking { p.client.useServer(w.url) }
+            // signing in and one button on the page: nobody approves it once more
+            runBlocking { assertTrue(p.client.finishSignin(w.signIn(p.client.startSignin(null), "ben"))) }
             p.ready()
+            assertTrue(w.joins(w.person("ben")).isEmpty())
             w.web("PATCH", "/api/users/$ben", """{"disabled":true}""")
             p.until("told that it is off") { "username is turned off on the NAS" in it.alert.orEmpty() && it.phase == AccountPhase.READY }
             w.web("PATCH", "/api/users/$ben", """{"disabled":false}""")

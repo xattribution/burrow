@@ -147,7 +147,7 @@ export function serve(w, port = 0) {
       if (w.askDelay) await new Promise(ok => setTimeout(ok, w.askDelay));
       if (r.destroyed || q.socket.destroyed) { w.gaveUp = true; return; }
       if (!/^[a-z0-9.-]+(:\d+)?$/.test(body.address)) return err(400, 'Type only the server\u2019s name, like connect.example.com');
-      if (/off/.test(body.address)) return err(400, `Can\u2019t reach ${body.address}. Check the address, and that the server is running`);
+      if (/off/.test(body.address)) return err(400, `No server found at ${body.address}. Check the address, and that the server is running`);
       w.server = { ...w.server, address: body.address, own: true, providers: w.offers || ['google'], error: '' }; send(200, { ok: true }); return poke();
     }
     if (app === 'join' || app === 'recover') { if (!/^B[JR]-[A-Z0-9-]{8,}/.test(body.code)) return err(400, 'That code isn\u2019t right. Check it and try again.'); w.phase = app === 'recover' ? 'check' : 'ready'; send(200, { ok: true }); return poke(); }

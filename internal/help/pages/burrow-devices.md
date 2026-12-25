@@ -1,6 +1,6 @@
 ---
 title: Add devices in the browser
-about: On your own NAS you let a new computer or phone in from any browser. Sign in on it and type six digits, or use a code. Also how to remove a device.
+about: On your own NAS you let a new computer or phone in from any browser. Sign in on it and choose Add this device, or use a code. Also how to remove a device.
 for: server, computer, android
 words: add device, approve in browser, approve in a browser, six digits, join code, qr code, wants to join, let it in, new phone, new laptop, remove device, lost phone, stolen laptop, revoke, password again, enter your password, downloads, get the app, rename nas
 related: server-app, burrow-connect, approve-device, join-code, remove-device, start-android
@@ -15,17 +15,21 @@ This is for a {server} that is [the server for your devices](burrow-connect). Th
 
    ![Add a device: the address to type on the new device, with Copy address](web-add)
 
-3. The browser opens on it. Type your username and password, then the code if you use the second step, and choose **Sign in**.
+3. The browser opens on it. Type your username and password, then the code if you use the second step, and choose **Sign in**. With Google or Apple, choose your account.
 
    ![The sign-in page of the server with a username and a password](web-signin)
 
-4. Check that the page names your username, and choose **Sign in this device**. If it's someone else's, choose **Use another username**.
+4. Check that the page names your username, and choose **Add this device**. If it's someone else's, choose **Use another username**.
 
-   ![The question Sign in this device, with the kind of device and the username](web-consent)
+   ![The question Add this device, with the kind of device and the username](web-consent)
 
-The new device then says **Approve this device** and waits for you.
+It's on your account right away, with your folders. On a computer, [choose what it shares](share-folder) next.
 
-## Let it in from the browser
+This needs {app} 0.1.2 or later. An earlier one says **Approve this device** and waits, and you let it in as below. So does a device whose browser is another one, with **Sign in on another screen**.
+
+If a device shows up under **Devices** that isn't yours, choose it and [remove it](remove-device), then change your password: someone signed in as you.
+
+## Let an earlier version in from the browser
 
 Do this in any browser where you're signed in: on another device, or on the new one itself if it's a computer. {app} on a new phone has to stay on the screen meanwhile.
 
