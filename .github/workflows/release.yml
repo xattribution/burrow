@@ -225,7 +225,7 @@ jobs:
   # attaches it to a GitHub release. Only the Burrow edition: the app installs
   # updates from here and takes the APK it finds, so no other one may be attached.
   apk:
-    needs: [test, android, android-device]
+    needs: [test, image, android, android-device] # the release names the image
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     environment: release
