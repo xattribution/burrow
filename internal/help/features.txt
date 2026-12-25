@@ -980,6 +980,8 @@ never: inside the program | has one
 never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it, and ask_to_extend asks them
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
+never: only in the log; people read "the device is offline" | it answered …
+never: only in the log; people read "the device is offline" | it answered … …
 server-app | it is just stopping; try again in a moment
 transfers | it is still going on; stop it first
 transfers | it is too large
