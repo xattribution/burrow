@@ -95,7 +95,7 @@ struct ApproveSheet: View {
             .sheetTitle("Approve \(word)")
             .toolbar {
                 Closing()
-                ToolbarItem(placement: .confirmationAction) { Button("Approve") { answer { try await $0.approve(join.id, digits: digits) } }.buttonStyle(.borderedProminent).disabled(digits.count != 6 || busy) }
+                ToolbarItem(placement: .confirmationAction) { Button("Approve") { answer { try await $0.approve(join.id, digits: digits) } }.mainButton().disabled(digits.count != 6 || busy) }
             }
         }
         .presentationDetents([.medium, .large])

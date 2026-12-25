@@ -156,7 +156,7 @@ struct ShareSheet: View {
             .toolbar {
                 if link == nil {
                     Closing()
-                    ToolbarItem(placement: .confirmationAction) { Button("Make Link", action: make).buttonStyle(.borderedProminent).disabled(busy || !looked || !o.complete) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Make Link", action: make).mainButton().disabled(busy || !looked || !o.complete) }
                 } else {
                     Closing(done: true)
                     ToolbarItem(placement: .secondaryAction) { Button("Make Another Link", systemImage: "plus") { (link, o) = (nil, LinkOptions()) } }
@@ -216,7 +216,7 @@ struct ReceiveSheet: View {
             .toolbar {
                 if link == nil {
                     Closing()
-                    ToolbarItem(placement: .confirmationAction) { Button("Make Link", action: make).buttonStyle(.borderedProminent).disabled(busy || to == nil || !o.complete) }
+                    ToolbarItem(placement: .confirmationAction) { Button("Make Link", action: make).mainButton().disabled(busy || to == nil || !o.complete) }
                 } else { Closing(done: true) }
             }
         }

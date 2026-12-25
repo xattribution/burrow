@@ -24,7 +24,7 @@ struct FilesPlace: View {
                 }
             }
         }
-        .overlay { if model.others.isEmpty { ContentUnavailableView { Label("No folders yet", systemImage: "folder") } actions: { Button("Add Device") { desk.sheet = .addDevice }.buttonStyle(.borderedProminent) } } }
+        .overlay { if model.others.isEmpty { ContentUnavailableView { Label("No folders yet", systemImage: "folder") } actions: { Button("Add Device") { desk.sheet = .addDevice }.mainButton() } } }
         .refreshable {
             await model.readAsks(now: true)
             await model.refresh()

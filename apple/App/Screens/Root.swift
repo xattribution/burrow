@@ -27,13 +27,14 @@ struct Root: View {
 }
 
 /// The places. The system decides how they look: a bar at the foot of an iPhone, a sidebar on
-/// the Mac, either on an iPad and an open iPhone Duo.
+/// the Mac, either on an iPad.
 struct Main: View {
     @Environment(Model.self) private var model
     @Environment(Desk.self) private var desk
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var width
-        private var wide: Bool { width == .regular }
+        /// An open iPhone Duo is wide too, but its bar stands at the side and there is no sidebar.
+        private var wide: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
     #else
         private let wide = true
     #endif
@@ -76,7 +77,7 @@ struct Main: View {
             .sheet(item: $desk.sheet) { SheetView(sheet: $0) }
             .focusedSceneValue(\.desk, desk)
             .onChange(of: wide) {
-                // what only the sidebar has is reached another way when an iPhone Duo is folded
+                // what only the sidebar has is reached another way in a narrow window
                 guard !wide else { return }
                 switch desk.tab {
                 case .activity: desk.go(Wanted(tab: .files, stop: .activity))

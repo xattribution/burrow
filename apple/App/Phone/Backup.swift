@@ -25,6 +25,7 @@
         /// What isn't to be sent: what was sent, and what was there before.
         @ObservationIgnored private var sent: Set<UInt64>
         @ObservationIgnored private var before: Set<UInt64>
+        @ObservationIgnored private var mine = Set(UserDefaults.standard.stringArray(forKey: "backup copies") ?? [])
         @ObservationIgnored private var busy = false
         @ObservationIgnored private var again = false
         @ObservationIgnored private weak var model: Model?
@@ -138,8 +139,18 @@
                 o.isNetworkAccessAllowed = !plan.wifi || !net.currentPath.isExpensive
                 try await PHAssetResourceManager.default().writeData(for: r, toFile: file, options: o)
                 if let d = a.creationDate { try? FileManager.default.setAttributes([.modificationDate: d], ofItemAtPath: file.path) }
-                try await calls.send(file, to: to.device, folder: to.path)
+                mine.insert(try await calls.send(file, to: to.device, folder: to.path))
+                UserDefaults.standard.set(Array(mine), forKey: "backup copies")
             }
+        }
+
+        /// Photos that have arrived would fill the list of transfers, so they leave it.
+        func tidy(_ model: Model) {
+            let done = model.copies.filter { $0.state == .done && mine.contains($0.id) }.map(\.id)
+            guard !done.isEmpty else { return }
+            mine.subtract(done)
+            UserDefaults.standard.set(Array(mine), forKey: "backup copies")
+            Task { for id in done { try? await model.calls.endCopy(id) } }
         }
 
         // MARK: what it remembers

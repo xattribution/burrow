@@ -119,7 +119,7 @@ struct FolderView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(chosen.count == entries.count ? "Deselect All" : "Select All") { chosen = chosen.count == entries.count ? [] : Set(entries.map(\.id)) }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark", role: .confirm) { (choosing, chosen) = (false, []) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark", role: .confirm) { (choosing, chosen) = (false, []) }.tint(Color(.main)) }
                 ToolbarItemGroup(placement: .bottomBar) {
                     let es = picked
                     Button("Share", systemImage: "square.and.arrow.up") { desk.export(model, spot.device, es) }.disabled(es.isEmpty)

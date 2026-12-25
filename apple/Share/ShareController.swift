@@ -45,7 +45,7 @@ struct ShareForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark", role: .cancel) { end(false) } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy { ProgressView() } else { Button("Send", action: send).buttonStyle(.borderedProminent).disabled(to == nil) }
+                    if busy { ProgressView() } else { Button("Send", action: send).buttonStyle(.borderedProminent).tint(Color(.main)).disabled(to == nil) }
                 }
             }
         }

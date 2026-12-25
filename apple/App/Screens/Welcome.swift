@@ -55,7 +55,7 @@ struct Welcome: View {
         case .approve where a.ask == "again":
             title("This device wasn’t added")
             Text(a.error)
-            wide("Try again") { try await $0.answer(.again) }.buttonStyle(.borderedProminent)
+            wide("Try again") { try await $0.answer(.again) }.mainButton()
         case .approve:
             if a.code.isEmpty {
                 title(a.waiting == "code" ? "Use your recovery code" : a.waiting == "connect" ? "Signing in" : "Approve this device on another one")
@@ -70,7 +70,7 @@ struct Welcome: View {
         case .check:
             title("Are these all your devices?")
             ForEach(state.devices) { d in Label(d.name, systemImage: d.symbol).frame(maxWidth: .infinity, alignment: .leading) }
-            wide("They’re all mine") { n in try await n.checked(devices: state.devices.filter { !$0.this }.map(\.id)) }.buttonStyle(.borderedProminent)
+            wide("They’re all mine") { n in try await n.checked(devices: state.devices.filter { !$0.this }.map(\.id)) }.mainButton()
         default:
             Mark().padding(.bottom, 4)
             title(state.phase == .removed ? "This device was removed from your account" : "Sign in")
@@ -83,7 +83,7 @@ struct Welcome: View {
     @ViewBuilder private var ways: some View {
         let s = state.server
         if s.address.isEmpty {
-            Button { ask(.server) } label: { Text("Use my own server").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+            Button { ask(.server) } label: { Text("Use my own server").frame(maxWidth: .infinity) }.mainButton()
         } else {
             if s.own { Text(s.address).foregroundStyle(.secondary) }
             if !s.error.isEmpty { Text(s.error).foregroundStyle(.red) }
@@ -166,7 +166,7 @@ private struct Way: ViewModifier {
         switch provider {
         case "apple": content.buttonStyle(.borderedProminent).tint(scheme == .dark ? .white : .black).foregroundStyle(scheme == .dark ? .black : .white)
         case "google": content.buttonStyle(.bordered).tint(.primary)
-        default: content.buttonStyle(.borderedProminent)
+        default: content.mainButton()
         }
     }
 }

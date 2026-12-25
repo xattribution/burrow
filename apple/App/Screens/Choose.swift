@@ -120,7 +120,7 @@ struct ChooseLevel: View {
                     Used.add(spot)
                     choice.done(spot)
                 }
-                .buttonStyle(.borderedProminent)
+                .mainButton()
                 .disabled(spot.path.isEmpty || now?.canWrite == false || choice.bad(spot))
             }
             ToolbarItem(placement: bottom) { Button("New Folder", systemImage: "folder.badge.plus") { (named, naming) = ("", true) }.disabled(spot.path.isEmpty || now?.canWrite == false) }

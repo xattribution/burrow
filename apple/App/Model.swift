@@ -44,11 +44,14 @@ import SwiftUI
     func device(_ id: String) -> Device? { devices.first { $0.id == id } }
     func name(_ id: String) -> String { device(id)?.name ?? "this device" }
 
-    func follow() async {
+    /// Once for the app, however many windows it has.
+    func follow() {
         guard let calls = engine.calls else { return }
-        for await _ in calls.changes() {
-            await refresh()
-            news += 1
+        Task {
+            for await _ in calls.changes() {
+                await refresh()
+                news += 1
+            }
         }
     }
 
@@ -71,7 +74,12 @@ import SwiftUI
         guard now || Date.now.timeIntervalSince(asked) > 120, !servers.isEmpty else { return }
         asked = .now
         var got: [Ask] = []
-        for d in servers { got += ((try? await calls.aiRequests(d.id)) ?? asks.filter { $0.server == d.id }.map(\.request)).map { Ask(server: d.id, request: $0) } }
+        for d in servers {
+            do { got += try await calls.aiRequests(d.id).map { Ask(server: d.id, request: $0) } } catch {
+                got += asks.filter { $0.server == d.id }
+                if (error as? NetsplineError)?.away != false { asked = .now - 110 } // it was only just connecting
+            }
+        }
         if got != asks { asks = got }
     }
 
@@ -91,9 +99,10 @@ import SwiftUI
             g.addTask {
                 var all: [Found] = [], heard = false
                 for d in on {
-                    guard let cs = try? await calls.changes(on: d.id, since: .now - 30 * 86400, kind: "added", limit: 60) else { continue }
+                    guard let cs = try? await calls.changes(on: d.id, since: .now - 30 * 86400, limit: 200) else { continue }
                     heard = true
-                    all += cs.filter { !$0.dir }.map { Found(device: d.id, entry: .guess($0.path, dir: false, size: $0.size, at: $0.ts)) }
+                    var known: Set<String> = [] // only the last thing that happened to a file counts
+                    all += cs.sorted { $0.ts > $1.ts }.filter { known.insert($0.path).inserted && $0.kind != "deleted" && !$0.dir }.map { Found(device: d.id, entry: .guess($0.path, dir: false, size: $0.size, at: $0.ts)) }
                 }
                 guard heard, !Task.isCancelled else { return }
                 var had: Set<String> = []

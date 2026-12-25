@@ -1,3 +1,4 @@
+import ImageIO
 import NetsplineKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -99,12 +100,22 @@ extension Entry {
     func get(_ calls: Netspline, _ device: String, _ e: Entry) async -> Image? {
         let key = "\(device)/\(e.path)/\(e.mtime.timeIntervalSince1970)" as NSString
         if let k = kept.object(forKey: key) { return k.image }
-        guard let d = try? await calls.thumbnail(device, e) else { return nil }
+        guard let d = try? await calls.thumbnail(device, e) else { return await inside(calls, device, e, key) }
         #if os(iOS)
             let i = await UIImage(data: d)?.byPreparingForDisplay().map { Image(uiImage: $0) }
         #else
             let i = NSImage(data: d).map { Image(nsImage: $0) }
         #endif
+        kept.setObject(Kept(i), forKey: key)
+        return i
+    }
+
+    /// Not every device can make one of what an iPhone takes. The camera puts a small one
+    /// into the file, near its start.
+    private func inside(_ calls: Netspline, _ device: String, _ e: Entry, _ key: NSString) async -> Image? {
+        guard ["heic", "heif", "dng"].contains(e.ext), e.size > 0, let d = try? await calls.part(device, e.path, 0...min(e.size, 256 << 10) - 1).data, let s = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
+        let o = [kCGImageSourceCreateThumbnailFromImageIfAbsent: false, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary
+        let i = CGImageSourceCreateThumbnailAtIndex(s, 0, o).map { Image(decorative: $0, scale: 1) }
         kept.setObject(Kept(i), forKey: key)
         return i
     }
@@ -168,12 +179,17 @@ extension View {
     }
 }
 
+extension View {
+    /// The one main action. White has to stay readable on it, so its blue is as deep in the dark.
+    func mainButton() -> some View { buttonStyle(.borderedProminent).tint(Color(.main)) }
+}
+
 struct Closing: ToolbarContent {
     @Environment(\.dismiss) private var dismiss
     var done = false
     var body: some ToolbarContent {
         ToolbarItem(placement: done ? .confirmationAction : .cancellationAction) {
-            if done { Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() } } else { Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() } }
+            if done { Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() }.tint(Color(.main)) } else { Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() } }
         }
     }
 }

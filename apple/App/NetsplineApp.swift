@@ -12,6 +12,7 @@ struct NetsplineApp: App {
     init() {
         let m = Model(engine: Engine())
         _model = State(initialValue: m)
+        m.follow()
         #if os(iOS)
             m.engine.background.register(m)
             m.engine.notices.start(m)
@@ -24,7 +25,6 @@ struct NetsplineApp: App {
             Root()
                 .environment(model)
                 .frame(minWidth: minimum.width, minHeight: minimum.height)
-                .task { await model.follow() }
                 .onOpenURL { came($0) }
             #if os(macOS)
                 .onAppear { quitting.engine = model.engine }

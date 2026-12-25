@@ -15,6 +15,7 @@ import SwiftUI
         private(set) var active = false
         private var asleep = false
         private var held = 0
+        private var due = true
         private var more = UIBackgroundTaskIdentifier.invalid
 
         init() {
@@ -41,10 +42,8 @@ import SwiftUI
                 over()
                 wake()
                 notices.seen()
-                Task {
-                    await Inbox.send(model)
-                    await backup.run(model)
-                }
+                due = true
+                catchUp(model)
             default: break
             }
         }
@@ -64,6 +63,19 @@ import SwiftUI
         func heard(_ model: Model) {
             notices.look(model)
             Inbox.tell(model)
+            backup.tidy(model)
+            catchUp(model)
+        }
+
+        /// What waited while the app was away: files from other apps and new photos. Right
+        /// after the start it isn't known yet whether anyone is signed in.
+        private func catchUp(_ model: Model) {
+            guard due, active, model.state?.phase == .ready else { return }
+            due = false
+            Task {
+                await Inbox.send(model)
+                await backup.run(model)
+            }
         }
 
         private func wake() {
