@@ -31,6 +31,7 @@ drive-changes
 make-link
 manage-links
 open-link
+transfers
 
 # AI access
 ai-access

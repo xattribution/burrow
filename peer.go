@@ -11,12 +11,12 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,9 +24,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/account"
+	"burrow/internal/channel"
 )
 
 const (
@@ -58,6 +60,8 @@ type peerSession struct {
 	expires  time.Time
 }
 
+func (s *peerSession) channel() *channel.Session { return &channel.Session{ID: s.sid, Key: s.key} }
+
 func (s *peerSession) next() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -78,6 +82,7 @@ type peer struct {
 	since time.Time // when route was chosen
 	upgr  bool
 	dead  bool
+	oldUp atomic.Bool // see upWire.old
 
 	even      sync.Mutex // one exchange of lists at a time; requests wait for it
 	theirs    int        // length of the other device's list when it differs from ours, else 0
@@ -135,7 +140,7 @@ func pinned(pins []string) *tls.Config {
 func directClient(pins []string) *http.Client {
 	d := &net.Dialer{Timeout: lanDial, KeepAlive: 15 * time.Second}
 	return &http.Client{Transport: &http.Transport{DialContext: d.DialContext, TLSClientConfig: pinned(pins), TLSHandshakeTimeout: 3 * time.Second,
-		MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10}}
+		MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10}}
 }
 
 // knock connects to every address at once and returns the first that shows the
@@ -219,7 +224,7 @@ func (p *peer) find(ctx context.Context) (*peerRoute, error) {
 var relayClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, // one request per connection at a time: full speed, no shared window
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 2 * time.Minute,
 		TLSHandshakeTimeout: 10 * time.Second, WriteBufferSize: 64 << 10, ReadBufferSize: 64 << 10},
 }
 
@@ -293,7 +298,7 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 			var err error
 			devID, dk, info, code, err = enrollWith(me, p.id, m.Public, p.postBytes(ctx, rt))
 			if err != nil || code != 200 {
-				return nil, nil, p.failed(err, code)
+				return nil, nil, p.broke(rt, err, code)
 			}
 			if err := p.compare(ctx, info); err != nil {
 				return nil, nil, err
@@ -308,7 +313,7 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 			continue
 		}
 		if err != nil || code != 200 {
-			return nil, nil, p.failed(err, code)
+			return nil, nil, p.broke(rt, err, code)
 		}
 		if err := p.compare(ctx, info); err != nil {
 			return nil, nil, err
@@ -320,10 +325,20 @@ func (p *peer) session(ctx context.Context) (*peerRoute, *peerSession, error) {
 	}
 }
 
-// failed forgets the route, so the next try looks for a new one.
 func (p *peer) failed(err error, code int) error {
 	p.mu.Lock()
-	p.route, p.sess = nil, nil
+	rt := p.route
+	p.mu.Unlock()
+	return p.broke(rt, err, code)
+}
+
+// broke forgets the route, so the next try looks for a new one. Of several requests
+// that break together only the first does: by the second there may be a new one.
+func (p *peer) broke(rt *peerRoute, err error, code int) error {
+	p.mu.Lock()
+	if p.route == rt {
+		p.route, p.sess = nil, nil
+	}
 	p.mu.Unlock()
 	p.c.changed()
 	switch {
@@ -470,32 +485,13 @@ func (p *peer) maybeUpgrade(rt *peerRoute) {
 
 func hello(devID, dk []byte, post func(string, []byte) (int, []byte, error)) (*peerSession, peerInfo, int, error) {
 	var info peerInfo
-	kp, err := newKemPair()
-	if err != nil {
-		return nil, info, 0, err
-	}
-	body := concat([]byte{chVersion}, devID, account.Random(chNonce), kp.offer())
-	req := concat(body, chMac(chKey(dk, "burrow-v1 hello auth"), body))
-	code, reply, err := post("/api/d/hello", req)
-	if err != nil || code != 200 {
+	s, code, err := channel.Hello(devID, dk, func(b []byte) (int, []byte, error) { return post("/api/d/hello", b) })
+	if s == nil {
 		return nil, info, code, err
 	}
-	const rh = 1 + chIDLen + chNonce + chCT + chX + 8
-	if len(reply) < rh+chTag {
-		return nil, info, code, errChFrame
-	}
-	ss, err := kp.finish(reply[1+chIDLen+chNonce:1+chIDLen+chNonce+chCT], reply[rh-8-chX:rh-8])
-	if err != nil {
-		return nil, info, code, err
-	}
-	prk, th := chPRK(dk, ss, req, reply[:rh])
-	payload, err := chOpen(chExpand(prk, "burrow-v1 hello payload"), reply[rh:], th)
-	if err != nil {
-		return nil, info, code, err
-	}
-	_ = json.Unmarshal(payload, &info)
-	// its own clock, a little early: the server says when, but clocks differ
-	return &peerSession{sid: reply[1 : 1+chIDLen], key: chExpand(prk, "burrow-v1 session"), expires: time.Now().Add(devSessionTTL - 5*time.Minute)}, info, code, nil
+	_ = json.Unmarshal(s.Payload, &info)
+	// our own clock, a little early: the server says when, but clocks differ
+	return &peerSession{sid: s.ID, key: s.Key, expires: time.Now().Add(devSessionTTL - 5*time.Minute)}, info, code, nil
 }
 
 // peerResp is a reply from a device.
@@ -529,27 +525,15 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 		if err != nil {
 			return nil, err
 		}
-		head := make([]byte, 1+chIDLen+8)
-		head[0] = chVersion
-		copy(head[1:], s.sid)
-		binary.BigEndian.PutUint64(head[1+chIDLen:], s.next())
-		no := string(head[1+chIDLen:])
-		h, _ := json.Marshal(innerReq{Method: method, URL: uri, Header: hdr, Length: &length})
+		no := s.next()
 		sent := &countReader{r: body}
+		var write func(io.Writer) error
+		if body != nil {
+			write = func(w io.Writer) error { _, err := io.Copy(w, sent); return err }
+		}
 		pr, pw := io.Pipe()
 		go func() {
-			_, err := pw.Write(head)
-			sw := newSegWriter(pw, chExpand(s.key, "burrow-v1 c2s "+no), head, nil)
-			if err == nil {
-				err = writeFrame(sw, h)
-			}
-			if err == nil && body != nil {
-				_, err = io.Copy(sw, sent)
-			}
-			if err == nil {
-				err = sw.Close()
-			}
-			_ = pw.CloseWithError(err)
+			_ = pw.CloseWithError(s.channel().Request(pw, no, innerReq{Method: method, URL: uri, Header: hdr, Length: &length}, write))
 		}()
 		resp, err := p.post(ctx, rt, "/api/d", pr)
 		again := try < 2 && (body == nil || sent.count() == 0) && ctx.Err() == nil
@@ -558,7 +542,7 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			e := p.failed(err, 0)
+			e := p.broke(rt, err, 0)
 			if again {
 				continue
 			}
@@ -568,6 +552,13 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 			b, _ := readAllLimited(resp.Body, 4096)
 			resp.Body.Close()
 			_ = pr.CloseWithError(io.ErrClosedPipe)
+			if resp.StatusCode == http.StatusTooManyRequests && rt.kind == linkRelay { // the server's: the device and the session are fine
+				if (body == nil || rewind(body, sent)) && sleep(ctx, time.Second+rand.N(2*time.Second)) {
+					try--
+					continue
+				}
+				return nil, errRelaySlow
+			}
 			if resp.StatusCode == 401 && strings.Contains(string(b), "session") {
 				p.mu.Lock()
 				if p.sess == s {
@@ -578,32 +569,34 @@ func (p *peer) doAs(ctx context.Context, even bool, method, uri string, hdr map[
 					continue
 				}
 			}
-			e := p.failed(nil, resp.StatusCode)
+			e := p.broke(rt, nil, resp.StatusCode)
 			if again && resp.StatusCode >= 500 {
 				continue
 			}
 			return nil, e
 		}
-		var ver [1]byte
-		if _, err := io.ReadFull(resp.Body, ver[:]); err != nil || ver[0] != chVersion {
-			resp.Body.Close()
-			return nil, errPeerOffline
-		}
-		sr := newSegReader(resp.Body, chExpand(s.key, "burrow-v1 s2c "+no), head, nil)
-		hb, err := readFrame(sr)
-		var ih struct {
-			S int               `json:"s"`
-			H map[string]string `json:"h"`
-		}
-		if err == nil {
-			err = json.Unmarshal(hb, &ih)
-		}
+		status, header, inner, err := s.channel().Reply(resp.Body, no)
 		if err != nil {
 			resp.Body.Close()
-			return nil, p.failed(err, 0)
+			return nil, p.broke(rt, err, 0)
 		}
-		return &peerResp{Status: ih.S, Header: ih.H, Body: readCloser{sr, resp.Body}}, nil
+		return &peerResp{Status: status, Header: header, Body: readCloser{inner, resp.Body}}, nil
 	}
+}
+
+var errRelaySlow = errors.New("the server gets too many requests right now")
+
+// rewind makes a body that was partly read whole again, if it can be.
+func rewind(body io.Reader, sent *countReader) bool {
+	if sent.count() == 0 {
+		return true
+	}
+	s, ok := body.(io.Seeker)
+	if ok {
+		_, err := s.Seek(0, io.SeekStart)
+		ok = err == nil
+	}
+	return ok
 }
 
 type readCloser struct {

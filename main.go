@@ -231,13 +231,16 @@ func main() {
 	defer app.acct.stop()
 
 	newServer := func(h http.Handler) *http.Server {
-		return &http.Server{
+		srv := &http.Server{
 			Handler:           h,
 			ReadHeaderTimeout: 15 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    64 << 10,
 			ErrorLog:          quietLog,
+			HTTP2:             uploadWindow,
 		}
+		srv.RegisterOnShutdown(app.stopUploads)
+		return srv
 	}
 	type listener struct {
 		name, addr string
@@ -254,7 +257,7 @@ func main() {
 			log.Fatalf("%s listener: %v", l.name, err)
 		}
 		log.Printf("burrow %s: %s port on %s (HTTPS only)", version, l.name, l.addr)
-		go func(l listener) { errc <- serveTLSOnly(l.srv, ln, tcfg) }(l)
+		go func(l listener) { errc <- serveTLSOnly(l.srv, ln, app.moreLines(tcfg)) }(l)
 	}
 	log.Printf("library %s", cfg.DataDir)
 	select {
@@ -282,7 +285,9 @@ func (a *App) maintain(ctx context.Context) {
 	for {
 		a.cleanPartials()
 		a.purgeTrash()
+		a.cleanReceives()
 		a.purgeDropUps()
+		a.purgeSends()
 		a.pruneThumbs(90 * 24 * time.Hour)
 		select {
 		case <-ctx.Done():

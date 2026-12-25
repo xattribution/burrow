@@ -10,6 +10,7 @@ services:
     env_file: .env
     ports:
       - "${HTTPS_PORT:-443}:47833"   # must be reachable as 443 from the internet
+      - "3478:3478/udp"              # lets people who send files connect straight to the receiving device
     volumes:
       - data:/data
       - ./secrets:/run/secrets:ro    # Apple's .p8 key, and any *_FILE secret

@@ -755,21 +755,6 @@ func (s *aiServer) fits(tx *sql.Tx, by aiSender, set aiSettings, more int64, cou
 	return nil
 }
 
-// tx runs f in a transaction, as the only writer.
-func (st *Store) tx(f func(*sql.Tx) error) error {
-	st.wmu.Lock()
-	defer st.wmu.Unlock()
-	tx, err := st.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := f(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 func aiNewHash() []byte {
 	b, _ := sha256.New().(encoding.BinaryMarshaler).MarshalBinary()
 	return b

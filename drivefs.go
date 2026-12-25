@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/drive"
@@ -108,6 +109,8 @@ func driveErr(err error) error {
 		return fmt.Errorf("the device answered with error %d", es.Status)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
+	case errors.Is(err, errUploadGone), errors.Is(err, errDamaged), errors.Is(err, errKeepsBreaking), errors.Is(err, errCopyChanged), drive.SourceError(err):
+		return err // about the file or the line, not about whether the device is there
 	}
 	return drive.ErrOffline
 }
@@ -222,56 +225,117 @@ func (f driveFS) ReadAt(ctx context.Context, p string, v drive.Version, b []byte
 }
 
 func (f driveFS) Create(ctx context.Context, p string, r io.Reader, size int64, mtime time.Time) (drive.Info, error) {
-	return f.upload(ctx, p, r, size, map[string]any{"mtime": mtime.UnixMilli(), "conflict": "fail"})
+	return f.upload(ctx, p, r, size, mtime, upTo{Conflict: "fail", ExpectSize: -1, ExpectMtime: -1})
 }
 
 func (f driveFS) Replace(ctx context.Context, p string, r io.Reader, size int64, mtime time.Time, expect drive.Version) (drive.Info, error) {
-	return f.upload(ctx, p, r, size, map[string]any{"mtime": mtime.UnixMilli(), "conflict": "overwrite", "expect_size": expect.Size, "expect_mtime": expect.Mtime})
+	return f.upload(ctx, p, r, size, mtime, upTo{Conflict: "overwrite", ExpectSize: expect.Size, ExpectMtime: expect.Mtime})
 }
 
-const driveChunk = 16 << 20
+const driveAskFirst = 16 << 20 // from here on, a conflict is worth finding before everything is sent
 
-func (f driveFS) upload(ctx context.Context, p string, r io.Reader, size int64, req map[string]any) (drive.Info, error) {
+// upload goes on where an earlier try stopped if r is a drive.Source. A try that fails
+// leaves what has arrived over there for the next one.
+func (f driveFS) upload(ctx context.Context, p string, r io.Reader, size int64, mtime time.Time, to upTo) (drive.Info, error) {
 	pe, rest, err := f.at(p)
 	if err != nil {
 		return drive.Info{}, err
 	}
-	req["dir"], req["name"], req["size"] = path.Dir(rest), path.Base(rest), size
-	var up struct{ ID string }
-	if err := pe.json(ctx, "POST", "/api/uploads", req, &up); err != nil {
+	to.Dir, to.Name = path.Dir(rest), path.Base(rest)
+	mine := drive.Version{Size: size, Mtime: mtime.UnixMilli()}
+	src := &upSource{open: func(off int64) (io.Reader, error) {
+		if s, ok := r.(io.Seeker); ok {
+			_, err := s.Seek(off, io.SeekStart)
+			return r, err
+		} else if off > 0 {
+			return nil, errUploadGone
+		}
+		return r, nil
+	}}
+	if s, ok := r.(drive.Source); ok {
+		_ = json.Unmarshal(s.Note(), &src.mark)
+		src.keep = func(m upMark) {
+			var b []byte
+			if m.ID != "" {
+				b, _ = json.Marshal(m)
+			}
+			s.Keep(b)
+		}
+	}
+	if src.mark.ID != "" && (src.mark.Size != size || src.mark.Mtime != mine.Mtime) {
+		_ = pe.json(ctx, "DELETE", "/api/uploads/"+url.PathEscape(src.mark.ID), nil, nil)
+		src.mark = upMark{}
+	}
+	src.mark.Size, src.mark.Mtime = size, mine.Mtime
+	w := driveWire{f.c, pe.id}
+	if size >= driveAskFirst && src.mark.ID == "" {
+		switch i, err := f.Stat(ctx, p); {
+		case err == nil && (to.ExpectSize < 0 || i.Dir):
+			return drive.Info{}, drive.ErrExist
+		case err == nil && (i.Size != to.ExpectSize || i.Mtime != to.ExpectMtime), errors.Is(err, drive.ErrNotExist) && to.ExpectSize >= 0:
+			return drive.Info{}, drive.ErrChanged
+		case err != nil && !errors.Is(err, drive.ErrNotExist):
+			return drive.Info{}, err
+		}
+	}
+	began := src.mark.ID == ""
+	done, err := sendUp(ctx, w, src, to)
+	if errors.Is(err, errUploadGone) { // in place already, and only the answer was lost?
+		if i, serr := f.Stat(ctx, p); serr == nil && i.Version() == mine {
+			return i, nil
+		}
+		if !began { // cleared away over there, or in another folder
+			done, err = sendUp(ctx, w, src, to)
+		}
+	}
+	if err != nil {
 		return drive.Info{}, driveErr(err)
 	}
-	fail := func(err error) (drive.Info, error) {
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = pe.json(cctx, "DELETE", "/api/uploads/"+up.ID, nil, nil)
-		return drive.Info{}, err
+	return drive.Info{Name: done.Name, Size: done.Size, Mtime: done.Mtime}, nil
+}
+
+// Forget is drive.Forgetter: the edit was changed or thrown away, so what was sent of it
+// is of no use. If the device can't be told, it clears it away after a week.
+func (f driveFS) Forget(ctx context.Context, p string, note []byte) {
+	var m upMark
+	if pe, _, err := f.at(p); err == nil && json.Unmarshal(note, &m) == nil && m.ID != "" {
+		_ = pe.json(ctx, "DELETE", "/api/uploads/"+url.PathEscape(m.ID), nil, nil)
 	}
-	for off := int64(0); off < size; {
-		n := min(size-off, driveChunk)
-		resp, err := pe.do(ctx, "PUT", fmt.Sprintf("/api/uploads/%s?offset=%d", up.ID, off), nil, &driveBody{ctx, io.LimitReader(r, n)}, n)
-		if err != nil {
-			return fail(driveErr(err))
+}
+
+type driveWire struct {
+	c  *acct
+	id string
+}
+
+func (w driveWire) ask(ctx context.Context, method, uri string, in, out any) error {
+	pe, err := w.c.peer(w.id)
+	if err == nil {
+		actx, cancel := context.WithTimeout(ctx, askLimit(uri))
+		err = pe.json(actx, method, uri, in, out)
+		cancel()
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			err = errPeerOffline
 		}
-		b, _ := readAllLimited(resp.Body, 4096)
-		resp.Body.Close()
-		if resp.Status != 200 {
-			var e struct{ Error string }
-			_ = json.Unmarshal(b, &e)
-			return fail(driveErr(&errStatus{resp.Status, e.Error}))
-		}
-		off += n
+	}
+	if err == nil {
 		drive.Progress(ctx)
 	}
-	var done struct {
-		Name  string `json:"name"`
-		Size  int64  `json:"size"`
-		Mtime int64  `json:"mtime"`
+	return err
+}
+
+func (w driveWire) put(ctx context.Context, uri string, body io.Reader, n int64, out any) error {
+	return w.c.sendPiece(ctx, w.id, uri, &driveBody{ctx, body}, n, out)
+}
+
+func (w driveWire) old() *atomic.Bool { return w.c.oldUploads(w.id) }
+
+// again gives a line that broke a moment to come back; the outbox waits for longer.
+func (w driveWire) again(ctx context.Context, err error, try int) error {
+	if try >= 3 || !lost(ctx, err) || !sleep(ctx, 300*time.Millisecond<<try) {
+		return err
 	}
-	if err := pe.json(ctx, "POST", "/api/uploads/"+up.ID+"/finish", map[string]string{}, &done); err != nil {
-		return fail(driveErr(err))
-	}
-	return drive.Info{Name: done.Name, Size: done.Size, Mtime: done.Mtime}, nil
+	return nil
 }
 
 type driveBody struct {

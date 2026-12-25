@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -335,5 +336,82 @@ func TestHostedCopyGoesOn(t *testing.T) {
 	d2.n.a.acct.stop()
 	if j := b.copied(id, "failed"); !strings.Contains(j.Error, "Laptop was away") {
 		t.Fatalf("%+v", j)
+	}
+}
+
+// The same folder to the same place once more: what is there stays and only the rest goes.
+func TestHostedCopyFillsAFolder(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	x := h.pc("Tower", false)
+	pc := b.addByCode(netURL, x)
+	b.reaches(pc)
+	docs, music := filepath.Join(x.dir, "Docs"), filepath.Join(h.cfg.DataDir, "Music")
+	for i := range 60 {
+		x.write(fmt.Sprintf("Docs/Trip/a/%d.txt", i), strings.Repeat("x", i))
+	}
+	x.write("Docs/Trip/b.txt", "b")
+	more := func(code int, from, to copyPlace, on bool) string {
+		return b.want(code, "POST", netURL+"/api/app/copy", map[string]any{"from": map[string]string{"device": from.Device, "path": from.Path}, "to": map[string]string{"device": to.Device, "path": to.Path}, "more": on}).body
+	}
+	id := func(s string) string {
+		var o struct{ ID string }
+		_ = json.Unmarshal([]byte(s), &o)
+		return o.ID
+	}
+	there, here := copyPlace{pc, "Docs/Trip"}, copyPlace{"", "Music/Trip"}
+	b.copied(id(more(200, there, here, false)), "done")
+	for _, way := range [][2]copyPlace{{there, here}, {here, there}} {
+		to := music
+		if way[0] == here {
+			to = docs
+		}
+		_ = os.RemoveAll(filepath.Join(to, "Trip", "b.txt"))
+		_ = os.RemoveAll(filepath.Join(to, "Trip", "a", "7.txt"))
+		for i := range 55 { // others have these names now; more in a row than end a copy
+			if i != 7 {
+				if err := os.WriteFile(filepath.Join(to, "Trip", "a", fmt.Sprintf("%d.txt", i)), []byte(strings.Repeat("other ", 20)+way[0].Path), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if s := more(409, way[0], way[1], false); !strings.Contains(s, `"folder":true`) || !strings.Contains(s, "already there") {
+			t.Fatal(s)
+		}
+		j := b.copied(id(more(200, way[0], way[1], true)), "done")
+		if j.Files != 61 || j.FilesDone != 7 || j.Skipped != 54 || !strings.Contains(j.Problems[0].Error, "already there") {
+			t.Fatalf("%+v", j)
+		}
+		if readFile(t, filepath.Join(to, "Trip/b.txt")) != "b" || readFile(t, filepath.Join(to, "Trip/a/7.txt")) != "xxxxxxx" || readFile(t, filepath.Join(to, "Trip/a/9.txt")) != strings.Repeat("other ", 20)+way[0].Path {
+			t.Fatal("wrong in", to)
+		}
+	}
+	// a file is never taken for a folder
+	x.write("Docs/one", "1")
+	h.write("Music/one/two.txt", "2")
+	if s := more(409, copyPlace{pc, "Docs/one"}, copyPlace{"", "Music/one"}, true); strings.Contains(s, "folder\":") {
+		t.Fatal(s)
+	}
+}
+
+func TestHostedCopyNeedsRoom(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	x := h.pc("Tower", false)
+	pc := b.addByCode(netURL, x)
+	b.reaches(pc)
+	for i := range 3 {
+		x.write(fmt.Sprintf("Docs/Trip/%d.bin", i), strings.Repeat("x", 1<<20))
+	}
+	old := freeSpace
+	defer func() { freeSpace = old }()
+	freeSpace = func(string) (uint64, uint64, error) { return 1<<30 + 2<<20, 10 << 30, nil }
+	if j := b.copied(b.copyTo(200, pc, "Docs/Trip", "", "Music/Trip"), "failed"); !strings.Contains(j.Error, "space") {
+		t.Fatalf("%+v", j)
+	}
+	if _, err := os.Stat(filepath.Join(h.cfg.DataDir, "Music", "Trip")); err == nil {
+		t.Fatal("it began")
 	}
 }

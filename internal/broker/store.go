@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS login_keys (
   login TEXT REFERENCES logins(id) ON DELETE CASCADE,
   expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS codes (  -- for sending files: whose they are, also while that device is off
+  handle TEXT PRIMARY KEY,
+  device TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  seen INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS codes_device ON codes(device, seen);
 CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 `
 

@@ -230,7 +230,7 @@ func (a *App) collResolve(s Share, owner *User, sub string) (string, string, err
 func (a *App) handleCollection(w http.ResponseWriter, r *http.Request, s Share, owner *User, action string) {
 	// recipient uploads write outside every folder grant, so they need an admin owner
 	s.AllowUp = s.AllowUp && owner != nil && owner.Admin
-	if action == "upload" || strings.HasPrefix(action, "upload-") {
+	if action == "upload" || strings.HasPrefix(action, "upload-") || strings.HasPrefix(action, "send-") {
 		if !s.AllowUp {
 			http.NotFound(w, r)
 			return

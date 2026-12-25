@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// The uploads of the page before sends.go, kept for pages that were open during the
+// update; the page of today only takes over what they began (adoptDropUp).
+//
 // Resumable uploads for people without an account: file drops and shared folders
 // that take files. The page sends a file in chunks. Whatever arrives is kept, so a
 // dropped connection costs nothing: the page asks how far the file got and goes on
@@ -41,6 +44,7 @@ const (
 type dropUp struct {
 	ID, Name, Saved string // Saved is the final name once the file is in place
 	Size, Off       int64
+	turn            int64 // of takeUpload
 }
 
 func (a *App) loadDropUp(s Share, id string) (*dropUp, bool) {
@@ -51,11 +55,8 @@ func (a *App) loadDropUp(s Share, id string) (*dropUp, bool) {
 
 // takeDropUp waits for any request still writing to this upload. A phone that
 // changed networks leaves one hanging, so that one is told to stop first.
-func (a *App) takeDropUp(id string) func() {
-	if c, ok := a.dropConns.Load(id); ok {
-		c.(*idleReader).stop()
-	}
-	return a.uploadLock("drop:" + id)
+func (a *App) takeDropUp(id string) (turn int64, unlock func()) {
+	return a.takeUpload("drop:"+id, id)
 }
 
 func (up *dropUp) reply(w http.ResponseWriter) {
@@ -83,12 +84,14 @@ func (a *App) handleDropUpload(w http.ResponseWriter, r *http.Request, s Share, 
 		httpErr(w, 404, "no such upload")
 		return
 	}
-	defer a.takeDropUp(id)()
+	turn, unlock := a.takeDropUp(id)
+	defer unlock()
 	up, ok := a.loadDropUp(s, id) // again: it may have moved while waiting
 	if !ok {
 		httpErr(w, 404, "no such upload")
 		return
 	}
+	up.turn = turn
 	if action == "upload-part" && up.Saved == "" {
 		if off, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64); err != nil || off != up.Off {
 			w.Header().Set("Content-Type", "application/json")
@@ -122,7 +125,7 @@ func (a *App) startDropUp(w http.ResponseWriter, r *http.Request, s Share, dir s
 		httpErr(w, http.StatusRequestEntityTooLarge, "that file is over the "+humanSize(limit)+" limit")
 		return
 	}
-	if err := a.checkSpaceAt(dir, in.Size); err != nil {
+	if err := a.checkSpaceAt(dir, in.Size+a.heldSpace(dir, "")); err != nil {
 		httpErr(w, uploadErrCode(err), err.Error())
 		return
 	}
@@ -135,7 +138,7 @@ func (a *App) startDropUp(w http.ResponseWriter, r *http.Request, s Share, dir s
 			httpErr(w, 429, "too many unfinished uploads on this link; try again later")
 			return
 		}
-		unlock := a.takeDropUp(old)
+		_, unlock := a.takeDropUp(old)
 		a.forgetDropUp(old, dir)
 		unlock()
 	}
@@ -186,7 +189,9 @@ func (a *App) dropPart(w http.ResponseWriter, r *http.Request, s Share, dir stri
 	if _, err := f.Seek(up.Off, io.SeekStart); err != nil {
 		return errors.New("could not write")
 	}
-	body := &idleReader{r: r.Body, rc: http.NewResponseController(w)}
+	a.storing.Add(1)
+	defer a.storing.Add(-1)
+	body := &idleReader{r: r.Body, rc: http.NewResponseController(w), turn: up.turn}
 	a.dropConns.Store(up.ID, body)
 	bp := copyBufs.Get().(*[]byte)
 	n, cerr := io.CopyBuffer(f, io.LimitReader(body, min(up.Size-up.Off, uploadChunkMax)), *bp)
@@ -264,7 +269,7 @@ func (a *App) purgeDropUps() {
 		if s, err := a.getShare(shares[i]); err == nil {
 			dir = a.uploadDir(s)
 		}
-		unlock := a.takeDropUp(id)
+		_, unlock := a.takeDropUp(id)
 		a.forgetDropUp(id, dir)
 		unlock()
 	}
@@ -274,6 +279,7 @@ func (a *App) purgeDropUps() {
 type idleReader struct {
 	r       io.Reader
 	rc      *http.ResponseController
+	turn    int64 // of takeUpload
 	stopped atomic.Bool
 }
 

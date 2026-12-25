@@ -166,7 +166,8 @@ export function serve(w, port = 0) {
         if (!a.d || !b.d) return no(404, 'That device isn’t on this account.');
         if (!a.d.online || !b.d.online) return no(503, 'That device is asleep, off or not connected.');
         if (!a.t.files.has(a.path)) return no(404, 'That file or folder isn’t there any more, or you can’t open it.');
-        if (b.t.files.has(b.path)) return no(409, 'Something with that name is already there.');
+        const both = b.t.files.get(b.path)?.dir && a.t.files.get(a.path).dir;
+        if (b.t.files.has(b.path) && !(both && body.more)) return send(409, { error: 'Something with that name is already there.', ...(both && { folder: true }) });
         const all = [...a.t.files].filter(([k]) => k === a.path || k.startsWith(a.path + '/')), files = all.filter(([, v]) => !v.dir);
         w.copies.push({ id: 'c' + (w.copies.length + 1), from: a.path, to: b.path, move: false, state: 'copying', total: files.reduce((n, [, v]) => n + v.size, 0), done: 0, files: files.length, files_done: 0, started: now(), ...(body.from.device && { from_device: body.from.device }), ...(body.to.device && { to_device: body.to.device }),
           put: () => { for (const [k, v] of all) b.t.files.set(b.path + k.slice(a.path.length), { ...v, shared: 0, fav: false }); } });

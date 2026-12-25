@@ -4,7 +4,7 @@ import { devices, device, reachable, nameOf, go, href, fileHref } from './state.
 import { linkView, visits, ends } from './share.js';
 import { split } from './split.js';
 
-const KINDS = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded as zip', upload: 'Added a file', 'password-fail': 'Wrong password' };
+const KINDS = { view: 'Opened', download: 'Downloaded', zip: 'Downloaded as zip', upload: 'Added a file', incomplete: 'Files arrived incomplete', 'password-fail': 'Wrong password' };
 const STATES = { expired: 'Ended', revoked: 'Turned off', 'used-up': 'Download limit reached', missing: 'The file is gone', unavailable: 'Not available' };
 let all = null; // [{dev, s, ev}] kept so coming back is instant
 

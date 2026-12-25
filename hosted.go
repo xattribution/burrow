@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // hostedAccts are the accounts of a Burrow that runs the Connect server, by user id.
@@ -77,6 +78,12 @@ func (c *acct) retire() {
 	c.mu.Unlock()
 	c.end()
 	c.hc.CloseIdleConnections()
+	idle := make(chan struct{}) // a copy that is taken up again must not meet itself
+	go func() { c.work.Wait(); close(idle) }()
+	select {
+	case <-idle:
+	case <-time.After(10 * time.Second):
+	}
 }
 
 // hold keeps c from doing anything with the other devices, or lets it go on.

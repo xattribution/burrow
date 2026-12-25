@@ -1,105 +1,58 @@
-// Sending files to a device: in pieces, with progress, picking up where it stopped
-// after a dropped connection, a pause, or closing and dropping the same file again.
-import { h, put, icon, iconBtn, btn, api, post, peerURL, size, store, plural, base, say, toast, $ } from './util.js';
+// Sending files and folders to a device, with progress. send.js does the sending: it
+// goes on after a dropped connection for as long as the app is open, and the same folder
+// dropped again sends only what is missing.
+import { h, put, icon, iconBtn, btn, post, peerURL, size, store, plural, base, say, toast, $ } from './util.js';
 import { S, onState, nameOf, device, reachable } from './state.js';
+import { Send, readDrop, readFolder, readFiles, time } from './send.js';
 
-const CHUNK = 4 << 20;
-const jobs = [];
-let running = 0, open = true;
+const jobs = []; // one for each time something was dropped or chosen
+let open = true;
 const done = new Set();
 export const onSent = fn => done.add(fn);
+const me = () => { let w = store('sender'); if (!w) store('sender', w = Math.random().toString(36).slice(2)); return w; };
 
-// Unfinished uploads are remembered by what the file is, so the same file goes on
-// from the same place. The device forgets them after a week, and so does this.
-const memory = () => (store('uploads') || []).filter(m => Date.now() - m.at < 6.5 * 864e5);
-const same = (j, m) => m.dev === j.dev && m.dir === j.dir && m.name === j.f.name && m.size === j.f.size && m.mtime === j.f.lastModified;
-const remember = j => store('uploads', [...memory().filter(m => !same(j, m)), { id: j.id, dev: j.dev, dir: j.dir, name: j.f.name, size: j.f.size, mtime: j.f.lastModified, at: Date.now() }].slice(-200));
-const forget = j => store('uploads', memory().filter(m => !same(j, m)));
-
-export function sendFiles(dev, dir, files) {
-  for (const x of files) {
-    const f = x.f || x;
-    jobs.push({ dev, dir: x.dir || dir, f, off: 0, state: 'waiting', rate: 0 });
-  }
-  if (!files.length) return;
+function sendList(dev, dir, list) {
+  if (!list.items.length && !list.dirs.length && !list.bad.length) return;
+  const s = new Send({ who: me(), headers: { 'X-Burrow': '1' }, changed: draw, url: (a, q) => peerURL(dev, 'send/' + a, { dir, ...q }), single: { dev, dir, url: (p, q) => peerURL(dev, p.slice(1), q) } });
+  s.add(list);
+  const top = [...new Set([...s.items.map(i => i.path), ...s.dirs, ...s.lost.map(l => l.path)].map(p => p.split('/')[0]))];
+  jobs.push({ dev, dir, s, name: top.length === 1 ? top[0] : plural(s.items.length, 'file'), waiting: true });
   open = true;
-  say(`Uploading ${plural(files.length, 'file')} to ${nameOf(dev)}`);
+  say(`Uploading ${plural(s.items.length, 'file')} to ${nameOf(dev)}`);
   draw(); pump();
 }
-export function chooseFiles(dev, dir) {
-  const i = h('input', { type: 'file', multiple: true, class: 'sr', tabindex: -1, 'aria-hidden': 'true', onchange: () => { sendFiles(dev, dir, [...i.files]); i.remove(); }, oncancel: () => i.remove() });
+export function chooseFiles(dev, dir, folder) {
+  if (folder && window.showDirectoryPicker) { window.showDirectoryPicker().then(d => readFolder(d)).then(l => sendList(dev, dir, l), e => { if (e.name !== 'AbortError') toast(e.message); }); return; }
+  const i = h('input', { type: 'file', multiple: true, class: 'sr', tabindex: -1, 'aria-hidden': 'true', onchange: () => { sendList(dev, dir, readFiles(i.files)); i.remove(); }, oncancel: () => i.remove() });
+  if (folder) i.webkitdirectory = true;
   document.body.append(i);
   i.click();
 }
 
+// one at a time to each device
 function pump() {
-  while (running < 2) {
-    const j = jobs.find(x => x.state === 'waiting');
-    if (!j) break;
-    running++;
-    j.state = 'sending';
-    run(j).catch(e => { if (j.state !== 'paused' && j.state !== 'canceled') { j.state = 'failed'; j.error = e.away || !e.status ? `The connection to ${nameOf(j.dev)} was lost.` : e.message; } }).finally(() => { running--; draw(); pump(); });
+  for (const j of jobs) {
+    if (!j.waiting || jobs.some(x => x.dev === j.dev && x.s.running)) continue;
+    j.waiting = false;
+    let seen = 0;
+    const look = setInterval(() => { if (j.s.arrived > seen) { seen = j.s.arrived; told(j); } }, 3000);
+    j.s.run().finally(() => {
+      clearInterval(look);
+      told(j);
+      if (j.s.state === 'done' && !jobs.some(x => x.waiting || x.s.running)) { say('Uploads finished'); settle(); }
+      draw(); pump();
+    });
   }
   draw();
 }
-async function run(j) {
-  const u = (p, q) => peerURL(j.dev, 'uploads' + p, q);
-  j.error = '';
-  if (!j.id) { const m = memory().find(x => same(j, x)); if (m) j.id = m.id; }
-  if (j.id) { try { j.off = (await api(u('/' + j.id))).offset; } catch (e) { if (e.status !== 404 && e.status !== 410) throw e; j.id = null; j.off = 0; } }
-  if (!j.id) { j.id = (await post(u(''), { dir: j.dir, name: j.f.name, size: j.f.size, mtime: j.f.lastModified, conflict: 'rename' })).id; remember(j); }
-  let tries = 0;
-  while (j.off < j.f.size) {
-    if (j.state !== 'sending') return;
-    try {
-      const r = await put1(j, u('/' + j.id, { offset: j.off }), j.f.slice(j.off, Math.min(j.off + CHUNK, j.f.size)));
-      if (r.status === 409 && r.data.offset != null) { j.off = r.data.offset; continue; }
-      if (r.status === 404 || r.status === 410) { forget(j); j.id = null; throw Object.assign(new Error('The device dropped this upload. Try again to start over.'), { status: r.status, final: true }); }
-      if (r.status >= 400 && r.status !== 502 && r.status !== 503 && r.status !== 504) throw Object.assign(new Error(r.data.error || `It was refused (error ${r.status}).`), { status: r.status, final: true });
-      if (r.status !== 200) throw new Error();
-      j.off = r.data.offset; j.part = 0; tries = 0;
-    } catch (e) {
-      if (j.state !== 'sending') return;
-      if (e.final || ++tries > 6) throw e;
-      j.part = 0; j.wait = true; draw();
-      await new Promise(ok => setTimeout(ok, Math.min(15000, 800 * 2 ** tries)));
-      j.wait = false;
-      if (j.state !== 'sending') return;
-      try { j.off = (await api(u('/' + j.id))).offset; } catch (x) { if (x.status === 404) throw Object.assign(x, { final: true }); }
-    }
-    draw();
-  }
-  if (j.state !== 'sending') return;
-  const v = await post(u(`/${j.id}/finish`));
-  j.state = 'done'; j.saved = v.name || base(v.path || j.f.name);
-  forget(j);
-  done.forEach(fn => fn(j.dev, j.dir));
-  if (!jobs.some(x => x.state === 'waiting' || x.state === 'sending')) { say('Uploads finished'); settle(); }
-}
-function put1(j, url, blob) {
-  return new Promise((ok, no) => {
-    const x = j.xhr = new XMLHttpRequest();
-    const t0 = performance.now(), from = j.off;
-    x.open('PUT', url);
-    x.setRequestHeader('X-Burrow', '1');
-    x.upload.onprogress = e => {
-      j.part = e.loaded;
-      const s = (performance.now() - t0) / 1000;
-      if (s > .3) j.rate = (j.rate ? j.rate * .7 : 0) + (j.rate ? .3 : 1) * ((j.off + e.loaded - from) / s);
-      draw();
-    };
-    x.onload = () => { let data = {}; try { data = JSON.parse(x.responseText); } catch { /* not JSON */ } ok({ status: x.status, data }); };
-    x.onerror = x.onabort = x.ontimeout = () => no(new Error());
-    x.send(blob);
-  });
-}
+const told = j => done.forEach(fn => fn(j.dev, j.dir));
 const act = {
-  pause(j) { j.state = 'paused'; j.xhr?.abort(); draw(); },
-  resume(j) { j.state = 'waiting'; j.error = ''; pump(); },
-  cancel(j) { const had = j.id; j.state = 'canceled'; j.xhr?.abort(); forget(j); jobs.splice(jobs.indexOf(j), 1); if (had) api(peerURL(j.dev, 'uploads/' + had), { method: 'DELETE' }).catch(() => {}); draw(); },
+  pause(j) { j.waiting = false; j.s.pause(); draw(); pump(); },
+  resume(j) { j.waiting = true; pump(); },
+  cancel(j) { jobs.splice(jobs.indexOf(j), 1); j.waiting = false; j.s.cancel().catch(() => {}).finally(pump); draw(); },
 };
+const stateOf = j => (j.waiting ? 'waiting' : j.s.running ? 'sending' : j.s.state === 'idle' ? 'paused' : j.s.state);
 
-function time(s) { return s < 60 ? 'less than a minute left' : s < 3600 ? `${Math.round(s / 60)} min left` : `${(s / 3600).toFixed(1)} h left`; }
 let raf = 0;
 function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
 function paint() {
@@ -107,11 +60,11 @@ function paint() {
   const saved = (S.state?.saves || []).filter(s => !hiddenSaves.has(s.id));
   if (!jobs.length && !saved.length) { t?.remove(); return; }
   if (!t) { t = h('section', { class: 'tray', 'aria-label': 'Transfers' }, h('header', {}), h('ul', {})); document.body.append(t); }
-  const left = jobs.filter(j => j.state === 'sending' || j.state === 'waiting'), bad = jobs.filter(j => j.state === 'failed');
-  const total = left.reduce((n, j) => n + j.f.size, 0), sent = left.reduce((n, j) => n + j.off + (j.part || 0), 0);
-  const rate = jobs.filter(j => j.state === 'sending').reduce((n, j) => n + j.rate, 0);
+  const left = jobs.filter(j => ['sending', 'waiting'].includes(stateOf(j))), bad = jobs.reduce((n, j) => n + (stateOf(j) === 'failed' ? j.s.failed.length || 1 : 0), 0);
+  const total = left.reduce((n, j) => n + j.s.bytes, 0), sent = left.reduce((n, j) => n + j.s.sent, 0), files = l => plural(l.reduce((n, j) => n + j.s.items.length, 0), 'file');
+  const rate = left.reduce((n, j) => n + (j.s.running ? j.s.rate : 0), 0);
   const saving = saved.filter(s => s.state === 'saving'), lost = saved.filter(s => s.state === 'failed');
-  const title = !jobs.length ? (saving.length ? `Downloading ${plural(saving.length, 'file')}` : lost.length ? `${plural(lost.length, 'download')} stopped` : `${plural(saved.length, 'file')} in Downloads`) : left.length ? `Uploading ${plural(left.length, 'file')}` : bad.length ? `${plural(bad.length, 'upload')} stopped` : jobs.some(j => j.state === 'paused') ? 'Paused' : `${plural(jobs.length, 'file')} uploaded`;
+  const title = !jobs.length ? (saving.length ? `Downloading ${plural(saving.length, 'file')}` : lost.length ? `${plural(lost.length, 'download')} stopped` : `${plural(saved.length, 'file')} in Downloads`) : left.length ? `Uploading ${files(left)}` : bad ? `${plural(bad, 'file')} not uploaded` : jobs.some(j => stateOf(j) === 'paused') ? 'Paused' : `${files(jobs)} uploaded`;
   // Only what changed is replaced, so a button is never pulled away mid-press.
   const hd = $('header', t), idle = !left.length && !saving.length, hk = [idle, open].join();
   if (hd.dataset.k !== hk) {
@@ -119,19 +72,20 @@ function paint() {
     hd.dataset.k = hk;
     put(hd, h('b', {}), h('span', { class: 'note num grow' }),
       iconBtn('down', open ? 'Hide transfers' : 'Show transfers', () => { open = !open; draw(); }, { cls: 'plain' + (open ? '' : ' flip'), 'aria-expanded': String(open) }),
-      idle && iconBtn('x', 'Clear transfers', () => { (S.state?.saves || []).forEach(s => hiddenSaves.add(s.id)); jobs.splice(0, jobs.length, ...jobs.filter(j => j.state === 'paused')); draw(); }, { cls: 'plain' }));
+      idle && iconBtn('x', 'Clear transfers', () => { (S.state?.saves || []).forEach(s => hiddenSaves.add(s.id)); jobs.splice(0, jobs.length, ...jobs.filter(j => stateOf(j) === 'paused')); draw(); }, { cls: 'plain' }));
     if (had) $('button', hd).focus();
   }
   $('b', hd).textContent = title;
-  $('.note', hd).textContent = left.length && rate ? time((total - sent) / rate) : '';
+  $('.note', hd).textContent = left.length && rate ? time((total - sent) / rate) + ' left' : '';
   const ul = $('ul', t);
   ul.hidden = !open;
   const show = [...jobs].sort((x, y) => rank(x) - rank(y)).slice(0, 60);
   const els = show.map(j => {
-    if (j.drawn !== j.state) { j.drawn = j.state; j.el = item(j); }
+    const st = stateOf(j) + j.s.failed.length;
+    if (j.drawn !== st) { j.drawn = st; j.el = item(j); }
     const n = $('.note', j.el), p = $('progress', j.el);
-    if (j.state !== 'failed' && n.textContent !== line(j)) n.textContent = line(j);
-    if (p) p.value = j.off + (j.part || 0);
+    if (n.textContent !== line(j)) n.textContent = line(j);
+    if (p) { p.max = j.s.bytes || 1; p.value = j.s.sent; }
     return j.el;
   });
   for (const s of saved) els.push(saveItem(s));
@@ -154,30 +108,47 @@ function saveItem(s) {
   return r.el;
 }
 onState(() => { if (S.state?.saves?.length) draw(); });
-const item = j => h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name', title: j.f.name }, j.f.name), h('span', { class: 'note num' + (j.state === 'failed' ? ' bad' : '') }, j.state === 'failed' && icon('warn'), line(j))),
-  (j.state === 'sending' || j.state === 'paused') && h('progress', { max: j.f.size || 1, 'aria-label': `${j.f.name} progress` }),
-  j.state === 'done' ? icon('check', 'ok') : h('span', { class: 'up-act' },
-    j.state === 'failed' ? btn('Try again', () => act.resume(j)) : j.state === 'paused' ? btn('Resume', () => act.resume(j)) : j.state === 'sending' ? btn('Pause', () => act.pause(j)) : null,
-    iconBtn('x', `Cancel ${j.f.name}`, () => act.cancel(j), { cls: 'plain' })));
+const item = j => { const st = stateOf(j), bad = j.s.failed; return h('li', {}, h('div', { class: 'up-text' }, h('span', { class: 'up-name', title: j.name }, j.name), h('span', { class: 'note num' + (st === 'failed' ? ' bad' : '') }, line(j)),
+  bad.length > 0 && st !== 'sending' && h('ul', { class: 'up-bad note' }, bad.slice(0, 50).map(f => h('li', {}, `${f.path}: ${f.error}`)), bad.length > 50 && h('li', {}, `and ${bad.length - 50} more`))),
+  (st === 'sending' || st === 'paused') && h('progress', { max: 1, 'aria-label': `${j.name} progress` }),
+  st === 'done' ? icon('check', 'ok') : h('span', { class: 'up-act' },
+    st === 'failed' ? btn('Try again', () => act.resume(j)) : st === 'paused' ? btn('Resume', () => act.resume(j)) : st === 'sending' ? btn('Pause', () => act.pause(j)) : null,
+    iconBtn('x', `Cancel ${j.name}`, () => act.cancel(j), { cls: 'plain' }))); };
 // When everything arrived, the panel leaves by itself after a while, unless it is being used.
 let tidy;
 function settle() {
   clearTimeout(tidy);
   tidy = setTimeout(() => {
     const t = $('.tray');
-    if (!t || jobs.some(j => j.state !== 'done')) return;
+    if (!t || jobs.some(j => stateOf(j) !== 'done')) return;
     if (t.matches(':hover, :focus-within')) { settle(); return; }
     jobs.length = 0; draw();
   }, 8000);
 }
-const rank = j => ({ failed: 0, sending: 1, paused: 2, waiting: 3, done: 4 }[j.state]);
-const line = j => ({
-  waiting: () => `Waiting, ${size(j.f.size)}`, paused: () => `Paused at ${size(j.off)} of ${size(j.f.size)}`, failed: () => j.error,
-  sending: () => (j.wait ? 'Reconnecting' : `${size(j.off + (j.part || 0))} of ${size(j.f.size)}`), done: () => (j.saved && j.saved !== j.f.name ? `Saved as ${j.saved}` : `On ${nameOf(j.dev)}`),
-}[j.state]());
+const rank = j => ({ failed: 0, sending: 1, paused: 2, waiting: 3, done: 4 }[stateOf(j)]);
+const line = j => {
+  const s = j.s, n = s.items.length, many = n > 1 ? `${s.arrived.toLocaleString('en-US')} of ${plural(n, 'file')}, ` : '', there = s.items.filter(i => i.skipped).length, renamed = s.items.filter(i => i.state === 'done' && i.saved);
+  return {
+    waiting: () => `Waiting, ${size(s.bytes)}`, paused: () => `Paused at ${size(s.sent)} of ${size(s.bytes)}`,
+    failed: () => s.fail || `${s.arrived.toLocaleString('en-US')} of ${plural(n + s.lost.length, 'file')} uploaded`,
+    sending: () => (s.trouble ? (s.trouble.text.startsWith('The connection') ? 'Reconnecting' : s.trouble.text) : `${many}${size(s.sent)} of ${size(s.bytes)}`),
+    done: () => (renamed.length === 1 ? `Saved as ${renamed[0].saved}` : renamed.length ? `${plural(renamed.length, 'file')} saved with a number, because the name was taken` : there ? (there === n ? 'Already there' : `${there.toLocaleString('en-US')} of ${n.toLocaleString('en-US')} were there already`) : `On ${nameOf(j.dev)}`),
+  }[stateOf(j)]();
+};
 
-addEventListener('beforeunload', e => { if (jobs.some(j => j.state === 'sending' || j.state === 'waiting')) e.preventDefault(); });
-addEventListener('online', () => jobs.filter(j => j.state === 'failed' && !j.id).forEach(act.resume));
+addEventListener('beforeunload', e => { if (jobs.some(j => j.waiting || j.s.running)) e.preventDefault(); });
+addEventListener('online', () => jobs.forEach(j => j.s.hurry()));
+// a computer that sleeps stops sending
+let wake = null;
+const holdScreen = async () => {
+  const on = jobs.some(j => j.s.running);
+  try {
+    if (on && !wake && !document.hidden) wake = await navigator.wakeLock?.request('screen');
+    if (!on && wake) { await wake.release(); wake = null; }
+  } catch { wake = null; }
+};
+document.addEventListener('visibilitychange', () => { wake = null; holdScreen(); jobs.forEach(j => j.s.hurry()); });
+setInterval(() => { if (jobs.length || wake) holdScreen(); }, 5000);
 
 // ---- dropping files onto a folder ----
 
@@ -200,27 +171,12 @@ export function guardDrops() {
     document.body.append(hint);
   });
   addEventListener('dragleave', e => { if (!e.relatedTarget) clear(); });
-  addEventListener('drop', async e => {
+  addEventListener('drop', e => {
     if (!isFiles(e)) return;
     e.preventDefault();
     const x = target(e);
     clear();
     if (!x) return;
-    // the entries have to be taken before this handler gives way
-    const items = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean);
-    try {
-      const files = [], dirs = [];
-      const walk = async (en, dir) => {
-        if (en instanceof File) { files.push({ f: en, dir }); return; }
-        if (en.isFile) { files.push({ f: await new Promise((ok, no) => en.file(ok, no)), dir }); return; }
-        const sub = dir + '/' + en.name, rd = en.createReader();
-        dirs.push(sub);
-        for (let b; (b = await new Promise((ok, no) => rd.readEntries(ok, no))).length;) for (const c of b) await walk(c, sub);
-      };
-      for (const it of items) await walk(it, x.dir);
-      for (const d of dirs) await post(peerURL(x.dev, 'fs/mkdir'), { path: d, parents: true });
-      if (dirs.length) done.forEach(fn => fn(x.dev, x.dir));
-      sendFiles(x.dev, x.dir, files);
-    } catch (err) { toast(err.status ? err.message : 'The dropped files couldn\u2019t be read.'); }
+    readDrop(e.dataTransfer).then(l => sendList(x.dev, x.dir, l), () => toast('The dropped files couldn\u2019t be read.'));
   });
 }

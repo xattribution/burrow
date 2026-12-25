@@ -219,9 +219,10 @@ func (c *acct) tunnel(ctx context.Context) error {
 	defer api.Close()
 	defer tlsIn.Close()
 
-	// other devices: the channel's endpoints and nothing else
+	// other devices and senders with a code: the channel's endpoints and nothing else
 	am := http.NewServeMux()
 	c.a.channelRoutes(am)
+	c.a.sendRoutes(am)
 	mark := func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-IP", "Forwarded"} {
@@ -238,10 +239,13 @@ func (c *acct) tunnel(ctx context.Context) error {
 	// visitors with a link: TLS ends here
 	if tc := c.shareTLS(); tc != nil {
 		vs := &http.Server{Handler: mark(c.visitorRoutes()), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
-		go func() { _ = vs.Serve(tls.NewListener(tlsIn, tc)) }()
+		go func() { _ = vs.Serve(tls.NewListener(tlsIn, c.a.moreLines(tc))) }()
 		defer vs.Close()
 	}
 	log.Print("account: reachable from outside through " + product.Connect)
+	c.setTunneled(true)
+	defer c.setTunneled(false)
+	go c.announce()
 	for {
 		st, err := mux.Accept()
 		if err != nil {
@@ -249,6 +253,12 @@ func (c *acct) tunnel(ctx context.Context) error {
 		}
 		go routeStream(st, api, tlsIn)
 	}
+}
+
+func (c *acct) setTunneled(on bool) {
+	c.mu.Lock()
+	c.tunneled = on
+	c.mu.Unlock()
 }
 
 // routeStream reads a stream's first line and hands it to the right server.
@@ -266,7 +276,7 @@ func routeStream(st net.Conn, api, tlsIn *chanLn) {
 	rest = bytes.Clone(rest)
 	c := &streamConn{Conn: st, r: io.MultiReader(bytes.NewReader(rest), st), from: visitorAddr(h.Kind, h.From)}
 	switch h.Kind {
-	case "api":
+	case "api", "send":
 		api.put(c)
 	case "tls":
 		tlsIn.put(c)
@@ -279,7 +289,7 @@ func routeStream(st net.Conn, api, tlsIn *chanLn) {
 // server reports it, so it may never look local or like a trusted proxy.
 func visitorAddr(kind, from string) string {
 	ip := net.ParseIP(from)
-	if kind != "tls" || ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || cgnat.Contains(ip) {
+	if kind == "api" || ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || cgnat.Contains(ip) {
 		return tetherPeerIP
 	}
 	return ip.String()

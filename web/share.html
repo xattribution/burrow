@@ -44,16 +44,7 @@
   <h1>{{.Title}}</h1>
   {{if .S.Note}}<p class="note">{{.S.Note}}</p>{{end}}
   {{if .Uploaded}}<p class="done">Sent {{.Uploaded}} file{{if ne .Uploaded 1}}s{{end}}.</p>{{end}}
-  <form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}">
-    <label class="zone" for="files">
-      <span class="zone-main">Choose files or drop them here</span>
-      <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each. {{else}}Any size. {{end}}You won't see anything else in this folder.</span>
-    </label>
-    <input id="files" name="files" type="file" multiple>
-    <ul id="queue" class="queue"></ul>
-    <p id="up-note" class="muted" role="status" hidden></p>
-    <button class="btn primary" type="submit" id="send">Send files</button>
-  </form>
+  {{template "send" .}}
 {{else}}
   <header class="head">
     {{if .Crumbs}}
@@ -105,20 +96,33 @@
   {{if and (eq .S.Mode "collection") .S.AllowUp (eq .Sub "")}}
     <h2 class="up-h">Add files</h2>
     {{if .Uploaded}}<p class="done">Sent {{.Uploaded}} file{{if ne .Uploaded 1}}s{{end}}.</p>{{end}}
-    <form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}" data-reload="1">
-      <label class="zone" for="files">
-        <span class="zone-main">Choose files or drop them here</span>
-        <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each.{{else}}Any size.{{end}}</span>
-      </label>
-      <input id="files" name="files" type="file" multiple>
-      <ul id="queue" class="queue"></ul>
-    <p id="up-note" class="muted" role="status" hidden></p>
-      <button class="btn primary" type="submit" id="send">Send files</button>
-    </form>
+    {{template "send" .}}
   {{end}}
   {{if .S.Expires}}<p class="foot muted">This link works until {{date .S.Expires}}.</p>{{end}}
 {{end}}
 </main>
-<script src="/assets/share.js"></script>
+<script type="module" src="/assets/share.js?v={{version}}"></script>
 </body>
 </html>
+{{define "send"}}<form id="drop" class="drop" method="post" action="/s/{{.S.ID}}/upload" enctype="multipart/form-data" data-max="{{.MaxUpload}}"{{if eq .S.Mode "collection"}} data-reload="1"{{end}}>
+    <label class="zone" for="files">
+      <span class="zone-main" id="zone-main">Choose files or drop them here</span>
+      <span class="muted">{{if .MaxUpload}}Up to {{size .MaxUpload}} each.{{else}}Any size.{{end}}{{if eq .S.Mode "drop"}} You won't see anything else in this folder.{{end}}</span>
+    </label>
+    <input id="files" name="files" type="file" multiple>
+    <p id="pick" class="row" hidden><button class="btn" type="button" id="pick-files">Choose files</button><button class="btn" type="button" id="pick-folder">Choose folder</button></p>
+    <ul id="queue" class="queue"></ul>
+    <p id="up-rest" class="muted" hidden></p>
+    <p id="up-sum" class="sum" role="status" hidden></p>
+    <progress id="up-bar" class="whole" aria-label="Sent so far" hidden></progress>
+    <p id="up-line" class="muted" role="status" hidden></p>
+    <div id="up-pw" class="pw" hidden>
+      <label for="pw2">Password</label>
+      <input id="pw2" type="password" autocomplete="current-password" form="">
+      <p class="err" hidden>That password is wrong.</p>
+      <button class="btn" type="button">Go on</button>
+    </div>
+    <ul id="up-bad" class="bad" hidden></ul>
+    <p id="up-more" class="muted" hidden></p>
+    <p class="row"><button class="btn primary" type="submit" id="send">Send files</button><button class="btn" type="button" id="clear" hidden>Clear list</button></p>
+  </form>{{end}}

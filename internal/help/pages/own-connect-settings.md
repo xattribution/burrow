@@ -51,6 +51,9 @@ At least one way to sign in is needed. A server with payments needs Google or Ap
 | `BURROW_CONNECT_RELAY_GB` | Gigabytes an account may send through the server each month at full speed. 0 is no limit. The default is 0, or 100 with Stripe |
 | `BURROW_CONNECT_RELAY_SLOW_MBIT` | The speed after that, for all devices of the account together. The default is 5 |
 | `BURROW_CONNECT_RELAYS` | Addresses of iroh relays, separated by commas. They help two devices on different networks find a direct way. Without any, devices use the same network or this server |
+| `BURROW_CONNECT_STUN_ADDR` | The UDP address where the server tells a device how it looks from outside, `:3478` by default. Publish that port to let files that are [sent with a code](transfers) go straight from one computer to the other |
+| `BURROW_CONNECT_STUN` | Other servers that do this, as `host:port`, separated by commas |
+| `BURROW_CONNECT_PROGRAMS` | The folder with the sending programs that the page behind a code offers. The container image brings its own |
 
 ## Data
 

@@ -37,6 +37,7 @@ files.go         path resolution and safety, directory listing, search, change q
 auth.go          client IP and proxy trust, HTTPS detection, rate limiter, sessions, tokens, route guards
 users.go         users, folder grants, the permission checks and their SQL form, user admin API, upgrade from single-admin
 api.go           HTTP routes and API handlers, settings, tokens, favorites
+sends.go         whole folders from a browser: list, checked blocks, bundles
 shares.go        share links, file drops, public share pages, zip streaming, download counting
 collections.go   "shared folders": one link with editable contents
 totp.go          two-factor sign-in (TOTP + recovery codes)
@@ -46,6 +47,7 @@ tls.go           TLS 1.3 on every port, certificates, plain-HTTP handling
 verify.go        `burrow verify-public`: checks a deployment from outside
 devchan.go       the phone channel's cryptography: handshakes, sealed segments
 devices.go       pairing, paired devices, the channel endpoints and the tunnel
+sendup.go        sending a file to another Burrow: resume and checksum
 writes.go        new folders, moves, delete to trash, resumable uploads, sync listings
 tether.go        Reach from anywhere: runs burrow-tether, invites phones, the bridged listener
 tether/          burrow-tether (Rust): the tethersys bridge, and `connect` for a computer
@@ -110,7 +112,8 @@ Settings keys: `public_url` (must be https), `lan_url` (the home address phones 
 | `favs(user_id, path, created)` | sidebar pins, per user. Replaced the single-user `favorites` table, which the upgrade copies and drops |
 | `devices(id, user_id, name, platform, model, app_version, key, created, last_seen, last_ip, last_via)` | paired phones. `key` is the 32-byte device key the channel is built on (the database file is mode 0600) |
 | `trash(id, user_id, path, stored, is_dir, size, deleted)` | what was deleted, where it waits (`<mount>/.burrow-trash/<id>/<name>`), kept 30 days |
-| `uploads(id, user_id, dir, name, size, mtime, sha256, conflict, expect_size, expect_mtime, off, state, created, updated)` | resumable uploads in progress. `state` is the SHA-256 state at `off`, so a resumed upload is still checked end to end. Dropped after 7 days untouched |
+| `uploads(id, user_id, dir, name, size, mtime, sha256, conflict, expect_size, expect_mtime, off, state, fwd, done, created, updated)` | resumable uploads in progress. `done` is the answer to finish, for a sender that missed it, and `fwd` how far the file got on a connected Burrow. `state` is the SHA-256 state at `off`, so a resumed upload is still checked end to end. Dropped after 7 days untouched |
+| `sends(id, scope, root, who, files, bytes, done, note, created, updated)`, `send_files(id, send, scope, path, size, mtime, got, done, saved, updated)`, `send_blocks(file, n, off, state, ok)` | folders sent from a browser: the send, its list, and the 8 MB blocks of files under way. `scope` is the link or the user and folder |
 | `file_hashes(path, size, mtime, sha256)` | SHA-256 cache, valid while size and mtime (ms) match |
 
 Migrations are idempotent `ALTER TABLE … ADD COLUMN` statements whose "duplicate column" errors are ignored.
@@ -229,12 +232,21 @@ Every file access goes through `resolve`. Share access additionally checks that 
 - **QR code** as PNG: public at `/s/<id>/qr.png`, and from the admin side at `/api/shares/<id>/qr.png`, which can be downloaded at 1024 px.
 - **Zip** downloads are streamed with no compression (`zip.Store`), so they run at disk speed, use no memory, and skip hidden names and symlinks.
 - **Events** are logged with IP and user agent: view, download, zip, upload, password-fail.
-- **Public pages** are server-rendered (`web/share.html`). They work without JavaScript; `share.js` adds drag-and-drop, progress, pause, and uploads that resume (below). Pages send `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a CSP with `script-src 'self'` and `form-action 'self'`.
+- **Public pages** are server-rendered (`web/share.html`). They work without JavaScript; `share.js` adds files and folders by drop or button, progress, pause, and sends that resume (below). Pages send `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and a CSP with `script-src 'self'` and `form-action 'self'`.
 - **Opening files** goes through `openNoFollow`: `openat2` with `RESOLVE_NO_SYMLINKS | RESOLVE_BENEATH` relative to the library (or drop) folder, so a symlink swapped in after `resolve` checked the path isn't followed. Where the kernel or seccomp lacks openat2, it falls back to `O_NOFOLLOW`.
 - **Serving files** uses `http.ServeContent` on the open file, so Range requests work and whole files go out through `sendfile` (no copy through Go's memory).
 
 ### Uploads (drops, shared folders)
-- **Resumable (`dropup.go`):** the page sends each file in chunks of 32 MB: `POST /s/<id>/upload-start` (name, size) returns an upload id, `PUT upload-part?u=&offset=` appends, `GET upload-state?u=` says how far it got. Bytes that arrive before a connection breaks are kept. A new request for an upload ends a hanging older one, and a sender silent for 60 seconds is cut off. The last byte puts the file in place, and the row in `drop_uploads` stays a week so a page that missed the answer doesn't send the file twice. The id is random, works only through its own link, and sits behind the same password, expiry and "takes files" checks as the page. The page remembers ids in `localStorage` by file name, size and date, so choosing the same file again after a reload resumes it. At most 200 unfinished uploads per link.
+- **Whole folders (`sends.go`, `web/send.js`):** the page behind a link, the web UI and the app all send this way, under `/s/<id>/send-…`, `/api/send/…?dir=` and `/api/shares/{id}/send/…`.
+  - **Lines** (`lines.go`): behind a proxy that speaks HTTP/2 the page has one connection, and one lost packet holds up everything. The page then opens up to ten WebSockets at `send-line` (`/send/line/<handle>` for a code), and pieces and bundles go over them one after another, answered by the same handlers. Without WebSockets they go as ordinary requests.
+  - `list` takes path, size and date of every file, 1,000 at a time, and answers what is there already. A file is known by where it goes and those three, never by what the browser remembers, so the same folder dropped again in another browser, at another address, days later, goes on where it stopped. With the last part, the room for everything missing is checked (507) and held against other sends for a day.
+  - `piece` takes bytes of one 8 MB block. Blocks come five at a time in any order, in as many requests as the line or a proxy (413) demands. Each counts once its SHA-256 matches the page's; what arrives before a break is kept. A new request for a block ends a hanging older one, and 60 silent seconds end a request.
+  - `bundle` takes up to 500 files of up to 1 MB in one request. They are flushed together and recorded in one transaction. Measured on 10,000 files of 6 KB at 80 ms: 1,056 files a second, against 5.6 with a request per file.
+  - `check` answers with the files and bytes that are there. The page says "Sent" only when that agrees. It also carries the sender's speed, retries and last problem, which the link's panel shows (`GET /api/shares/{id}/sends`), and renews the password cookie.
+  - A file gets its name once complete, with its date. Nothing is replaced: another file with that name makes it "name (2)", and the very same content is taken as the same file. Unfinished files go after a week, the list after 90 days.
+  - A folder on a connected NAS, and a device that doesn't know `/api/send` yet, get single uploads (`writes.go`) from the same `send.js`, checked by the whole file's SHA-256.
+- **Several connections (`moreLines`, `tls.go`):** over HTTP/2 all of a browser's requests share one connection, and one crawls where packets get lost: 0.19 MB/s at 80 ms and 1% loss. A visitor who sends files over HTTP/2 has that connection ended, and new ones from that address get HTTP/1.1 for ten minutes, so up to six connections: 0.75 MB/s on the same line.
+- **The page before that (`dropup.go`):** `upload-start`, `upload-state` and `upload-part` stay for pages that were open during an update. A file they left half done is taken over by the new page, whose checksums the old bytes must pass first.
 - **No size limit** by default. What protects the disk is the free-space reserve (1% of the volume, 1 to 50 GB): a file that can't fit is refused at the start, and every chunk checks again.
 - **Without JavaScript** the form posts multipart, streamed (`MultipartReader`) and never buffered, with the free space checked every 256 MB. That way can't resume.
 - Names go through `safeFileName`: directories stripped, control and Windows-reserved characters replaced, leading dots removed, 200 characters max.
@@ -455,7 +467,9 @@ The QR code carries the home address (`lan_url`, or the address the browser used
 - **Permission:** an edit grant and a writable mount (`mountWritable` asks the kernel). Moving or deleting a folder also needs edit on everything inside it (`canWriteTree`), so a carve-out can't be removed or carried off by someone it keeps out.
 - **Moves** use `renameat2(RENAME_NOREPLACE)` and rewrite grants, favorites, link paths, shared-folder items and cached hashes in one transaction, so permissions and links follow the folder. Moves across mounts are refused.
 - **Trash:** a delete is a rename into `.burrow-trash/<id>/` at the top of the item's mount (found in `/proc/self/mountinfo`) or of its library folder, so it is instant and on the same filesystem. Restore puts it back (as "name (restored 2)" if the name was taken). The daily maintenance pass removes entries after 30 days. Names starting with `.burrow-` are always hidden.
+- **Small files:** `PUT /api/uploads?dir=&name=&size=&mtime=&sha256=&conflict=` takes a file of up to 1 MB in one request, with the same checks and the same answer as finish. Senders fall back to the three requests below for an older device.
 - **Uploads:** `POST /api/uploads` reserves a hidden partial file next to the target; `PUT /api/uploads/{id}?offset=N` appends one chunk (up to 64 MB) after truncating to the recorded offset, fsyncs it, and saves the SHA-256 state with the offset; `POST …/finish` checks the hash and puts the file in place. Name conflicts: rename (default), overwrite (the old version goes to the trash through a hard link, then an atomic rename), skip or fail. `expect_size`/`expect_mtime` make an overwrite conditional on the version the app last saw. The file's mtime is set to the phone's.
+- **When a line breaks (`writes.go`, `sendup.go`):** of a chunk that is cut off, the bytes that arrived count. The newest request for an upload wins: it ends an older one that hangs, and gets a 409 with the offset if that one still brought something. A sender silent for 60 seconds is cut off. A server that stops writes down what it has first. `finish` can be asked again and gives the same answer for a week. It also takes `name`, `conflict`, `expect_size` and `expect_mtime`, so a conflict doesn't cost sending the file again; `final: true` in the status says so. Every chunk checks that the rest of the file fits. The drive, a connected Burrow and copies between devices all send with `sendUp`: pieces of 4 to 16 MB by the speed of the line, half as large after a 413.
 - **Index:** every write rescans the folders it touched right away (`Indexer.Refresh`), so browsing, search and the change log reflect it.
 
 ### Sync

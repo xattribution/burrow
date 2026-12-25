@@ -167,7 +167,8 @@ type acct struct {
 	tr     http.RoundTripper
 	life   context.Context // until retire
 	end    context.CancelFunc
-	copies jobSet // to and from the user's other devices
+	copies jobSet         // to and from the user's other devices
+	work   sync.WaitGroup // of copies
 
 	mu        sync.Mutex
 	s         acctSaved
@@ -190,6 +191,10 @@ type acct struct {
 	held      bool          // a password reset is still to be carried out here: see hosting.expel
 	stuck     string        // why the list can't change any more, for the person
 	plainTo   string        // the server whose tunnel only opens without a WebSocket
+	stun      []string      // the Connect server's, for direct connections of senders
+	told      string        // how announce went last
+	telling   sync.Mutex    // one announce at a time
+	tunneled  bool
 
 	leftMu   sync.Mutex         // one tellLeft at a time
 	leftStop context.CancelFunc // of leftSoon
@@ -2228,8 +2233,12 @@ func (c *acct) listen(ctx context.Context) error {
 	c.mu.Unlock()
 	var cfg struct {
 		Relays []string `json:"relays"`
+		Stun   []string `json:"stun"`
 	}
 	if _, _, ok := c.ready(); ok && c.call(ctx, nil, "GET", "/v1/config", nil, &cfg) == nil {
+		c.mu.Lock()
+		c.stun = cfg.Stun[:min(len(cfg.Stun), 4)]
+		c.mu.Unlock()
 		go c.a.tether.setRelays(cfg.Relays)
 	}
 	c.catchUp(ctx, "")

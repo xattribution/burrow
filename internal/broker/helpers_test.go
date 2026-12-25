@@ -247,7 +247,7 @@ func (p pre) Read(b []byte) (int, error) { return p.r.Read(b) }
 
 type header struct{ Kind, From string }
 
-// serve answers streams: "api" ones with h, "tls" ones with links.
+// serve answers streams: "api" and "send" ones with h, "tls" ones with links.
 func serve(sess *yamux.Session, h http.Handler, links func(net.Conn)) {
 	api := &chanLn{ch: make(chan net.Conn), done: make(chan struct{}), addr: sess.Addr()}
 	srv := &http.Server{Handler: h}
@@ -270,7 +270,7 @@ func serve(sess *yamux.Session, h http.Handler, links func(net.Conn)) {
 				c := net.Conn(pre{st, br})
 				if hd.Kind == "tls" && links != nil {
 					links(c)
-				} else if hd.Kind == "api" {
+				} else if hd.Kind == "api" || hd.Kind == "send" {
 					select {
 					case api.ch <- fromConn{c, hd.From}:
 					case <-api.done:

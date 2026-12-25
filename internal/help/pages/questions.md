@@ -28,7 +28,7 @@ Yes, on one account: your wife, husband, children, or roommates. Everyone whose 
 
 ## Can someone send me files, or upload to my folder?
 
-You can't receive files through a link: people who open one can only look and download. Ask them for a link of their own, or for a device that's on your account, use [Upload](upload). A self-hosted {server} server also has [file drops](burrow-links#let-someone-send-you-files), which are upload links.
+Yes. [Make a link for receiving files](transfers), of any size and into a folder you choose. They need no account. Someone who opens an ordinary link can only look and download. For a device that's on your account, use [Upload](upload). A self-hosted {server} server also has [file drops](burrow-links#let-someone-send-you-files), which are upload links.
 
 ## Does it keep folders on two computers in sync?
 

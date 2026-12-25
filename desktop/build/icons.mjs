@@ -39,7 +39,7 @@ const svg = s => s <= 48 ? small : big;
 
 const text = (file, s) => fs.writeFileSync(path.join(root, file), s + '\n');
 text('desktop/build/icon.svg', big);
-for (const file of ['web/app/icon.svg', 'internal/broker/site/favicon.svg']) text(file, small); // browser tabs
+for (const file of ['web/app/icon.svg', 'internal/broker/site/favicon.svg', 'internal/sendpage/icon.svg']) text(file, small); // browser tabs
 
 // Android's vector files. The launcher shows the middle 72 of 108 units, the notification bar all 24.
 const vector = (size, scale, one, two) => `<?xml version="1.0" encoding="utf-8"?>

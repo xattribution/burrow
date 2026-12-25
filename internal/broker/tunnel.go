@@ -32,8 +32,10 @@ type tunnel struct {
 	sess            *yamux.Session
 	api, links      atomic.Int32
 	m               *meter
-	tr              *http.Transport
+	tr, sends       *http.Transport // for other devices, and for senders with a code
 	closeOnce       sync.Once
+	handles         []string          // of codes for sending to this device; tunnels.mu guards these two
+	ended           map[string]string // those of them that ended, and why
 }
 
 func (t *tunnel) close() {
@@ -46,6 +48,7 @@ func (t *tunnel) close() {
 type tunnels struct {
 	mu     sync.Mutex
 	m      map[string]*tunnel // by device
+	codes  map[string]*tunnel // by handle
 	closed bool
 	total  counts // streams per account
 }
@@ -66,15 +69,37 @@ func (t *tunnels) put(n *tunnel) bool {
 		t.m = map[string]*tunnel{}
 	}
 	if old := t.m[n.device]; old != nil {
+		t.lead(n, old.handles) // until the device says them again
 		go old.close()
 	}
 	t.m[n.device] = n
 	return true
 }
 
+// lead makes the handles hs, and no others, lead to n. One that leads to another device
+// already stays there: whoever has only seen a handle can't take it over.
+func (t *tunnels) lead(n *tunnel, hs []string) {
+	if t.codes == nil {
+		t.codes = map[string]*tunnel{}
+	}
+	for _, h := range n.handles {
+		if t.codes[h] == n {
+			delete(t.codes, h)
+		}
+	}
+	n.handles, n.ended = nil, nil
+	for _, h := range hs {
+		if o := t.codes[h]; o == nil || o.device == n.device {
+			t.codes[h] = n
+			n.handles = append(n.handles, h)
+		}
+	}
+}
+
 func (t *tunnels) remove(n *tunnel) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.lead(n, nil)
 	if t.m[n.device] == n {
 		delete(t.m, n.device)
 	}
@@ -179,6 +204,12 @@ func (s *Server) openTunnel(c *call) error {
 			from, _, _ := strings.Cut(addr, ".")
 			return t.open("api", from)
 		},
+	}
+	t.sends = t.tr.Clone()
+	t.sends.ExpectContinueTimeout = 2 * time.Minute // see sendTo
+	t.sends.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) {
+		from, _, _ := net.SplitHostPort(addr)
+		return t.open("send", from)
 	}
 	was := s.online(c.id)
 	if !s.tunnels.put(t) {
@@ -436,18 +467,35 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request) error {
 type idleBody struct {
 	io.ReadCloser
 	rc   *http.ResponseController
-	done atomic.Bool
+	mu   sync.Mutex
+	done bool
+}
+
+// deadline does nothing once the body has ended or was closed. The transport may still
+// read when the request is over, and the controller of one that is over panics (HTTP/2).
+func (b *idleBody) deadline(t time.Time, last bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.done {
+		_ = b.rc.SetReadDeadline(t)
+		b.done = last
+	}
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
-	if !b.done.Load() {
-		_ = b.rc.SetReadDeadline(time.Now().Add(relayIdle))
-	}
+	b.deadline(time.Now().Add(relayIdle), false)
 	n, err := b.ReadCloser.Read(p)
-	if err != nil && !b.done.Swap(true) { // the server keeps reading to notice a hangup; that has no deadline
-		_ = b.rc.SetReadDeadline(time.Time{})
+	if err != nil {
+		b.deadline(time.Time{}, true) // the server keeps reading to notice a hangup; that has no deadline
 	}
 	return n, err
+}
+
+func (b *idleBody) Close() error {
+	b.mu.Lock()
+	b.done = true
+	b.mu.Unlock()
+	return b.ReadCloser.Close()
 }
 
 type idleWriter struct {

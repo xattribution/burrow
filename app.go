@@ -237,6 +237,7 @@ func appMain(args []string) error {
 			n.a.acct.changed()
 		}()
 	}
+	s.goOn()
 	srv := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 	log.Printf("%s %s: app on http://%s", product.Name, version, run.Addr)
 	if shell {
@@ -270,6 +271,7 @@ func appMain(args []string) error {
 	case <-ctx.Done():
 	case err = <-errc:
 	}
+	s.stopSends()
 	if s.drive != nil {
 		s.drive.Stop()
 	}
@@ -320,7 +322,7 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 		a.cfg.Addr = ln.Addr().String()
 		srv := &http.Server{Handler: a.publicRoutes(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: quietLog}
 		n.servers = append(n.servers, srv)
-		go func() { _ = serveTLSOnly(srv, ln, a.tlsCfg) }()
+		go func() { _ = serveTLSOnly(srv, ln, a.moreLines(a.tlsCfg)) }()
 	}
 	if a.acct, err = newAcct(a, kind); err != nil {
 		return nil, err
@@ -336,13 +338,16 @@ func startNode(ctx context.Context, cfg Config, kind string, listen bool) (*node
 }
 
 func (n *node) close() {
+	n.a.stopUploads()
 	n.a.acct.stop()
+	n.a.rx.live.closeSocket()
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, s := range n.servers {
 		_ = s.Shutdown(sctx)
 	}
 	n.a.tether.stop()
+	n.a.stopUploads()
 	_ = n.st.db.Close()
 }
 

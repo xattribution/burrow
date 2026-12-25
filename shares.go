@@ -30,7 +30,7 @@ type Share struct {
 	ID         string `json:"id"`
 	Path       string `json:"path"`
 	IsDir      bool   `json:"dir"`
-	Mode       string `json:"mode"` // link | drop
+	Mode       string `json:"mode"` // link | drop | collection | receive
 	Label      string `json:"label"`
 	Note       string `json:"note"`
 	Created    int64  `json:"created"`
@@ -48,6 +48,7 @@ type Share struct {
 	OwnerID    int64  `json:"owner_id"`
 	Owner      string `json:"owner,omitempty"` // filled in for admins, who see everyone's links
 	pwHash     string
+	receiveStats
 }
 
 // A share is only a database row: it points at library paths and never copies files.
@@ -82,13 +83,15 @@ func (a *App) shareStateFor(s *Share, owner *User) string {
 	case s.MaxDL > 0 && s.DL >= s.MaxDL:
 		return "used-up"
 	}
-	if s.Mode == "link" {
+	if s.Mode == "link" || s.Mode == "receive" {
 		if _, _, err := a.resolve(s.Path); err != nil {
 			return "missing"
 		}
 	}
 	switch {
 	case s.Mode == "link" && !owner.can(s.Path, permShare):
+		return "unavailable"
+	case s.Mode == "receive" && !canReceive(owner, s.Path):
 		return "unavailable"
 	case s.Mode == "drop" && !owner.Admin:
 		return "unavailable"
@@ -124,6 +127,15 @@ func (a *App) baseURL(r *http.Request) string {
 	return scheme + "://" + host
 }
 
+// address fills in the link as its owner hands it out.
+func (a *App) address(r *http.Request, s *Share) {
+	if s.Mode == "receive" {
+		a.fillReceive(s, a.baseURL(r))
+		return
+	}
+	s.URL = a.linkURL(r, s.ID)
+}
+
 func (a *App) getShare(id string) (Share, error) {
 	return scanShare(a.st.db.QueryRow(`SELECT `+shareCols+` FROM shares s WHERE s.id=?`, id))
 }
@@ -144,7 +156,11 @@ func (a *App) ownedShare(u *User, id string) (Share, error) {
 
 // listShares lists u's links (every link for an admin), optionally only those for one path.
 func (a *App) listShares(r *http.Request, u *User, pathFilter string, activeOnly bool) ([]Share, error) {
-	q := `SELECT ` + shareCols + `, coalesce(o.username,'') FROM shares s LEFT JOIN users o ON o.id=s.owner_id WHERE 1`
+	return a.sharesOf(r, u, pathFilter, activeOnly, `s.mode<>'receive'`) // codes have a list of their own, /api/receives
+}
+
+func (a *App) sharesOf(r *http.Request, u *User, pathFilter string, activeOnly bool, which string) ([]Share, error) {
+	q := `SELECT ` + shareCols + `, coalesce(o.username,'') FROM shares s LEFT JOIN users o ON o.id=s.owner_id WHERE ` + which
 	var args []any
 	if !u.Admin {
 		q += ` AND s.owner_id=?`
@@ -190,6 +206,9 @@ func (a *App) listShares(r *http.Request, u *User, pathFilter string, activeOnly
 			continue
 		}
 		s.URL = a.linkOn(base, s.ID)
+		if s.Mode == "receive" {
+			a.fillReceive(&s, base)
+		}
 		if s.Mode == "collection" {
 			_ = a.st.db.QueryRow(`SELECT count(*) FROM share_items WHERE share_id=?`, s.ID).Scan(&s.Items)
 		}
@@ -209,12 +228,15 @@ type ShareInput struct {
 	MaxDownloads int64    `json:"max_downloads"`
 	Slug         string   `json:"slug"`
 	AllowUpload  bool     `json:"allow_upload"`
-	Items        []string `json:"items"` // collection: library paths to include
-	Quick        bool     `json:"quick"` // a temporary shared folder for files sent from the phone
+	MaxBytes     int64    `json:"max_bytes"` // receive
+	Items        []string `json:"items"`     // collection: library paths to include
+	Quick        bool     `json:"quick"`     // a temporary shared folder for files sent from the phone
 }
 
 var slugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9 ._()-]+`)
+
+var errNoReceivePW = errors.New("a code for receiving files is its own password")
 
 var errAdminsOnly = errors.New("only admins can do that")
 
@@ -287,8 +309,17 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			return Share{}, err
 		}
 		rel = name
+	case "receive":
+		if in.Password != "" {
+			return Share{}, errNoReceivePW
+		}
+		var err error
+		if rel, err = a.newReceive(u, in.Path); err != nil {
+			return Share{}, err
+		}
+		isDir = true
 	default:
-		return Share{}, errors.New("mode must be link, drop or collection")
+		return Share{}, errors.New("mode must be link, drop, collection or receive")
 	}
 	id := randSlug(12)
 	if s := strings.TrimSpace(in.Slug); s != "" {
@@ -325,13 +356,18 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		pw = string(h)
 	}
 	label := strings.TrimSpace(in.Label)
-	if label == "" && in.Mode == "link" {
+	if label == "" && (in.Mode == "link" || in.Mode == "receive") {
 		label = path.Base(rel)
 	}
 	_, err := a.st.exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick)
 	if err != nil {
 		return Share{}, err
+	}
+	if in.Mode == "receive" {
+		if err := a.saveReceive(id, in.MaxBytes); err != nil {
+			return Share{}, err
+		}
 	}
 	if dev := authOf(r).deviceID; dev != "" { // so the person can be told if that device is removed
 		_, _ = a.st.exec(`UPDATE shares SET by_acct=coalesce((SELECT acct FROM devices WHERE id=?),'') WHERE id=?`, dev, id)
@@ -343,7 +379,7 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	}
 	s, err := a.getShare(id)
 	s.State = a.shareState(&s)
-	s.URL = a.linkURL(r, s.ID)
+	a.address(r, &s)
 	return s, err
 }
 
@@ -356,6 +392,7 @@ type SharePatch struct {
 	MaxDownloads *int64   `json:"max_downloads"`
 	Revoked      *bool    `json:"revoked"`
 	AllowUpload  *bool    `json:"allow_upload"`
+	MaxBytes     *int64   `json:"max_bytes"`
 	ResetCount   bool     `json:"reset_count"`
 }
 
@@ -383,7 +420,18 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 		}
 		p.AllowUpload = nil
 	}
+	if s.Mode == "receive" {
+		if p.Password != nil && *p.Password != "" {
+			return errNoReceivePW
+		}
+		if p.MaxBytes != nil {
+			_, _ = a.st.exec(`UPDATE receives SET max_bytes=? WHERE share_id=?`, max(*p.MaxBytes, 0), id)
+		}
+	}
 	set := func(col string, v any) { _, _ = a.st.exec(`UPDATE shares SET `+col+`=? WHERE id=?`, v, id) }
+	if s.Mode == "receive" {
+		defer func() { go a.acct.announce() }() // the Connect server may have been told it ended
+	}
 	if p.Label != nil {
 		set("label", trunc(*p.Label, 200))
 	}
@@ -496,10 +544,11 @@ func qrPNG(text string, size int) ([]byte, error) {
 // ---- public share pages ----
 
 var shareTmpl = template.Must(template.New("").Funcs(template.FuncMap{
-	"size":  humanSize,
-	"date":  func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
-	"join":  func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
-	"kindv": func(k string) bool { return k == "image" || k == "video" || k == "audio" },
+	"size":    humanSize,
+	"version": func() string { return version + "-" + strconv.FormatInt(startTime.Unix(), 36) },
+	"date":    func(t int64) string { return time.Unix(t, 0).Format("Jan 2, 2006 15:04") },
+	"join":    func(a, b string) string { return strings.TrimPrefix(a+"/"+b, "/") },
+	"kindv":   func(k string) bool { return k == "image" || k == "video" || k == "audio" },
 }).ParseFS(webFS, "web/share.html"))
 
 type sharePage struct {
@@ -548,6 +597,11 @@ func (a *App) shareTarget(s Share, owner *User, sub string) (abs, rel string, er
 
 func (a *App) pwCookieName(id string) string { return "bs_" + id }
 
+func (a *App) setSharePW(w http.ResponseWriter, r *http.Request, s Share) {
+	exp := strconv.FormatInt(now()+12*3600, 10)
+	http.SetCookie(w, &http.Cookie{Name: a.pwCookieName(s.ID), Value: exp + "." + a.sign(s.ID+"|"+s.pwHash+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+}
+
 func (a *App) sharePWOK(r *http.Request, s Share) bool {
 	if s.pwHash == "" {
 		return true
@@ -593,7 +647,7 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.getShare(id)
-	if err != nil {
+	if err != nil || s.Mode == "receive" { // those have a code, not a page here
 		a.renderShare(w, http.StatusNotFound, sharePage{State: "missing", Title: "Link not found"})
 		return
 	}
@@ -638,14 +692,16 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		}
 		a.limiter.refund(key)
 		a.limiter.refund(linkKey)
-		exp := strconv.FormatInt(now()+12*3600, 10)
-		http.SetCookie(w, &http.Cookie{Name: a.pwCookieName(s.ID), Value: exp + "." + a.sign(s.ID+"|"+s.pwHash+"|"+exp), Path: "/s/" + s.ID, HttpOnly: true, Secure: a.isHTTPS(r), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+		a.setSharePW(w, r, s)
 		http.Redirect(w, r, "/s/"+s.ID, http.StatusSeeOther)
 		return
 	}
 	if !a.sharePWOK(r, s) {
 		a.renderShare(w, http.StatusUnauthorized, sharePage{S: s, Title: s.Label, NeedPW: true, State: "active"})
 		return
+	}
+	if s.pwHash != "" && action == "send-check" {
+		a.setSharePW(w, r, s) // a send may take longer than the password lasts
 	}
 
 	if s.Mode == "drop" {
@@ -870,6 +926,17 @@ func (a *App) handleDrop(w http.ResponseWriter, r *http.Request, s Share, action
 			return
 		}
 		a.renderShare(w, 200, sharePage{S: s, Title: s.Label, State: "active", Uploaded: n})
+		return
+	}
+	if send, ok := strings.CutPrefix(action, "send-"); ok {
+		if send == "line" && r.Method == http.MethodGet {
+			a.serveLine(w, r, func(w http.ResponseWriter, r *http.Request, action string) {
+				r.SetPathValue("action", "send-"+action)
+				a.handleShare(w, r)
+			})
+			return
+		}
+		a.handleFolderSend(w, r, a.shareDest(s, true), send)
 		return
 	}
 	if action != "" {

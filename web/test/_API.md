@@ -135,13 +135,16 @@ With hosting off or not started they are sent back as they were, if the token ha
 ## Copying between devices
 
 ```
-POST   /api/app/copy        {"from": {"device": "", "path": "PHOTOS/2026 Norway"}, "to": {"device": "<id>", "path": "Pictures/2026 Norway"}}
+POST   /api/app/copy        {"from": {"device": "", "path": "PHOTOS/2026 Norway"}, "to": {"device": "<id>", "path": "Pictures/2026 Norway"}, "more": false}
                             200 {"id": "…"}
 GET    /api/app/copy        [job], newest first: the person's own, until an hour after they ended
 DELETE /api/app/copy/{id}   cancels it, or takes one that has ended off the list
 ```
 
-`device` is empty for this server. `to.path` is the new file or folder itself. Checked at once: 403 may
+`device` is empty for this server. `to.path` is the new file or folder itself. When both are folders
+and `to.path` is there already, the 409 has `"folder": true`, and with `"more": true` the copy adds
+what is missing there. Files with the same size and date count as there; others are never replaced,
+they are in `problems`. Checked at once: 403 may
 not write there, 404 isn't there or can't be opened, 409 the name is taken, 503 the device is off.
 Then it runs on the server, page or no page:
 

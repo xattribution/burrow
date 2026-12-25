@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { serve, world } from './_mock.mjs';
+import { serve, world, sendPage, sendWindow, CODE, HANDLE } from './_mock.mjs';
 
 const need = createRequire(import.meta.url);
 let pw;
@@ -613,11 +613,204 @@ await test('names from other devices are text, never markup', { hash: '#/files/d
   assert.equal(await p.locator('img[src=x], h1 b, .crumbs b').count(), 0);
 });
 
+// ---- receiving and sending with codes ----
+
+await test('receive files: a folder on another device, a link, and turning it off', { hash: '#/transfers' }, async ({ p, w, btn }) => {
+  await p.locator('.empty').getByRole('button', { name: 'Receive files' }).click();
+  const make = btn('Make link');
+  assert.ok(await make.isDisabled(), 'not without a folder');
+  await p.locator('dialog .section.fill .row').click();
+  await p.getByRole('button', { name: /^Attic NAS/ }).click();
+  assert.ok(await btn('Receive here').isDisabled(), 'the list of folders itself isn\u2019t one');
+  await p.locator('.pick-list').getByText('Films').click();
+  await btn('Receive here').click();
+  await until(async () => await p.getByLabel('What the sender sees').inputValue() === 'Films', 'the name follows the folder');
+  await p.getByLabel('What the sender sees').fill('Wedding videos');
+  await p.locator('dialog').getByRole('switch', { name: 'Size limit' }).check();
+  await p.getByLabel('How many gigabytes').fill('250');
+  await p.locator('dialog').getByRole('radio', { name: '30 days' }).check();
+  await make.click();
+  await p.locator('dialog .copy').waitFor();
+  const r = w.ds.find(d => d.id === 'd-nas').receives[0];
+  assert.deepEqual([r.path, r.label, r.max_bytes], ['Films', 'Wedding videos', 250 * 2 ** 30]);
+  assert.ok(Math.abs(r.expires - r.created - 30 * 86400) < 5);
+  await p.locator('dialog .copy').click();
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^https:\/\/connect\.example\/send#BS-/);
+  await btn('Done').click();
+  await p.getByRole('heading', { name: 'Wedding videos' }).waitFor();
+  await p.getByText('Nobody has sent anything yet.').waitFor();
+  await p.locator('main').getByRole('button', { name: 'Turn off' }).click();
+  await until(() => r.revoked, 'it is off');
+  await btn('Undo').click(); await until(() => !r.revoked, 'and on again');
+});
+await test('receive files: a folder of this computer that isn\u2019t shared yet', { scene: 'alone', hash: '#/transfers', before: w => { w.ds[0].kind = 'linux'; } }, async ({ p, w, btn }) => {
+  await p.locator('.top').getByRole('button', { name: 'Receive files' }).click();
+  await p.locator('dialog .section.fill .row').click(); // one device: no question which
+  await p.locator('.pick-list').getByText('Pictures').click();
+  await p.locator('.pick-where', { hasText: 'Pictures' }).waitFor();
+  await btn('Receive here').click();
+  await p.getByText('Share Pictures with your devices?').waitFor(); await btn('Share it').click();
+  await until(() => w.folderPaths.Pictures, 'it is shared first');
+  await btn('Make link').click(); await p.locator('dialog .copy').waitFor();
+  assert.equal(w.ds[0].receives[0].path, 'Pictures');
+});
+await test('receive files from the menu of a folder', { hash: '#/files/d-desk/Projects' }, async ({ p, act, btn, w }) => {
+  await act('Lamp', 'Receive files here');
+  await btn('Make link').click(); await p.locator('dialog .copy').waitFor();
+  assert.equal(w.ds[0].receives[0].path, 'Projects/Lamp');
+});
+await test('what is coming in: numbers, pause, stop, and nothing moves under the finger', { scene: 'transfers', hash: '#/transfers/d-desk/rcvMovies001' }, async ({ p, w }) => {
+  const c = p.locator('.move').first(), t = w.ds[0].receives.find(r => r.id === 'rcvMovies001').transfers[0];
+  await c.getByText('Directly, from computer to computer').waitFor();
+  assert.match(await c.innerText(), /GB of 197 GB, 39\.8 MB\/s, about \d+ (minutes|hours?) left/);
+  const pause = await c.getByRole('button', { name: 'Pause' }).elementHandle(), was = await c.locator('.num').first().innerText();
+  await until(async () => await c.locator('.num').first().innerText() !== was || t.bytes_done > 58.4e9, 'the numbers move');
+  assert.ok(await pause.evaluate(e => e.isConnected), 'the button stayed');
+  await pause.click(); await c.getByText('Paused by you').waitFor();
+  await c.getByRole('button', { name: 'Go on' }).click(); await c.getByText('Sending', { exact: true }).waitFor();
+  await c.getByRole('button', { name: 'Show in folder' }).click(); await until(() => w.shown, 'the folder opens');
+  assert.deepEqual(w.shown, { receive: 'rcvMovies001', name: 'Wedding raw' });
+  await c.getByRole('button', { name: 'Stop' }).click(); await p.locator('dialog').getByRole('button', { name: 'Stop' }).click();
+  await c.getByText('Stopped by you').waitFor();
+  assert.equal(t.state, 'stopped');
+});
+await test('a notice when everything arrived, until it is seen', { scene: 'transfers' }, async ({ p, w, poke }) => {
+  const t = w.ds[0].receives.find(r => r.id === 'rcvMovies001').transfers[0];
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  assert.equal(await p.getByText('Jonas sent').count(), 0);
+  Object.assign(t, { bytes_done: t.bytes, files_done: t.files, state: 'done' }); poke();
+  const n = p.locator('.notice', { hasText: 'Jonas sent 1,204 files.' });
+  await n.getByText('They\u2019re in Projects on Studio PC.').waitFor();
+  await n.getByRole('button', { name: 'Show in folder' }).click(); await until(() => w.shown, 'the folder opens');
+  await n.getByRole('button', { name: 'Done' }).click(); await until(async () => !await n.count(), 'it goes');
+  await p.reload(); await p.getByText('Sending stopped.').waitFor(); // another one is still there
+  assert.equal(await n.count(), 0, 'and stays away');
+});
+await test('looking at files doesn\u2019t wake the other devices for transfers', { hash: '#/files' }, async ({ p, w, poke }) => {
+  await until(() => w.log.includes('GET /api/peer/d-desk/api/receives'), 'this device is asked');
+  poke(); await p.waitForTimeout(200);
+  assert.ok(!w.log.includes('GET /api/app/receives'));
+});
+await test('send files: picked in several folders, with a link', { hash: '#/transfers', before: w => { w.ds[0].kind = 'linux'; } }, async ({ p, w, btn }) => {
+  await btn('Send files').click();
+  const d = p.locator('dialog').first();
+  await d.getByLabel('Code or link').fill('nonsense');
+  assert.ok(await d.getByRole('button', { name: 'Send', exact: true }).isDisabled(), 'nothing to send yet');
+  await btn('Choose files and folders').click();
+  await p.getByLabel('Contracts.zip').check();
+  await p.locator('.pick-list').getByRole('button', { name: 'Pictures' }).click();
+  await p.getByLabel('Choose the folder Norway 2026').check();
+  await btn('Add 2 items').click();
+  await d.getByRole('button', { name: 'Send', exact: true }).click();
+  await d.getByText('That isn\u2019t a code for sending files.').waitFor();
+  await d.getByLabel('Code or link').fill('https://connect.example/send#BS-7K2M-XQ9D-4TWA-HN5R-C8VE-30PZ');
+  await d.getByLabel('Your name, for the other side').fill('Mara');
+  await d.getByRole('button', { name: 'Send', exact: true }).click();
+  await p.getByRole('heading', { name: 'To Mia\u2019s PC' }).waitFor();
+  assert.deepEqual([w.sends[0].names, w.sends[0].who], [['Contracts.zip', 'Norway 2026'], 'Mara']);
+  await btn('Pause').click(); await btn('Go on').click();
+  await btn('Stop').click(); await btn('Try again').click(); await btn('Stop').waitFor();
+});
+
+// ---- the page behind the link, and the window ----
+
+const PROGRAMS = [['windows', 'netspline-send.exe', 13.3e6], ['terminal', 'netspline-send-Linux-x86_64', 8e6]];
+const UA = { windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36', mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/143.0 Safari/537.36', linux: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36', phone: 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/143.0 Mobile Safari/537.36' };
+async function page(name, serve1, s, { ua = 'windows', size = [1100, 900], hash = '', init } = {}, fn) {
+  if (!name.includes(pick)) return;
+  ran++;
+  const m = await serve1(s), cx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, userAgent: UA[ua], permissions: ['clipboard-read', 'clipboard-write'] }), p = await cx.newPage(), errors = [];
+  p.setDefaultTimeout(5000);
+  p.on('pageerror', e => errors.push(String(e)));
+  p.on('request', r => { if (!r.url().startsWith(m.url) && !/^(blob|data):/.test(r.url())) errors.push('outside request: ' + r.url()); });
+  if (init) await p.addInitScript(init);
+  try { await p.goto(m.url + (serve1 === sendPage ? '/send' : '/') + hash); await fn({ p, s, m, btn: n => p.getByRole('button', { name: n, exact: true }) }); assert.deepEqual(errors, []); console.log('ok   ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e.stack || e).split('\n').slice(0, 8).join('\n     ')); }
+  await cx.close(); m.close();
+}
+await page('link: Windows gets the program, and the code never leaves the browser', sendPage, { programs: PROGRAMS, page: 'https://quiet-otter.links.example/send' }, { hash: '#' + CODE }, async ({ p, s }) => {
+  await p.getByText('The other computer is on and ready.').waitFor();
+  assert.equal(await p.getByRole('link', { name: 'Download for Windows' }).getAttribute('href'), '/send/get/netspline-send.exe');
+  assert.equal(await p.getByRole('link', { name: 'Send in the browser' }).getAttribute('href'), 'https://quiet-otter.links.example/send#' + CODE);
+  assert.ok(s.log.includes('GET /send/' + HANDLE));
+  assert.ok(!s.log.some(l => l.includes('BS-')));
+  await p.getByText('On Linux').click(); await p.getByText('curl -fLo').last().waitFor();
+});
+await page('link: on Linux a line to paste, with the code in it', sendPage, { programs: PROGRAMS }, { hash: '#' + CODE.toLowerCase(), ua: 'linux' }, async ({ p, btn }) => {
+  await btn('Copy').click();
+  const l = await p.evaluate(() => navigator.clipboard.readText());
+  assert.ok(l.includes(`'${CODE}@http`) && l.includes('/send/get/netspline-send-$(uname -s)-$(uname -m)'), l);
+});
+await page('link: the other computer is off, a phone, no program, and codes that are over', sendPage, { online: false, programs: PROGRAMS }, { hash: '#' + CODE }, async ({ p, s, btn }) => {
+  await p.getByText('it waits and begins when that computer is back').waitFor();
+  s.online = true; await p.reload(); await p.getByText('on and ready').waitFor();
+  s.programs = []; await p.reload(); await p.getByText('There\u2019s no program here yet').waitFor();
+  s.state = 'revoked'; await p.reload(); await p.getByRole('heading', { name: 'This link was turned off' }).waitFor();
+  s.state = ''; await p.goto(p.url().split('#')[0] + '#BS-000G-40R4-0M30-E209-185G-R3EY'); // one character wrong
+  await p.getByLabel('Code').fill('BS-000G'); await btn('Go on').click(); await p.getByText('That isn\u2019t the whole code.').waitFor();
+  await p.getByLabel('Code').fill('Hi, use ' + CODE); await btn('Go on').click(); await p.getByText('on and ready').waitFor();
+});
+await page('link: a phone sends in the browser', sendPage, { programs: PROGRAMS, page: 'https://quiet-otter.links.example/send' }, { hash: '#' + CODE, ua: 'phone', size: [412, 915] }, async ({ p }) => {
+  await p.getByRole('heading', { name: 'Send from this phone' }).waitFor();
+  assert.equal(await p.getByRole('link', { name: /Download/ }).count(), 0);
+});
+const bytesOf = (n, seed) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 31 + seed + (i >> 9)) & 255; return b; };
+for (const slow of [false, true]) await page(`link: the browser sends, a broken line is no trouble${slow ? ', without the browser\u2019s own SHA-256' : ''}`, sendPage, { here: true, drop: 3 }, { hash: '#' + CODE, init: slow ? 'Object.defineProperty(crypto, "subtle", { value: undefined })' : undefined }, async ({ p, s, btn }) => {
+  await p.getByText('The files go into \u201cMovies\u201d.').waitFor();
+  const files = [['notes.txt', 0], ['a.jpg', 70001], ['b.jpg', 2 << 20], ['clip.mov', (9 << 20) + 5]].map(([name, n], i) => ({ name, mimeType: 'x/y', buffer: bytesOf(n, i) }));
+  await p.locator('input[type=file]').first().setInputFiles(files);
+  await p.locator('input[type=file]').first().setInputFiles([{ name: 'bad~name', mimeType: 'x/y', buffer: Buffer.from('x') }]);
+  await p.getByRole('button', { name: /^Send 5 files, 11\.1 MB/ }).click();
+  await p.getByText('Type your name first.').waitFor();
+  await p.getByLabel(/Your name/).fill('Bob');
+  await p.getByRole('button', { name: /^Send 5 files/ }).click();
+  await p.getByRole('heading', { name: 'Sent, except 1 file' }).waitFor({ timeout: 15000 });
+  for (const f of files) assert.ok(s.got.get(f.name)?.equals(f.buffer), f.name);
+  await until(() => s.beats.at(-1).state === 'done', 'the other side is told');
+  assert.deepEqual((({ who, files, files_done, bytes, bytes_done, failed }) => ({ who, files, files_done, bytes, bytes_done, failed }))(s.beats.at(-1)), { who: 'Bob', files: 4, files_done: 4, bytes: 70001 + (2 << 20) + (9 << 20) + 5, bytes_done: 70001 + (2 << 20) + (9 << 20) + 5, failed: 1 });
+  await btn('Send more').click(); await p.getByText('Drop files or folders here').waitFor();
+});
+await page('link: files of the same name from the browser all arrive', sendPage, { here: true }, { hash: '#' + CODE }, async ({ p, s }) => {
+  const pick = async (n, seed) => p.locator('input[type=file]').first().setInputFiles([{ name: 'clip.mov', mimeType: 'x/y', buffer: bytesOf(n, seed) }]);
+  const send = async () => { await p.getByLabel(/Your name/).fill('Bob'); await p.getByRole('button', { name: /^Send 4 files/ }).click(); await p.getByRole('heading', { name: 'Everything is sent' }).waitFor({ timeout: 15000 }); };
+  await pick((5 << 20) + 1, 1); await pick(5 << 20, 2); await pick(10, 3); await pick(11, 4); await send();
+  assert.deepEqual([...s.got.values()].map(b => b.length).sort((a, b) => a - b), [10, 11, 5 << 20, (5 << 20) + 1]);
+  assert.equal(s.beats.at(-1).files_done, 4);
+});
+await page('link: the owner pauses and stops the browser', sendPage, { here: true, paused: true }, { hash: '#' + CODE }, async ({ p, s }) => {
+  await p.locator('input[type=file]').first().setInputFiles([{ name: 'a.bin', mimeType: 'x/y', buffer: bytesOf(5 << 20, 1) }]);
+  await p.getByLabel(/Your name/).fill('Bob'); await p.getByRole('button', { name: /^Send 1 file/ }).click();
+  await p.getByText('The other side paused this.').waitFor();
+  s.stop = true; await p.getByRole('heading', { name: 'Stopped' }).waitFor(); await p.getByText('The other side stopped this.').waitFor();
+  assert.equal(s.got.size, 0);
+});
+await page('window: paste a link, choose, send, pause, close', sendWindow, {}, { size: [480, 680] }, async ({ p, s, btn }) => {
+  assert.ok(await btn('Send').isDisabled());
+  await p.locator('#code').fill('BS-7K2M'); await p.locator('#who').focus();
+  await p.getByText('That isn\u2019t the whole code.').waitFor();
+  await p.locator('#code').fill('https://connect.example.com/send#' + CODE);
+  await p.getByText(CODE).waitFor();
+  await btn('Choose a folder').click(); await btn('Choose files').click();
+  await btn('Leave out Final cut.mov').click();
+  await p.locator('#who').fill('Jonas'); await btn('Send').click();
+  await p.getByRole('heading', { name: 'Sending to \u201cMovies\u201d' }).waitFor();
+  assert.deepEqual([s.view.who, s.view.picks.map(x => x.name)], ['Jonas', ['Wedding raw']]);
+  const b = await btn('Pause').elementHandle(); s.view.run.detail = 'moved on'; await p.getByText('moved on').waitFor();
+  assert.ok(await b.evaluate(e => e.isConnected), 'the button stayed');
+  s.view.ask = true; await btn('Keep sending').click(); await until(async () => !await btn('Keep sending').count(), 'it goes on');
+  await btn('Pause').click(); await btn('Go on').click(); await btn('Stop').click(); await btn('Try again').click();
+  Object.assign(s.view.run, { phase: 'done', ended: true, title: 'Everything is sent', detail: '1204 files, 197.44 GB, all of it checked on arrival' });
+  await p.getByRole('heading', { name: 'Everything is sent' }).waitFor(); await btn('Close').click(); await until(() => s.did.includes('leave'), 'it closes');
+});
+await page('window: what didn\u2019t finish is offered', sendWindow, { view: { last: 'Wedding raw' } }, { size: [480, 680] }, async ({ p, s, btn }) => {
+  await p.getByText('Wedding raw isn\u2019t all sent yet.').waitFor(); await btn('Go on').click();
+  await until(() => s.did.join() === 'last,start', 'it goes on');
+});
+
 // every place at every size: nothing wider than the screen, targets big enough, names on controls, contrast
-for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
-  await test(`layout ${w} ${theme}`, { size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
+for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) for (const scene of ['ready', 'transfers']) {
+  await test(`layout ${w} ${theme}${scene === 'ready' ? '' : ' ' + scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone']) {
+    for (const at of ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/transfers/d-desk/rcvMovies001', '#/transfers/d-nas/rcvScans0002', '#/transfers/send/s2', '#/transfers/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

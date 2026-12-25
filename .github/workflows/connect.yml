@@ -26,15 +26,18 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q fuse3 libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go vet ./... && go test -race ./internal/...
       - name: Whole devices against a real Connect server
-        run: go test -race -timeout 20m -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired' .
+        run: go test -race -timeout 20m -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Host|Front|Outside|Person|Paired|Receive' .
       - name: App
         run: |
           mkdir -p dist/linux
           CGO_ENABLED=0 go build -tags nowiki -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/linux/$APP_SLUG-node" .
-          (cd desktop && go vet . && go build -tags production -trimpath -ldflags "-s -w" -o "../dist/linux/$APP_SLUG-desktop" .)
+          (cd desktop && go vet ./... && go test ./send && go build -tags production -trimpath -ldflags "-s -w" -o "../dist/linux/$APP_SLUG-desktop" .)
           desktop/package/linux.sh "$VERSION" dist/linux
+          sh desktop/package/send.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with: { name: "${{ env.APP_SLUG }}-linux", path: dist/linux/*.deb, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ env.APP_SLUG }}-send", path: dist/send/*, retention-days: 14 }
 
   # Both web UIs in Chromium, against stand-ins for the server.
   web:
@@ -48,6 +51,10 @@ jobs:
       - run: node web/test/_test.mjs
       - run: node web/app/test/_test.mjs
         if: success() || failure()
+      # real folders dropped on the page behind a link, against a real Burrow
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: node web/test/_share.mjs
 
   # One state folder: a released Burrow, this one as its own Connect server, and back.
   upgrade:
@@ -85,14 +92,14 @@ jobs:
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
-        run: go test ./internal/account ./internal/broker/... && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another' . 2>&1 | grep -v '^20' | tail -200; exit ${PIPESTATUS[0]}
+        run: go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive' . 2>&1 | grep -v '^20' | tail -200; exit ${PIPESTATUS[0]}
       - name: The drive in Explorer
         if: success() || failure()
         run: go test -v -timeout 10m ./internal/drive/... 2>&1 | tail -400; exit ${PIPESTATUS[0]}
       - name: App
         if: success() || failure()
         run: |
-          (cd desktop && go vet .)
+          (cd desktop && go vet ./... && go test ./send)
           choco install nsis -y --no-progress > /dev/null
           sh desktop/package/windows.sh "$VERSION"
           # the signing steps, with a stand-in for the real thing: every program gets there
@@ -101,6 +108,16 @@ jobs:
           SIGN="$PWD/sign-check.sh" sh desktop/package/windows.sh "$VERSION"
           cat signed.txt; [ "$(wc -l < signed.txt)" -ge 4 ]
           mv plain.exe "dist/windows/$APP_NAME-Setup.exe"
+          : > signed.txt
+          SIGN="$PWD/sign-check.sh" sh desktop/package/send.sh "$VERSION"
+          cat signed.txt; [ "$(wc -l < signed.txt)" -eq 2 ]
+      - name: The sending program's window
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist/send/$env:APP_SLUG-send.exe" -PassThru
+          foreach ($i in 1..40) { Start-Sleep 1; $p.Refresh(); if ($p.HasExited) { throw 'it ended' }; if ($p.MainWindowTitle -eq "$env:APP_NAME Send") { break } }
+          if ($p.MainWindowTitle -ne "$env:APP_NAME Send") { throw "no window, but '$($p.MainWindowTitle)'" }
+          Stop-Process $p
       - name: Install, start, uninstall
         shell: pwsh
         run: |
@@ -137,7 +154,7 @@ jobs:
       - run: go vet ./...
       - name: Trust core, server and whole devices
         if: success() || failure()
-        run: set -o pipefail; go test ./internal/account ./internal/broker/... && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another' . 2>&1 | grep -v '^20' | tail -200
+        run: set -o pipefail; go test ./internal/account ./internal/broker/... ./internal/direct ./internal/send ./internal/receive ./internal/send/... ./internal/sendpage && go test -v -run 'Account|Recovery|SignOut|Enrollment|Attack|Lost|Lies|App|Visitor|Shell|Folder|Removed|Saved|Whole|Another|Receive' . 2>&1 | grep -v '^20' | tail -200
       - name: The drive in Finder
         if: success() || failure()
         run: set -o pipefail; go test -v -timeout 10m ./internal/drive/... 2>&1 | tail -400
@@ -161,6 +178,17 @@ jobs:
             [ -f "$F" ] && curl -fsS "http://$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["addr"])' "$F")/healthz" && exit 0
           done
           cat "$HOME/Library/Caches/$APP_NAME/$APP_SLUG.log"; exit 1
+      - name: The sending program
+        if: success() || failure()
+        run: |
+          sh desktop/package/send-mac.sh "$VERSION"
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/send "dist/send/$APP_SLUG-send.dmg"
+          open "/tmp/send/$APP_NAME Send.app"
+          sleep 8; pgrep -f "$APP_SLUG-send"
+          pkill -f "$APP_SLUG-send"
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with: { name: "${{ env.APP_SLUG }}-send-mac", path: dist/send/*.dmg, retention-days: 14 }
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with: { name: "${{ env.APP_SLUG }}-mac", path: "dist/mac/${{ env.APP_NAME }}.dmg", retention-days: 14 }

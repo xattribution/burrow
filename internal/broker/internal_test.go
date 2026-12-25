@@ -2,9 +2,11 @@ package broker
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -164,5 +166,29 @@ func TestHashingPerAddress(t *testing.T) {
 	}
 	if err := s.hashFor(from(ctx, "192.0.2.1"), nil, run); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type deadlines struct {
+	http.ResponseWriter
+	n int
+}
+
+func (d *deadlines) SetReadDeadline(time.Time) error { d.n++; return nil }
+
+// The transport may read on when the request is over; with HTTP/2 a deadline set then
+// took the whole server down.
+func TestNoDeadlineAfterClose(t *testing.T) {
+	d := &deadlines{}
+	b := &idleBody{ReadCloser: io.NopCloser(strings.NewReader("abc")), rc: http.NewResponseController(d)}
+	p := make([]byte, 1)
+	_, _ = b.Read(p)
+	if d.n != 1 {
+		t.Fatal(d.n)
+	}
+	_ = b.Close()
+	_, _ = io.ReadAll(b)
+	if d.n != 1 {
+		t.Fatal("it set a deadline after it was closed")
 	}
 }

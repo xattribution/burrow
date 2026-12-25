@@ -24,6 +24,8 @@ import (
 const (
 	settle     = time.Second // programs save in several steps; send the result
 	sendAtOnce = 3
+	tinyAtOnce = 16 // of these most of the time is spent waiting for answers
+	tinySize   = 1 << 20
 	maxBackoff = 5 * time.Minute
 	fullRetry  = 10 * time.Minute
 	seedLimit  = 64 << 20
@@ -47,6 +49,8 @@ type item struct {
 	Error  string   `json:"error,omitempty"`
 	Since  int64    `json:"since"`
 	Synced bool     `json:"synced,omitempty"` // the data is on the disk for certain
+
+	Note json.RawMessage `json:"note,omitempty"` // of the FS, on how far this content was sent
 
 	// the rest is guarded by Drive.mu
 	data    string // path of the data file
@@ -265,6 +269,7 @@ func (d *Drive) dropLocked(it *item) {
 		return
 	}
 	it.gone = true
+	d.unsent(it)
 	if d.items[it.Path] == it {
 		delete(d.items, it.Path)
 	}
@@ -272,6 +277,23 @@ func (d *Drive) dropLocked(it *item) {
 	if it.Source == "" {
 		_ = os.Remove(it.data) // on Windows this waits for the last reader; loadOutbox cleans up
 	}
+}
+
+// unsent forgets how far an edit was sent, because its content changes. d.mu is held.
+func (d *Drive) unsent(it *item) {
+	note, p := it.Note, it.Path
+	it.Note = nil
+	f, ok := d.fs.(Forgetter)
+	if note == nil || !ok || d.ctx.Err() != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(d.ctx, opLimit)
+		defer cancel()
+		if d.online(p) {
+			f.Forget(ctx, p, note)
+		}
+	}()
 }
 
 // moveItem gives an edit another path. It is held by the caller.
@@ -283,6 +305,9 @@ func (d *Drive) moveItem(it *item, to string, base *Version) {
 	}
 	if d.items[it.Path] == it {
 		delete(d.items, it.Path)
+	}
+	if deviceOf(to) != deviceOf(it.Path) {
+		d.unsent(it)
 	}
 	for f := range d.files {
 		if f.path == it.Path {
@@ -303,6 +328,7 @@ func (d *Drive) queue(it *item) {
 	if it.gone {
 		return
 	}
+	d.unsent(it)
 	it.State, it.Error, it.tries, it.again, it.Synced = stQueued, "", 0, false, false
 	it.due = time.Now().Add(settle)
 	d.save(it, false)
@@ -353,8 +379,11 @@ func (d *Drive) sendLoop() {
 		}
 		sort.Slice(ready, func(i, j int) bool { return ready[i].Since < ready[j].Since })
 		for _, it := range ready {
-			if busy >= sendAtOnce {
+			if busy >= tinyAtOnce {
 				break
+			}
+			if busy >= sendAtOnce && it.Size > tinySize {
+				continue
 			}
 			busy++
 			ctx, cancel := context.WithCancel(d.ctx)
@@ -514,9 +543,6 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 	}
 
 	store := func(p string, base *Version) (Info, error) {
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return Info{}, err
-		}
 		v := Version{size, mtime}
 		d.mu.Lock()
 		it.Tried, it.sent, it.moving = &v, 0, true
@@ -527,7 +553,7 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 			err error
 		}
 		real := make(chan result, 1)
-		r := &sendReader{d: d, it: it, f: f, left: size}
+		r := &sendReader{d: d, it: it, f: f, size: size}
 		if it.Source != "" {
 			r.check = func() error {
 				now, err := os.Stat(it.data)
@@ -564,8 +590,13 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		if err == nil && i.Version() == (Version{}) {
-			i.Size, i.Mtime = size, mtime
+		if err == nil {
+			d.mu.Lock()
+			it.Note = nil // it is there; nothing is left to be forgotten
+			d.mu.Unlock()
+			if i.Version() == (Version{}) {
+				i.Size, i.Mtime = size, mtime
+			}
 		}
 		return i, err
 	}
@@ -653,22 +684,31 @@ func tagged(name, tag string) string {
 	return stem + tag + ext
 }
 
-// sendReader reads an edit for its owner and keeps count.
+// sendReader reads an edit for its owner and keeps count. It is a Source.
 type sendReader struct {
-	d     *Drive
-	it    *item
-	ctx   context.Context
-	f     io.Reader
-	left  int64
-	check func() error // before the last byte is handed out
+	d         *Drive
+	it        *item
+	ctx       context.Context
+	f         io.ReaderAt
+	off, size int64
+	check     func() error // before the last byte is handed out
 }
 
 func (r *sendReader) Read(p []byte) (int, error) {
+	n, err := r.read(p)
+	if err != nil && err != io.EOF && r.ctx.Err() == nil {
+		err = &sourceError{err}
+	}
+	return n, err
+}
+
+func (r *sendReader) read(p []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
 	Progress(r.ctx)
-	if r.left == 0 {
+	left := r.size - r.off
+	if left == 0 {
 		if r.check != nil {
 			if err := r.check(); err != nil {
 				return 0, err
@@ -676,26 +716,63 @@ func (r *sendReader) Read(p []byte) (int, error) {
 		}
 		return 0, io.EOF
 	}
-	if int64(len(p)) > r.left {
-		p = p[:r.left]
+	if int64(len(p)) > left {
+		p = p[:left]
 	}
-	n, err := r.f.Read(p)
-	if int64(n) == r.left && r.check != nil {
+	n, err := r.f.ReadAt(p, r.off)
+	if int64(n) == left && r.check != nil {
 		// An owner that knows the size may never ask for the end.
 		if cerr := r.check(); cerr != nil {
 			return 0, cerr
 		}
 	}
-	r.left -= int64(n)
-	if err == io.EOF && r.left > 0 {
+	r.off += int64(n)
+	if err == io.EOF && r.off < r.size {
 		err = io.ErrUnexpectedEOF
 	} else if err == io.EOF {
 		err = nil
 	}
-	r.d.mu.Lock()
-	r.it.sent += int64(n)
-	r.d.mu.Unlock()
+	r.count()
 	return n, err
+}
+
+func (r *sendReader) count() {
+	r.d.mu.Lock()
+	if r.ctx.Err() == nil {
+		r.it.sent = r.off
+	}
+	r.d.mu.Unlock()
+}
+
+func (r *sendReader) Seek(off int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		off += r.off
+	case io.SeekEnd:
+		off += r.size
+	}
+	if off < 0 || off > r.size {
+		return 0, errors.New("outside of the file")
+	}
+	r.off = off
+	r.count()
+	return off, nil
+}
+
+func (r *sendReader) Note() []byte {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	return r.it.Note
+}
+
+func (r *sendReader) Keep(note []byte) {
+	r.d.mu.Lock()
+	defer r.d.mu.Unlock()
+	if r.ctx.Err() != nil || r.it.gone { // given up, and the content may be another one by now
+		return
+	}
+	r.it.Note = note
+	r.d.save(r.it, false)
 }
 
 // seed puts what was just sent in the block cache: it is often opened again.

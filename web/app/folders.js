@@ -5,7 +5,7 @@ import { changed, cache } from './cache.js';
 import { pickLocal } from './picker.js';
 
 const after = async () => { const id = here().id; cache.forget(id); await refresh(); changed(id, ''); };
-export async function addPath(path) { await post('/api/app/folders', { path }); await after(); }
+export async function addPath(path) { const { name } = await post('/api/app/folders', { path }); await after(); return name; }
 export async function addFolder() {
   const p = await pickLocal();
   if (!p) return false;

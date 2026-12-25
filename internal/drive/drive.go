@@ -65,6 +65,31 @@ type FS interface {
 	Changes(ctx context.Context) <-chan string
 }
 
+// Source is what the outbox gives Create and Replace to read from. An FS that is asked to
+// store the same content again after a try that failed can go on where that one stopped:
+// what it needs for that is kept with the edit, through a restart too.
+type Source interface {
+	io.ReadSeeker
+	Note() []byte     // what was last given to Keep for this content, or nil
+	Keep(note []byte) // JSON; nil forgets it
+}
+
+// Forgetter is an FS that may hold a part of an edit that isn't wanted any more.
+type Forgetter interface {
+	Forget(ctx context.Context, path string, note []byte)
+}
+
+// SourceError reports an error that came from reading a Source: it says nothing about
+// the device the file was going to.
+func SourceError(err error) bool {
+	var e *sourceError
+	return errors.As(err, &e)
+}
+
+type sourceError struct{ error }
+
+func (e *sourceError) Unwrap() error { return e.error }
+
 // Version tells two contents of a file apart, the way the owner does.
 type Version struct {
 	Size  int64 `json:"size"`

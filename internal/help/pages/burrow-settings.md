@@ -56,6 +56,7 @@ These go under `environment:`. Start the container again after a change.
 |---|---|---|
 | `BURROW_SERVE_CONNECT` | The address at which this is also [the server for your devices](burrow-connect) | off |
 | `BURROW_TRUSTED_PROXIES` | Addresses of your reverse proxy, separated by commas | only this machine |
+| `BURROW_SEND_PROGRAMS` | A folder with the sending programs, for the page behind [a code](transfers) | none |
 | `BURROW_NAME` | What other devices call this one | the name in **Devices**, or the machine's |
 | `BURROW_LAN_URL` | The home address, in place of the one in Settings | empty |
 | `BURROW_SCAN_HOURS` | Hours between two full scans | `6` |

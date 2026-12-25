@@ -314,6 +314,7 @@ func (h *hosting) open(ctx context.Context, u *User) (_ *acct, err error) {
 			c.stuck = "The device list on this NAS is damaged, so devices can't be added or removed. To begin a new one, an admin resets your password. Then sign in again on each device."
 		}
 		c.start()
+		c.goOnCopies()
 		return c, nil
 	}
 	for try := 0; ; try++ {
@@ -348,11 +349,13 @@ func (h *hosting) off(u *User, deleted bool) {
 	}
 	defer h.lock(u.ID)()
 	if c := h.a.hosted.drop(u.ID); c != nil {
+		c.copies.endAll() // these don't go on when they are back
 		c.retire()
 	}
 	h.a.dropDeviceSessions("", u.ID)
 	h.a.ai.off(u.ID, deleted)
 	h.srv.Suspend(personID(u))
+	_, _ = h.a.st.exec(`DELETE FROM copies WHERE user_id=?`, u.ID)
 	if deleted {
 		h.forget(personID(u))
 		_, _ = h.a.st.exec(`DELETE FROM settings WHERE k=?`, expelKey(u.ID))
@@ -833,7 +836,7 @@ func peerFileCall(p string) bool {
 	switch first {
 	case "ls", "search", "info", "raw", "thumb", "zip":
 		return !deeper
-	case "uploads", "trash", "jobs":
+	case "uploads", "send", "trash", "jobs":
 		return true
 	case "fs":
 		return more == "mkdir" || more == "move" || more == "delete"

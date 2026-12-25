@@ -45,7 +45,11 @@ type App struct {
 	dev       devState     // pairing codes and device sessions
 	devMux    http.Handler // what a paired device may call, inside the channel
 	upLocks   sync.Map     // upload id -> *sync.Mutex
-	dropConns sync.Map     // drop upload id -> *idleReader of the request sending it
+	dropConns sync.Map     // upload id -> *idleReader of the request sending it
+	lines     sync.Map     // address of a sending browser -> when it began, see moreLines
+	storing   atomic.Int64 // requests that store file data right now
+	copying   sync.Map     // *copyRun that brings files here
+	rx        rxState      // files coming in through receive links
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
 	slow      slowAnswers  // work that outlasts a request through Cloudflare
@@ -154,6 +158,8 @@ func (a *App) routes() http.Handler {
 	// public shares
 	mux.HandleFunc("/s/{id}", a.handleShare)
 	mux.HandleFunc("/s/{id}/{action}", a.handleShare)
+	a.sendRoutes(mux)
+	a.sendPage().Routes(mux)
 
 	// MCP
 	mux.HandleFunc("/mcp", a.handleMCP)
@@ -222,9 +228,15 @@ func (a *App) routes() http.Handler {
 		mux.HandleFunc(rt, us(a.apiOwnerUploadPart))
 	}
 	mux.HandleFunc("DELETE /api/shares/{id}/uploads", us(a.apiDeleteUpload))
+	mux.HandleFunc("GET /api/shares/{id}/sends", us(a.apiShareSends))
+	mux.HandleFunc("GET /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
+	mux.HandleFunc("PUT /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
+	mux.HandleFunc("POST /api/shares/{id}/send/{action}", us(a.apiOwnerSend))
 	mux.HandleFunc("GET /api/shares/{id}/events", us(a.apiShareEvents))
 	mux.HandleFunc("GET /api/events", us(a.apiEvents))
 	mux.HandleFunc("GET /api/shares/{id}/qr.png", us(a.apiShareQR))
+	mux.HandleFunc("GET /api/receives", us(a.apiReceives))
+	mux.HandleFunc("POST /api/receives/{id}/transfers/{t}", us(a.apiTransfer))
 
 	// changing the library (write grant and a writable mount)
 	for _, rt := range a.writeRoutes() {
@@ -281,6 +293,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"DELETE /api/shares/{id}/items", a.apiRemoveItem},
 		{"GET /api/shares/{id}/events", a.apiShareEvents},
 		{"GET /api/shares/{id}/qr.png", a.apiShareQR},
+		{"GET /api/receives", a.apiReceives},
+		{"POST /api/receives/{id}/transfers/{t}", a.apiTransfer},
 		{"GET /api/device/me", a.apiDeviceMe},
 		{"PATCH /api/device/me", a.apiDeviceUpdate},
 		{"DELETE /api/device/me", a.apiDeviceUnpair},
@@ -320,9 +334,13 @@ func (a *App) writeRoutes() []route {
 		{"DELETE /api/trash/{id}", a.apiPurge},
 		{"POST /api/uploads", a.apiUploadStart},
 		{"GET /api/uploads/{id}", a.apiUploadStatus},
+		{"PUT /api/uploads", a.apiUploadWhole},
 		{"PUT /api/uploads/{id}", a.apiUploadChunk},
 		{"POST /api/uploads/{id}/finish", a.answerInTime(finishKey, a.apiUploadFinish)},
 		{"DELETE /api/uploads/{id}", a.apiUploadCancel},
+		{"GET /api/send/{action}", a.apiSend},
+		{"PUT /api/send/{action}", a.apiSend},
+		{"POST /api/send/{action}", a.apiSend},
 		{"GET /api/jobs", a.apiJobs},
 		{"GET /api/jobs/{id}", a.apiJob},
 		{"GET /api/sync/list", a.apiSyncList},
@@ -355,7 +373,8 @@ func (a *App) apiShareQR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "share not found")
 		return
 	}
-	png, err := qrPNG(a.linkURL(r, s.ID), atoiDef(r.URL.Query().Get("size"), 512))
+	a.address(r, &s)
+	png, err := qrPNG(s.URL, atoiDef(r.URL.Query().Get("size"), 512))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -372,7 +391,7 @@ func (a *App) secure(next http.Handler) http.Handler {
 	return edge.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		baseHeaders(w, r)
 		p := r.URL.Path
-		public := strings.HasPrefix(p, "/s/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
+		public := strings.HasPrefix(p, "/s/") || p == "/send" || strings.HasPrefix(p, "/send/") || p == "/healthz" || strings.HasPrefix(p, "/assets/") || p == "/favicon.svg" ||
 			p == "/api/d" || strings.HasPrefix(p, "/api/d/")
 		if !public && !a.adminAllowed(r) {
 			http.Error(w, "not available from this network", http.StatusForbidden)
@@ -405,6 +424,8 @@ func (a *App) publicRoutes() http.Handler {
 	pub := http.NewServeMux()
 	pub.HandleFunc("/s/{id}", a.handleShare)
 	pub.HandleFunc("/s/{id}/{action}", a.handleShare)
+	a.sendRoutes(pub)
+	a.sendPage().Routes(pub)
 	pub.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
 		if !publicAssets[r.PathValue("file")] {
 			http.NotFound(w, r)
@@ -430,7 +451,7 @@ func (a *App) publicRoutes() http.Handler {
 
 // publicAssets are the files share pages load; the admin UI's code isn't among them.
 var publicAssets = map[string]bool{
-	"base.css": true, "share.css": true, "share.js": true, "favicon.svg": true,
+	"base.css": true, "share.css": true, "share.js": true, "send.js": true, "favicon.svg": true,
 	"atkinson-hyperlegible-latin-400-normal.woff2": true, "atkinson-hyperlegible-latin-700-normal.woff2": true,
 }
 
@@ -1235,12 +1256,16 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 403, err.Error())
 			return
 		}
+		if errors.Is(err, errNoReceivePW) {
+			httpErr(w, 400, err.Error())
+			return
+		}
 		httpErr(w, 404, "share not found")
 		return
 	}
 	s, _ := a.getShare(r.PathValue("id"))
 	s.State = a.shareState(&s)
-	s.URL = a.linkURL(r, s.ID)
+	a.address(r, &s)
 	writeJSON(w, s)
 }
 
@@ -1255,6 +1280,9 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 500, "could not delete the uploaded files")
 			return
 		}
+	}
+	if s.Mode == "receive" {
+		a.dropReceive(s)
 	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, s.ID)

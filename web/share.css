@@ -25,8 +25,15 @@
 .drop { position: relative; }
 .zone:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.queue li > :first-child { overflow-wrap: anywhere; }
 .queue li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; }
 .queue progress { grid-column: 1 / -1; inline-size: 100%; block-size: 6px; accent-color: var(--accent); }
+.sum { font-weight: 700; }
+.whole { inline-size: 100%; block-size: 10px; accent-color: var(--accent); }
+.drop p { margin: 0; overflow-wrap: anywhere; }
+.drop .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.drop [hidden] { display: none; }
+.bad { margin: 0; padding-inline-start: 18px; color: var(--bad); font-size: 13px; max-block-size: 260px; overflow: auto; overflow-wrap: anywhere; }
 .done { color: var(--ok); font-weight: 700; }
 .foot { margin-top: 28px; font-size: 13px; }
 @media (max-width: 560px) { .hide-s { display: none; } .share { padding-top: 20px; } }

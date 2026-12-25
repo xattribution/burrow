@@ -24,6 +24,7 @@ import (
 	"burrow/internal/broker/site"
 	"burrow/internal/edge"
 	"burrow/internal/help"
+	"burrow/internal/sendpage"
 )
 
 // Server is a running Connect server. Make one with New.
@@ -46,7 +47,7 @@ type Server struct {
 	nonces  nonces
 
 	ipLimit, signinLimit, deviceLimit, relayLimit *buckets
-	joinLimit, rosterLimit                        *buckets
+	joinLimit, rosterLimit, sendLimit             *buckets
 	passwordLimit, nameLimit                      *buckets // wrong tries, by address or browser and by username
 	hashLimit                                     *buckets // password hashes, right or wrong, by address
 	hashers                                       counts   // places in hashing, by address
@@ -98,6 +99,7 @@ func New(cfg Config) (*Server, error) {
 		passwordLimit: newBuckets(l.PasswordRate, l.PasswordBurst),
 		nameLimit:     newBuckets(l.NameRate, l.NameBurst),
 		hashLimit:     newBuckets(l.HashRate, l.HashBurst),
+		sendLimit:     newBuckets(0.5, sendRefused),
 		hashing:       newSlots(2, 16),
 		meters:        map[string]*meter{}, seen: map[string]int64{}, plans: map[string]string{},
 	}
@@ -378,6 +380,15 @@ func (s *Server) routes() http.Handler {
 	signed("GET /v1/tunnel", listed, s.openTunnel)
 	mux.HandleFunc("/r/{device}/", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.relay(w, r); err != nil {
+			s.writeErr(w, err)
+		}
+	})
+
+	signed("PUT /v1/receives", listed, s.putReceives)
+	open("GET /send/{handle}", s.sendStatus)
+	sendpage.Page{Name: s.cfg.Site.Name, Dir: s.cfg.Programs}.Routes(mux)
+	mux.HandleFunc("POST /send/{handle}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.sendTo(w, r); err != nil {
 			s.writeErr(w, err)
 		}
 	})
@@ -682,7 +693,7 @@ func (s *Server) touch(id string) {
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, map[string]any{
 		"name": s.cfg.Site.Name, "version": s.cfg.Version, "links_domain": s.cfg.LinksDomain,
-		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...),
+		"providers": s.providerIDs(), "self_hosted": s.cfg.Stripe == nil, "relays": append([]string{}, s.cfg.Relays...), "stun": append([]string{}, s.cfg.STUN...),
 	})
 	return nil
 }
