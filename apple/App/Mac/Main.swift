@@ -95,9 +95,12 @@
                         DisclosureGroup(isExpanded: Binding { opened.contains(d.id) } set: { opened = opened.replacing(d.id + " ", with: "") + ($0 ? d.id + " " : "") }) {
                             ForEach(model.tops[d.id]?.entries ?? []) { e in folder(Spot(device: d.id, path: e.path), e, fav: false) }
                         } label: {
-                            Label(d.name, systemImage: d.symbol).foregroundStyle(d.online ? .primary : .secondary)
+                            HStack(spacing: 4) { // a badge on the whole would take the arrow away
+                                Label(d.name, systemImage: d.symbol).foregroundStyle(d.online ? .primary : .secondary)
+                                Spacer(minLength: 0)
+                                if d.online, let w = model.state?.shortWay(d) { Text(w).font(.caption).foregroundStyle(.secondary) }
+                            }
                         }
-                        .badge(d.online ? model.state?.shortWay(d).nilled.map { Text($0) } : nil)
                         .tag(Trail.Side.tab(.device(d.id)))
                     }
                 }

@@ -303,9 +303,6 @@ nonisolated extension Date {
     var day: String { formatted(Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? .dateTime.month(.abbreviated).day() : .dateTime.year().month(.abbreviated).day()) }
 }
 
-nonisolated extension String {
-    var capped: String { prefix(1).uppercased() + dropFirst() }
-    var nilled: String? { isEmpty ? nil : self }
-}
+nonisolated extension String { var capped: String { prefix(1).uppercased() + dropFirst() } }
 
 func count(_ n: Int, _ one: String) -> String { "\(n.formatted()) \(n == 1 ? one : one + "s")" }

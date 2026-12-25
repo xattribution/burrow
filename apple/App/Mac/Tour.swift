@@ -156,6 +156,7 @@
             desk.trail.visit(.files, .folder(photos))
             await wait(3)
             try await both("05-list")
+            check(all(w.contentView!, NSOutlineView.self).contains { o in (0..<o.numberOfRows).contains { o.level(forRow: $0) > 1 } }, "the sidebar opens a device and has its folders")
             key(w, "\u{F701}", 125, .function) // down
             await wait(2.5)
             check(desk.picked.entries.count == 1, "an arrow key chooses the first file")
