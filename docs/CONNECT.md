@@ -240,7 +240,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 ## 8. A Burrow that is its own server
 
-With `BURROW_SERVE_CONNECT` the Connect server runs inside Burrow (`connecthost.go`, `internal/broker/host.go`), on the public port and under a name of its own. The Host header decides: that name gets the server and the web UI, every other name what it got before. Burrow signs people in. Each user is one account, and the NAS is the first device on it and a manager.
+With `BURROW_SERVE_CONNECT` the Connect server runs inside Burrow (`connecthost.go`, `internal/broker/host.go`), on the public port and under a name of its own. The Host header decides: that name gets the server and the web UI, every other name what it got before. When the line changes to another name, the names it had stay good for `/v1/` and `/r/` and nothing else (`formerNames`): a device's signature names the server it signed in at, and an app opening `/signin` there is sent to the new name. Burrow signs people in. Each user is one account, and the NAS is the first device on it and a manager.
 
 The browser gets the app, `web/app`, the same one as on a computer (`appweb.go`); its calls are in `web/test/_API.md`. Where another device's links or files are asked for, this server passes the call on as that account's device (`peerFileCall` lists what).
 

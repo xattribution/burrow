@@ -310,7 +310,8 @@ Good to know:
 - **Lost a device, or think someone has your password?** Remove a device under **Devices**. To sign out everything at once, have an admin set a new password under **Users**, or run `burrow reset-password <username>` in the container. That also ends the user's sign-ins, tokens, paired phones and open codes. Changing your own password under Settings leaves your devices signed in.
 - **Your password again:** adding a device or a phone, making a token, changing users and opening the web UI or MCP to the internet ask for it when you signed in more than ten minutes ago.
 - **Back up** the state folder. `burrow backup x.db` also writes `x.connect.db`, but the NAS's own keys are only in `connect/users` in the state folder. After putting an older copy back, look through **Devices**: one you removed since then can be on the list again until a device that knows better connects.
-- **Going back to an older version** works. It ignores the line. Computers and phones that were on your account then show up as paired phones; remove the ones you don't want there.
+- **Another name for it:** change the line and start the container again. Devices that signed in at the old name go on there by themselves, so let it keep leading to port 47824. You sign in again in the browser, Google needs the new redirect address, and AIs have to be connected at the new address.
+- **Going back to an older version** works. A version that doesn't know the line ignores it. Computers and phones that were on your account then show up as paired phones; remove the ones you don't want there.
 - Whoever runs the NAS can reach the folders its users share from their computers. [docs/CONNECT.md](docs/CONNECT.md#8-a-burrow-that-is-its-own-server) says how this differs from a server run by someone else.
 
 ## Connecting Claude, ChatGPT and coding agents
@@ -322,13 +323,7 @@ A Burrow that is its own Netspline server (the section above) has two addresses 
 | `https://netspline.example.com/mcp` | **Files:** look at the folders you choose, and share or change files if you allow it |
 | `https://netspline.example.com/share/mcp` | **Share:** hand files to your other AIs or, with a link and a secret, to anyone. It can't see your files. A share lasts 24 hours at most, and only you can extend it |
 
-**Turn them on.** Both are off at first. Settings has no page for this yet, so for now an admin signs in at `https://netspline.example.com`, opens the browser's console there (F12) and runs:
-
-```js
-await (await fetch('/api/ai/settings', { method: 'PATCH', headers: { 'X-Burrow': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ files_on: true, share_on: true }) })).json()
-```
-
-If it answers that it needs your password, sign out, sign in and run it again.
+**Turn them on.** Both are off at first. As an admin, open **Settings → AIs** at `https://netspline.example.com` and turn on the one you want. The addresses to copy are on the same page.
 
 **Claude** (web, desktop and phone)
 

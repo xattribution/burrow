@@ -2,7 +2,7 @@
 title: One server for your files and all your devices
 about: One more line turns your {server} into the server your computers and phones sign in to. Same container, same username and password, and every device's folders in one place.
 for: server, computer, android
-words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, websockets support, migrate, switch from burrow-connect, client id, client secret, redirect address, invitation, link google, unlink, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
+words: BURROW_SERVE_CONNECT, serve connect, one container, self hosted netspline, own server on nas, connect server on truenas, add line to yaml, change address, rename server, move to another domain, websockets support, migrate, switch from burrow-connect, client id, client secret, redirect address, invitation, link google, unlink, separate connect server, downgrade, go back, connect.db, home address, trust, who can see my files, preview image
 related: burrow, server-app, burrow-devices, ai-share, trouble-signin
 ---
 
@@ -75,11 +75,23 @@ Accounts don't move over. Sign out on each device, stop the old server, lead its
 
 The [separate server](own-connect) is still the right one if you have no NAS, or want links that come straight from a computer.
 
+## Give it another name
+
+Change the line `BURROW_SERVE_CONNECT` to the new address, lead that name to port 47824 as above, and start the container again.
+
+- **Computers and phones** need nothing. They go on at the old name, so keep it leading to the same port. If you give the old name up, first sign out on each device and sign in at the new address.
+- **Browsers** open the new address and sign in once more.
+- **Google:** add the new redirect address from **Settings**, **Signing in** to the client in the Google Cloud console.
+- **AIs:** connect them again at the new address, and remove the old connector in the AI app.
+- **Links** stay as they are.
+
+It can also be the name your links have. Then that address shows the sign-in for your files to everyone who opens it without a link, so a name of its own is better.
+
 ## Go back
 
 Take the line out and start the container again. Devices then can't sign in here any more, and everything else goes on. The accounts wait in the state folder until you add the line again.
 
-Going back to an older version of {server} works too. It ignores the line. Computers and phones that were on your account show up there as paired phones. Remove the ones you don't want to have access. Nobody can sign in with Google or Apple there, so give people without a password one first. If a password changes there, link Google again afterwards.
+Going back to an older version of {server} works too. If it doesn't know the line, it ignores it: computers and phones that were on your account show up there as paired phones. Remove the ones you don't want to have access. Nobody can sign in with Google or Apple there, so give people without a password one first. If a password changes there, link Google again afterwards.
 
 ## Back it up
 

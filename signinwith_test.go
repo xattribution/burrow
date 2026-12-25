@@ -602,6 +602,56 @@ func TestHostedInvitation(t *testing.T) {
 
 // An older version doesn't know the new tables. It can reset a password, delete a user and
 // change the authenticator, and none of that may leave a way in.
+// Someone who has only Google connects an AI, on the page that asks. Google stands in for
+// their password there, for them and nobody else, and the page's address survives the way.
+func TestGoogleOnlyConnectsAnAI(t *testing.T) {
+	e := newWithEnv(t)
+	e.user("ben", true)
+	ben := e.browser("203.0.113.9").login(netURL, "ben")
+	e.link(ben, "google", "ben-g")
+	var m struct{ Invitation invitation }
+	ben.want(200, "POST", netURL+"/api/users", map[string]any{"username": "anna", "invite": true, "grants": []Grant{{Path: "Music", Read: true}}}).into(t, &m)
+	_, tok, _ := strings.Cut(m.Invitation.URL, "#invite=")
+	a := e.browser("203.0.113.20")
+	e.through(a, "google", "invite", "anna-g", nil, "invite", tok)
+	a.isIn("anna")
+
+	ai := &aiEnv{hostEnv: e.hostEnv, t: t, docs: map[string]string{claudeDoc: `{"client_id":"` + claudeDoc + `","client_name":"Claude","redirect_uris":["` + claudeBack + `"],"token_endpoint_auth_method":"none"}`}, b: a}
+	ai.up()
+	id := ai.asks(a, ai.authorizeURL(aiShares, claudeDoc, claudeBack))
+	page, answer := "/?connect="+id, func(want int) got {
+		t.Helper()
+		return a.want(want, "POST", netURL+"/api/ai/asks/"+id, M{"allow": true})
+	}
+	a.old()
+	needs := func() {
+		t.Helper()
+		if g := answer(403); !strings.Contains(g.body, `"need":"google"`) {
+			t.Fatal(g.body)
+		}
+		a.isIn("anna")
+	}
+	needs()
+	e.through(a, "google", "confirm", "ben-g", justNow(), "next", page) // someone else's, who has an account here
+	needs()
+	e.through(a, "google", "confirm", "anna-g", nil, "next", page) // only signed in to Google in this browser
+	needs()
+	// what Google said to ben's browser is nothing to anna's
+	x := e.browser("203.0.113.66")
+	to, q := e.i.Say("google", a.url(a.begin("google", "confirm", "next", page)), "anna-g", justNow())
+	x.back("google", to, q)
+	needs()
+	if g := e.through(a, "google", "confirm", "anna-g", justNow(), "next", page); g.to() != page {
+		t.Fatal(g.to())
+	}
+	if g := answer(200); !strings.Contains(g.body, claudeBack+"?code=") {
+		t.Fatal(g.body)
+	}
+	if n := len(e.a.ai.agents(1)); n != 0 {
+		t.Error("ben got it")
+	}
+}
+
 func TestHostedGoogleOlderVersion(t *testing.T) {
 	e := newWithEnv(t)
 	e.user("ben", true)
