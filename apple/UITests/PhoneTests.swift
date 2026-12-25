@@ -137,7 +137,7 @@ import XCTest
         XCTAssertFalse(app.buttons["More"].exists, "too many places for the bar")
     }
 
-    func test5LinkForCertainPeople() {
+    func test5LinkForCertainPeople() async throws {
         app.launch()
         find("Documents").tap()
         see(row("Budget 2027.txt")).press(forDuration: 1.2)
@@ -151,14 +151,36 @@ import XCTest
         f.typeText("@gmail.com\n")
         sleep(1)
         f.typeText("sam@example.com")
+        app.swipeUp() // the keyboard goes, and the switch comes from below it
+        see(app.switches["Email Them the Link"].firstMatch).switches.firstMatch.tap()
         picture("12 for certain people")
         see(make).tap()
         _ = see(app.staticTexts["sam@example.com"])
         sleep(1)
         picture("13 the link")
+        // someone else has the link, then Sam does
+        let mail = URL(filePath: ProcessInfo.processInfo.environment["MAIL"]!)
+        var came: URL?
+        for _ in 0..<50 where came == nil {
+            usleep(100_000)
+            let got = try? String(contentsOf: mail.appending(path: "sam@example.com"), encoding: .utf8)
+            came = got?.replacing("=\r\n", with: "").firstMatch(of: /https:\/\/[^\s]*\/s\/[\w-]+/).flatMap { URL(string: String($0.output)) }
+        }
+        let l = try XCTUnwrap(came, "no mail with the link")
+        let eve = Person(server: server), sam = Person(server: server)
+        let shut = try await eve.look(l)
+        XCTAssertEqual(shut.code, 401)
+        XCTAssertFalse(shut.page.contains("Budget"))
+        let hers = try await eve.prove("eve@example.com", at: l, mail: mail), his = try await sam.prove("sam@example.com", at: l, mail: mail)
+        XCTAssertFalse(hers)
+        XCTAssertTrue(his)
+        let open = try await sam.look(l)
+        XCTAssertTrue(open.page.contains("Budget 2027.txt"))
         see(app.buttons["Remove sam@example.com"]).tap()
         XCTAssertTrue(app.staticTexts["sam@example.com"].waitForNonExistence(timeout: 5))
         sleep(1)
+        let after = try await sam.look(l)
+        XCTAssertEqual(after.code, 403, "taken off the list, he is still in")
         app.buttons["Done"].firstMatch.tap()
         app.buttons["Links"].firstMatch.tap()
         _ = see(says(row("Budget 2027.txt"), ["for 1 person"]))

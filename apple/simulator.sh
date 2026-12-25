@@ -13,7 +13,7 @@ xcrun simctl keychain "$PHONE" add-root-cert "$HERE/build/server/cert.pem"
 R="$HERE/build/tests.xcresult"
 rm -rf "$R" "$HERE/build/pictures-of-tests"
 STATUS=0
-xcodebuild test -project "$HERE/Netspline.xcodeproj" -scheme Netspline -derivedDataPath "$HERE/build/dd" -resultBundlePath "$R" \
+TEST_RUNNER_MAIL="$HERE/build/server/mail" xcodebuild test -project "$HERE/Netspline.xcodeproj" -scheme Netspline -derivedDataPath "$HERE/build/dd" -resultBundlePath "$R" \
   -destination "platform=iOS Simulator,name=$PHONE" -only-testing:"UITests/PhoneTests${2:+/$2}" || STATUS=$?
 xcrun xcresulttool export attachments --path "$R" --output-path "$HERE/build/pictures-of-tests" > /dev/null || true
 exit $STATUS

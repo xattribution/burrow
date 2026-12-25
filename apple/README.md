@@ -38,6 +38,8 @@ apple/simulator.sh "iPhone 18 Pro"  # the app itself: sign in, open, send, be su
 go test -tags applib -run TestLib . # the library alone, on any system
 ```
 
+`linkForTwoPeople` and `nobodyElseGetsIn` try the doors: a stranger with a link that is for two others, a browser that was left signed in, an answer meant for another device, another person of the same server, and a device that was taken off the list. `mail.py` is the mail server for the codes people get.
+
 `simulator.sh` leaves a picture of each step in `apple/build/pictures-of-tests`. It puts the certificate of its test server on that simulator, and nothing on the Mac.
 
 To look at the screens rather than test them:
@@ -50,7 +52,7 @@ apple/more.sh "iPhone 18 Pro" photos share approve "iPad Pro 11-inch (M5)"
 
 `tour.sh "iPhone 18 Pro" many audit away` runs `LookTests`: a folder with 5000 files and how long it takes, the system's own check of contrast and type, and the app with devices that stop answering and a start without them. `knock.sh` is a Mac that asks to join, for the pictures of that.
 
-`tour.sh` starts its own server with links, visits and two AIs on it (`test-server.sh scene`) and signs in once for each simulator. `more.sh` tests photo backup, sharing from the Photos app and approving the Mac of `knock.sh`, which signs in as an earlier version did.
+The pictures in the folders are the system's own, made once in `build/pictures`. `tour.sh` starts its own server with links, visits and two AIs on it (`test-server.sh scene`) and signs in once for each simulator. `more.sh` tests photo backup, sharing from the Photos app and approving the Mac of `knock.sh`, which signs in as an earlier version did.
 
 For the Mac, also over SSH with nobody signed in at its screen:
 
@@ -75,4 +77,4 @@ Before the first build for a real iPhone, `com.netspline.app`, `com.netspline.ap
 - **The share sheet can't send by itself.** The program runs once, in the app. The share extension puts the files in the App Group's folder with the folder they are for, and leaves a notification that opens the app, which sends them. The system also lets the app do it in its own time.
 - **No direct connection from outside the home.** `burrow-tether` is a program of its own, and iOS starts none. At home and in a VPN the phone reaches devices directly, elsewhere through the server. The way there is the library of tethersys, as Android has it.
 - **No push.** Without Apple's push service nobody can wake the app to ask for an approval. Notifications come while it runs and when the system lets it look for news, at most every quarter of an hour and often much later.
-- **A backup doesn't bring the account along.** The device's key is in the Keychain for this device only. A new iPhone signs in and is approved like any other.
+- **A backup doesn't bring the account along.** The device's key is in the Keychain for this device only. A new iPhone signs in like any other device.
