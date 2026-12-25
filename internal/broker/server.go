@@ -512,10 +512,13 @@ func (s *Server) remoteIP(r *http.Request) string {
 	return host
 }
 
+// tailnet6 is where Tailscale gives each machine one address, all of them in one /64.
+var tailnet6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
 // ipBucket groups an IPv6 network, since one customer has all of a /64.
 func ipBucket(ip string) string {
 	a, err := netip.ParseAddr(ip)
-	if err != nil || a.Is4() {
+	if err != nil || a.Is4() || tailnet6.Contains(a) {
 		return ip
 	}
 	p, _ := a.Prefix(64)
@@ -571,6 +574,19 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, erro
 	return b, nil
 }
 
+// alsoAt: r came to one of the names that come and go.
+func (s *Server) alsoAt(r *http.Request) bool {
+	return s.cfg.HostsNow != nil && slices.Contains(s.cfg.HostsNow(), strings.TrimSuffix(strings.ToLower(r.Host), ":443"))
+}
+
+// at is an address of this server's as r's sender reaches it.
+func (s *Server) at(r *http.Request, address string) string {
+	if rest, ok := strings.CutPrefix(address, s.cfg.URL); ok && s.alsoAt(r) {
+		return "https://" + strings.TrimSuffix(strings.ToLower(r.Host), ":443") + rest
+	}
+	return address
+}
+
 // header checks what can be checked before knowing whose key it is.
 func (s *Server) header(r *http.Request) (account.AuthHeader, error) {
 	h, err := account.ParseAuth(r)
@@ -581,7 +597,7 @@ func (s *Server) header(r *http.Request) (account.AuthHeader, error) {
 		return h, fail(401, "bad_signature", "The request isn't signed.")
 	}
 	// a signature names the server it was meant for
-	if !slices.Contains(s.hosts, strings.ToLower(r.Host)) {
+	if !slices.Contains(s.hosts, strings.ToLower(r.Host)) && !s.alsoAt(r) {
 		return h, fail(421, "wrong_host", "This request was meant for another server.")
 	}
 	return h, nil

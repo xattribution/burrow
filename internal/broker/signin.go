@@ -241,7 +241,7 @@ func (s *Server) checkForm(r *http.Request, secret string) error {
 	if r.ParseForm() != nil {
 		return errBad
 	}
-	if o := r.Header.Get("Origin"); o != "" && o != "null" && o != s.cfg.URL && !s.cfg.Dev {
+	if o := r.Header.Get("Origin"); o != "" && o != "null" && o != s.at(r, s.cfg.URL) && !s.cfg.Dev {
 		return fail(403, "bad_form", "That form came from another website.")
 	}
 	if secret == "" || !same(r.PostForm.Get("csrf"), s.mac("form", secret)) {
@@ -587,7 +587,7 @@ func (s *Server) deviceSignin(c *call) error {
 	if full {
 		return errBusy
 	}
-	return c.json(map[string]any{"user_code": code[:4] + "-" + code[4:], "verify_url": s.cfg.URL + "/device", "poll_seconds": pollEvery, "expires": u.expires.Unix()})
+	return c.json(map[string]any{"user_code": code[:4] + "-" + code[4:], "verify_url": s.at(c.r, s.cfg.URL+"/device"), "poll_seconds": pollEvery, "expires": u.expires.Unix()})
 }
 
 func (s *Server) devicePoll(c *call) error {
@@ -663,7 +663,7 @@ func (s *Server) bind(c *call, w *who, pub account.Public, kind string, add bool
 	}
 	out := map[string]any{"account": a.ID, "email": name, "provider": provider, "devices": n}
 	if n > 0 && s.cfg.ApproveAt != "" {
-		out["approve_at"] = s.cfg.ApproveAt
+		out["approve_at"] = s.at(c.r, s.cfg.ApproveAt)
 	}
 	if add && n > 0 && w.Iss == issHost {
 		if err := s.cfg.People.Admit(c.r.Context(), w.Sub, pub, kind); err != nil {

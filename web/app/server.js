@@ -7,6 +7,7 @@ import { signingPage } from './account.js';
 import { renameThis } from './devices.js';
 import { peoplePage } from './people.js';
 import { aisPage } from './agents.js';
+import { tailPage, tailValue } from './tailscale.js';
 import { panel, beside } from './side.js';
 import { A } from './asks.js';
 import { canNotify, notifies, setNotify } from './moves.js';
@@ -35,6 +36,7 @@ const PAGES = [
     ['links', 'New links', 'link', c => (!c.st.default_expiry_hours ? 'No end' : `End after ${EXPIRY.find(e => +e[0] === c.st.default_expiry_hours)?.[1] || `${c.st.default_expiry_hours} hours`}`), 'default expiry size limit upload', true]]],
   ['Reaching it', [
     ['address', 'Addresses', 'globe', c => c.st.public_url.replace(/^https:\/\//, '') || 'Not set', 'public home url name proxy lan tailscale vpn', true],
+    ['tailscale', 'Tailscale', 'net', c => tailValue(c.st.tailscale), 'vpn tailnet ts.net private network https', true],
     ['direct', 'Direct connections', 'swap', c => ({ own: 'On, own port', helper: 'On, with a helper', off: 'Off' }[c.st.stun]), 'stun udp relay phones tether away', true],
     ['about', 'About', 'server', () => S.state.version, 'version help name']]],
 ];
@@ -49,6 +51,7 @@ export function serverSettings(main) {
   // the field at the top searches what is on screen: here the settings
   const bar = document.querySelector('.bar'), files = bar?.firstChild;
   if (bar) bar.replaceChildren(h('label', { class: 'search' }, icon('search'), find, h('kbd', { 'aria-hidden': 'true' }, '/')));
+  const has = p => p[0] !== 'tailscale' || !!c?.st.tailscale; // only some servers can
   let c = null, at = '', page = null, dead = false;
 
   async function read() {
@@ -60,7 +63,7 @@ export function serverSettings(main) {
     const q = find.value.trim().toLowerCase();
     main.classList.toggle('on-page', !!at);
     const item = ([id, title, ic, value]) => h('a', { class: 'row', href: id === 'ai' ? href('ai') : href('settings', [id]), 'aria-current': id === at ? 'true' : null }, icon(ic, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, title), h('span', { class: 'note' }, c ? value(c) : '\u00a0')), icon('chevron', 'go'));
-    const got = pages.map(([t, ps]) => [t, ps.filter(([, title, , value, words]) => !q || `${title} ${c ? value(c) : ''} ${words}`.toLowerCase().includes(q))]).filter(([, ps]) => ps.length);
+    const got = pages.map(([t, ps]) => [t, ps.filter(has).filter(([, title, , value, words]) => !q || `${title} ${c ? value(c) : ''} ${words}`.toLowerCase().includes(q))]).filter(([, ps]) => ps.length);
     const pr = c && !q && !at && c.st.unnamed_proxies, line = pr && btn('Copy line', () => copy(pr.line, line), { cls: 'copy' });
     put(warn, pr && h('div', { class: 'notice in' }, icon('warn'), h('p', {}, h('b', {}, `A proxy at ${pr.addresses.join(', ')} isn\u2019t named.`), ' Everyone who comes through it counts as one visitor. Add this line to the container\u2019s settings: ', h('code', {}, pr.line)), line));
     put(index, got.length ? got.map(([t, ps]) => h('section', { class: 'group' }, h('h2', {}, t), h('div', { class: 'section' }, ps.map(item)))) : h('p', { class: 'none' }, `Nothing in Settings is called \u201c${find.value.trim()}\u201d`));
@@ -91,6 +94,7 @@ export function serverSettings(main) {
       c.st.stun === 'helper' && line('Helper', 'stun_helper', { placeholder: 'stun.example.com:3478', class: 'mono' }),
       c.st.stun !== 'off' && row(c.st.stun === 'own' ? 'Reached from outside' : 'Helper answers', [h('span', { class: 'value' }, c.st.stun_ok ? 'Yes' : c.st.stun === 'own' ? 'Not yet' : 'No'), btn('Check', e => busy(e.currentTarget, async () => { try { Object.assign(c.st, { stun_note: '' }, await post('/api/app/stun')); show(); } catch (x) { toast(x.message); } }))], { note: c.st.stun_note || (c.st.stun === 'own' ? 'Port 3478, UDP' : 'It sees only the public addresses of the two sides') }),
       section('', onoff('Paired phones without a port forward', 'tether'), c.st.tether && tether())],
+    tailscale: () => (c.st.tailscale ? tailPage(c.st.tailscale, v => { c.st.tailscale = v; draw(); }) : null),
     about: () => section('', row('Name of this server', h('span', { class: 'value' }, here().name, admin && btn('Rename', () => renameThis().then(show)))), row('Version', h('span', { class: 'value num' }, S.state.version)), helpURL() && h('a', { class: 'row', href: helpURL(), target: '_blank', rel: 'noopener' }, h('span', { class: 'row-text' }, 'Help'), icon('open', 'go'))),
   };
 

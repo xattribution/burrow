@@ -55,7 +55,7 @@ export function nas(w, dev, put, t, receive) {
     { id: 2, username: 'lena', admin: false, two_factor: false, disabled: false, google: '', grants: [g('Photos', ''), g('Films', ''), g('Family', 'w')] },
     { id: 3, username: 'jonas', admin: false, two_factor: false, disabled: false, google: 'jonas.berg@example.com', grants: [g('Photos', 's'), g('Family', 'ws'), g('Projects/Lamp', 'w'), g('Films', ''), g('Music', '')] },
     { id: 4, username: 'greta', admin: false, two_factor: false, disabled: true, google: '', grants: [g('Recipes', '')] }];
-  w.settings = { admin: true, user: 'mara', google: 'mara.lindqvist@example.com', apple: '', two_factor: true, recovery_left: 8, public_url: 'https://netspline.example.com', lan_url: 'https://192.168.1.10:47823', lan_urls: '', lan_found: ['https://192.168.1.10:47823', 'https://100.101.102.103:47823'], public_ui: false, public_mcp: false, tether: false, stun: 'own', stun_ok: false, admin_cidrs: '', default_expiry_hours: 168, max_upload_mb: 0, excludes: '.DS_Store\nThumbs.db\n@eaDir\n*.tmp', roots: [...atlas.tree.keys()].filter(p => !p.includes('/')).sort().map(name => ({ name, enabled: name !== 'Backups' })) };
+  w.settings = { admin: true, user: 'mara', google: 'mara.lindqvist@example.com', apple: '', two_factor: true, recovery_left: 8, public_url: 'https://netspline.example.com', lan_url: 'https://192.168.1.10:47823', lan_urls: '', lan_found: ['https://192.168.1.10:47823', 'https://100.101.102.103:47823'], public_ui: false, public_mcp: false, tether: false, stun: 'own', stun_ok: false, tailscale: { state: 'off', joined: false }, admin_cidrs: '', default_expiry_hours: 168, max_upload_mb: 0, excludes: '.DS_Store\nThumbs.db\n@eaDir\n*.tmp', roots: [...atlas.tree.keys()].filter(p => !p.includes('/')).sort().map(name => ({ name, enabled: name !== 'Backups' })) };
   w.remotes = [{ id: 1, name: 'Office', config: { kind: 'smb', host: '192.168.1.20', share: 'Media' }, error: '' }];
   w.stats = { status: { files: 184203, dirs: 11214, bytes: 13.4e12, last_end: t - 2 * 3600, watching: true }, by_root: [['Films', 6.1e12, 1204], ['Backups', 3.4e12, 88], ['Photos', 2.2e12, 121880], ['Projects', 9.1e11, 20411], ['Archive', 5.2e11, 31020], ['Documents', 4.1e10, 9600]].map(([name, bytes, files]) => ({ name, bytes, files })), by_kind: [['video', 7.6e12, 6210], ['archive', 3.6e12, 402], ['image', 2.0e12, 133900], ['other', 1.4e11, 30200], ['doc', 6.1e10, 13491]].map(([name, bytes, files]) => ({ name, bytes, files })) };
   w.google = [{ id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true }, { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '' }];
@@ -100,6 +100,13 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/devices') return send(200, w.paired || []);
   if (p === '/api/tether') return send(200, { available: true, running: true, online: true, devices: 1, id: 'x' });
   if (app === 'stun') { w.settings.stun_ok = true; return send(200, { stun_ok: true, stun_note: '' }); }
+  if (app === 'tailscale') {
+    const t = w.settings.tailscale, on = { state: 'on', joined: true, address: 'https://netspline.tail1234.ts.net', until: 1813795200 };
+    if (m === 'POST' && w.old && body.do === 'connect') return err(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
+    if (m === 'POST') w.settings.tailscale = { connect: t.joined && t.state === 'off' ? on : { state: 'signin', joined: t.joined, page: '/#/tailscale' }, cancel: { state: 'off', joined: false }, off: { state: 'off', joined: true }, remove: { state: 'off', joined: false } }[body.do];
+    else if (w.tailscaleNext) { w.settings.tailscale = w.tailscaleNext === 'on' ? on : w.tailscaleNext; w.tailscaleNext = null; }
+    return send(200, w.settings.tailscale);
+  }
   if (p === '/api/2fa/start') return send(200, { secret: 'JBSWY3DPEHPK3PXP', qr: 'data:image/png;base64,iVBORw0KGgo=' });
   if (p === '/api/2fa/enable') { if (body.code !== '123456') return err(401, 'that code is wrong'); w.settings.two_factor = true; return send(200, { recovery_codes: ['aaaaa-bbbbb', 'ccccc-ddddd'] }); }
   if (p === '/api/2fa/disable') { w.settings.two_factor = false; return send(200, { ok: true }); }

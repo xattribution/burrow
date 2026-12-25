@@ -218,6 +218,8 @@ type hostSettings struct {
 	StunHelper string `json:"stun_helper,omitempty"`
 	StunOK     bool   `json:"stun_ok,omitempty"`
 	StunNote   string `json:"stun_note,omitempty"`
+
+	Tailscale *tailView `json:"tailscale,omitempty"` // admins, where the build has it
 }
 
 func (a *App) linkedAs(u *User) (google, apple string) {
@@ -244,6 +246,7 @@ func (a *App) hostSettingsOf(u *User) *hostSettings {
 	if u.Admin {
 		out.Stun, out.StunHelper = a.host.stun.how()
 		out.StunOK, out.StunNote = a.host.stun.works()
+		out.Tailscale = a.tail.view(nil)
 	}
 	return out
 }

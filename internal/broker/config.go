@@ -25,9 +25,10 @@ import (
 
 // Config is everything the server needs. New fills in defaults for zero values.
 type Config struct {
-	URL         string   // public address, e.g. https://connect.example.com
-	Hosts       []string // more Host values to accept in signed requests, besides URL's
-	LinksDomain string   // share hostnames are <random>.<LinksDomain>; "" turns them off
+	URL         string          // public address, e.g. https://connect.example.com
+	Hosts       []string        // more Host values to accept in signed requests, besides URL's
+	HostsNow    func() []string // and those that come and go. A page asked for there stays there
+	LinksDomain string          // share hostnames are <random>.<LinksDomain>; "" turns them off
 	DBPath      string
 	Relays      []string        // iroh relays that help devices find a direct path; none: same network or /r/
 	STUN        []string        // host:port of STUN servers for direct connections, usually this one's (ServeSTUN)

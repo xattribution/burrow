@@ -46,6 +46,7 @@ type Share struct {
 	LastAccess int64  `json:"last_access"`
 	AllowUp    bool   `json:"allow_upload"`      // collection: recipients may add files
 	InLibrary  bool   `json:"-"`                 // where files go is a folder of the library, not one below /drop
+	Tailnet    bool   `json:"tailnet,omitempty"` // it opens only in the owner's Tailscale network
 	Outside    bool   `json:"outside,omitempty"` // the opposite, said only where the app is shown
 	Sort       string `json:"sort,omitempty"`    // of a link that takes files: "", sender or day
 	Quick      bool   `json:"quick"`             // made from the phone's share menu; see quick.go
@@ -148,6 +149,7 @@ func (a *App) address(r *http.Request, s *Share) {
 		return
 	}
 	s.URL = a.linkURL(r, s.ID)
+	s.Tailnet = a.tail.only(s.URL)
 }
 
 func (a *App) getShare(id string) (Share, error) {
@@ -223,6 +225,7 @@ func (a *App) sharesOf(r *http.Request, u *User, pathFilter string, activeOnly b
 		if s.Mode == "receive" {
 			a.fillReceive(&s, base)
 		}
+		s.Tailnet = a.tail.only(s.URL)
 		if s.Mode == "collection" {
 			_ = a.st.db.QueryRow(`SELECT count(*) FROM share_items WHERE share_id=?`, s.ID).Scan(&s.Items)
 		}

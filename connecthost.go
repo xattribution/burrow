@@ -105,6 +105,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 
 	h := &hosting{a: a, url: srvURL, host: strings.TrimPrefix(srvURL, "https://"), locks: map[int64]*sync.Mutex{}, looped: make(chan struct{})}
 	h.former = h.formerNames()
+	a.tail = newTailnet(a)
 	conf := broker.Config{
 		Hosts: h.former,
 		URL:   srvURL, DBPath: filepath.Join(h.dir(), "connect.db"), Version: version,
@@ -115,6 +116,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 		bits, _ := n.Mask.Size()
 		conf.Proxies = append(conf.Proxies, netip.PrefixFrom(ip, bits))
 	}
+	conf.HostsNow = a.tail.hosts
 	conf.STUNNow = func() []string { return h.stun.servers() }
 	conf.Site.Downloads = readDownloads(conf.Site.Downloads)
 	h.downloads = conf.Site.Downloads
@@ -138,6 +140,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	h.ensureAll(ctx)
 	go h.loop(lctx)
 	h.stun.apply()
+	a.tail.resume()
 	return h, nil
 }
 
@@ -192,6 +195,7 @@ func (h *hosting) stop() {
 	h.closed = true
 	h.mu.Unlock()
 	h.stopLoop()
+	h.a.tail.stop()
 	h.stun.stop()
 	<-h.looped
 	h.a.ai.stop()
@@ -701,8 +705,30 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 	if h.srv == nil {
 		return h.down(public)
 	}
+	ours := h.ours()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, p := webHost(r.Host), r.URL.Path
+		switch {
+		case name == h.host:
+			ours.ServeHTTP(w, r)
+			return
+		case !slices.Contains(h.former, name):
+		case strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/r/"): // devices, never the web UI
+			ours.ServeHTTP(w, r)
+			return
+		case r.Method == "GET" && (p == "/signin" || p == "/device" || strings.HasPrefix(p, "/signin/") && brokerPath(p)): // what an app opens in the browser
+			w.Header().Set("Cache-Control", "no-store, no-transform")
+			http.Redirect(w, r, h.url+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+			return
+		}
+		public.ServeHTTP(w, r)
+	})
+}
+
+// ours is what the Connect server's name gets: that server and the whole web UI.
+func (h *hosting) ours() http.Handler {
 	web, srv := h.a.routes(), h.srv.Handler()
-	ours := markPublic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return markPublic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(context.WithValue(r.Context(), connectNameKey{}, true))
 		p := r.URL.Path
 		switch {
@@ -730,7 +756,7 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 				return
 			}
 		case strings.HasPrefix(p, "/s/"):
-			if !h.linksHere() {
+			if !h.linksHere() && !(viaTailnet(r) && h.a.tail.only(h.a.st.get("public_url"))) {
 				// pages for strangers stay off the name with the signed-in file manager
 				w.Header().Set("Referrer-Policy", "no-referrer")
 				http.Redirect(w, r, strings.TrimRight(h.a.st.get("public_url"), "/")+r.URL.RequestURI(), http.StatusTemporaryRedirect)
@@ -746,23 +772,6 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 		}
 		web.ServeHTTP(w, r)
 	}))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name, p := webHost(r.Host), r.URL.Path
-		switch {
-		case name == h.host:
-			ours.ServeHTTP(w, r)
-			return
-		case !slices.Contains(h.former, name):
-		case strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/r/"): // devices, never the web UI
-			ours.ServeHTTP(w, r)
-			return
-		case r.Method == "GET" && (p == "/signin" || p == "/device" || strings.HasPrefix(p, "/signin/") && brokerPath(p)): // what an app opens in the browser
-			w.Header().Set("Cache-Control", "no-store, no-transform")
-			http.Redirect(w, r, h.url+r.URL.RequestURI(), http.StatusTemporaryRedirect)
-			return
-		}
-		public.ServeHTTP(w, r)
-	})
 }
 
 // down answers for a Connect server that didn't start. Where its name is also the public
@@ -820,6 +829,7 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	a.signinRoutes(m)
 	m.HandleFunc("POST /api/app/confirm", a.requireSession(a.apiConfirm))
 	a.aiRoutes(m)
+	a.tailRoutes(m)
 	on := func(pattern string, f func(*appServer, http.ResponseWriter, *http.Request)) {
 		m.HandleFunc(pattern, a.requireSession(func(w http.ResponseWriter, r *http.Request) {
 			c := a.acctOf(userOf(r).ID)

@@ -62,6 +62,7 @@ type App struct {
 	hosted    *hostedAccts // nil unless this Burrow runs the Connect server; see acctOf
 	host      *hosting     // the Connect server, nil if none was asked for (connecthost.go)
 	with      *signinWith  // Google and Apple, nil unless hosting (signinwith.go)
+	tail      *tailnet     // this server in a Tailscale network, nil unless hosting and built in (tailnet.go)
 	ai        *aiServer    // the servers AIs sign in to, nil unless hosting (aishare.go)
 
 	hashing, hashStrangers chan struct{} // see hashTurn

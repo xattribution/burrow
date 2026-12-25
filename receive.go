@@ -258,6 +258,7 @@ func (a *App) fillReceive(s *Share, base string) {
 	c := receive.Code{Server: a.codeServer(base)}
 	_ = a.st.db.QueryRow(`SELECT secret,max_bytes FROM receives WHERE share_id=?`, s.ID).Scan(&c.Secret, &s.MaxBytes)
 	s.URL, s.Code, s.Reach = c.Link(), c.For(buildServer()), a.reach()
+	s.Tailnet = a.tail.only(s.URL)
 	_ = a.st.db.QueryRow(`SELECT count(*), coalesce(sum(size),0) FROM receive_files WHERE share_id=? AND done=1`, s.ID).Scan(&s.Received, &s.ReceivedBytes)
 	var part int64
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM receive_units u JOIN receive_files f ON f.id=u.file WHERE f.share_id=? AND u.sure=1`, s.ID).Scan(&part)

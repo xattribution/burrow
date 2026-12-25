@@ -319,6 +319,9 @@ func (c *acct) lanAddrs() []string {
 	if ip := net.ParseIP(bound); c.port != "" && !ownNetwork() && (!set || ip == nil || ip.IsUnspecified()) {
 		add(ifaceURLs(c.port)) // else a container's own address, which means nothing outside it
 	}
+	if t := c.a.tail.address(); t != "" {
+		out = append(out[:min(len(out), homeMost-1)], t)
+	}
 	return out[:min(len(out), homeMost)]
 }
 
@@ -367,6 +370,9 @@ func ifaceURLs(port string) []string {
 // browserWay is how a browser got to this server. Under the server's name that is always
 // through whatever the name leads to, also at home.
 func (a *App) browserWay(r *http.Request) string {
+	if viaTailnet(r) {
+		return linkTailscale
+	}
 	if publicListener(r) || viaConnect(r) || viaTether(r) || proxied(r) || onConnectName(r) {
 		return linkRelay
 	}

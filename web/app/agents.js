@@ -44,7 +44,7 @@ export function aisPage(box) {
       const on = v.servers.share.on, l = live(), files = connections();
       sp.list(
         A.list.length > 0 && section('Waiting for you', A.list.map(askRow)),
-        section('Addresses for Claude, ChatGPT and other AIs', SERVERS.map(server), commands()),
+        section('Addresses for Claude, ChatGPT and other AIs', SERVERS.map(server), /\.ts\.net$/.test(new URL(v.servers.files.address).hostname) && h('p', { class: 'fine' }, 'Only AIs that run in your Tailscale network reach them.'), commands()),
         (on || v.agents.length > 0) && section('Agents', v.agents.length ? v.agents.map(g => line(['agent', g.id], 'person', g.name, used(g.last_used), { off: 'Off', waiting: 'Waiting for an admin' }[g.state])) : h('p', { class: 'none' }, 'No AI has signed in yet')),
         l.length > 0 && section('On its way between agents', l.map(shareLine)),
         section('Can open your files', files.length ? files.map(k => line([k.conn ? 'files' : 'key', String(k.conn || k.id)], 'key', k.name, over(k) ? `Ended ${when(k.expires)}` : `${canText(k)}. ${used(k.last_used)}`)) : h('p', { class: 'none' }, 'No AI can')),

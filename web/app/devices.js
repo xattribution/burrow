@@ -146,7 +146,7 @@ function apps() {
     const got = p => (v.connect?.downloads || []).find(d => d.platform === p && /^https:\/\//.test(d.url));
     const list = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']].map(([p, name]) => [p, name, got(p)]).filter(x => x[2]);
     put(box, list.length > 0 && h('div', { class: 'section' }, list.map(([p, name, d]) => h('a', { class: 'row', href: d.url, rel: 'noopener' }, icon(kindOf(p).icon, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `${APP} for ${name}`), h('span', { class: 'note num' }, [d.version, d.size].filter(Boolean).join(', '))), icon('download', 'go')))),
-      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.', h('div', { class: 'actions start' }, c)), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ' and choose ', h('b', {}, 'Add this device'), '.')), h('h2', {}, 'Or with a code'), joinCode());
+      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), /\.ts\.net$/.test(host) && h('li', {}, 'Connect it to your Tailscale network.'), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.', h('div', { class: 'actions start' }, c)), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ' and choose ', h('b', {}, 'Add this device'), '.')), h('h2', {}, 'Or with a code'), joinCode());
   });
   return box;
 }

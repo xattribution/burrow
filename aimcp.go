@@ -31,7 +31,7 @@ const aiAbout = product.Name + " Share hands files from one AI to another, or to
 // aiOrigin: a page on another site can't talk to these servers through someone's browser.
 func (s *aiServer) aiOrigin(r *http.Request) bool {
 	o := r.Header.Get("Origin")
-	if o == "" || o == s.url || o == "https://claude.ai" || o == "https://chatgpt.com" {
+	if o == "" || o == s.at(r) || o == "https://claude.ai" || o == "https://chatgpt.com" {
 		return true
 	}
 	u, err := url.Parse(o)
@@ -55,7 +55,7 @@ func (s *aiServer) serveMCP(w http.ResponseWriter, r *http.Request, server strin
 		if bearer(r) != "" {
 			bad = `error="invalid_token", `
 		}
-		w.Header().Set("WWW-Authenticate", `Bearer `+bad+`resource_metadata="`+s.url+"/.well-known/oauth-protected-resource"+aiPaths[server]+`", scope="`+server+`"`)
+		w.Header().Set("WWW-Authenticate", `Bearer `+bad+`resource_metadata="`+s.at(r)+"/.well-known/oauth-protected-resource"+aiPaths[server]+`", scope="`+server+`"`)
 		httpErr(w, http.StatusUnauthorized, "sign in to "+aiTitle(server))
 		return
 	}

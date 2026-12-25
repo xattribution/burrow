@@ -620,6 +620,9 @@ func (a *App) openSession(id string, uid int64, dk, req []byte, info func(transc
 
 // via tells the device list whether a device came in at home or from outside.
 func (a *App) via(r *http.Request) string {
+	if viaTailnet(r) {
+		return linkTailscale
+	}
 	if viaTether(r) {
 		return "tether"
 	}

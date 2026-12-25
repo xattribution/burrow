@@ -106,7 +106,7 @@ export function linkView(dev, s, { another, onoff, changed: tell }) {
   const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, typed: s.typed, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection' }, save);
   const named = s.mode !== 'link' && h('input', { type: 'text', value: s.label, autocomplete: 'off', maxlength: 100, onchange: () => named.value.trim() && save({ label: named.value.trim() }) });
   const c = btn('Copy link', () => copy(s.url, c), { ic: 'copy', cls: 'primary copy' });
-  const warn = recv && REACH[s.reach]?.(dev) || reach(s.url, dev);
+  const warn = recv && REACH[s.reach]?.(dev) || reach(s.url, dev) || s.tailnet && 'Opens only in your Tailscale network.';
   return h('div', { class: 'link-view' },
     h('output', { class: 'url' }, s.url.replace(/^https:\/\//, '')),
     h('div', { class: 'actions start' }, c, navigator.share && btn('Send', () => navigator.share({ title: s.label, url: s.url }).catch(() => {}), { ic: 'upload' }), turnOff(dev, s, () => { onoff?.(); tell?.(null); })),

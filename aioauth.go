@@ -89,16 +89,16 @@ func (s *aiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == aiPaths[aiShares] && set.ShareOn:
 		s.serveMCP(w, r, aiShares)
 	case p == "/.well-known/oauth-protected-resource"+aiPaths[aiFiles] && set.FilesOn && r.Method == http.MethodGet:
-		s.resourceMeta(w, aiFiles)
+		s.resourceMeta(w, r, aiFiles)
 	case p == "/.well-known/oauth-protected-resource"+aiPaths[aiShares] && set.ShareOn && r.Method == http.MethodGet:
-		s.resourceMeta(w, aiShares)
+		s.resourceMeta(w, r, aiShares)
 	case p == "/.well-known/oauth-authorization-server" && either && r.Method == http.MethodGet:
 		_ = s.metaJSON(w, map[string]any{
-			"issuer":                                         s.url,
-			"authorization_endpoint":                         s.url + "/oauth/authorize",
-			"token_endpoint":                                 s.url + "/oauth/token",
-			"registration_endpoint":                          s.url + "/oauth/register",
-			"revocation_endpoint":                            s.url + "/oauth/revoke",
+			"issuer":                                         s.at(r),
+			"authorization_endpoint":                         s.at(r) + "/oauth/authorize",
+			"token_endpoint":                                 s.at(r) + "/oauth/token",
+			"registration_endpoint":                          s.at(r) + "/oauth/register",
+			"revocation_endpoint":                            s.at(r) + "/oauth/revoke",
 			"scopes_supported":                               []string{aiFiles, aiShares, "offline_access"},
 			"response_types_supported":                       []string{"code"},
 			"response_modes_supported":                       []string{"query"},
@@ -122,14 +122,24 @@ func (s *aiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// at is this server's address as r's sender knows it. A client compares it with the one it
+// asked at.
+func (s *aiServer) at(r *http.Request) string {
+	if viaTailnet(r) {
+		return "https://" + webHost(r.Host)
+	}
+	return s.url
+}
+
 func (s *aiServer) metaJSON(w http.ResponseWriter, v any) error {
 	w.Header().Set("Content-Type", "application/json")
 	return jsonEncode(w, v)
 }
 
-func (s *aiServer) resourceMeta(w http.ResponseWriter, server string) {
+func (s *aiServer) resourceMeta(w http.ResponseWriter, r *http.Request, server string) {
+	at := s.at(r)
 	_ = s.metaJSON(w, map[string]any{
-		"resource": s.url + aiPaths[server], "authorization_servers": []string{s.url}, "scopes_supported": []string{server},
+		"resource": at + aiPaths[server], "authorization_servers": []string{at}, "scopes_supported": []string{server},
 		"bearer_methods_supported": []string{"header"}, "resource_name": aiTitle(server),
 	})
 }
@@ -154,6 +164,7 @@ type aiAsk struct {
 	until time.Time
 	net   string // who sent it
 	seen  bool   // someone signed in has opened it
+	at    string // the address of this server it came to
 
 	server string
 	client *aiClient
@@ -180,7 +191,7 @@ func (s *aiServer) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	full := len(s.asks) >= aiAsksMax && !s.dropAsk()
 	if !full {
-		s.asks[id] = &aiAsk{q: r.URL.Query(), until: time.Now().Add(aiAskLasts), net: from}
+		s.asks[id] = &aiAsk{q: r.URL.Query(), until: time.Now().Add(aiAskLasts), net: from, at: s.at(r)}
 	}
 	s.mu.Unlock()
 	if full {
@@ -241,7 +252,7 @@ func (s *aiServer) back(k *aiAsk, more url.Values) string {
 	if st := k.q.Get("state"); st != "" {
 		q.Set("state", st)
 	}
-	q.Set("iss", s.url)
+	q.Set("iss", k.at)
 	u.RawQuery = q.Encode()
 	return u.String()
 }
@@ -299,7 +310,7 @@ func (s *aiServer) audience(resource string) string {
 		return ""
 	}
 	for server, p := range aiPaths {
-		if strings.ToLower(u.Scheme)+"://"+webHost(u.Host) == s.url && strings.TrimSuffix(u.Path, "/") == p {
+		if (strings.ToLower(u.Scheme)+"://"+webHost(u.Host) == s.url || u.Scheme == "https" && u.Host != "" && webHost(u.Host) == s.a.tail.host()) && strings.TrimSuffix(u.Path, "/") == p {
 			return server
 		}
 	}

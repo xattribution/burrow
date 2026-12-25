@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -183,7 +184,7 @@ func limitIP(ip string) string {
 	if p == nil {
 		return ip
 	}
-	if p.To4() == nil {
+	if x, _ := netip.AddrFromSlice(p); p.To4() == nil && !tailnet6.Contains(x) { // there each machine has one, all in one /64
 		return p.Mask(net.CIDRMask(64, 128)).String() + "/64"
 	}
 	return p.String()

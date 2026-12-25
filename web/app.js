@@ -1364,7 +1364,7 @@ function devicesList(all, keep = () => true) {
     if (!ds.length) { put(box, h('p', { class: 'muted' }, 'No phones paired.')); return; }
     put(box, h('table', { class: 'files' }, h('tbody', {}, ds.map(d => h('tr', {},
       h('td', { class: 'name' }, h('span', {}, icon('phone'), h('span', { class: 'label' }, d.name)), h('span', { class: 'where' }, [d.model, d.app_version && 'app ' + d.app_version].filter(Boolean).join(', ') || d.platform)),
-      h('td', { class: 'muted' }, d.last_seen ? `${fmtWhen(d.last_seen)}, ${{ public: 'away', tether: 'over tethersys' }[d.last_via] || 'at home'}` : 'Not yet', d.last_ip && d.last_via !== 'tether' ? h('span', { class: 'where' }, d.last_ip) : null),
+      h('td', { class: 'muted' }, d.last_seen ? `${fmtWhen(d.last_seen)}, ${{ public: 'away', tether: 'over tethersys', tailscale: 'over Tailscale' }[d.last_via] || 'at home'}` : 'Not yet', d.last_ip && d.last_via !== 'tether' ? h('span', { class: 'where' }, d.last_ip) : null),
       h('td', { class: 'muted hide-s' }, 'Paired ' + fmtDate(d.created)),
       h('td', { class: 'r' }, h('button', { class: 'btn danger', type: 'button', onclick: async ev => {
         const b = ev.currentTarget;

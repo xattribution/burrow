@@ -949,6 +949,34 @@ await test('server: a sign-in that is old asks once more, then goes on', { scene
   await d.getByLabel('Password').fill('correct horse'); await d.getByRole('button', { name: 'Continue' }).click();
   await until(() => w.users[1].grants.find(g => g.path === 'Films').write, 'what was asked for is done');
 });
+await test('server: Tailscale is connected, copied, turned off and on, signed in again and removed', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.old = true; } }, async ({ p, w, btn }) => {
+  const index = p.locator('.set-index'), page = p.locator('.set-page');
+  await p.getByLabel('Search settings').fill('vpn'); await index.getByText('Tailscale', { exact: true }).click(); await page.getByText('Not connected').waitFor();
+  assert.equal(await btn('Remove from Tailscale').count(), 0);
+  await btn('Connect').click(); await p.locator('dialog').getByLabel('Password').fill('correct horse');
+  const opened = p.context().waitForEvent('page');
+  await p.locator('dialog').getByRole('button', { name: 'Continue' }).click(); assert.match((await opened).url(), /tailscale$|about:blank/);
+  await page.getByText('Waiting for you to sign in to Tailscale').waitFor(); assert.match(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), /tailscale$/);
+  w.tailscaleNext = { state: 'cert', joined: true }; await page.getByText('Getting a certificate').waitFor();
+  w.tailscaleNext = 'on'; await page.getByText('netspline.tail1234.ts.net').waitFor(); await page.getByText('Signed in until').waitFor();
+  await btn('Copy the address').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.tail1234.ts.net');
+  await btn('Turn off').click(); await btn('Turn on').click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
+  await btn('Remove from Tailscale').click(); await page.getByText('Not connected').waitFor();
+});
+await test('server: Tailscale says what it needs, and that it is gone', { scene: 'nas', size: [1440, 900], hash: '#/settings/tailscale', before: w => { w.settings.tailscale = { state: 'https', joined: true, page: 'https://login.tailscale.com/admin/dns' }; } }, async ({ p, w, btn }) => {
+  await p.getByText('turn on MagicDNS and HTTPS Certificates').waitFor(); assert.equal(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), 'https://login.tailscale.com/admin/dns');
+  w.tailscaleNext = { state: 'lost', joined: true }; await p.getByText('No longer in your Tailscale network').waitFor(); await btn('Connect').waitFor();
+});
+await test('server: at its Tailscale address, turning that off asks first', { scene: 'nas', size: [1440, 900], hash: '#/settings/tailscale', before: w => { w.settings.tailscale = { state: 'on', joined: true, here: true, address: 'https://netspline.tail1234.ts.net' }; } }, async ({ p, w, btn }) => {
+  await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Cancel' }).click(); assert.equal(w.settings.tailscale.state, 'on');
+  await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click(); await btn('Turn on').waitFor();
+});
+await test('server: without Tailscale in it, there is no page for it', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { delete w.settings.tailscale; } }, async ({ p }) => {
+  await p.locator('.set-index').getByText('Direct connections').waitFor(); assert.equal(await p.locator('.set-index').getByText('Tailscale', { exact: true }).count(), 0);
+});
+await test('server: a link that opens only in the Tailscale network says so', { scene: 'nas', size: [1440, 900], hash: '#/links/d-nas/k3vQm8ZtR2pA', before: w => { for (const s of w.ds[0].shares) s.tailnet = true; } }, async ({ p }) => {
+  await p.getByText('Opens only in your Tailscale network').waitFor();
+});
 await test('server: a new version loads by itself, once', { scene: 'nas' }, async ({ p, w, poke }) => {
   await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
   await p.evaluate(() => { window.old = true; }); w.version = '2.1.0'; poke();
@@ -1075,7 +1103,7 @@ await test('server: a shared folder is deleted with what was sent to it, when th
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

@@ -95,6 +95,7 @@ type signinFlowWith struct {
 	nonce, verifier, browser, next string
 	uid                            int64
 	session, invite                string // hashes
+	at                             string // the Tailscale name it began under, if it did
 	expires                        time.Time
 }
 
@@ -558,6 +559,9 @@ func (a *App) begin(w http.ResponseWriter, r *http.Request, f *signinFlowWith) s
 		mode = http.SameSiteNoneMode
 	}
 	setShort(w, flowCookie(f.way.id), f.browser, mode)
+	if viaTailnet(r) {
+		f.at = webHost(r.Host)
+	}
 	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier, f.what == "confirm")
 }
 
@@ -707,6 +711,11 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 	mine := false
 	if c, err := r.Cookie(flowCookie(way.id)); err == nil && f != nil {
 		mine = subtle.ConstantTimeCompare([]byte(c.Value), []byte(f.browser)) == 1
+	}
+	if f != nil && f.at != "" && f.at != webHost(r.Host) { // Google knows one address of this server; the sign-in goes on where it began
+		a.with.mu.Unlock()
+		http.Redirect(w, r, "https://"+f.at+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+		return
 	}
 	delete(a.with.flows, q.Get("state")) // once, whatever comes of it
 	a.with.mu.Unlock()
