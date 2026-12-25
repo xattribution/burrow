@@ -126,7 +126,11 @@ func openAlone(path string, access, share, flags uint32, check Check) (windows.H
 	if err != nil {
 		return 0, err
 	}
-	h, err := windows.CreateFile(p, access|windows.FILE_READ_ATTRIBUTES|windows.FILE_READ_DATA, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|flags, 0)
+	access |= windows.FILE_READ_ATTRIBUTES | windows.FILE_READ_DATA
+	h, err := windows.CreateFile(p, access, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|flags, 0)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && access&windows.WRITE_DAC != 0 { // as in openFlags
+		h, err = windows.CreateFile(p, access&^windows.WRITE_DAC|windows.FILE_WRITE_DATA, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|flags, 0)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("cloudfiles: open %s: %w", path, err)
 	}
@@ -134,6 +138,11 @@ func openAlone(path string, access, share, flags uint32, check Check) (windows.H
 	st, err := stateOf(h, path)
 	if err == nil {
 		err = windows.GetFileInformationByHandle(h, &fi)
+	}
+	if err == nil {
+		var basic fileBasicInfo
+		err = windows.GetFileInformationByHandleEx(h, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&basic)), uint32(unsafe.Sizeof(basic)))
+		st.Change = basic.ChangeTime
 	}
 	if err == nil && !check(int64(fi.FileSizeHigh)<<32|int64(fi.FileSizeLow), millis(fi.LastWriteTime), st) {
 		err = fmt.Errorf("cloudfiles: %s: %w", path, ErrNotAsExpected)
@@ -456,6 +465,23 @@ func stateOf(h windows.Handle, path string) (State, error) {
 		st.Identity = append([]byte(nil), buf[cfPlaceholderStandardIdentityOffset:cfPlaceholderStandardIdentityOffset+n]...)
 	}
 	return st, nil
+}
+
+var procGetCompressedFileSizeW = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCompressedFileSizeW")
+
+// Takes is how many bytes of this disk the file at path takes. OnDisk isn't that after an
+// edit.
+func Takes(path string) int64 {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0
+	}
+	var high uint32
+	low, _, err := procGetCompressedFileSizeW.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&high)))
+	if uint32(low) == 1<<32-1 && err != windows.ERROR_SUCCESS {
+		return 0
+	}
+	return int64(high)<<32 | int64(uint32(low))
 }
 
 // PlatformVersion is the Cloud Files platform's build, revision and

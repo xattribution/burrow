@@ -595,8 +595,19 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 		if it.Source != "" {
 			r.check = func() error {
 				now, err := os.Stat(it.data)
-				if err != nil || now.Size() != size || now.ModTime().UnixMilli() != mtime || changeTime(it.data) != change {
+				if err != nil || now.Size() != size || now.ModTime().UnixMilli() != mtime {
 					return errSourceMoving
+				}
+				if changeTime(it.data) != change {
+					d.mu.Lock()
+					touched := it.tries >= 3 // something does all the time, and its size and time say it is the same
+					if touched {
+						it.Change = 0
+					}
+					d.mu.Unlock()
+					if !touched {
+						return errSourceMoving
+					}
 				}
 				if d.hooks.ready != nil {
 					return d.hooks.ready(it.Source)
@@ -833,6 +844,14 @@ func (d *Drive) seed(it *item, as string, i Info) {
 	}
 }
 
+// onItsWay reports whether source, as it is, waits to be sent to p.
+func (d *Drive) onItsWay(p, source string, v Version) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	it := d.items[p]
+	return it != nil && it.Source == source && it.State == stQueued && it.version() == v
+}
+
 // sendFile queues a file that already lies on this computer: on Windows the folder
 // itself holds the edits. base says what the file replaces; it is asked once nothing
 // at p is on its way any more.
@@ -841,12 +860,8 @@ func (d *Drive) sendFile(p, source string, base func() *Version) error {
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
-	it := d.items[p]
-	same := it != nil && it.Source == source && it.State == stQueued && it.Size == fi.Size() && it.Mtime == fi.ModTime().UnixMilli()
-	d.mu.Unlock()
-	if same {
-		return nil // on its way already
+	if d.onItsWay(p, source, Version{fi.Size(), fi.ModTime().UnixMilli()}) {
+		return nil
 	}
 	if it := d.hold(p); it != nil {
 		defer d.release(it)
@@ -865,7 +880,7 @@ func (d *Drive) sendFile(p, source string, base func() *Version) error {
 	if d.closed {
 		return ErrClosed
 	}
-	it, err = d.newItem(p, replaces)
+	it, err := d.newItem(p, replaces)
 	if err != nil {
 		return err
 	}

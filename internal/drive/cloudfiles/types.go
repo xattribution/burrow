@@ -204,6 +204,9 @@ type State struct {
 	Identity []byte
 	// OnDisk is how many bytes of the file are here.
 	OnDisk int64
+	// Change is when anything about the file changed last, which no program sets back. Only
+	// a Check is told.
+	Change int64
 }
 
 // SyncRoot is what registering a folder with Explorer needs.

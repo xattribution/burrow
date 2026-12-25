@@ -517,6 +517,27 @@ func TestRewrittenInPlace(t *testing.T) {
 	}
 }
 
+// TestTouchedAllTheTime: a program that only touches a file each time it is read doesn't keep
+// it from its owner for good.
+func TestTouchedAllTheTime(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	src := filepath.Join(t.TempDir(), "source")
+	must(t, os.WriteFile(src, []byte("the same"), 0o600))
+	mode := os.FileMode(0o600)
+	w.fs.Before(func(_ context.Context, op, _ string, _ int64) error {
+		if op == "create" {
+			time.Sleep(20 * time.Millisecond)
+			mode ^= 0o040
+			return os.Chmod(src, mode)
+		}
+		return nil
+	})
+	must(t, w.d.SendFile("PC/Docs/touched.txt", src, nil))
+	eventually(t, 30*time.Second, "it arrived", func() bool { got, _ := w.has("PC/Docs/touched.txt"); return got == "the same" })
+	eventually(t, 5*time.Second, "the outbox is empty", func() bool { return len(w.d.Outgoing()) == 0 })
+}
+
 func TestFixedLevelsAndJunk(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

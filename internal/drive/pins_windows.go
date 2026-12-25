@@ -3,10 +3,13 @@
 package drive
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,8 +23,8 @@ import (
 // The rest is done here. The marks on the disk are all there is to remember, so this goes
 // on where it was after a restart, and it does nothing while there is nothing to do.
 //
-// What has no mark in a pinned folder is new there and gets pinned. What the person freed
-// in it keeps its own mark, and stays away.
+// What is new in a pinned folder gets pinned. What was there before keeps the mark the
+// person gave it, or none.
 
 type pins struct {
 	a     *cloudAdapter
@@ -29,10 +32,25 @@ type pins struct {
 	downs *visits // folders with files to bring here
 
 	mu     sync.Mutex
-	opened map[string]bool // freed files a program is reading
-	full   time.Time       // no file fits on this disk; try again then
+	opened map[string]bool      // freed files a program is reading
+	partly map[string]bool      // freed files that still take some of this disk
+	silent map[string]time.Time // when a device last didn't answer
+	newer  map[string]*newer    // kept files that changed on their owner
+	coming int64                // the size of the files on their way
+	full   time.Time            // no file fits on this disk; try again then
 	said   bool
 }
+
+// newer spaces out the versions of a kept file, since one that changes all day would be
+// fetched all day.
+type newer struct {
+	gave int64         // the size of the version that went for the one to come
+	rest time.Duration // between two
+	next time.Time     // when another may come
+	hold time.Time     // when to fetch the one it has now
+}
+
+const everything = "*" // for visits.add: all in the folder is new
 
 const (
 	pinsAtOnce = 4
@@ -43,7 +61,7 @@ const (
 var retryFirst = 15 * time.Second
 
 func newPins(a *cloudAdapter) *pins {
-	return &pins{a: a, marks: newVisits(), downs: newVisits(), opened: map[string]bool{}}
+	return &pins{a: a, marks: newVisits(), downs: newVisits(), opened: map[string]bool{}, partly: map[string]bool{}, silent: map[string]time.Time{}, newer: map[string]*newer{}}
 }
 
 // tend goes through one folder: what the marks in it ask for, except for downloads.
@@ -60,6 +78,7 @@ func (k *pins) tend(ctx context.Context, v *visit) error {
 		if err := k.a.fill(dir); err != nil {
 			return err
 		}
+		v.note(everything)
 	}
 	es, err := k.a.readDir(dir)
 	if err != nil {
@@ -74,7 +93,7 @@ func (k *pins) tend(ctx context.Context, v *visit) error {
 			continue // one that isn't sent yet gets here again when it is
 		}
 		p := dir + `\` + e.Name
-		isNew := st.Pinned && !e.Pinned && !e.Unpinned
+		isNew := st.Pinned && !e.Pinned && !e.Unpinned && (v.names[everything] || v.names[low(e.Name)])
 		if isNew {
 			if err := cloudfiles.SetPin(p, cloudfiles.PinPinned, false); err != nil {
 				left = err
@@ -83,9 +102,11 @@ func (k *pins) tend(ctx context.Context, v *visit) error {
 			e.Pinned = true
 		}
 		switch {
-		case e.Dir && e.Pinned && (isNew || e.Partial):
+		case e.Dir && isNew:
+			k.marks.add(p, 0, false, everything)
+		case e.Dir && e.Pinned && e.Partial:
 			k.marks.add(p, 0, false)
-		case !e.Dir && e.InSync && e.Unpinned && !e.Partial && e.Size > 0:
+		case !e.Dir && e.InSync && e.Unpinned && (!e.Partial || k.isPartly(p)) && e.Size > 0:
 			if err := k.free(p); err != nil {
 				left = err
 			}
@@ -97,7 +118,8 @@ func (k *pins) tend(ctx context.Context, v *visit) error {
 	return left
 }
 
-// bring fetches what is pinned in one folder, a few files at a time.
+// bring fetches what is pinned in one folder, a few files at a time, small ones first. When
+// its device doesn't answer, other folders get their turn.
 func (k *pins) bring(ctx context.Context, v *visit) error {
 	st, err := cloudfiles.GetState(v.dir)
 	if err != nil || st.Partial {
@@ -107,21 +129,47 @@ func (k *pins) bring(ctx context.Context, v *visit) error {
 	if err != nil {
 		return err
 	}
+	var mu sync.Mutex
+	late := maps.Clone(v.late) // these didn't come the last time, so they don't hold up the others
+	slices.SortStableFunc(es, func(x, y cloudfiles.Entry) int {
+		if a, b := late[x.Name], late[y.Name]; a != b {
+			if a {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(x.Size, y.Size)
+	})
+	device, began := deviceOf(k.a.remoteOf(v.dir)), time.Now()
 	files := make(chan cloudfiles.Entry)
 	fails := make(chan error, pinsAtOnce)
 	for range pinsAtOnce {
 		go func() {
 			var left error
 			for e := range files {
-				if err := k.fetch(ctx, v.dir+`\`+e.Name, e.Size); err != nil && (left == nil || errors.Is(left, ErrOffline)) {
+				err := k.fetch(ctx, v.dir+`\`+e.Name, e.Size)
+				if err == nil {
+					continue
+				}
+				mu.Lock()
+				if v.late == nil {
+					v.late = map[string]bool{}
+				}
+				v.late[e.Name] = true
+				mu.Unlock()
+				if left == nil || errors.Is(left, ErrOffline) {
 					left = err
 				}
 			}
 			fails <- left
 		}()
 	}
+	quiet := false
 	for _, e := range es {
-		if !e.Dir && e.Placeholder && e.InSync && e.Pinned && e.Partial && ctx.Err() == nil {
+		if quiet = k.quietSince(device, began); quiet || ctx.Err() != nil {
+			break
+		}
+		if !e.Dir && e.Placeholder && e.InSync && e.Pinned && e.Partial {
 			files <- e
 		}
 	}
@@ -130,6 +178,14 @@ func (k *pins) bring(ctx context.Context, v *visit) error {
 		if ferr := <-fails; ferr != nil {
 			err = ferr
 		}
+	}
+	if quiet {
+		err = ErrTimeout
+	}
+	if err == nil {
+		k.mu.Lock()
+		k.said = false
+		k.mu.Unlock()
 	}
 	cloudfiles.Redraw(v.dir)
 	return err
@@ -140,28 +196,43 @@ func (k *pins) fetch(ctx context.Context, p string, size int64) error {
 	if !k.a.d.online(k.a.remoteOf(p)) {
 		return ErrOffline
 	}
-	if err := k.fits(size); err != nil {
+	if in := k.holds(p); in > 0 {
+		k.downs.add(filepath.Dir(p), in, false)
+		return nil
+	}
+	done, err := k.fits(p, size)
+	if err != nil {
 		return err
 	}
+	defer done()
 	wanted := func(st cloudfiles.State) bool { return ctx.Err() == nil && st.Pinned }
 	if st, err := cloudfiles.GetState(p); err != nil || !wanted(st) || !st.Partial {
 		return nil
 	}
-	err := cloudfiles.Hydrate(p, wanted)
+	err = cloudfiles.Hydrate(p, wanted)
 	if err == nil {
 		cloudfiles.Redraw(p)
 		k.mu.Lock()
-		k.full, k.said = time.Time{}, false
+		k.full = time.Time{}
+		if n := k.newer[low(p)]; n != nil {
+			n.gave = 0
+		}
 		k.mu.Unlock()
 		return nil
 	}
 	st, serr := cloudfiles.GetState(p)
 	switch {
+	case serr == nil && st.Unpinned && st.Partial:
+		k.notePartly(p) // what has come of it goes again
+		k.marks.add(filepath.Dir(p), time.Second, false)
+		return nil
 	case serr != nil || !wanted(st) || !st.Partial:
 		return nil
 	case !k.a.d.online(k.a.remoteOf(p)):
 		return ErrOffline
 	case isNoSpace(err):
+		k.mu.Lock()
+		defer k.mu.Unlock()
 		return k.isFull()
 	}
 	return err
@@ -188,7 +259,10 @@ func (k *pins) free(p string) error {
 	if err == nil {
 		cloudfiles.Redraw(p)
 	}
-	if isAny(err, cloudfiles.ErrNotAsExpected, windows.ERROR_FILE_NOT_FOUND) {
+	if err == nil || isAny(err, cloudfiles.ErrNotAsExpected, windows.ERROR_FILE_NOT_FOUND) {
+		k.mu.Lock()
+		delete(k.partly, low(p))
+		k.mu.Unlock()
 		return nil // it is sent first, and then this comes again
 	}
 	return err
@@ -207,19 +281,105 @@ func (k *pins) opening(p string) {
 	k.mu.Unlock()
 }
 
-// fits keeps this disk from running full, which would hurt more than a file that has to
-// wait.
-func (k *pins) fits(size int64) error {
+// notePartly remembers a freed file of which something is still here: a download that was
+// stopped, or a program that read a part.
+func (k *pins) notePartly(p string) {
 	k.mu.Lock()
-	until := k.full
+	k.partly[low(p)] = true
 	k.mu.Unlock()
-	if time.Now().Before(until) {
-		return ErrNoSpace
+}
+
+func (k *pins) isPartly(p string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.partly[low(p)]
+}
+
+func (k *pins) noAnswer(device string) {
+	k.mu.Lock()
+	k.silent[device] = time.Now()
+	k.mu.Unlock()
+}
+
+func (k *pins) quietSince(device string, t time.Time) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.silent[device].After(t)
+}
+
+// mayRenew is asked before the content of a kept file goes for a newer version. It says how
+// long that has to wait.
+func (k *pins) mayRenew(p string, old, size int64) time.Duration {
+	if free, err := diskFree(k.a.root); err == nil && size > old && free < size-old+keepFree {
+		return retryMost
 	}
-	if free, err := diskFree(k.a.root); err == nil && free < size+keepFree {
-		return k.isFull()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if n := k.newer[low(p)]; n != nil {
+		return time.Until(n.next)
 	}
-	return nil
+	return 0
+}
+
+// renewed is told when it went. partial: it hadn't come in full.
+func (k *pins) renewed(p string, old int64, partial bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	now := time.Now()
+	maps.DeleteFunc(k.newer, func(_ string, n *newer) bool { return n.gave == 0 && now.After(n.next.Add(10*n.rest)) })
+	n := k.newer[low(p)]
+	if n == nil {
+		n = &newer{rest: 2 * retryFirst}
+		k.newer[low(p)] = n
+	}
+	n.rest = min(2*n.rest, retryMost)
+	if n.hold = now; n.next.After(now) {
+		n.hold = n.next
+	}
+	n.next = n.hold.Add(n.rest)
+	if !partial {
+		n.gave = old
+	}
+}
+
+func (k *pins) holds(p string) time.Duration {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if n := k.newer[low(p)]; n != nil {
+		return time.Until(n.hold)
+	}
+	return 0
+}
+
+// fits keeps this disk from running full, which would hurt more than a file that has to
+// wait. done is for when the file is here.
+func (k *pins) fits(p string, size int64) (done func(), err error) {
+	free, ferr := diskFree(k.a.root)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	need := size + keepFree
+	if n := k.newer[low(p)]; n != nil && size <= n.gave { // it had that room a moment ago
+		need = size
+	}
+	switch {
+	case need > size && time.Now().Before(k.full):
+		return nil, ErrNoSpace
+	case ferr != nil || free-k.coming >= need:
+	case free < keepFree:
+		return nil, k.isFull()
+	default: // smaller ones may fit
+		if free < need && !k.said {
+			k.said = true
+			k.a.d.log("drive: a file to keep needs %d MB, and %d MB of this disk are free. It comes when there is room", size>>20, free>>20)
+		}
+		return nil, fmt.Errorf("%s: %w", filepath.VolumeName(k.a.root), ErrNoSpace)
+	}
+	k.coming += size
+	return func() {
+		k.mu.Lock()
+		k.coming -= size
+		k.mu.Unlock()
+	}, nil
 }
 
 var diskFree = func(dir string) (int64, error) { // tests have a full disk
@@ -231,12 +391,11 @@ var diskFree = func(dir string) (int64, error) { // tests have a full disk
 	return int64(free), err
 }
 
+// isFull has everything wait. k.mu is held.
 func (k *pins) isFull() error {
-	k.mu.Lock()
 	k.full = time.Now().Add(min(retryMost, 40*retryFirst))
 	said := k.said
 	k.said = true
-	k.mu.Unlock()
 	if !said {
 		k.a.d.log("drive: this disk is almost full, so not everything to keep is here. It goes on when there is room")
 	}
@@ -255,23 +414,37 @@ type visit struct {
 	dir   string
 	due   time.Time
 	fails int
-	isNew bool // only of interest if it is pinned
+	isNew bool            // only of interest if it is pinned
+	names map[string]bool // what is new in it, in lower case
+	late  map[string]bool // files that didn't come
+}
+
+func (v *visit) note(names ...string) {
+	if v.names == nil {
+		v.names = map[string]bool{}
+	}
+	for _, n := range names {
+		v.names[low(n)] = true
+	}
 }
 
 func newVisits() *visits { return &visits{wake: make(chan struct{}, 1), todo: map[string]*visit{}} }
 
-func (q *visits) add(dir string, in time.Duration, isNew bool) {
+func (q *visits) add(dir string, in time.Duration, isNew bool, names ...string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	due := time.Now().Add(in)
-	if v := q.todo[low(dir)]; v == nil {
-		q.todo[low(dir)] = &visit{dir: dir, due: due, isNew: isNew}
+	v := q.todo[low(dir)]
+	if v == nil {
+		v = &visit{dir: dir, due: due, isNew: isNew}
+		q.todo[low(dir)] = v
 	} else {
 		v.isNew = v.isNew && isNew
 		if due.Before(v.due) {
 			v.due = due
 		}
 	}
+	v.note(names...)
 	poke(q.wake)
 }
 
@@ -325,7 +498,10 @@ func (q *visits) run(ctx context.Context, log func(string, ...any), f func(conte
 		if o := q.todo[low(v.dir)]; o == nil {
 			q.todo[low(v.dir)] = v
 		} else {
-			o.fails = v.fails
+			o.fails, o.late = v.fails, v.late
+			for n := range v.names {
+				o.note(n)
+			}
 		}
 		q.mu.Unlock()
 	}
