@@ -212,6 +212,7 @@ func (a *App) dropPart(w http.ResponseWriter, r *http.Request, s Share, dir stri
 		}
 		up.Off += n
 	}
+	_ = f.Close() // synced already; Windows doesn't rename open files
 	if up.Off == up.Size {
 		return a.finishDropUp(r, s, dir, up)
 	}

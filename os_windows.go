@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -82,7 +83,14 @@ func renameNoReplace(from, to string) error {
 	if err != nil {
 		return err
 	}
-	err = windows.MoveFileEx(f, t, windows.MOVEFILE_WRITE_THROUGH)
+	for wait := 10 * time.Millisecond; ; wait *= 2 {
+		err = windows.MoveFileEx(f, t, windows.MOVEFILE_WRITE_THROUGH)
+		// a virus scanner looks at every new file and holds it for a moment
+		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) || wait > time.Second {
+			break
+		}
+		time.Sleep(wait)
+	}
 	switch {
 	case err == nil:
 		return nil
