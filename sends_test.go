@@ -265,7 +265,7 @@ func TestSendLeftovers(t *testing.T) {
 			was := time.Now().Add(-48 * time.Hour)
 			_ = os.Chtimes(p, was, was)
 		}
-		e.a.cleanPartials()
+		e.app.cleanPartials()
 		if _, err := os.Stat(p); (err == nil) != stays {
 			t.Error(n, err)
 		}

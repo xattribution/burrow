@@ -270,10 +270,12 @@ func TestUpgrade(t *testing.T) {
 	web.want(200, "POST", netURL+"/api/tokens", map[string]any{"name": "far", "scope": map[string]any{"tools": map[string]string{"list_directory": "on", "read_text_file": "on"}, "api": true, "none_here": true, "devices": map[string][]string{id: {"Docs"}}}}).into(t, &far)
 	r.stop()
 
-	// ---- back to the old image, which ignores the line ----
+	// ---- back to the old image, which may not know the line ----
 	r.start(older, serve)
 	works("gone back:")
-	h.browser("198.51.100.7").want(404, "GET", netURL+"/v1/config", nil)
+	if g := h.browser("198.51.100.7").send("GET", netURL+"/v1/config", nil); g.code != 404 && !strings.Contains(g.body, `"self_hosted":true`) { // unless it knows the line already
+		t.Fatal(g.code, g.body)
+	}
 	x := h.browser("192.168.5.10")
 	if g := x.send("GET", homeURL+"/api/raw?path=DOCS%2Fplan.txt", nil, "Authorization", "Bearer "+far.Token); g.code == 200 {
 		t.Fatal("a token without folders on the NAS reads all of them in the old version")
