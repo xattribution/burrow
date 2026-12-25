@@ -4,7 +4,7 @@ import { S, refresh, listen, onState, route, go, href, accountURL, devices } fro
 import { filesScreen, searchScreen, trashScreen, searchBox } from './files.js';
 import { linksScreen } from './links.js';
 import { transfersScreen, show } from './transfers.js';
-import { news, sawIt, onMoves, placeOf } from './moves.js';
+import { news, newsLine, announce, sawIt, onMoves } from './moves.js';
 import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
@@ -91,10 +91,11 @@ function notices() {
 function arrivals() {
   const st = $('#status'), out = [];
   if (!st) return;
-  const all = route().view !== 'transfers' && S.state && !S.down ? news() : [], { r, t, s: x, c } = all[0] || {};
+  const got = S.state && !S.down ? news() : [];
+  announce(got, () => go(href('transfers')));
+  const all = route().view !== 'transfers' ? got : [], { r, t } = all[0] || {};
   if (all.length) { // one line, however much it was
-    const say = all.length > 1 ? `${all.length} transfers ended` : r ? `${t.who || 'Someone'} sent ${plural(t.files_done, 'file')} to ${placeOf(r)}` : c ? (c.state === 'done' && !c.skipped ? `${c.to.split('/').pop()} is copied` : `${c.to.split('/').pop()} couldn\u2019t be copied whole`)
-      : x.phase === 'done' ? (x.failed_count ? `Sent, except ${plural(x.failed_count, 'file')}` : `${x.names[0]}${x.count > 1 ? ` and ${x.count - 1} more` : ''} ${x.count > 1 ? 'are' : 'is'} sent`) : 'Sending stopped';
+    const say = all.length > 1 ? (all.some(n => n.still) ? `${all.length} transfers ended or stand still` : `${all.length} transfers ended`) : newsLine(all[0]);
     out.push(h('div', { class: 'toast news' }, h('span', {}, say), r && all.length < 2 ? show(r, t.saved?.[0]) : h('a', { class: 'btn', href: href('transfers') }, 'Show'), iconBtn('x', 'Close', () => { sawIt(...all.map(n => n.id)); arrivals(); }, { cls: 'plain' })));
   }
   const key = out.map(n => n.textContent).join('|');

@@ -711,6 +711,26 @@ await test('a notice when everything arrived, until it is seen', { scene: 'trans
   await p.reload(); await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor(); await p.waitForTimeout(300);
   assert.equal(await n.count(), 0, 'and stays away');
 });
+await test('a notice when a sender stops, or nothing has come for a quarter of an hour', { scene: 'transfers', before: w => { w.sends = w.sends.filter(s => !s.ended); } }, async ({ p, w, poke, btn }) => {
+  const t = w.ds[0].receives.find(r => r.id === 'rcvMovies001').transfers[0], n = p.locator('#status .news');
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  Object.assign(t, { state: 'waiting', speed: 0, files_done: 312, updated: w.t - 5 * 60 }); poke();
+  await p.waitForTimeout(600); assert.equal(await n.count(), 0, 'five minutes are no news');
+  t.updated = w.t - 20 * 60; t.files_done = 313; poke();
+  await n.getByText('Jonas hasn\u2019t sent anything for a while. 313 of 1,204 files arrived in Projects on Studio PC').waitFor();
+  await n.getByRole('button', { name: 'Close' }).click(); poke(); await p.waitForTimeout(400); assert.equal(await n.count(), 0, 'said once');
+  Object.assign(t, { state: 'left', updated: w.t }); poke();
+  await n.getByText('Jonas stopped sending.').waitFor();
+});
+await test('server: a notification of the system, once it is allowed and nobody is looking', { scene: 'nas', size: [1440, 900], hash: '#/settings/notices', init: `window.shown = []; window.Notification = class { static permission = 'default'; static requestPermission() { return Promise.resolve(Notification.permission = window.answer || 'denied'); } constructor(t) { shown.push(t); } close() {} }; document.hasFocus = () => false;` }, async ({ p, w, poke }) => {
+  const on = p.getByLabel('When a transfer ends or stands still');
+  await on.click(); await p.getByText('Notifications are blocked').waitFor(); assert.equal(await on.isChecked(), false);
+  await p.evaluate(() => { window.answer = 'granted'; }); await on.click(); await p.getByText('On in this browser').first().waitFor({ state: 'attached' });
+  const t = w.ds[0].receives.find(r => r.id === 'Jon8rF3cB6Nd').transfers[0], before = await p.evaluate(() => shown.length);
+  Object.assign(t, { state: 'done', files_done: 6, bytes_done: t.bytes, updated: w.t + 1 }); poke();
+  await until(async () => (await p.evaluate(() => shown)).slice(before).some(x => /^Jonas sent 6 files to Weddings on Atlas/.test(x)), 'it is said');
+  const n = await p.evaluate(() => shown.length); poke(); await p.waitForTimeout(500); assert.equal(await p.evaluate(() => shown.length), n, 'once');
+});
 await test('looking at files doesn\u2019t wake the other devices for transfers', { hash: '#/files' }, async ({ p, w, poke }) => {
   await until(() => w.log.includes('GET /api/peer/d-desk/api/receives'), 'this device is asked');
   poke(); await p.waitForTimeout(200);
@@ -968,7 +988,7 @@ await test('server: opening the preview and choosing files move nothing under th
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

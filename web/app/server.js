@@ -7,6 +7,7 @@ import { signingPage } from './account.js';
 import { renameThis } from './devices.js';
 import { peoplePage } from './people.js';
 import { panel, beside } from './side.js';
+import { canNotify, notifies, setNotify } from './moves.js';
 
 const theme = () => document.documentElement.dataset.theme || 'system';
 const LOOK = [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']];
@@ -17,7 +18,8 @@ const n = (c, one, many) => (c ? plural(c, one, many) : 'None');
 const PAGES = [
   ['You', [
     ['sign-in', 'Signing in', 'lock', c => [c.st.user, c.st.google && 'Google', c.st.apple && 'Apple', c.st.two_factor && 'two-factor'].filter(Boolean).join(', '), 'password google apple two-factor authenticator code username sign out'],
-    ['look', 'Appearance', 'look', () => LOOK.find(l => l[0] === theme())[1], 'theme dark light']]],
+    ['look', 'Appearance', 'look', () => LOOK.find(l => l[0] === theme())[1], 'theme dark light'],
+    ...(canNotify() ? [['notices', 'Notifications', 'bell', () => (notifies() ? 'On in this browser' : 'Off'), 'alerts messages transfers']] : [])]],
   ['People and access', [
     ['people', 'People', 'person', c => plural(c.users.length, 'person', 'people'), 'users accounts folder access rights invite admin', true],
     ['ai', 'AI access', 'key', c => n(c.tokens.length, 'key'), 'mcp token api claude scripts scopes'],
@@ -71,6 +73,7 @@ export function serverSettings(main) {
   const VIEW = {
     'sign-in': signing,
     look: () => section('', h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Theme')), segmented('Theme', LOOK, theme(), v => { setTheme(v); draw(); }))),
+    notices: () => { const err = errorLine(); return [section('', row('When a transfer ends or stands still', toggle(notifies(), async (v, el) => { put(err); try { await setNotify(v); } catch (x) { el.checked = false; fail(err, x); } draw(); }, { 'aria-label': 'When a transfer ends or stands still' }))), err]; },
     networks: () => line('Settings and files can be opened from', 'admin_cidrs', { placeholder: '192.168.1.0/24, 100.64.0.0/10', class: 'mono' }),
     folders: () => [section('Shown to people and devices', c.st.roots.map(r => { const t = toggle(r.enabled, v => { r.enabled = v; set({ roots: c.st.roots.filter(x => x.enabled).map(x => x.name) }, t); }, { 'aria-label': r.name }); return h('div', { class: 'row' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, r.name), t); })),
       (() => { const f = h('textarea', { rows: 6, class: 'mono', spellcheck: 'false', onchange: () => set({ excludes: f.value }, f) }, c.st.excludes); return h('label', { class: 'field' }, h('span', {}, 'Names to leave out everywhere, one on each line', saved()), f); })()],

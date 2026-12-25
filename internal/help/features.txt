@@ -144,6 +144,7 @@ settings | This app
 plan | Through {connect} this month
 later:server-app | Username
 settings | Version
+later:server-app | When a transfer ends or stands still
 drive | {app} drive
 later:server-app | … is enough without the code
 
@@ -267,6 +268,7 @@ search | Nothing found for "…"
 later:server-app | Nothing happened in this time
 recently-deleted | Nothing here
 later:server-app | Nothing is on its way
+later:server-app | Notifications are blocked for this page in the browser's own settings.
 later:server-app | Password changed
 later:server-app | Password set
 later:server-app | Path copied
