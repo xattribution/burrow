@@ -210,7 +210,7 @@ struct ShareSheet: View {
                         }
                     }
                 } footer: { if !why.isEmpty { Text(why).foregroundStyle(.red) } }
-                if let link { LinkSections(device: device, link: $link, share: link) { self.link = nil } } else { LinkFields(o: $o, takes: false, new: true, can: model.limits[device]) }
+                if let link { LinkSections(device: device, link: $link, share: link) { self.link = nil } } else { LinkFields(o: $o, takes: false, new: true, can: model.limits[device]).disabled(!looked) } // what is chosen now would be gone when a link is found
             }
             .formStyle(.grouped)
             .sheetTitle("Share Link")

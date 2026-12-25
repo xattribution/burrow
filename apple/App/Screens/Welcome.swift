@@ -149,7 +149,11 @@ struct Welcome: View {
             #else
                 .textFieldStyle(.roundedBorder)
             #endif
-            Text(why.isEmpty ? " " : why).font(.callout).foregroundStyle(.red)
+            ZStack(alignment: .topLeading) {
+                Text("\n").hidden() // room for it, so that nothing moves when it comes
+                Text(why)
+            }
+            .font(.callout).foregroundStyle(.red)
         }
         .onChange(of: typed) { why = "" }
         .task { typing = true }
