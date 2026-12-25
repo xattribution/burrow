@@ -31,7 +31,7 @@ fi
 for M in "$@"; do
   case $M in
     many) run LookTests/testMany; grep -E '^TOOK|error:' "$D/log" | sort -u; continue ;;
-    pictures) run LookTests/testPictures; continue ;;
+    pictures) run LookTests/testPictures; grep "^CLOSE" "$D/log" || true; continue ;;
     audit) run LookTests/testAudit; grep '^AUDIT' "$D/log" | sort | uniq -c; continue ;;
     away) # stops the server's processes without ending them, as a line that went dead
       F="$HERE/build/away"; rm -f "$F"

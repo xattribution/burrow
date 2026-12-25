@@ -4,8 +4,8 @@
 
     /// What was found on all devices, while something is in the field above.
     struct SearchPlace: View {
-        @Environment(Model.self) private var model
-        @Environment(Desk.self) private var desk
+        @Environment(\.model) private var model
+        @Environment(\.desk) private var desk
         @Environment(\.go) private var go
         @State private var kind = Kind.all
         @State private var got: SearchResults?
@@ -48,7 +48,6 @@
                 let (t, k) = (desk.query, kind.rawValue)
                 if let r = try? await model.calls.search(t, kind: k), !Task.isCancelled { got = r } // no message over what one is typing
             }
-            .beside()
             .onDisappear { desk.picked = Picked() }
         }
 

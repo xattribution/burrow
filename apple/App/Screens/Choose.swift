@@ -64,7 +64,7 @@ struct ChooseSheet: View {
 
 struct ChooseStart: View {
     let choice: Choice
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var text = ""
     @State private var found: [Found]?
 
@@ -95,7 +95,7 @@ struct ChooseStart: View {
 struct ChooseLevel: View {
     let spot: Spot
     let choice: Choice
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var listing: Listing?
     @State private var why = ""
     @State private var naming = false
@@ -174,7 +174,7 @@ struct ChooseLevel: View {
 /// The folder something goes to, as a line of a form that leads to choosing another.
 struct FolderField: View {
     let spot: Spot?
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
 
     var body: some View {
         NavigationLink(value: spot.map { $0.path.isEmpty ? Step.start : .level($0) } ?? .start) {
@@ -186,7 +186,7 @@ struct FolderField: View {
 struct MoveSheet: View {
     let device: String
     let entries: [Entry]
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
 
     var body: some View {
         let from = Spot(device: device, path: entries[0].path).above
@@ -200,7 +200,7 @@ struct MoveSheet: View {
 struct CopySheet: View {
     let device: String
     let entries: [Entry]
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
 
     var body: some View {
         ChooseSheet(choice: Choice(title: "Copy To", action: "Copy") { to in
@@ -217,7 +217,7 @@ struct CopySheet: View {
 /// Files that came from outside and need a folder.
 struct SendSheet: View {
     let files: [URL]
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
 
     var body: some View {
         ChooseSheet(choice: Choice(title: files.count == 1 ? files[0].lastPathComponent : count(files.count, "file"), action: "Send") { to in Task { await model.send(files, to: to) } })

@@ -27,6 +27,9 @@ struct Wanted: Equatable { var tab: Tabs; var stop: Stop?; var sheet: Desk.Sheet
         }
     }
 
+    /// That of the window in front.
+    static weak var front: Desk?
+
     #if os(iOS)
         var tab = Tabs.files
     #else
@@ -137,7 +140,7 @@ struct Place<Root: View>: View {
     @ViewBuilder let root: Root
     @State private var path: [Stop] = []
     @State private var id = UUID()
-    @Environment(Desk.self) private var desk
+    @Environment(\.desk) private var desk
 
     var body: some View {
         NavigationStack(path: $path) {

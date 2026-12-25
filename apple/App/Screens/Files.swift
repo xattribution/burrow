@@ -4,8 +4,8 @@ import SwiftUI
 /// Files: what is waiting for the person, what was added last, favorites, and each device
 /// with its folders.
 struct FilesPlace: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.go) private var go
 
     var body: some View {
@@ -57,8 +57,8 @@ struct FilesPlace: View {
 /// Devices that want to join and AIs that ask for more time.
 struct WaitingSection: View {
     var joins = true
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
 
     var body: some View {
         let js = joins ? model.state?.joins ?? [] : []
@@ -76,7 +76,7 @@ struct WaitingSection: View {
 
 struct AskRow: View {
     let ask: Ask
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var busy = false
 
     var body: some View {
@@ -109,8 +109,8 @@ struct AskRow: View {
 
 /// What came into the folders of all devices lately.
 struct Latest: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @ScaledMetric private var side = 112.0
 
     var body: some View {
@@ -152,8 +152,8 @@ struct Latest: View {
 }
 
 struct Favorites: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
 
     #if os(iOS)
         private var all: [Found] { model.favorites }
@@ -181,7 +181,7 @@ struct Favorites: View {
 /// One device from the sidebar.
 struct DeviceFiles: View {
     let device: Device
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.go) private var go
 
     var body: some View {
@@ -200,7 +200,7 @@ struct DeviceFolders: View {
     var said = false
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.go) private var go
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
 
     var body: some View {
         if let l = model.tops[device.id] {

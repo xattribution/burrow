@@ -81,7 +81,7 @@ struct Picture: View {
     var large = false
     /// In a table.
     var small = false
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var image: Image?
     @ScaledMetric private var side = 40.0
 

@@ -8,8 +8,8 @@ enum Kind: String, CaseIterable {
 
 #if os(iOS)
 struct SearchPlace: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.go) private var go
     @State private var text = ""
     @State private var kind = Kind.all

@@ -4,7 +4,7 @@ import SwiftUI
 /// The AIs of this person on each server: what they ask for, which there are, and what they
 /// hand to each other. New ones are let in on the server's own page.
 struct AIsPage: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var got: [(server: Device, ais: AIs, shares: [AIShare])]?
 
     var body: some View {
@@ -60,7 +60,7 @@ struct AIsPage: View {
 struct HandedPage: View {
     let server: String
     let share: AIShare
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
 
     var body: some View {
         Details {

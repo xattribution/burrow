@@ -111,7 +111,7 @@
 
         private static func walk(_ m: Model) async throws {
             let env = ProcessInfo.processInfo.environment, n = m.calls
-            var desk = Desk(), w = window(Root(desk: desk).environment(m))
+            var desk = Desk(), w = window(Root(desk: desk).environment(\.model, m))
             for _ in 0..<40 where m.state == nil { await wait(0.25) }
             func both(_ name: String, _ x: NSWindow? = nil) async throws {
                 for d in [false, true] {
@@ -134,7 +134,7 @@
                 try await n.share(folder: URL(filePath: env["HOME"]! + "/Pictures"))
                 await m.refresh()
                 w.close()
-                (desk, w) = { let d = Desk(); return (d, window(Root(desk: d).environment(m))) }()
+                (desk, w) = { let d = Desk(); return (d, window(Root(desk: d).environment(\.model, m))) }()
             }
             check(m.state?.phase == .ready, "signed in")
             await wait(6)
@@ -160,7 +160,7 @@
             try await both("08-icons")
             key(w, "a", 0, .command)
             await wait(0.6)
-            check(desk.picked.entries.count == 7, "⌘A chooses all icons")
+            check(desk.picked.entries.count == 7, "⌘A chooses all icons: \(desk.picked.entries.map(\.name))")
             key(w, "\u{F703}", 124, .function)
             await wait(1.5)
             check(desk.picked.entries.count == 1, "the arrow keys work among icons")
@@ -171,6 +171,27 @@
             UserDefaults.standard.set(false, forKey: "grid")
             await wait(1)
             try await both("11-list-documents")
+
+            // thousands of files
+            let t = Date.now
+            desk.trail.visit(.files, .folder(Spot(device: nas, path: "Photos/Camera uploads")))
+            for _ in 0..<200 where m.seen[Spot(device: nas, path: "Photos/Camera uploads")] == nil { await wait(0.05) }
+            print("5000 files are there after", Date.now.timeIntervalSince(t).formatted(.number.precision(.fractionLength(2))), "s")
+            await wait(1)
+            for (c, k) in zip("img_4321", [34, 46, 5, 27, 21, 20, 19, 18] as [UInt16]) { key(w, String(c), k) }
+            await wait(1.5)
+            check(desk.picked.entries.map(\.name) == ["IMG_4321.jpg"], "typing a name goes to it: \(desk.picked.entries.map(\.name))")
+            try await both("11-many")
+            UserDefaults.standard.set(true, forKey: "grid")
+            await wait(2.5)
+            try await both("11-many-icons")
+            UserDefaults.standard.set(false, forKey: "grid")
+            desk.trail.visit(.files, .folder(Spot(device: nas, path: "Photos")))
+            await wait(1)
+            desk.query = "blue"
+            await wait(2)
+            try await both("11-search-near")
+            desk.query = ""
 
             // a folder of this Mac's own, and what can be done in it
             let own = Spot(device: mac, path: "Documents")
@@ -210,12 +231,12 @@
             try await both("29-small-window")
 
             for i in 0..<3 {
-                let s = window(SettingsWindow(tab: i).environment(m), 560, 520)
+                let s = window(SettingsWindow(tab: i).environment(\.model, m), 560, 520)
                 await wait(2)
                 try await both("3\(i)-settings", s)
                 s.close()
             }
-            let c = window(FirstCode {}.environment(m), 900, 620)
+            let c = window(FirstCode {}.environment(\.model, m), 900, 620)
             await wait(2)
             try await both("33-first-code", c)
             c.close()
@@ -231,7 +252,7 @@
             var s = m.state!
             for (name, ask, code) in [("36-digits", "", "482913"), ("37-confirm", "confirm", "482913"), ("38-waiting", "", "")] {
                 (s.phase, s.approve.ask, s.approve.code, s.approve.waiting) = (.approve, ask, code, "device")
-                let x = window(Welcome(state: s).environment(m), 900, 600)
+                let x = window(Welcome(state: s).environment(\.model, m), 900, 600)
                 await wait()
                 try await both(name, x)
                 x.close()

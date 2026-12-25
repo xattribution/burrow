@@ -36,7 +36,7 @@
         var body: some Scene {
             WindowGroup(id: "main", for: Spot.self) { $spot in
                 Root(start: spot)
-                    .environment(model)
+                    .environment(\.model, model)
                     .frame(minWidth: 760, minHeight: 440)
                     .onOpenURL { model.came($0) }
                     .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
@@ -44,9 +44,9 @@
             .defaultSize(width: 1180, height: 760)
             .commands { MacCommands(model: model) }
 
-            Settings { SettingsWindow().environment(model) }
+            Settings { SettingsWindow().environment(\.model, model) }
 
-            MenuBarExtra { StatusMenu().environment(model) } label: { StatusMark(model: model) }
+            MenuBarExtra { StatusMenu().environment(\.model, model) } label: { StatusMark(model: model) }
         }
     }
 
@@ -61,7 +61,7 @@
     }
 
     private struct StatusMenu: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @Environment(\.openSettings) private var settings
 
         var body: some View {

@@ -19,7 +19,7 @@ struct NetsplineApp: App {
     var body: some Scene {
         WindowGroup {
             Root()
-                .environment(model)
+                .environment(\.model, model)
                 .onOpenURL { model.came($0) }
         }
         .onChange(of: scene) { model.engine.scene(scene, model) }

@@ -5,7 +5,7 @@
     /// The first start after signing in: which folders the other devices get to see.
     struct FirstFolders: View {
         let done: () -> Void
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State private var places: [Place] = []
         @State private var wanted: [String] = []
         @State private var login = true
@@ -83,7 +83,7 @@
     /// The first device of an account makes the code that brings one back into it.
     struct FirstCode: View {
         let done: () -> Void
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State private var code = ""
 
         var body: some View {

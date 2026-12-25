@@ -121,8 +121,8 @@ struct MovingRow: View {
 
 /// What is on its way, what waits for files to arrive, and what is done.
 struct TransfersPlace: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.go) private var go
 
     var body: some View {

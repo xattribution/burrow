@@ -120,7 +120,9 @@ import XCTest
             sleep(1)
             shot("76 after \(i)")
         }
-        app.navigationBars.buttons.matching(NSPredicate(format: "label IN[c] {'Close', 'Done'}")).firstMatch.tap()
+        let x = app.buttons.matching(NSPredicate(format: "label ==[c] 'close'")).firstMatch
+        print("CLOSE", x.exists, app.buttons.allElementsBoundByIndex.prefix(12).map(\.label))
+        if x.exists { x.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.096)).tap() }
         XCTAssertTrue(row("iMac Blue").waitForExistence(timeout: 5))
         sleep(1)
         XCTAssertTrue(row("iMac Blue").isHittable, "it is closed")

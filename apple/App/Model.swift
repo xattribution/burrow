@@ -3,6 +3,7 @@ import SwiftUI
 
 /// What the screens know: the program's state, kept current by what it says.
 @MainActor @Observable final class Model {
+    private(set) static var only: Model?
     let engine: Engine
     private(set) var state: AppState?
     private(set) var problem: String
@@ -34,6 +35,7 @@ import SwiftUI
     init(engine: Engine) {
         self.engine = engine
         problem = engine.problem
+        Self.only = self
         let m = Memory.load()
         (heard, tops, seen) = (m.devices, m.tops, Dictionary(m.seen.map { ($0.at, $0.what) }) { a, _ in a })
         Task { await Small.tidy() }

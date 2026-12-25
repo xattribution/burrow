@@ -4,7 +4,7 @@
     import SwiftUI
 
     struct BackupPage: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @Environment(\.openURL) private var open
         @State private var choosing = false
 
@@ -54,7 +54,7 @@
 
     struct AlbumsPage: View {
         struct Album: Identifiable { var id: String; var name: String; var n: Int }
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State private var albums: [Album] = []
 
         var body: some View {

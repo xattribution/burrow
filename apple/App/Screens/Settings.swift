@@ -6,7 +6,7 @@ import SwiftUI
 
 #if os(iOS)
 struct SettingsPage: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.openURL) private var open
     @State private var naming = false
     @State private var named = ""
@@ -106,7 +106,7 @@ extension AppState.Account {
 
 /// Signing out, with what it costs said first.
 struct SignOut: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var leaving = false
 
     var body: some View {
@@ -141,7 +141,7 @@ struct SignOut: View {
 }
 
 struct RecoveryPage: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var busy = false

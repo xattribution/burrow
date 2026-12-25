@@ -6,8 +6,8 @@
 
     /// The preview beside the list: what is chosen, and what is to know about it.
     struct Beside: View {
-        @Environment(Model.self) private var model
-        @Environment(Desk.self) private var desk
+        @Environment(\.model) private var model
+        @Environment(\.desk) private var desk
 
         var body: some View {
             let p = desk.picked
@@ -22,19 +22,20 @@
         }
     }
 
-    extension View {
-        /// Where there are files to look at. The last button of the toolbar shows and hides it.
-        func beside() -> some View { modifier(WithBeside()) }
-    }
-
-    private struct WithBeside: ViewModifier {
+    /// One for the window and not one for each folder, so that it stays while one goes from
+    /// folder to folder. The last button of the toolbar shows and hides it.
+    struct WithBeside: ViewModifier {
+        /// Whether there are files to look at.
+        let files: Bool
         @AppStorage("beside") private var on = true
         func body(content: Content) -> some View {
-            content.inspector(isPresented: $on) {
+            content.inspector(isPresented: Binding { on && files } set: { if files { on = $0 } }) {
                 Beside().inspectorColumnWidth(min: 220, ideal: 290, max: 520)
                     .toolbar {
-                        Spacer()
-                        Button("Preview", systemImage: "sidebar.trailing") { on.toggle() }
+                        if files {
+                            Spacer()
+                            Button("Preview", systemImage: "sidebar.trailing") { on.toggle() }
+                        }
                     }
             }
         }
@@ -55,7 +56,7 @@
     private struct One: View {
         let device: String
         let entry: Entry
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State private var file: URL?
         @State private var image: NSImage?
         @State private var film: Film?

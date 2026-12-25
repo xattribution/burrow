@@ -5,8 +5,8 @@
     /// A window: the places, favorites and devices at the side, what is chosen there, and a
     /// preview beside it.
     struct Main: View {
-        @Environment(Model.self) private var model
-        @Environment(Desk.self) private var desk
+        @Environment(\.model) private var model
+        @Environment(\.desk) private var desk
         @AppStorage("setup") private var done = false
         @State private var coding = false
 
@@ -28,6 +28,7 @@
                             }
                         }
                         .searchable(text: $desk.query, isPresented: $desk.finding, placement: .toolbar, prompt: "Search")
+                        .modifier(WithBeside(files: files))
                 }
                 .environment(\.go, Go(id: desk.id) { s in
                     desk.query = ""
@@ -40,6 +41,7 @@
         }
 
         private var searching: Bool { desk.query.count > 1 }
+        private var files: Bool { if searching { true } else if case .folder = desk.trail.here.stop { true } else { false } }
 
         @ViewBuilder private var place: some View {
             let h = desk.trail.here
@@ -71,8 +73,8 @@
             Place(name: "Activity", symbol: "clock", tab: .activity), Place(name: "AIs", symbol: "sparkles", tab: .ais),
             Place(name: "Recently Deleted", symbol: "trash", tab: .deleted),
         ]
-        @Environment(Model.self) private var model
-        @Environment(Desk.self) private var desk
+        @Environment(\.model) private var model
+        @Environment(\.desk) private var desk
         @Environment(\.undoManager) private var undo
         @Environment(\.openWindow) private var window
         /// Files has the folders of all devices, so here a device shows them from the first time
@@ -80,7 +82,8 @@
         @AppStorage("opened") private var opened = ""
 
         var body: some View {
-            List(selection: Binding<Trail.Side?> { desk.trail.here.side } set: { if let s = $0 { pick(s) } }) {
+            // the list says it again when a chosen row comes on screen, and that is no click
+            List(selection: Binding<Trail.Side?> { desk.trail.here.side } set: { if let s = $0, s != desk.trail.here.side { pick(s) } }) {
                 Section {
                     ForEach(Self.places, id: \.self) { p in Label(p.name, systemImage: p.symbol).badge(badge(p.tab)).tag(Trail.Side.tab(p.tab)) }
                 }
@@ -154,8 +157,8 @@
     struct MacEntryItems: View {
         let device: String
         let entries: [Entry]
-        @Environment(Model.self) private var model
-        @Environment(Desk.self) private var desk
+        @Environment(\.model) private var model
+        @Environment(\.desk) private var desk
         @Environment(\.openWindow) private var window
 
         var body: some View {

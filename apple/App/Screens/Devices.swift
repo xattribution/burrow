@@ -2,8 +2,8 @@ import NetsplineKit
 import SwiftUI
 
 struct DevicesPlace: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
 
     var body: some View {
         List {
@@ -26,9 +26,9 @@ struct DevicesPlace: View {
 
 struct DevicePage: View {
     let id: String
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(Desk.self) private var desk
+    @Environment(\.desk) private var desk
     @State private var naming = false
     @State private var named = ""
     @State private var ending = false
@@ -68,7 +68,7 @@ struct DevicePage: View {
 /// Letting another device in: it shows six digits, they are typed here.
 struct ApproveSheet: View {
     let join: AppState.Join
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var digits = ""
     @State private var why = ""
@@ -120,7 +120,7 @@ struct ApproveSheet: View {
 }
 
 struct AddDeviceSheet: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var made: Invitation?
     @State private var why = ""
 

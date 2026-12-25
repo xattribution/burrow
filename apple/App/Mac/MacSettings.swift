@@ -4,7 +4,7 @@
     import UserNotifications
 
     struct SettingsWindow: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State var tab = 0
 
         var body: some View {
@@ -24,7 +24,7 @@
     }
 
     private struct General: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @Environment(\.openURL) private var openURL
         @State private var name = ""
         @State private var login = Login.on
@@ -101,7 +101,7 @@
 
     struct LoginToggle: View {
         @Binding var on: Bool
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         var body: some View {
             Toggle("Open at Login", isOn: Binding { on } set: { new in
                 do { try Login.set(new) } catch { model.trouble = error.localizedDescription }
@@ -112,7 +112,7 @@
 
     /// The folders of this Mac that the other devices see.
     private struct FolderSettings: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State private var chosen: String?
         @State private var ending: String?
 
@@ -151,7 +151,7 @@
     }
 
     private struct AccountSettings: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @Environment(\.openURL) private var openURL
         @State private var code = false
 
@@ -196,7 +196,7 @@
 
     /// Edits made in the drive that the other device doesn't have yet.
     private struct DriveChanges: View {
-        @Environment(Model.self) private var model
+        @Environment(\.model) private var model
         @State private var all: [Outgoing]?
 
         var body: some View {

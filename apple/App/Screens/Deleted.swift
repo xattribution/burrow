@@ -2,7 +2,7 @@ import NetsplineKit
 import SwiftUI
 
 struct DeletedPage: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var got: [String: [Deleted]] = [:]
     @State private var looked = false
     @State private var ending: (device: String, item: Deleted)?

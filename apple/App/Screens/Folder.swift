@@ -5,8 +5,8 @@ import SwiftUI
 #if os(iOS)
 struct FolderView: View {
     let spot: Spot
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.go) private var go
     @Environment(\.undoManager) private var undo
     @State private var listing: Listing?
@@ -304,7 +304,7 @@ struct EntryRow: View {
 struct Coming: View {
     let device: String
     let entry: Entry
-    @Environment(Desk.self) private var desk
+    @Environment(\.desk) private var desk
 
     var body: some View {
         if let f = desk.fetching, f.id == device + "/" + entry.path {
@@ -366,8 +366,8 @@ struct EntryMenu: View {
     var top = false
     /// In a search the folder isn't on screen.
     var reveal = false
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.go) private var go
     @Environment(\.changing) private var changing
 
@@ -403,7 +403,7 @@ struct EntryMenu: View {
 struct InfoSheet: View {
     let device: String
     let entry: Entry
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var holds: (items: Int64, bytes: Int64)?
 
     var body: some View {

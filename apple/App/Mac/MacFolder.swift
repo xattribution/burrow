@@ -7,8 +7,8 @@
     /// renamed in place.
     struct FolderView: View {
         let spot: Spot
-        @Environment(Model.self) private var model
-        @Environment(Desk.self) private var desk
+        @Environment(\.model) private var model
+        @Environment(\.desk) private var desk
         @Environment(\.go) private var go
         @Environment(\.undoManager) private var undo
         @State private var listing: Listing?
@@ -87,7 +87,6 @@
                 .confirmationDialog("Delete \(ending.map { $0.count == 1 ? $0[0].name : count($0.count, "item") } ?? "")?", isPresented: Binding { ending != nil } set: { if !$0 { ending = nil } }, presenting: ending) { es in
                     Button("Delete", role: .destructive) { delete(es) }
                 }
-                .beside()
                 .focusedSceneValue(\.folder, actions)
                 .environment(\.changing, Changing(rename: { renaming = $0.id }, delete: delete))
         }
@@ -112,10 +111,6 @@
         // MARK: the table
 
         private var table: some View {
-            ScrollViewReader { scroll in list.onChange(of: typed.text) { if let last, !typed.text.isEmpty { scroll.scrollTo(last) } } }
-        }
-
-        private var list: some View {
             Table(of: Entry.self, selection: $chosen, sortOrder: $order) {
                 TableColumn("Name", value: \.name, comparator: .localizedStandard) { e in
                     NameCell(device: spot.device, entry: e, renaming: $renaming) { rename(e, $0) }
@@ -208,7 +203,10 @@
         private func jump(_ k: KeyPress) -> KeyPress.Result {
             guard renaming == nil, k.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
             let t = (Date.now.timeIntervalSince(typed.at) < 1 ? typed.text : "") + k.characters
-            if let e = entries.first(where: { $0.name.range(of: t, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil }) { choose(e) }
+            if let i = entries.firstIndex(where: { $0.name.range(of: t, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil }) {
+                choose(entries[i])
+                (NSApp.windows.first(where: \.isKeyWindow)?.firstResponder as? NSTableView)?.scrollRowToVisible(i)
+            }
             typed = (t, .now)
             return .handled
         }

@@ -6,8 +6,8 @@ struct LinksPlace: View {
     struct One: Identifiable, Hashable { var device: String; var share: Share; var id: String { device + share.id } }
     enum Only: String, CaseIterable { case all = "All", out = "Sharing", into = "Receiving" }
 
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.horizontalSizeClass) private var width
     @State private var all: [One]?
     @State private var visits: [String: [LinkEvent]] = [:]
@@ -129,9 +129,9 @@ extension Share {
 struct LinkPage: View {
     let device: String
     let id: String
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(Desk.self) private var desk
+    @Environment(\.desk) private var desk
     @Environment(\.go) private var go
     @State private var link: Share?
     @State private var looked = false

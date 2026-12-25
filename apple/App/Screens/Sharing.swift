@@ -130,7 +130,7 @@ extension View {
 struct ShareSheet: View {
     let device: String
     let entry: Entry
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var link: Share?
     @State private var looked = false
     @State private var o = LinkOptions()
@@ -184,7 +184,7 @@ struct ShareSheet: View {
 /// A link through which others send files into a folder.
 struct ReceiveSheet: View {
     var start: Spot?
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var path: [Step] = []
     @State private var to: Spot?
     @State private var name = ""
@@ -247,7 +247,7 @@ struct LinkSections: View {
     @Binding var link: Share?
     let share: Share
     let off: () -> Void
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @State private var o = LinkOptions()
     @State private var png: Data?
     @State private var why = ""

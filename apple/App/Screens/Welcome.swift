@@ -5,7 +5,7 @@ import SwiftUI
 /// Everything before this device is on an account.
 struct Welcome: View {
     let state: AppState
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.webAuthenticationSession) private var web
     @State private var asking: Ask?
     @State private var typed = ""

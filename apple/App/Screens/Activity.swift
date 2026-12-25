@@ -19,7 +19,7 @@ struct ActivityPage: View {
     }
     enum Only: String, CaseIterable { case all = "All", files = "Files", links = "Links" }
 
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     @Environment(\.go) private var go
     @State private var all: [One]?
     @State private var only = Only.all

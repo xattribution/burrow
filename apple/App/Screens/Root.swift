@@ -2,10 +2,13 @@ import NetsplineKit
 import SwiftUI
 
 struct Root: View {
-    @Environment(Model.self) private var model
+    @Environment(\.model) private var model
     /// The folder a window was opened for.
     var start: Spot?
     @State private var desk: Desk
+    #if os(macOS)
+        @Environment(\.appearsActive) private var active
+    #endif
 
     init(start: Spot? = nil, desk: Desk? = nil) {
         self.start = start
@@ -23,8 +26,10 @@ struct Root: View {
                 Color.clear
             }
         }
-        .environment(desk)
+        .environment(\.desk, desk)
+        .onAppear { Desk.front = desk }
         #if os(macOS)
+            .onChange(of: active) { if active { Desk.front = desk } }
             .onAppear { if let start, desk.trail.before.isEmpty { desk.trail.begin(start) } }
         #endif
         .alert(model.trouble ?? "", isPresented: Binding { model.trouble != nil } set: { if !$0 { model.trouble = nil } }) {}
@@ -40,8 +45,8 @@ struct Root: View {
 /// The places. The system decides how they look: a bar at the foot of an iPhone, that or a
 /// sidebar on an iPad. Mac/Main.swift is the Mac's.
 struct Main: View {
-    @Environment(Model.self) private var model
-    @Environment(Desk.self) private var desk
+    @Environment(\.model) private var model
+    @Environment(\.desk) private var desk
     @Environment(\.horizontalSizeClass) private var width
     /// An open iPhone Duo is wide too, but its bar stands at the side and there is no sidebar.
     private var wide: Bool { width == .regular && UIDevice.current.userInterfaceIdiom == .pad }
