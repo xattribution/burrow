@@ -124,7 +124,7 @@ fun NetTheme(content: @Composable () -> Unit) {
             secondary = k.ink2, onSecondary = k.surface, secondaryContainer = k.fill2, onSecondaryContainer = k.ink, tertiary = k.ink2, tertiaryContainer = k.fill2, onTertiaryContainer = k.ink,
             background = k.surface, onBackground = k.ink, surface = k.surface, onSurface = k.ink, surfaceVariant = k.fill, onSurfaceVariant = k.ink2, surfaceTint = Color.Transparent,
             surfaceBright = k.surface, surfaceDim = k.page, surfaceContainerLowest = k.surface, surfaceContainerLow = k.surface, surfaceContainer = k.surface, surfaceContainerHigh = k.surface, surfaceContainerHighest = k.field,
-            outline = k.fieldLine, outlineVariant = k.rule, error = k.bad, onError = if (dark) Color(0xFF1B1D21) else Color.White,
+            outline = k.fieldLine, outlineVariant = k.fieldLine, error = k.bad, onError = if (dark) Color(0xFF1B1D21) else Color.White,
         )
     }
     MaterialTheme(colorScheme = scheme, shapes = Shapes(Round.small, Round.small, Round.fill, Round.notice, Round.sheet), typography = typography) {

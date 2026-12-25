@@ -201,7 +201,7 @@ fun MoveRow(m: Move) {
             if (m.state == "paused") m.resume?.let { IconBtn(Ic.play, "Go on with ${m.name}", { act(it) }) } else m.pause?.let { IconBtn(Ic.pause, "Pause ${m.name}", { act(it) }) }
             m.stop?.let { f -> IconBtn(Ic.x, "Stop ${m.name}", { act(f); shell.say("Stopped ${m.name}") }) }
         } else {
-            if (m.trouble == null) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) { Note(if (m.state == "done") size(m.done) else m.why); Note(ago(ctx, m.at)) }
+            if (m.trouble == null) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) { Note(if (m.state == "done") size(maxOf(m.done, m.bytes)) else m.why); Note(ago(ctx, m.at)) }
             m.forget?.let { f -> IconBtn(Ic.x, "Take ${m.name} off the list", { act(f) }, tint = look.ink2) }
         }
         val t = m.kept

@@ -37,6 +37,7 @@ import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.PlaceFs
 import io.github.xattribution.burrow.data.Places
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.ui.KEPT_IN
 import io.github.xattribution.burrow.ui.common.friendly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -227,7 +228,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         fun fail(why: String) {
             q.finish("failed", why, t.done_bytes, now(), t.id, t.local_uri)
             val verb = when (t.direction) { "copy" -> "copy"; "move" -> "move"; "up", "put" -> "send"; else -> "save" }
-            val text = "Couldn't $verb ${t.name}: ${why.trimEnd('.')}" + if (keep) ". It is kept in Settings" else ""
+            val text = "Couldn't $verb ${t.name}: ${why.trimEnd('.')}" + if (keep) ". It is kept in $KEPT_IN" else ""
             // on screen it's said there; with the app put away, a notification says it
             if (g.transfers.failed.subscriptionCount.value > 0) g.transfers.failed.tryEmit(text)
             else g.notifications.alert(Notifications.ID_TRANSFER_FAILED, "A file didn't make it", text)

@@ -163,4 +163,4 @@ fun newsOf(i: In, a: Arrival, where: String): String {
 }
 
 /** Where a link leads or takes files to. */
-fun placeOf(g: AppGraph, place: String, path: String) = "${path.base().ifEmpty { "a folder" }} on ${g.places.nameOf(place)}"
+fun placeOf(g: AppGraph, place: String, path: String) = "${path.base().ifEmpty { "a folder" }} on ${if (place == Place.PHONE) "this phone" else g.places.nameOf(place)}"

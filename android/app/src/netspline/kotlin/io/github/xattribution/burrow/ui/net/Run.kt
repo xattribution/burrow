@@ -61,6 +61,9 @@ fun rememberRun(): Run {
 
 fun said(e: Throwable, who: String? = null): String = when {
     who != null && e is UnreachableException -> "$who didn’t answer."
+    e is java.net.UnknownHostException -> "There is nothing at that address."
+    e is java.net.ConnectException || e is java.net.NoRouteToHostException -> "Nothing answers at that address."
+    e is java.net.SocketTimeoutException -> "It took too long to answer."
     e is ApiException && e.message.isNullOrEmpty() -> "That didn’t work (${e.status})."
     else -> friendly(e).replace('\'', '’')
 }

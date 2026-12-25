@@ -69,6 +69,7 @@ import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.AccountState
 import io.github.xattribution.burrow.core.Codes
 import io.github.xattribution.burrow.core.JoinCode
+import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.core.Recovery
 import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.graph
@@ -98,7 +99,6 @@ import io.github.xattribution.burrow.ui.net.removeWords
 import io.github.xattribution.burrow.ui.net.said
 import io.github.xattribution.burrow.ui.net.whenAt
 import io.github.xattribution.burrow.ui.pair.AppMark
-import io.github.xattribution.burrow.ui.pair.PairScreen
 import io.github.xattribution.burrow.ui.pair.QrScanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -211,7 +211,7 @@ fun WelcomeScreen(
     if (step == Step.SERVER && s.phase != AccountPhase.CHECK) {
         val back = { step = Step.START; pairLink = null }
         BackHandler { back() }
-        PairScreen(initialLink = pairLink, onLinkUsed = { pairLink = null }, onBack = back)
+        PairStep(pairLink.orEmpty(), back)
         return
     }
     val start = { error = null; step = Step.START }
@@ -219,12 +219,11 @@ fun WelcomeScreen(
     Box(Modifier.fillMaxSize().background(look.surface).let { if (inside) it else it.safeDrawingPadding() }) {
         when {
             s.phase == AccountPhase.CHECK -> CheckDevices(s)
-            step == Step.SCAN -> Page("Scan the code", onBack = start) {
+            step == Step.SCAN -> Page("Scan the code under Add device", onBack = start) {
                 QrScanner(
                     onCode = { step = Step.START; use(it) }, accepts = { it.startsWith("burrow://pair?") || JoinCode.isLink(it) },
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(Round.notice),
                 )
-                Text("On your other device it is under Add device.", color = look.ink2)
                 Button("Type the code", { step = Step.CODE })
             }
             step == Step.CODE -> CodeStep(code, { code = it; error = null }, busy = working, error = error, onScan = scan, onBack = start) { use(code) }
@@ -327,6 +326,39 @@ private fun AddressStep(onBack: () -> Unit, onChosen: () -> Unit) {
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { use() }),
         )
         Button("Use this server", ::use, kind = Btn.PRIMARY, big = true, enabled = address.isNotBlank(), busy = busy)
+    }
+}
+
+/** This phone and a Burrow of one's own, without an account: the code from its Settings, under Phones. */
+@Composable
+private fun PairStep(from: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val g = ctx.graph
+    val run = rememberRun()
+    var link by rememberSaveable { mutableStateOf(from) }
+    var name by rememberSaveable { mutableStateOf(android.os.Build.MODEL) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) scanning = true else run.error = "Scanning needs the camera. Paste the link instead." }
+    val parsed = remember(link) { link.trim().ifEmpty { null }?.let { runCatching { PairingLink.parse(it) } } }
+    Box(Modifier.fillMaxSize().background(look.surface).safeDrawingPadding()) {
+        Page("Pair with a Burrow", onBack) {
+            if (scanning) {
+                QrScanner(onCode = { link = it; scanning = false }, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(Round.notice))
+                Button("Cancel", { scanning = false }, kind = Btn.QUIET, big = true)
+                return@Page
+            }
+            Field(
+                link, { link = it; run.error = null }, label = "Pairing link from Burrow’s Settings", example = "burrow://pair?…", lines = 2, style = Type.mono, error = parsed?.exceptionOrNull()?.message?.replace('\'', '’'),
+                below = parsed?.getOrNull()?.let { l -> "At " + listOfNotNull(l.lan, l.public).joinToString(" or ") { it.substringAfter("://") } } ?: "",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button("Scan", { if (ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true else camera.launch(Manifest.permission.CAMERA) }, icon = Ic.scan)
+                Button("Paste", { link = ctx.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty() }, icon = Ic.copy)
+            }
+            Field(name, { name = it }, label = "Name of this phone", example = "Pixel")
+            Trouble(run.error)
+            Button("Pair", { run.go { g.connection.pair(parsed!!.getOrThrow(), name.trim().ifEmpty { android.os.Build.MODEL }) } }, kind = Btn.PRIMARY, big = true, enabled = parsed?.isSuccess == true, busy = run.busy)
+        }
     }
 }
 

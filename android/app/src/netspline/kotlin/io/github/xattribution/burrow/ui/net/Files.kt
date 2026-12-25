@@ -203,7 +203,7 @@ private fun HomePage(places: List<Place>) {
                 Cells(here.map<Place, Any> { it } + (if (allowed) emptyList() else listOf(Unit)) + 0) { x ->
                     when (x) {
                         is Place -> Line(x.name, lead = { LeadIcon(placeIcon(x)) }, go = !two, lines = 1, onClick = { shell.folder(x.id) })
-                        is Unit -> Line("Files on this phone", lead = { LeadIcon(Ic.phone) }, value = "Allow", onClick = allow)
+                        is Unit -> Line("Files on this phone", lead = { LeadIcon(Ic.phone) }, end = { Text("Allow", style = Type.mBold, color = look.accentInk) }, onClick = allow)
                         else -> Line("Add connection", lead = { LeadIcon(Ic.plus) }, onClick = { shell.open(ConnectPane()) })
                     }
                 }
@@ -245,7 +245,7 @@ private fun DeviceFolders(p: Place, state: Load<Listing>?, retry: () -> Unit) {
             Icon(placeIcon(p), null, Modifier.size(20.dp), tint = look.ink2)
             Text(p.name, Modifier.weight(1f, fill = false).padding(horizontal = 10.dp).semantics { heading() }, style = Type.mBold, color = if (off) look.ink2 else look.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val free = d?.presence?.free ?: 0
-            Note(if (off) linkWords(d!!, Link.Unknown, ctx) else if (free > 0) "${size(free)} free" else "", lines = 1)
+            Note(if (off) linkWords(d, Link.Unknown, ctx) else if (free > 0) "${size(free)} free" else "", lines = 1)
         }
         val l = (state as? Load.Ready)?.value
         when {
@@ -387,6 +387,8 @@ private fun FolderList(vm: FilesViewModel, placeId: String, active: Boolean, bes
     val pickable = path.isNotEmpty() || !isBurrow
 
     LaunchedEffect(vm) { vm.message.filterNotNull().collectLatest { vm.message.value = null; shell.say(it.replace('\'', '’')) } }
+    // back from a file that lay over it: what was done there shows
+    LaunchedEffect(vm) { if (vm.shown.value.listing != null && vm.loading.value == null) vm.refresh() }
     LaunchedEffect(vm) { g.transfers.landed.collect { (p, dir) -> if (p == placeId) vm.changed(dir) } }
     BackHandler(active && shell.panes().let { it.isEmpty() || beside || it.none { p -> p !is BesidePane } } && !picking) { if (!vm.up()) onUp() }
     BackHandler(picking) { picking = false; vm.picked.value = emptySet() }
@@ -411,7 +413,7 @@ private fun FolderList(vm: FilesViewModel, placeId: String, active: Boolean, bes
             Crumbs(placeId, path, dd, beside, onUp) { vm.open(it) }
             Title(path.base().ifEmpty { place?.name.orEmpty() }, Modifier.padding(bottom = 8.dp))
             Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!picking) {
+                if (!picking && (listing != null || shown.error == null)) {
                     val menu = rememberMenu()
                     Box {
                         IconBtn(Ic.sort, "Sort by ${sort.label.lowercase()}", { menu.open = true }, filled = true)

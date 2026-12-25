@@ -2,6 +2,7 @@
 
 package io.github.xattribution.burrow.ui.net
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 // ---- words ----
 
@@ -257,7 +260,7 @@ class MenuScope(private val col: ColumnScope, private val sheet: Boolean, privat
 /** Choices: from the bottom edge on a phone, at the button where there is room. */
 @Composable
 fun Menu(state: MenuState, content: @Composable MenuScope.() -> Unit) {
-    if (LocalRoom.current.rail) DropdownMenu(state.open, { state.open = false }, containerColor = look.surface, shape = Round.fill, modifier = Modifier.widthIn(min = 200.dp)) { MenuScope(this, false) { state.open = false }.content() }
+    if (LocalRoom.current.rail) DropdownMenu(state.open, { state.open = false }, containerColor = if (look.dark) look.fill else look.surface, border = BorderStroke(1.dp, if (look.dark) look.fieldLine else look.rule), shape = Round.fill, modifier = Modifier.widthIn(min = 200.dp)) { MenuScope(this, false) { state.open = false }.content() }
     else if (state.open) ModalBottomSheet({ state.open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), dragHandle = null, containerColor = look.surface, contentColor = look.ink, shape = Round.notice.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp))) {
         Column(Modifier.padding(vertical = 10.dp).navigationBarsPadding()) { MenuScope(this, true) { state.open = false }.content() }
     }
@@ -357,8 +360,8 @@ fun Bar(part: Float?, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth
 // ---- dialogs: a name, or a yes or no ----
 
 @Composable
-fun Ask(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onClose) {
-    Column(Modifier.padding(horizontal = 12.dp).widthIn(max = 420.dp).fillMaxWidth().clip(Round.sheet).background(look.surface).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+fun Ask(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { // sizes itself: a field in it never comes to rest under Robolectric otherwise
+    Column(Modifier.padding(horizontal = 20.dp).imePadding().widthIn(max = 420.dp).fillMaxWidth().clip(Round.sheet).background(look.surface).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         CompositionLocalProvider(LocalContentColor provides look.ink) {
             Text(title, style = Type.xl, modifier = Modifier.semantics { heading() })
             content()

@@ -175,7 +175,7 @@ fun NetApp(ask: String?, onAsked: () -> Unit) {
     }
     // what comes in and what is asked, now and then while the app is in front of someone
     LaunchedEffect(account.devices.count { it.online }) { while (true) { runCatching { g.net.read() }; delay(20_000) } }
-    LaunchedEffect(shell) { g.transfers.failed.collect { shell.say(it.replace('\'', '’')) } }
+    LaunchedEffect(shell) { g.transfers.failed.collect { if (shell.dest != Dest.TRANSFERS) shell.say(it.replace('\'', '’')) } }
     Announce(shell)
     val asked = account.joins.size + wishes.size
 

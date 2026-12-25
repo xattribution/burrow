@@ -351,97 +351,160 @@ ai-tools | write_text_file
 never: a filled-in value or an everyday word | 192.168.1.20
 never: a filled-in value or an everyday word | 445
 phone-share | A link needs one of your computers or your NAS to be on and sharing a folder.
+later:phone-app | A …
+later:phone-app | About
+later:phone-app | Activity
 never: a filled-in value or an everyday word | Add
 phone-pair | Add a connection
-phone-files | Add a device
 phone-sync | Add a folder
+later:phone-app | Add connection
+later:phone-app | Add device
+later:phone-app | Add folder
+later:phone-app | Add it to Burrow too
 phone-share | Add to folder
 never: a filled-in value or an everyday word | Address
+later:phone-app | Address to use
 never: a filled-in value or an everyday word | Addresses
+later:phone-app | All settings of …
 phone-files | Allow
+later:phone-app | Allow …
 phone-sync | Almost done
 phone-pair | Already paired
 phone-pair | Anywhere: tethersys …
+later:phone-app | Appearance
+later:phone-app | Approve
+later:phone-app | Approved
+later:phone-app | Asking for more time
 phone-pair | At home: …
 phone-pair | Automatic uses the home address on Wi-Fi and the public one elsewhere. Trying the home address on someone else's Wi-Fi is safe: nothing reusable is sent, and only your Burrow can answer.
 never: a filled-in value or an everyday word | Away: …
+later:phone-app | Backup
+later:phone-app | Burrow
 never: a filled-in value or an everyday word | Cancel
 phone-pair | Cancel scanning
+later:phone-app | Change
 phone-settings | Check for updates
+later:phone-app | Choose
+later:phone-app | Choose a folder
 phone-settings | Clear finished
+later:phone-app | Close
 never: a filled-in value or an everyday word | Code
-start-android | Connect server
+later:phone-app | Connect
 phone-pair | Connections
 never: a filled-in value or an everyday word | Continue
+later:phone-app | Continue with Apple
+later:phone-app | Continue with Google
 never: a filled-in value or an everyday word | Copy
+later:phone-app | Copy code
+later:phone-app | Copy to
 phone-files | Copy to…
 phone-settings | Couldn't be saved there: ….
 never: a filled-in value or an everyday word | Create
 phone-share | Create link
 never: a filled-in value or an everyday word | Delete
+later:phone-app | Delete for good
 phone-share | Delete link
+later:phone-app | Delete the link …?
 phone-share | Delete this link?
+later:phone-app | Delete … for good?
 phone-files | Delete …?
 phone-pair | Deletes this phone's key and stops all syncing. Files stay where they are.
+later:phone-app | Details
 devices | Devices
+later:phone-app | Direction
 never: a filled-in value or an everyday word | Discard
 drive | Discard …?
+later:phone-app | Does …
 never: a filled-in value or an everyday word | Domain
+later:phone-app | Don't allow
 never: a filled-in value or an everyday word | Done
+later:phone-app | Download
 phone-share | Download limit (optional)
 phone-pair | End-to-end encrypted: keys from ML-KEM-768 and X25519 (post-quantum hybrid) plus a secret from pairing, AES-256-GCM for every request. A reverse proxy sees only scrambled data.
+later:phone-app | Ends after
 phone-settings | Every feature, with pictures. Opens in the browser, from …
 phone-pair | Everything between this phone and Burrow is end-to-end encrypted with post-quantum keys. A reverse proxy in between only sees scrambled data.
+later:phone-app | Favorites
+later:phone-app | Files
 phone-settings | Files on this phone
-start-android | For a Connect server that you or someone you know runs. Your devices sign in there.
+later:phone-app | Folders
 never: a filled-in value or an everyday word | From …
 phone-settings | Help
 phone-sync | How should … sync?
 start-android | I don't have any of my devices
 start-android | I don't have the code
-start-android | If you have your recovery code, use that instead. Starting over signs out every other device on this account. Their files stay where they are, and you can sign each one in again.
-remove-device | It can no longer reach your other devices, and they can't reach it. Its files stay on it. Join codes you handed out stop working.
-devices | It can't add or remove devices.
+later:phone-app | I saved it
+later:phone-app | If it shows other digits, says anything else, or shows nothing, tap No.
+later:phone-app | It isn't shown again.
+later:phone-app | It will be able to open, change and delete files in every shared folder on all your devices
 phone-pair | It will no longer reach Burrow, and folder syncing stops. Nothing is deleted. You can pair it again later.
-approve-device#if-the-device-you-already-use-is-a-phone | It's mine
+later:phone-app | Join code or recovery code
 join-code | Join with this code?
+later:phone-app | Keep it on this phone
+later:phone-app | Last changes
 never: a filled-in value or an everyday word | Later
-approve-device#if-the-device-you-already-use-is-a-phone | Let it in
+later:phone-app | Latest
+later:phone-app | Let this … join?
 phone-share | Link ready
 phone-pair | Link to my NAS
 phone-share | Link works
 phone-share | Links
-start-android | Make a recovery code
+later:phone-app | Make another like this
+later:phone-app | Make link
+later:phone-app | Make recovery code
 phone-share | Making the link…
 never: a filled-in value or an everyday word | Media
+later:phone-app | More time?
+later:phone-app | Move to
 phone-files | Move to…
 never: a filled-in value or an everyday word | Name
 phone-pair | Name for this phone
+later:phone-app | Name of this phone
 phone-settings | Name this phone
+later:phone-app | Netspline can't open this phone's files yet
+later:phone-app | Netspline goes on here once you have.
+later:phone-app | New
 phone-files | New folder
 never: a filled-in value or an everyday word | Next
 never: a filled-in value or an everyday word | No
+later:phone-app | No links yet
 phone-share | None of your devices is on
-approve-device | Not mine
 phone-files | Not on the other device yet
 phone-share | Not working
+later:phone-app | Nothing found
+later:phone-app | Nothing happened in this time
+later:phone-app | Nothing is backed up yet
 phone-sync | Nothing is deleted on the phone or on …; the two just stop being kept in step.
+later:phone-app | Nothing is on its way
+later:phone-app | Nothing was deleted in the last 30 days
 phone-pair | Nothing you deleted in the last 30 days.
+later:phone-app | Notifications
+later:phone-app | Now tap Yes on the new device if it shows the same digits. If it shows others, tap No there.
 never: a filled-in value or an everyday word | OK
+later:phone-app | Off
+later:phone-app | On
 phone-pair | On a computer, open Burrow, go to Settings, find Phones and choose Pair a phone. Then scan the code it shows.
 phone-share | On the phone: …
+later:phone-app | On this phone
+later:phone-app | On your account
 never: a filled-in value or an everyday word | On …: …
+later:phone-app | Only go on if this device is yours and in front of you.
+later:phone-app | Only on Wi-Fi
+later:phone-app | Only while charging
 never: a filled-in value or an everyday word | Open
+later:phone-app | Open beside
 phone-share | Open the Burrow app and scan the code from Burrow's Settings.
+later:phone-app | Open the browser again
 phone-files | Open with
 never: a filled-in value or an everyday word | Open …
 phone-share | Open … and sign in, then share again.
-phone-settings | Opens your account page in the browser.
+later:phone-app | Or with a code
 phone-pair | Pair
 phone-share | Pair Burrow first
 phone-pair | Pair with Burrow
-phone-pair | Pair with a self-hosted Burrow
+later:phone-app | Pair with a Burrow
 phone-pair | Pairing link
+later:phone-app | Pairing link from Burrow's Settings
 phone-pair | Password
 phone-share | Password (optional)
 never: a filled-in value or an everyday word | Paste
@@ -452,22 +515,32 @@ phone-files | Pick a folder from an app
 phone-settings | Plan and payment
 phone-pair | Point the camera at the code in Burrow's Settings, under Phones.
 never: a filled-in value or an everyday word | Port
+later:phone-app | Put back
 phone-share | QR code
 phone-pair | Reaches it at …
+later:phone-app | Receive files
+later:phone-app | Receive files here
 phone-sync | Recent activity
+later:phone-app | Recently deleted
 phone-pair | Recently deleted on Burrow
 start-android | Recovery code
 never: a filled-in value or an everyday word | Refresh
 never: a filled-in value or an everyday word | Remove
+later:phone-app | Remove from account
 phone-pair | Remove this phone from Burrow
 phone-pair | Remove this phone?
 devices | Remove …?
 never: a filled-in value or an everyday word | Rename
+later:phone-app | Rename this phone
+later:phone-app | Review
+later:phone-app | Run now
 never: a filled-in value or an everyday word | Save
 phone-files | Save to phone
+later:phone-app | Scan
 start-android | Scan a code
-start-android | Scan a code instead
 phone-pair | Scan the code
+later:phone-app | Scan the code under Add device
+later:phone-app | Search
 never: a filled-in value or an everyday word | Select
 never: a filled-in value or an everyday word | Select all
 never: a filled-in value or an everyday word | Send
@@ -479,48 +552,82 @@ phone-share | Share
 phone-share | Share link
 phone-share | Share link to this folder
 never: a filled-in value or an everyday word | Share …
+later:phone-app | Show QR code
 phone-files | Show in folder
+later:phone-app | Show in its folder
+later:phone-app | Show its files
 phone-files | Show the PDF
+later:phone-app | Sign in
 ai-tools | Sign in first
+later:phone-app | Sign in in your browser
+later:phone-app | Sign in with a password
 phone-settings | Sign out
-phone-settings | Sign out of …?
+later:phone-app | Sign out first, then open the code again.
+later:phone-app | Sign out of Netspline?
 phone-pair | Signed in as …
-approve-device#if-the-device-you-already-use-is-a-phone | Six digits
+later:phone-app | Signing in
+later:phone-app | Sort into folders
+later:phone-app | Start
 phone-pair | Start in folder
-start-android | Start over
 start-android | Start over with this phone?
 phone-sync | Start syncing
+later:phone-app | Stop backing up …?
 phone-sync | Stop syncing
 phone-sync | Stop syncing this folder
 phone-sync | Stop syncing …?
 phone-sync | Sync and backup
 phone-sync | Sync now
+later:phone-app | That device isn't on your account any more
+later:phone-app | The code you have stops working.
+later:phone-app | The way back in when you have none of your devices. Nobody else has it, so keep it somewhere that isn't this phone.
 phone-share | There was nothing to share.
 phone-settings | These files stay on this phone until the other device has them.
+later:phone-app | This folder couldn't be opened
+later:phone-app | This folder isn't backed up any more
 phone-settings | This phone
-phone-settings | This phone can no longer reach your devices, and folder syncing with them stops. Nothing is deleted.
+later:phone-app | This phone can't reach your devices any more, and backups to them stop. No file is deleted.
+later:phone-app | This phone connects to …
+later:phone-app | This phone is already on an account
 phone-pair | This phone is paired with …. To pair it with a different Burrow, remove it here first, then scan the code again.
+later:phone-app | This phone isn't on an account
+later:phone-app | This phone isn't paired any more
 phone-pair | This phone will reach your Burrow at:
-start-android | Type the code instead
+later:phone-app | This server has no way to sign in yet. Set one up on the server first.
+later:phone-app | Transfers
+later:phone-app | Try again
+later:phone-app | Try now
+later:phone-app | Turn off
+later:phone-app | Type a code
+later:phone-app | Type the code
+later:phone-app | Type the six digits it shows
 phone-settings | Update Burrow
+later:phone-app | Upload files
 phone-files | Upload files here
 app-map | Uploads and downloads
 phone-pair | Use a different code
-start-android | Use a join code or recovery code
-start-android | Use my own server
-never: a filled-in value or an everyday word | Use …
+later:phone-app | Use my recovery code
+later:phone-app | Use this server
+later:phone-app | Use your recovery code. Without one, start over with this phone.
+later:phone-app | Used last
 phone-pair | User name
+later:phone-app | Username
+later:phone-app | Version
 phone-settings | Version … is ready. This phone has …
+later:phone-app | Visits
+later:phone-app | Waiting for files
+later:phone-app | Waiting to join
 phone-sync | What on this phone?
 phone-sync | Which folder on the phone?
 phone-share | Works for
 start-android | Yes, the same digits
-burrow-devices | Your account runs on it.
-never: a filled-in value or an everyday word | connect.example.com
+later:phone-app | You
+later:phone-app | Your recovery code no longer works. You can make a new one after this.
+later:phone-app | Your server
 never: a filled-in value or an everyday word | file
 never: a filled-in value or an everyday word | folder
 never: a filled-in value or an everyday word | right pane
 phone-sync | … files in sync
+later:phone-app | … is offline
 never: a filled-in value or an everyday word | … of …
 never: a filled-in value or an everyday word | … selected
 never: a filled-in value or an everyday word | … …

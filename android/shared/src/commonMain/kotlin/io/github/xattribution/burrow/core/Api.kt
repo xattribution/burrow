@@ -13,6 +13,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 import okio.BufferedSink
 import kotlinx.coroutines.delay
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -468,18 +469,11 @@ class BurrowApi(val channel: BurrowChannel) {
      * Has the other device check the file and put it in place. A big one can take it minutes;
      * it then says that it is still saving, and is asked again until it has an answer.
      */
-    suspend fun finishUpload(id: String, sha256: String = "", conflict: String? = null, onSaving: () -> Unit = {}): UploadDone {
-        val asked = TimeSource.Monotonic.markNow()
-        while (true) try {
-            return send("POST", "/api/uploads/$id/finish", buildJsonObject {
-                if (sha256.isNotEmpty()) put("sha256", sha256)
-                conflict?.let { put("conflict", it) }
-            }, UploadDone.serializer())
-        } catch (e: ApiException) {
-            if (!e.stillSaving || asked.elapsedNow() > 6.hours) throw e
-            onSaving()
-            delay(2.seconds)
-        }
+    suspend fun finishUpload(id: String, sha256: String = "", conflict: String? = null): UploadDone = untilSaved {
+        send("POST", "/api/uploads/$id/finish", buildJsonObject {
+            if (sha256.isNotEmpty()) put("sha256", sha256)
+            conflict?.let { put("conflict", it) }
+        }, UploadDone.serializer())
     }
 
     suspend fun cancelUpload(id: String) {
@@ -500,6 +494,16 @@ class BurrowApi(val channel: BurrowChannel) {
 
     fun conflictOf(e: ApiException): Conflict? =
         if (e.status == 409) runCatching { json.decodeFromString(Conflict.serializer(), e.body) }.getOrNull() else null
+}
+
+internal suspend fun <T> untilSaved(wait: Duration = 2.seconds, most: Duration = 6.hours, ask: suspend () -> T): T {
+    val asked = TimeSource.Monotonic.markNow()
+    while (true) try {
+        return ask()
+    } catch (e: ApiException) {
+        if (!e.stillSaving || asked.elapsedNow() > most) throw e
+        delay(wait)
+    }
 }
 
 @Serializable

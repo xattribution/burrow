@@ -93,7 +93,7 @@ class FirstScreenTest {
             waitFor("Continue with Apple")
             shots("welcome")
             tap("Pair with a Burrow")
-            waitFor("Paste a pairing link")
+            waitFor("Pairing link")
             shots("pair")
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Continue with Google").performClick()
