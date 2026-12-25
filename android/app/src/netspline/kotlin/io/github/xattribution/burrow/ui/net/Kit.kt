@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -260,7 +261,7 @@ class MenuScope(private val col: ColumnScope, private val sheet: Boolean, privat
 /** Choices: from the bottom edge on a phone, at the button where there is room. */
 @Composable
 fun Menu(state: MenuState, content: @Composable MenuScope.() -> Unit) {
-    if (LocalRoom.current.rail) DropdownMenu(state.open, { state.open = false }, containerColor = if (look.dark) look.fill else look.surface, border = BorderStroke(1.dp, if (look.dark) look.fieldLine else look.rule), shape = Round.fill, modifier = Modifier.widthIn(min = 200.dp)) { MenuScope(this, false) { state.open = false }.content() }
+    if (LocalRoom.current.rail) DropdownMenu(state.open, { state.open = false }, offset = DpOffset(0.dp, 6.dp), containerColor = if (look.dark) look.fill else look.surface, border = BorderStroke(1.dp, if (look.dark) look.fieldLine else look.rule), shape = Round.fill, modifier = Modifier.widthIn(min = 200.dp)) { MenuScope(this, false) { state.open = false }.content() }
     else if (state.open) ModalBottomSheet({ state.open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), dragHandle = null, containerColor = look.surface, contentColor = look.ink, shape = Round.notice.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp))) {
         Column(Modifier.padding(vertical = 10.dp).navigationBarsPadding()) { MenuScope(this, true) { state.open = false }.content() }
     }

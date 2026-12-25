@@ -111,17 +111,19 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
     fun shot(name: String) {
         compose.waitForIdle()
         // pictures come from the server and are decoded beside the app's own clock
-        if (PICTURES.isNotEmpty()) repeat(12) { Thread.sleep(60); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(40)); settle(); compose.waitForIdle() }
+        pictures(12)
         captureScreenRoboImage("$SHOTS/$what-$name.png")
         compose.places("$SHOTS/$what-$name.json")
     }
+
+    private fun pictures(n: Int) { if (PICTURES.isNotEmpty()) repeat(n) { Thread.sleep(60); settle(); compose.waitForIdle() } }
 
     /** The same screen folded and unfolded, light and dark. */
     fun shots(name: String) {
         for ((size, q) in listOf("cover" to COVER, "open" to OPEN)) for (dark in listOf(null, false, true)) {
             RuntimeEnvironment.setQualifiers(if (dark == true) q.replace("-x", "-night-x") else q)
             compose.waitForIdle()
-            if (dark == null) continue // the first layout after another size still has some of its measures
+            if (dark == null) { pictures(25); continue } // the first layout after another size still has some of its measures
             shot("$name-$size${if (dark) "-dark" else ""}")
         }
         RuntimeEnvironment.setQualifiers(COVER)

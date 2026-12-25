@@ -18,6 +18,7 @@ import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -173,7 +174,7 @@ private fun HomePage(places: List<Place>) {
     val two = LocalRoom.current.rail
     PullToRefreshBox(pulled, { pulled = true; again++ }, Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
-            item { Column(Modifier.padding(horizontal = edge).padding(top = if (two) 18.dp else 8.dp)) { Asks(); Top("Files", if (two) Modifier.offset(y = (-6).dp) else Modifier) { NewButton() } } }
+            item { Column(Modifier.padding(horizontal = edge).padding(top = if (two) 18.dp else 8.dp)) { Asks(); Top("Files", if (two) Modifier.offset(y = (-6).dp) else Modifier) { NewButton(kind = if (LocalRoom.current.two && shell.panes().isNotEmpty()) Btn.PLAIN else Btn.PRIMARY) } } }
             val news = recent
             if (sources.isNotEmpty() && (news == null || news.isNotEmpty())) {
                 item { Head("Latest", Modifier.padding(horizontal = edge)) }
@@ -225,9 +226,12 @@ fun kindOf(name: String) = kinds[name.substringAfterLast('.', "").lowercase()] ?
 /** Side by side where there is room, else below each other. */
 @Composable
 private fun <T> Cells(items: List<T>, cell: @Composable (T) -> Unit) {
-    val n = if (LocalRoom.current.rail) 3 else 1
-    Column(Modifier.padding(horizontal = lineEdge)) {
-        for (row in items.chunked(n)) Row { for (x in row) Box(Modifier.weight(1f)) { cell(x) }; repeat(n - row.size) { Spacer(Modifier.weight(1f)) } }
+    val rail = LocalRoom.current.rail
+    BoxWithConstraints(Modifier.padding(horizontal = lineEdge)) {
+        val n = if (rail) (maxWidth / 180.dp).toInt().coerceIn(1, 4) else 1
+        Column {
+            for (row in items.chunked(n)) Row { for (x in row) Box(Modifier.weight(1f)) { cell(x) }; repeat(n - row.size) { Spacer(Modifier.weight(1f)) } }
+        }
     }
 }
 
