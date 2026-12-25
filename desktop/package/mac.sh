@@ -15,6 +15,8 @@ APP="$D/$APP_NAME.app"
 rm -rf "$APP" "$D/dmg" "$D/$APP_NAME.dmg"
 mkdir -p "$D/dmg" "$HERE/../../apple/build"
 cp "$D/$N-node" "$HERE/../../apple/build/$N-node"
+# Xcode doesn't open the package without this, though only the iPhone app has it inside
+[ -f "$HERE/../../apple/NetsplineKit/Go/NetsplineGo.xcframework/Info.plist" ] || sh "$HERE/../../apple/build-go.sh" mac
 DD=$(cd "$D" && pwd)/xcode
 xcodebuild -quiet -project "$HERE/../../apple/$APP_NAME.xcodeproj" -scheme "$APP_NAME Mac" -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath "$DD" ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$V" CODE_SIGNING_ALLOWED=NO build
