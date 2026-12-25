@@ -1362,7 +1362,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
-			httpErr(w, 400, "that password is too long: 72 characters at most")
+			httpErr(w, 400, "password must be at most 72 characters")
 			return
 		}
 		log.Printf("links: %v", err)

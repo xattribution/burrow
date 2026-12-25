@@ -220,7 +220,7 @@ func TestLinkChangeThatFailsSaysSo(t *testing.T) {
 	if b := e.do("PATCH", "/api/shares/"+s.ID, map[string]any{"label": "After", "revoked": true}, 0); !strings.Contains(string(b), "error") {
 		t.Fatalf("the link is still open, and the answer was %s", b)
 	}
-	if b := string(e.do("PATCH", "/api/shares/"+s.ID, map[string]any{"password": strings.Repeat("x", 80)}, 400)); !strings.Contains(b, "too long") {
+	if b := string(e.do("PATCH", "/api/shares/"+s.ID, map[string]any{"password": strings.Repeat("x", 80)}, 400)); !strings.Contains(b, "72 characters") {
 		t.Fatal(b)
 	}
 	if got, _ := e.app.getShare(s.ID); got.Label != "Before" {
