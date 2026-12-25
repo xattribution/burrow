@@ -1,12 +1,15 @@
 // Transfers: what is on its way right now, on any device, what waits for files to arrive,
 // and what is done. What this page itself uploads is in the frame's own place as well.
-import { h, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, ago, empty, loading, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
+import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, ago, empty, loading, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
 import { nameOf, here, go, href, fileHref } from './state.js';
 import { M, read, watch, onMoves, labelOf, sawIt, news, mineIs, timeLeft } from './moves.js';
 import { host } from './nav.js';
 import { receive } from './receive.js';
 import { panel } from './side.js';
 import { pickToSend } from './picker.js';
+import { moveTo } from './actions.js';
+import { shareSheet } from './share.js';
+import { newShared } from './shared.js';
 
 const RUN = ['looking', 'sending', 'connecting', 'counting', 'copying', 'queued', 'waiting', 'paused'];
 const words = names => (names.length > 1 ? `${names[0]} and ${names.length - 1} more` : names[0]);
@@ -25,7 +28,7 @@ function ofGift(r, t) {
   const one = t.files === 1 && t.saved?.length === 1 && /\.\w+$/.test(t.saved[0]);
   return { id: r.id + t.id, state: t.state, dir: !one, name: t.saved?.length ? words(t.saved) : labelOf(r), line: `From ${t.who || 'someone'} to ${base(r.path)} on ${nameOf(r.device)}`,
     bytes: t.bytes, done: t.bytes_done, files: t.files, files_done: t.files_done, speed: t.speed, left: t.left, link: t.link, ended: t.updated, lost: t.failed, why: { stopped: 'Stopped by you', left: 'Stopped by the sender' }[t.state], to: r.outside ? '' : fileHref(r.device, r.path),
-    fixed: r.mode === 'drop', again: t.state === 'stopped' && 'Let it go on', act: a => post(peerURL(r.device, `receives/${r.id}/transfers/${t.id}`), { action: a === 'again' ? 'resume' : a }) };
+    got: t.state === 'done' && !r.outside && t.saved?.length && { r, t }, fixed: r.mode === 'drop', again: t.state === 'stopped' && 'Let it go on', act: a => post(peerURL(r.device, `receives/${r.id}/transfers/${t.id}`), { action: a === 'again' ? 'resume' : a }) };
 }
 const ofSend = s => ({ id: 's' + s.id, state: s.ended ? (s.phase === 'done' && !s.failed_count ? 'done' : 'stopped') : s.paused ? 'paused' : s.waiting ? 'waiting' : s.phase, theirs: s.paused === 'there', dir: s.count > 1, name: s.count > 2 ? `${s.names[0]} and ${s.count - 1} more` : s.names.join(' and '), line: s.to ? `To ${s.to}` : 'To someone with a code',
   bytes: s.bytes, done: s.bytes_done, files: s.files, files_done: s.files_done, speed: s.speed, left: s.left, link: s.link, note: s.waiting && `${s.waiting} Trying again. Nothing that was sent is lost.`, ended: s.ended, error: s.error, bad: (s.failed || []).map(f => ({ path: f.path, error: f.why })), lost: s.failed_count, again: 'Try again',
@@ -72,11 +75,23 @@ export function rows() {
       h('span', { class: 'note' }, x.line), trouble && h('span', { class: 'note bad' }, trouble)),
     !trouble && h('span', { class: 'visits num' }, fine ? size(x.done) : x.why || 'Stopped', h('span', {}, cap(ago(x.ended)))),
     !fine && !x.bad?.length && x.again && btn(x.again, e => busy(e.currentTarget, quiet(() => x.act('again')))),
-    !x.fixed && iconBtn('x', `Take ${x.name} off the list`, quiet(() => x.act('forget')), { cls: 'plain' })) };
+    x.got ? iconBtn('more', `Actions for ${x.name}`, e => arrived(x, e.currentTarget), { cls: 'plain', 'aria-haspopup': 'menu' })
+      : !x.fixed && iconBtn('x', `Take ${x.name} off the list`, quiet(() => x.act('forget')), { cls: 'plain' })) };
     els.set(x.id, r);
     return r.el;
   }
   return x => (RUN.includes(x.state) ? running(x) : ended(x));
+}
+// arrived: what can be done with files that came in, where they are now
+async function arrived(x, at) {
+  const { r, t } = x.got;
+  let es;
+  try { const v = await api(peerURL(r.device, 'ls', { path: r.path })); es = v.entries.filter(e => t.saved.includes(e.name)); } catch (y) { toast(y.away ? `${nameOf(r.device)} didn\u2019t answer.` : y.message); return; }
+  const all = es.length && !(x.fixed && r.sort) && t.saved.length < 50; // of more than that only the first are known
+  menu(at, [['Show in folder', 'files', () => go(fileHref(r.device, r.path))],
+    all && [`Move ${es.length === 1 ? es[0].name : plural(es.length, 'item')}`, 'move', () => moveTo(r.device, es)],
+    all && (es.length === 1 || r.device === here().id && host()) && [`Make a link to ${es.length === 1 ? es[0].name : 'them'}`, 'link', () => (es.length === 1 ? shareSheet(r.device, es[0]) : newShared(es, t.who))],
+    !x.fixed && ['Take off the list', 'x', quiet(() => x.act('forget')), { sep: true }]], x.name);
 }
 const problems = x => panel(`Missing from ${x.name}`, close => h('div', {}, h('ul', { class: 'problems' }, x.bad.map(f => h('li', {}, h('b', {}, f.path || x.name), h('span', {}, f.error)))),
   h('div', { class: 'actions foot' }, btn(x.again, e => busy(e.currentTarget, quiet(async () => { await x.act('again'); close(); })), { cls: 'primary big' }))));
