@@ -503,6 +503,7 @@ func (h *hosting) expel(ctx context.Context, c *acct, u *User, mark string) (*ac
 	c.hold(true)
 	errNone := errors.New("nothing to do")
 	var err error
+	_ = c.refresh(ctx) // what was added a moment ago counts; without it the change below says why
 	if r, _, _ := c.listed(); crowded(r) {
 		c, err = h.beginAgain(ctx, u)
 	}

@@ -94,6 +94,9 @@ func TestHostedResetFullList(t *testing.T) {
 	b := h.browser("203.0.113.9").login(netURL, "ben")
 	id := b.addByCode(netURL, h.pc("Thief", false))
 	c := h.acct(ben)
+	if err := c.refresh(t.Context()); err != nil { // the new device's entry
+		t.Fatal(err)
+	}
 	r, me, _ := c.ready()
 	was := r.Account
 	// long entries by hand: only their number of bytes matters
