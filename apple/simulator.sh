@@ -5,7 +5,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PHONE=${1:-iPhone 18 Pro}
-"$HERE/test-server.sh" start
+"$HERE/test-server.sh" both
 trap '"$HERE/test-server.sh" stop' EXIT
 xcrun simctl bootstatus "$PHONE" -b > /dev/null
 xcrun simctl uninstall "$PHONE" com.netspline.app || true

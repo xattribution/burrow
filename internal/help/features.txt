@@ -1007,6 +1007,7 @@ own-logins | no database at …
 never: only a broken or foreign program gets to see it | no database path given
 never: programs tell each other this, people see something else | no device has the hostname …
 sign-out | no other device on this account can approve new ones; after signing out here, only the recovery code gets you back in
+never: inside the app on a phone, or shown by it in its own words | no place for the settings
 burrow-links | no share with that id
 burrow-links | no shared folder with that id
 burrow-nas | no such connection
@@ -1132,6 +1133,7 @@ never: only an AI gets to see it, with what to do next | that is …. …
 trouble-files | that isn't a folder
 trouble-signin | that isn't a valid device key
 trouble-files | that isn't a valid name
+never: inside the app on a phone, or shown by it in its own words | that isn't an answer to signing in
 trouble-server | that isn't the .p8 key file Apple gives out
 recovery-code | that isn't this account's current recovery code
 burrow-links | that link name is taken
@@ -1158,6 +1160,7 @@ burrow-nas | the certificate fingerprint should be 64 hex digits
 trouble-server | the certificate of … isn't trusted on this computer. Give the server a trusted one, for example from Let's Encrypt
 burrow-nas | the connected NAS isn't answering
 burrow-nas | the connected NAS it was on is gone
+never: inside the app on a phone, or shown by it in its own words | the connection broke off
 open-files | the connection broke off before the whole file arrived
 burrow-connect | the connection can't be upgraded
 server-app | the connection keeps breaking off
@@ -1353,6 +1356,7 @@ ai-share | {app} couldn't check who … is (…). Does this server reach the int
 trouble-signin | {app} couldn't open its settings.
 trouble-reach | {app} didn't answer
 trouble-reach | {app} is already starting or stopping; try again in a moment
+never: inside the app on a phone, or shown by it in its own words | {app} is running already
 trouble-files | {app} isn't allowed to open that folder
 trouble-reach | {app} stopped
 never: only an AI gets to see it, with what to do next | … No agents are connected. Use link: true for an AI that isn't connected here, or for a person
@@ -1469,6 +1473,7 @@ api | /api/peer/{device}/api/{rest...}
 api | /mcp
 api | /s/{id}
 api | /s/{id}/{action}
+api | DELETE /api/app/copy/{id}
 api | DELETE /api/app/devices/{id}
 api | DELETE /api/app/folders/{name}
 api | DELETE /api/app/joins/{id}
@@ -1489,6 +1494,7 @@ api | DELETE /api/uploads/{id}
 burrow-users | DELETE /api/users/{id}
 api | GET /api/app/autostart
 api | GET /api/app/browse
+api | GET /api/app/copy
 api | GET /api/app/drive/outbox
 api | GET /api/app/events
 api | GET /api/app/receives
@@ -1550,6 +1556,8 @@ burrow-users | POST /api/2fa/start
 api | POST /api/app/approval
 api | POST /api/app/autostart
 api | POST /api/app/check
+api | POST /api/app/copy
+api | POST /api/app/copy/{id}
 api | POST /api/app/drive
 api | POST /api/app/drive/outbox/{id}
 api | POST /api/app/folders
@@ -1566,6 +1574,7 @@ api | POST /api/app/sends
 api | POST /api/app/sends/{id}
 api | POST /api/app/show
 api | POST /api/app/signin
+api | POST /api/app/signin/back
 api | POST /api/app/signout
 api | POST /api/app/startover
 never: programs talk to it, not people | POST /api/d

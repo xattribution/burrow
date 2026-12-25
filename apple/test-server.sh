@@ -1,14 +1,14 @@
 #!/bin/sh
 # A server in the shape it has in its one container, on this Mac, with a few folders and the
-# person mara. For the tests and for the simulator.
-#   apple/test-server.sh start|stop       its place is $NS_DIR, or build/server
+# person mara, and with "both" another device on her account, called Studio. For the tests and for the simulator.
+#   apple/test-server.sh start|both|stop       its place is $NS_DIR, or build/server
 # The app takes its certificate when SSL_CERT_FILE names $NS_DIR/cert.pem; a simulator with
 #   xcrun simctl keychain booted add-root-cert build/server/cert.pem
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=${NS_DIR:-$HERE/build/server}
-[ ! -f "$D/pid" ] || kill "$(cat "$D/pid")" 2>/dev/null || true
-[ "${1:-start}" = start ] || { rm -f "$D/pid"; exit 0; }
+[ ! -f "$D/pid" ] || kill $(cat "$D/pid") 2>/dev/null || true
+[ "${1:-start}" != stop ] || { rm -f "$D/pid"; exit 0; }
 rm -rf "$D"
 mkdir -p "$D/data/Photos/Canada 2026" "$D/data/Documents" "$D/data/Family" "$D/drop" "$D/state"
 printf '%s' iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAATklEQVR42u3RQQ0AIAwAsQ1JvFGCJuTwRhsyyELPQXM514nKtSgeAAAAAAAAAAAAAAAAwKtyj+4AAAAAAAAAAAAAAAAAAAAAAAAAwG+ACyBkAyVDnQoYAAAAAElFTkSuQmCC | base64 -d > "$D/data/Photos/Red boat.png"
@@ -31,3 +31,12 @@ done
 curl -sSfk https://127.0.0.1:48823/api/setup -H 'X-Burrow: 1' -H 'Content-Type: application/json' \
   -d '{"user":"mara","password":"correct horse battery","public_url":"","roots":["Photos","Documents","Family"],"key":""}'
 echo
+[ "${1:-start}" = both ] || exit 0
+mkdir -p "$D/data2/Drawings" "$D/drop2" "$D/state2"
+printf 'a house with a red roof\n' > "$D/data2/Drawings/Red roof.txt"
+S=https://localhost:48824
+curl -sSfk -c "$D/cookies" $S/api/login -H "Origin: $S" -H 'X-Burrow: 1' -H 'Content-Type: application/json' -d '{"user":"mara","password":"correct horse battery"}' > /dev/null
+CODE=$(curl -sSfk -b "$D/cookies" $S/api/app/invites -H "Origin: $S" -H 'X-Burrow: 1' -H 'Content-Type: application/json' -d '{"hours":1}' | sed 's/.*"code":"\([^"]*\)".*/\1/')
+GODEBUG=x509sslcertoverrideplatform=1 SSL_CERT_FILE="$D/cert.pem" BURROW_ADDR=127.0.0.1:48825 BURROW_PUBLIC_ADDR=127.0.0.1:48826 BURROW_DATA="$D/data2" BURROW_DROP="$D/drop2" \
+  BURROW_STATE="$D/state2" BURROW_JOIN="$CODE" BURROW_NAME=Studio nohup "$HERE/build/burrow" > "$D/log2" 2>&1 &
+echo $! >> "$D/pid"

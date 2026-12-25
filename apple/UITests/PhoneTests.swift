@@ -39,7 +39,8 @@ import XCTest
             _ = see(web.textFields.firstMatch, 40)
             sleep(1) // the page puts the cursor there
             web.textFields.firstMatch.typeText("mara")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.235, dy: 0.585)).tap() // the keyboard's way to the next field, which it covers
+            // the keyboard of a phone covers the next field, so there its own way to it is used
+            if UIDevice.current.userInterfaceIdiom == .pad { web.secureTextFields.firstMatch.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.235, dy: 0.585)).tap() }
             sleep(1)
             web.secureTextFields.firstMatch.typeText(password + "\n")
             if app.buttons["Not Now"].waitForExistence(timeout: 5) { app.buttons["Not Now"].tap() } // the system offers to save the password
@@ -70,6 +71,13 @@ import XCTest
         row("Route.txt").tap()
         _ = see(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Route'")).firstMatch)
         picture("6 a file")
+
+        // of another device
+        app.terminate()
+        app.launch()
+        see(row("Drawings")).tap()
+        see(row("Red roof.txt")).tap()
+        _ = see(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Red roof'")).firstMatch)
     }
 
     func test3SendAPhotoAndComeBack() {
@@ -88,7 +96,8 @@ import XCTest
         XCUIDevice.shared.press(.home)
         sleep(45) // the system has suspended it by then
         app.activate()
-        app.navigationBars.buttons.firstMatch.tap()
+        sleep(2)
+        app.navigationBars.buttons["BackButton"].tap()
         see(row("Documents")).tap()
         _ = see(row("Budget 2027.txt"), 8)
         picture("9 back again")
@@ -97,10 +106,10 @@ import XCTest
     func test4Places() {
         app.launch()
         _ = see(row("Photos"))
-        app.tabBars.buttons["Devices"].tap()
+        app.buttons["Devices"].firstMatch.tap()
         _ = see(row("Atlas"))
         picture("10 devices")
-        app.tabBars.buttons["Transfers"].tap()
+        app.buttons["Transfers"].firstMatch.tap()
         picture("11 transfers")
     }
 

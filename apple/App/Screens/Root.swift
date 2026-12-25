@@ -35,12 +35,13 @@ struct Main: View {
             Tab("Devices", systemImage: "laptopcomputer.and.iphone", value: Tabs.devices) { DevicesPlace() }
                 .badge(model.state?.joins.count ?? 0)
             Tab(value: Tabs.search, role: .search) { SearchPlace() }
-            TabSection("Devices") {
+            TabSection("Devices") { // Files lists them all, so they need no room in a bar
                 ForEach(model.others) { d in
                     Tab(d.name, systemImage: d.symbol, value: Tabs.device(d.id)) { DevicePlace(device: d) }
+                        .tabPlacement(.sidebarOnly)
                 }
             }
-            .defaultVisibility(.hidden, for: .tabBar)
+            .tabPlacement(.sidebarOnly)
         }
         .tabViewStyle(.sidebarAdaptable)
         #if os(iOS)

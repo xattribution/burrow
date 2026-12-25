@@ -76,7 +76,12 @@ final class Pocket: KeyKeeper, @unchecked Sendable {
     @Test(.timeLimit(.minutes(3))) func withinTheApp() async throws {
         let keys = Pocket()
         let s = Inside.Settings(state: tmp.appending(path: "state"), outbox: tmp.appending(path: "outbox"), name: "Test phone", version: "test")
+        let began = ContinuousClock.now
         let inside = try Inside(s, keys: keys)
+        _ = try await Netspline(inside).state()
+        let took = ContinuousClock.now - began
+        print("the program was there after \(took)")
+        #expect(took < .seconds(2))
         try await getOn(Netspline(inside))
         try await tryFiles(Netspline(inside))
         #expect(keys.key?.isEmpty == false)
