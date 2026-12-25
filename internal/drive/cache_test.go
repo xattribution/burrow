@@ -451,6 +451,93 @@ func TestFilesSentFromWhereTheyAre(t *testing.T) {
 	eventually(t, 5*time.Second, "it failed", func() bool { o := w.d.Outgoing(); return len(o) == 1 && o[0].State == "failed" && o[0].Error != "" })
 }
 
+// halfway calls then once, when half of a new file was read.
+type halfway struct {
+	*localfs.FS
+	then func()
+	once sync.Once
+}
+
+func (h *halfway) Create(ctx context.Context, p string, r io.Reader, size int64, at time.Time) (drive.Info, error) {
+	half := io.LimitReader(r, size/2)
+	return h.FS.Create(ctx, p, io.MultiReader(half, readerFunc(func(b []byte) (int, error) { h.once.Do(h.then); return r.Read(b) })), size, at)
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
+
+// TestRewrittenInPlace: some programs change a file and put its time back. It neither
+// arrives half and half nor passes for the one that was sent before.
+func TestRewrittenInPlace(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.names("PC/Docs")
+	src := filepath.Join(t.TempDir(), "source")
+	one, two := strings.Repeat("A", 1<<20), strings.Repeat("B", 1<<20)
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	put := func(s string) {
+		f, err := os.OpenFile(src, os.O_WRONLY|os.O_CREATE, 0o600)
+		must(t, err)
+		_, err = f.WriteString(s)
+		must(t, err)
+		must(t, f.Close())
+		must(t, os.Chtimes(src, at, at))
+	}
+	put(one)
+	w.d.CloseNow()
+	var err error
+	w.d, err = drive.NewDrive(&halfway{FS: w.fs, then: func() { put(two) }}, w.opt)
+	must(t, err)
+	must(t, w.d.SendFile("PC/Docs/song.mp3", src, nil))
+	eventually(t, 10*time.Second, "the outbox is empty", func() bool { return len(w.d.Outgoing()) == 0 })
+	if got, _ := w.has("PC/Docs/song.mp3"); got != two {
+		t.Fatalf("it arrived with %d of the old and %d of the new", strings.Count(got, "A"), strings.Count(got, "B"))
+	}
+
+	// the owner has it, only the answer was lost, and then it is changed like that
+	put(one)
+	var lost atomic.Bool
+	lost.Store(true)
+	w.fs.Before(func(_ context.Context, op, p string, _ int64) error {
+		if op == "stat" && lost.Load() && strings.HasSuffix(p, "two.mp3") {
+			return drive.ErrTimeout
+		}
+		return nil
+	})
+	must(t, os.WriteFile(w.path("PC/Docs/two.mp3"), []byte(one), 0o600)) // where the first try got to
+	must(t, os.Chtimes(w.path("PC/Docs/two.mp3"), at, at))
+	must(t, w.d.SendFile("PC/Docs/two.mp3", src, nil))
+	eventually(t, 10*time.Second, "one try failed", func() bool { o := w.d.Outgoing(); return len(o) == 1 && o[0].Error != "" })
+	put(two)
+	lost.Store(false)
+	eventually(t, 10*time.Second, "the outbox is empty", func() bool { return len(w.d.Outgoing()) == 0 })
+	if got, _ := w.has("PC/Docs/two.mp3"); got != two {
+		t.Fatal("the change is lost")
+	}
+}
+
+// TestTouchedAllTheTime: a program that only touches a file each time it is read doesn't keep
+// it from its owner for good.
+func TestTouchedAllTheTime(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	src := filepath.Join(t.TempDir(), "source")
+	must(t, os.WriteFile(src, []byte("the same"), 0o600))
+	mode := os.FileMode(0o600)
+	w.fs.Before(func(_ context.Context, op, _ string, _ int64) error {
+		if op == "create" {
+			time.Sleep(20 * time.Millisecond)
+			mode ^= 0o040
+			return os.Chmod(src, mode)
+		}
+		return nil
+	})
+	must(t, w.d.SendFile("PC/Docs/touched.txt", src, nil))
+	eventually(t, 30*time.Second, "it arrived", func() bool { got, _ := w.has("PC/Docs/touched.txt"); return got == "the same" })
+	eventually(t, 5*time.Second, "the outbox is empty", func() bool { return len(w.d.Outgoing()) == 0 })
+}
+
 func TestFixedLevelsAndJunk(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

@@ -26,6 +26,7 @@ func Hydrate(string, func(State) bool) error                     { return ErrUns
 func Dehydrate(string, Check) error                              { return ErrUnsupported }
 func Remove(string, Check) error                                 { return ErrUnsupported }
 func Redraw(string)                                              {}
+func Takes(string) int64                                         { return 0 }
 func DropProperties(string) error                                { return ErrUnsupported }
 func ReadDir(string) ([]Entry, error)                            { return nil, ErrUnsupported }
 func Convert(string, []byte, bool, bool) error                   { return ErrUnsupported }

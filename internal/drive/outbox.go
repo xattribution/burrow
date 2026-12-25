@@ -47,6 +47,7 @@ type item struct {
 	Source string   `json:"source,omitempty"` // the data, when it isn't in the outbox itself
 	Size   int64    `json:"size"`
 	Mtime  int64    `json:"mtime"`
+	Change int64    `json:"change,omitempty"` // of Source, when it was last read: see changeTime
 	State  string   `json:"state"`
 	Error  string   `json:"error,omitempty"`
 	Since  int64    `json:"since"`
@@ -88,10 +89,12 @@ type Outgoing struct {
 	Error string `json:"error,omitempty"`
 	File  string `json:"file"` // the data on this computer
 	Since int64  `json:"since"`
+
+	change int64 // of File, when it was read
 }
 
 func (it *item) public() Outgoing {
-	o := Outgoing{ID: it.ID, Path: it.Path, Size: it.Size, Mtime: it.Mtime, Sent: it.sent, Error: it.Error, File: it.data, Since: it.Since}
+	o := Outgoing{ID: it.ID, Path: it.Path, Size: it.Size, Mtime: it.Mtime, Sent: it.sent, Error: it.Error, File: it.data, Since: it.Since, change: it.Change}
 	switch {
 	case it.State == stFailed:
 		o.State = "failed"
@@ -527,6 +530,10 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 			}
 		}
 	}
+	change := int64(0)
+	if it.Source != "" {
+		change = changeTime(it.data)
+	}
 	f, err := os.Open(it.data)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -540,8 +547,12 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 		return "", Info{}, err
 	}
 	d.mu.Lock()
+	changed := false // since it was last sent, though its size and time may be the same
 	if it.Source != "" {
-		it.Size, it.Mtime = fi.Size(), fi.ModTime().UnixMilli()
+		if changed = it.Change != change; changed {
+			d.unsent(it)
+		}
+		it.Size, it.Mtime, it.Change = fi.Size(), fi.ModTime().UnixMilli(), change
 	}
 	size, mtime, synced := it.Size, it.Mtime, it.Synced
 	d.mu.Unlock()
@@ -586,6 +597,17 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 				now, err := os.Stat(it.data)
 				if err != nil || now.Size() != size || now.ModTime().UnixMilli() != mtime {
 					return errSourceMoving
+				}
+				if changeTime(it.data) != change {
+					d.mu.Lock()
+					touched := it.tries >= 3 // something does all the time, and its size and time say it is the same
+					if touched {
+						it.Change = 0
+					}
+					d.mu.Unlock()
+					if !touched {
+						return errSourceMoving
+					}
 				}
 				if d.hooks.ready != nil {
 					return d.hooks.ready(it.Source)
@@ -650,7 +672,7 @@ func (d *Drive) deliver(ctx context.Context, it *item) (string, Info, error) {
 			continue
 		case serr != nil:
 			return "", Info{}, serr
-		case !cur.Dir && cur.Version() == mine:
+		case !cur.Dir && cur.Version() == mine && !(changed && tried != nil):
 			return it.Path, cur, nil // an earlier try got there
 		case !cur.Dir && tried != nil && cur.Version() == *tried:
 			v := *tried // an earlier state of this same edit
@@ -822,6 +844,14 @@ func (d *Drive) seed(it *item, as string, i Info) {
 	}
 }
 
+// onItsWay reports whether source, as it is, waits to be sent to p.
+func (d *Drive) onItsWay(p, source string, v Version) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	it := d.items[p]
+	return it != nil && it.Source == source && it.State == stQueued && it.version() == v
+}
+
 // sendFile queues a file that already lies on this computer: on Windows the folder
 // itself holds the edits. base says what the file replaces; it is asked once nothing
 // at p is on its way any more.
@@ -830,12 +860,8 @@ func (d *Drive) sendFile(p, source string, base func() *Version) error {
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
-	it := d.items[p]
-	same := it != nil && it.Source == source && it.State == stQueued && it.Size == fi.Size() && it.Mtime == fi.ModTime().UnixMilli()
-	d.mu.Unlock()
-	if same {
-		return nil // on its way already
+	if d.onItsWay(p, source, Version{fi.Size(), fi.ModTime().UnixMilli()}) {
+		return nil
 	}
 	if it := d.hold(p); it != nil {
 		defer d.release(it)
@@ -854,7 +880,7 @@ func (d *Drive) sendFile(p, source string, base func() *Version) error {
 	if d.closed {
 		return ErrClosed
 	}
-	it, err = d.newItem(p, replaces)
+	it, err := d.newItem(p, replaces)
 	if err != nil {
 		return err
 	}

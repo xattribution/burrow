@@ -58,6 +58,20 @@ type cloudAdapter struct {
 	known map[string]map[string]cloudEntry // by lower-case local folder and name
 	quiet map[string]time.Time             // paths we change ourselves, until when
 	still map[string]time.Time             // folders a program is changing right now, until when
+	waits map[string]*waiting              // jobs that couldn't be done, by kind and path
+	unfit map[string]unfit                 // files their owner has, but Windows couldn't be told
+}
+
+// waiting is a job that is tried again later and later, or when a device is back.
+type waiting struct {
+	kind, path string
+	due        time.Time
+	tries      int
+}
+
+type unfit struct {
+	id     cloudID
+	change int64
 }
 
 // cloudEntry is what stands behind a local name.
@@ -103,7 +117,7 @@ func editedInfo(fi os.FileInfo, st cloudfiles.State) bool {
 func untouched(size, mtime int64, st cloudfiles.State) bool { return !edited(size, mtime, st) }
 
 func newCloud() *cloudAdapter {
-	a := &cloudAdapter{jobs: newJobQueue(), known: map[string]map[string]cloudEntry{}, quiet: map[string]time.Time{}, still: map[string]time.Time{}}
+	a := &cloudAdapter{jobs: newJobQueue(), known: map[string]map[string]cloudEntry{}, quiet: map[string]time.Time{}, still: map[string]time.Time{}, waits: map[string]*waiting{}, unfit: map[string]unfit{}}
 	a.pins = newPins(a)
 	return a
 }
@@ -130,6 +144,46 @@ func (a *cloudAdapter) hooks() hooks {
 func (a *cloudAdapter) back(string) {
 	a.pins.marks.again()
 	a.pins.downs.again()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, w := range a.waits {
+		w.due = time.Now()
+		a.job(w.kind, w.path, 0)
+	}
+}
+
+// later puts a job in again that couldn't be done, and reports whether that is new.
+func (a *cloudAdapter) later(kind, path string, first, most time.Duration) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	key := kind + ":" + low(path)
+	w := a.waits[key]
+	if w == nil {
+		w = &waiting{kind: kind, path: path}
+		a.waits[key] = w
+	}
+	in := min(most, first<<min(w.tries, 12))
+	w.due = time.Now().Add(in)
+	w.tries++
+	a.job(kind, path, in)
+	return w.tries == 1
+}
+
+// waitsFor is how long until a job is tried again.
+func (a *cloudAdapter) waitsFor(kind, path string) time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if w := a.waits[kind+":"+low(path)]; w != nil {
+		return time.Until(w.due)
+	}
+	return 0
+}
+
+// done forgets that a job had to wait.
+func (a *cloudAdapter) done(kind, path string) {
+	a.mu.Lock()
+	delete(a.waits, kind+":"+low(path))
+	a.mu.Unlock()
 }
 
 func (a *cloudAdapter) flush() {
@@ -200,6 +254,12 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 		a.unregister()
 		return fmt.Errorf("the drive can't be shown: %w", err)
 	}
+	if b, err := os.ReadFile(a.pinning()); err == nil { // it ended in the middle of renew
+		if a.inRoot(string(b)) {
+			_ = cloudfiles.SetPin(string(b), cloudfiles.PinPinned, false)
+		}
+		_ = os.Remove(a.pinning())
+	}
 	_, err = os.Stat(a.fitted())
 	a.old = err != nil
 	_, err = os.Stat(filepath.Join(d.opt.Dir, "marks.json"))
@@ -230,6 +290,9 @@ func (a *cloudAdapter) attach(ctx context.Context, d *Drive, path string, lost f
 
 // fitted is there once every file in the drive is known to fit, see cloudID.
 func (a *cloudAdapter) fitted() string { return filepath.Join(a.d.opt.Dir, "fitted") }
+
+// pinning names the file whose pin is off for a moment, see renew.
+func (a *cloudAdapter) pinning() string { return filepath.Join(a.d.opt.Dir, "pinning") }
 
 func (a *cloudAdapter) unregister() {
 	if err := cloudfiles.Unregister(a.id); err != nil {
@@ -474,7 +537,7 @@ func (a *cloudAdapter) FetchPlaceholders(ctx context.Context, req *cloudfiles.Re
 		a.remember(req.Path+`\`+w, cloudEntry{i.Name, i.Version()})
 		out = append(out, placeholder(w, i))
 	}
-	a.pins.marks.add(req.Path, time.Second, true)
+	a.pins.marks.add(req.Path, time.Second, true, everything)
 	return out, nil
 }
 
@@ -518,6 +581,9 @@ func (a *cloudAdapter) FetchData(ctx context.Context, req *cloudfiles.Request, o
 			left -= int64(n)
 		}
 		if err != nil && !(isEOF(err) && left == 0) {
+			if isAny(err, ErrOffline, ErrTimeout) {
+				a.pins.noAnswer(deviceOf(p))
+			}
 			if isAny(err, ErrChanged, ErrNotExist) || isEOF(err) {
 				dir, _ := split(p)
 				a.d.suspect(dir)
@@ -654,7 +720,10 @@ func (a *cloudAdapter) Renamed(req *cloudfiles.Request, source string, dir bool)
 		}
 	}
 	a.job(jobLook, req.Path, 500*time.Millisecond)
-	a.pins.marks.add(filepath.Dir(req.Path), time.Second, true) // moved into a pinned folder
+	if dir { // what was saved in it just before is in another place now
+		a.job(jobScan, a.remoteOf(req.Path), 500*time.Millisecond)
+	}
+	a.pins.marks.add(filepath.Dir(req.Path), time.Second, true, name) // moved into a pinned folder
 }
 
 // ---------- the worker ----------
@@ -736,10 +805,7 @@ func (a *cloudAdapter) inspect(dir string, inside func(string)) {
 	if err != nil {
 		return
 	}
-	pinned, marked := false, false
-	if st, err := cloudfiles.GetState(dir); err == nil {
-		pinned = st.Pinned
-	}
+	marked := false
 	for _, e := range es {
 		if junkName(e.Name) {
 			continue
@@ -751,11 +817,15 @@ func (a *cloudAdapter) inspect(dir string, inside func(string)) {
 				a.d.log("drive: %v", err)
 			}
 		}
-		marked = marked || e.Placeholder && (pinned && !e.Pinned && !e.Unpinned || e.Pinned && e.Partial || e.Unpinned && !e.Partial && !e.Dir)
+		if inside == nil && !e.Dir && e.Unpinned && e.Partial && cloudfiles.Takes(q) > 0 { // much was marked just now
+			a.pins.notePartly(q)
+			marked = true
+		}
+		marked = marked || e.Placeholder && (e.Pinned && e.Partial || e.Unpinned && !e.Partial && !e.Dir)
 		switch {
 		case !e.Placeholder || !e.InSync:
 			a.look(q)
-		case !e.Dir && !e.Partial:
+		case !e.Dir && (!e.Partial || a.old):
 			// Windows' mark alone isn't enough for a file that is here, see edited. The
 			// version its owner has is.
 			if k, ok := a.entry(q); a.old || !ok || k.ver != (Version{e.Size, e.Mtime}) {
@@ -793,6 +863,7 @@ func (a *cloudAdapter) look(local string) {
 	}
 	fi, err := os.Lstat(local)
 	if errors.Is(err, os.ErrNotExist) {
+		a.done(jobLook, local)
 		return
 	}
 	if err != nil {
@@ -823,10 +894,19 @@ func (a *cloudAdapter) look(local string) {
 		a.newFolder(local, p, fi)
 		return
 	}
-	if editedInfo(fi, st) {
+	id, ok := parseID(st.Identity)
+	fits, change := !ok || id.Fits, int64(0)
+	a.mu.Lock()
+	u, sent := a.unfit[low(local)]
+	if sent = sent && st.Placeholder && u.id.HereSize == fi.Size() && u.id.HereMtime == fi.ModTime().UnixMilli(); !sent {
+		delete(a.unfit, low(local))
+	}
+	a.mu.Unlock()
+	if sent {
+		id, change, fits = u.id, u.change, false
+	} else if editedInfo(fi, st) {
 		if !a.parentSent(local) {
-			a.job(jobLook, local, 3*time.Second)
-			return
+			return // newFolder comes back to it
 		}
 		if err := a.d.sendFile(p, local, func() *Version { return a.replaces(local, p) }); err != nil {
 			a.d.log("drive: %v", err)
@@ -834,29 +914,85 @@ func (a *cloudAdapter) look(local string) {
 		}
 		return
 	}
-	if id, ok := parseID(st.Identity); ok && !id.Fits && !st.Partial {
-		if err := a.fit(local, id, fi); err != nil {
+	if !fits {
+		// Zeros at the end may be where it grew, from the time before Windows knew the size.
+		// Its owner has it, and there is no other way to tell.
+		again := !sent && (st.Partial || endsInZero(local, fi.Size()))
+		var err error
+		switch {
+		case !again:
+			err = a.fit(local, id, fi, change)
+		case !st.Partial && !a.d.online(p):
+			err = ErrOffline
+		default:
+			err = a.renew(local, cloudfiles.Placeholder{Size: fi.Size(), Identity: id.fits(fi)}, cloudfiles.UpdateOptions{OnlySize: true, If: untouched}, st.Pinned)
+		}
+		if err != nil {
+			most := time.Minute
+			if errors.Is(err, ErrOffline) {
+				most = retryMost
+			}
 			a.bad++
-			a.job(jobLook, local, time.Minute)
+			a.later(jobLook, local, time.Minute, most)
 			return
 		}
+		a.done(jobLook, local)
+		a.mu.Lock()
+		delete(a.unfit, low(local))
+		a.mu.Unlock()
+		st.Partial = again
 	}
-	if st.Pinned && st.Partial || st.Unpinned && !st.Partial {
+	if st.Unpinned && st.Partial && cloudfiles.Takes(local) > 0 {
+		a.pins.notePartly(local)
+	}
+	if st.Pinned && st.Partial || st.Unpinned && (!st.Partial || a.pins.isPartly(local)) {
 		a.pins.marks.add(filepath.Dir(local), 300*time.Millisecond, false)
 	}
 }
 
-// fit tells Windows that a file here is what id says, with the size it has. No program may
-// be writing it: Windows gives the file the size it is told.
-func (a *cloudAdapter) fit(local string, id cloudID, fi os.FileInfo) error {
+// fits is id for the file as it is here, once Windows knows its size.
+func (id cloudID) fits(fi os.FileInfo) []byte {
 	id.HereSize, id.HereMtime, id.Fits = fi.Size(), fi.ModTime().UnixMilli(), true
 	b, _ := json.Marshal(id)
-	return cloudfiles.UpdatePlaceholder(local, cloudfiles.Placeholder{Size: id.HereSize, Identity: b}, cloudfiles.UpdateOptions{
+	return b
+}
+
+// fit tells Windows that a file here is what id says, with the size it has. No program may
+// be writing it: Windows gives the file the size it is told. change is when it was changed
+// last, if that is known: see changeTime.
+func (a *cloudAdapter) fit(local string, id cloudID, fi os.FileInfo, change int64) error {
+	return cloudfiles.UpdatePlaceholder(local, cloudfiles.Placeholder{Size: fi.Size(), Identity: id.fits(fi)}, cloudfiles.UpdateOptions{
 		OnlySize: true, MarkInSync: true, Readers: true,
-		If: func(size, mtime int64, _ cloudfiles.State) bool {
-			return size == id.HereSize && mtime == id.HereMtime
+		If: func(size, mtime int64, st cloudfiles.State) bool {
+			return size == fi.Size() && mtime == fi.ModTime().UnixMilli() && (change == 0 || st.Change == change)
 		},
 	})
+}
+
+// renew has Windows take p for a file and let go of what is here of it, if o.If agrees.
+// It doesn't let go of a pinned file, so the pin is off meanwhile.
+func (a *cloudAdapter) renew(local string, p cloudfiles.Placeholder, o cloudfiles.UpdateOptions, pinned bool) error {
+	o.Dehydrate, o.MarkInSync = true, true
+	if !pinned {
+		return cloudfiles.UpdatePlaceholder(local, p, o)
+	}
+	_ = writeFile(a.pinning(), []byte(local), false)
+	_ = cloudfiles.SetPin(local, cloudfiles.PinUnspecified, false)
+	err := cloudfiles.UpdatePlaceholder(local, p, o)
+	_ = cloudfiles.SetPin(local, cloudfiles.PinPinned, false)
+	_ = os.Remove(a.pinning())
+	return err
+}
+
+func endsInZero(file string, size int64) bool {
+	f, err := os.Open(file)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	b := []byte{1}
+	_, err = f.ReadAt(b, size-1)
+	return size > 0 && (err != nil || b[0] == 0)
 }
 
 // replaces is the version an edited file stands in for, or nil for a new file.
@@ -880,7 +1016,8 @@ func (a *cloudAdapter) replaces(local, p string) *Version {
 	return nil
 }
 
-// parentSent makes sure the folders above a new file are on its device first.
+// parentSent makes sure the folders above a new file are on its device first. If they
+// aren't, newFolder tries again and then looks at what is in them.
 func (a *cloudAdapter) parentSent(local string) bool {
 	dir := filepath.Dir(local)
 	if low(dir) == low(a.root) {
@@ -888,6 +1025,7 @@ func (a *cloudAdapter) parentSent(local string) bool {
 	}
 	st, err := cloudfiles.GetState(dir)
 	if err != nil {
+		a.job(jobLook, local, 3*time.Second)
 		return false
 	}
 	p := a.remoteOf(dir)
@@ -899,6 +1037,7 @@ func (a *cloudAdapter) parentSent(local string) bool {
 	}
 	fi, err := os.Lstat(dir)
 	if err != nil {
+		a.job(jobLook, local, 3*time.Second)
 		return false
 	}
 	a.newFolder(dir, p, fi)
@@ -908,8 +1047,11 @@ func (a *cloudAdapter) parentSent(local string) bool {
 
 func (a *cloudAdapter) newFolder(local, p string, fi os.FileInfo) {
 	if depth(p) > 2 {
+		if in := a.waitsFor(jobLook, local); in > 0 { // every file in it asks
+			a.job(jobLook, local, in)
+			return
+		}
 		if !a.parentSent(local) {
-			a.job(jobLook, local, 3*time.Second)
 			return
 		}
 		err := a.d.mkdir(a.ctx, p)
@@ -920,11 +1062,10 @@ func (a *cloudAdapter) newFolder(local, p string, fi os.FileInfo) {
 			}
 		}
 		if err != nil {
-			if !isAny(err, ErrOffline, ErrTimeout) {
+			if isAny(err, ErrOffline, ErrTimeout) {
+				a.later(jobLook, local, 3*time.Second, 5*time.Minute)
+			} else if a.later(jobLook, local, time.Minute, time.Hour) {
 				a.d.log("drive: a new folder can't be sent: %v", err)
-				a.job(jobLook, local, time.Minute)
-			} else {
-				a.job(jobLook, local, 3*time.Second)
 			}
 			return
 		}
@@ -932,10 +1073,12 @@ func (a *cloudAdapter) newFolder(local, p string, fi os.FileInfo) {
 		_, real := split(p)
 		i := Info{Name: real, Dir: true, Mtime: fi.ModTime().UnixMilli()}
 		if err := cloudfiles.Convert(local, identity(name, i, i.Version()), true, false); err != nil {
-			a.d.log("drive: %v", err)
-			a.job(jobLook, local, 5*time.Second)
+			if a.later(jobLook, local, 5*time.Second, time.Minute) {
+				a.d.log("drive: %v", err)
+			}
 			return
 		}
+		a.done(jobLook, local)
 		a.remember(local, cloudEntry{real, i.Version()})
 		a.job(jobRefresh, p, 0)
 	}
@@ -972,6 +1115,7 @@ func (a *cloudAdapter) fill(local string) error {
 func (a *cloudAdapter) refreshFolder(local, p string) {
 	st, err := cloudfiles.GetState(local)
 	if err != nil || p != "" && (st.Partial || !st.Placeholder) {
+		a.done(jobRefresh, p)
 		return // not listed yet: Windows will ask
 	}
 	if a.paused(local) {
@@ -992,9 +1136,16 @@ func (a *cloudAdapter) refreshFolder(local, p string) {
 		have[low(e.Name)] = e
 	}
 	marks := false
+	var made []string
+	again := time.Duration(0) // it isn't as it should be yet; try again, at most so far apart
 	defer func() {
 		if marks {
-			a.pins.marks.add(local, 0, false)
+			a.pins.marks.add(local, 0, false, made...)
+		}
+		if again > 0 {
+			a.later(jobRefresh, p, 3*time.Second, again)
+		} else {
+			a.done(jobRefresh, p)
 		}
 	}()
 	for w, i := range winNames(a.snapshot(p)) {
@@ -1003,7 +1154,9 @@ func (a *cloudAdapter) refreshFolder(local, p string) {
 		delete(have, low(w))
 		if there {
 			e, ok := a.entry(q)
-			if ok && h.Dir == i.Dir && (i.Dir || e.ver == i.Version()) {
+			if ok && e.real != i.Name { // only upper and lower case differ
+				a.remember(q, cloudEntry{i.Name, e.ver})
+			} else if ok && h.Dir == i.Dir && (i.Dir || e.ver == i.Version()) {
 				continue
 			}
 			if !ok && i.Name == w && h.Placeholder && h.Dir == i.Dir && (i.Dir || h.InSync && i.Version() == Version{h.Size, h.Mtime}) {
@@ -1018,13 +1171,17 @@ func (a *cloudAdapter) refreshFolder(local, p string) {
 			if h.Dir == i.Dir {
 				id, _ := parseID(st.Identity)
 				if !i.Dir && id.Version != i.Version() {
-					if st.Pinned { // Windows doesn't let go of the old content of a pinned file
-						_ = cloudfiles.SetPin(q, cloudfiles.PinUnspecified, false)
+					if st.Pinned && !st.Partial { // what is here is good until the new one can come
+						if !a.d.online(p) {
+							again = max(again, retryMost)
+							continue
+						}
+						if in := a.pins.mayRenew(q, h.Size, i.Size); in > 0 {
+							a.job(jobRefresh, p, in)
+							continue
+						}
 					}
-					err := cloudfiles.UpdatePlaceholder(q, placeholder(w, i), cloudfiles.UpdateOptions{Dehydrate: true, MarkInSync: true, If: untouched})
-					if st.Pinned {
-						_ = cloudfiles.SetPin(q, cloudfiles.PinPinned, false)
-					}
+					err := a.renew(q, placeholder(w, i), cloudfiles.UpdateOptions{If: untouched}, st.Pinned)
 					if errors.Is(err, cloudfiles.ErrNotAsExpected) { // saved this very moment
 						a.job(jobLook, q, 0)
 						continue
@@ -1033,10 +1190,19 @@ func (a *cloudAdapter) refreshFolder(local, p string) {
 						if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 							a.d.log("drive: %v", err)
 						}
-						a.job(jobRefresh, p, 3*time.Second)
+						again = max(again, time.Minute)
 						continue
 					}
-					marks = marks || st.Pinned
+					if st.Pinned {
+						a.pins.renewed(q, h.Size, st.Partial)
+						marks = true
+					}
+				} else if id.Real != "" && id.Real != i.Name {
+					id.Real = i.Name
+					b, _ := json.Marshal(id)
+					if err := cloudfiles.UpdatePlaceholder(q, cloudfiles.Placeholder{Dir: h.Dir, Identity: b}, cloudfiles.UpdateOptions{KeepMetadata: true, MarkInSync: st.InSync}); err != nil {
+						a.d.log("drive: %v", err)
+					}
 				}
 				a.remember(q, cloudEntry{i.Name, i.Version()})
 				continue
@@ -1048,22 +1214,28 @@ func (a *cloudAdapter) refreshFolder(local, p string) {
 		if err := cloudfiles.CreatePlaceholder(local, placeholder(w, i)); err != nil {
 			if !isAny(err, windows.ERROR_ALREADY_EXISTS, windows.ERROR_FILE_EXISTS) {
 				a.d.log("drive: %v", err)
-				a.job(jobRefresh, p, 5*time.Second)
+				again = max(again, time.Minute)
 			}
 			continue
 		}
 		a.remember(q, cloudEntry{i.Name, i.Version()})
-		marks = marks || st.Pinned
+		if st.Pinned { // right away, since after a restart nobody knows any more that it was new
+			_ = cloudfiles.SetPin(q, cloudfiles.PinPinned, false)
+			made, marks = append(made, w), true
+		}
 	}
 	for _, h := range have {
 		if junkName(h.Name) {
 			continue
 		}
 		q := local + `\` + h.Name
+		if !h.Placeholder && a.d.onItsWay(join(p, h.Name), q, Version{h.Size, h.Mtime}) {
+			continue
+		}
 		st, err := cloudfiles.GetState(q)
 		if err == nil && st.Placeholder && (h.Dir || !edited(h.Size, h.Mtime, st)) {
 			if !a.removeLocal(q, h.Dir) {
-				a.job(jobRefresh, p, 5*time.Second)
+				again = max(again, time.Minute)
 			}
 		} else {
 			a.job(jobLook, q, 0)
@@ -1134,6 +1306,7 @@ func (a *cloudAdapter) sent(o Outgoing, as string, i Info) {
 		// Changed in two places. This version got another name there, so it gets it
 		// here too, and the owner's version takes its place.
 		to := filepath.Join(filepath.Dir(local), winName(i.Name))
+		same := changeTime(local) == o.change
 		if err := a.silently(local, func() error { return os.Rename(local, to) }); err != nil {
 			a.d.log("drive: %v", err)
 			a.job(jobLook, local, 5*time.Second)
@@ -1141,6 +1314,9 @@ func (a *cloudAdapter) sent(o Outgoing, as string, i Info) {
 		}
 		a.forget(local)
 		local = to
+		if same {
+			o.change = changeTime(local) // the new name counts as one
+		}
 	}
 	name := filepath.Base(local)
 	st, err := cloudfiles.GetState(local)
@@ -1151,21 +1327,27 @@ func (a *cloudAdapter) sent(o Outgoing, as string, i Info) {
 	if err != nil {
 		return
 	}
-	same := fi.Size() == o.Size && fi.ModTime().UnixMilli() == o.Mtime
+	same := fi.Size() == o.Size && fi.ModTime().UnixMilli() == o.Mtime && (o.change == 0 || changeTime(local) == o.change)
 	id := identity(name, i, Version{o.Size, o.Mtime})
 	if st.Placeholder {
 		now, _ := parseID(id)
 		err = cloudfiles.ErrNotAsExpected
 		if same {
-			err = a.fit(local, now, fi)
+			err = a.fit(local, now, fi, o.change)
 		}
 		if err != nil {
-			// A program that is at it again leaves it out of sync, so it is sent once more.
-			// Anything else must not send the same file over and over: look tries again.
-			busy := isAny(err, cloudfiles.ErrNotAsExpected, windows.ERROR_SHARING_VIOLATION)
+			// It stays out of sync: Windows may free what is in sync, and it doesn't know the
+			// size. A program that is at it again has it sent once more. Anything else must
+			// not send the same file over and over: look only tries this again.
 			now.Fits = false
+			if !isAny(err, cloudfiles.ErrNotAsExpected, windows.ERROR_SHARING_VIOLATION) {
+				a.d.log("drive: %v", err)
+				a.mu.Lock()
+				a.unfit[low(local)] = unfit{now, o.change}
+				a.mu.Unlock()
+			}
 			id, _ = json.Marshal(now)
-			err = cloudfiles.UpdatePlaceholder(local, cloudfiles.Placeholder{Name: name, Identity: id}, cloudfiles.UpdateOptions{KeepMetadata: true, MarkInSync: !busy})
+			err = cloudfiles.UpdatePlaceholder(local, cloudfiles.Placeholder{Name: name, Identity: id}, cloudfiles.UpdateOptions{KeepMetadata: true, ClearInSync: true})
 		}
 	} else {
 		err = cloudfiles.Convert(local, id, same, false)
@@ -1175,6 +1357,6 @@ func (a *cloudAdapter) sent(o Outgoing, as string, i Info) {
 	}
 	cloudfiles.Redraw(local)
 	a.remember(local, cloudEntry{i.Name, i.Version()})
-	a.pins.marks.add(filepath.Dir(local), time.Second, true)
+	a.pins.marks.add(filepath.Dir(local), time.Second, true, name)
 	a.job(jobLook, local, time.Second) // it may have changed again just now
 }

@@ -445,6 +445,7 @@ func (f driveFS) Online(p string) (bool, time.Time) {
 const (
 	changesAway  = 5 * time.Minute // when nobody is at this computer
 	changesMost  = 2000            // in one answer; more than that is easier looked up again
+	changesRest  = 3 * time.Minute // after everything had to be looked at
 	changesSweep = 24 * time.Hour  // everything is looked at once a day, in case a change was missed
 )
 
@@ -453,9 +454,10 @@ var changesEvery = 20 * time.Second // shorter in tests
 // followed is how far a device's log of changes was read. It is kept, so that a restart
 // or a device that was away doesn't mean asking for every known folder again.
 type followed struct {
-	ID    int64 `json:"id"` // the last change
-	TS    int64 `json:"ts"` // and its time, by that device's clock
-	Sweep int64 `json:"sweep"`
+	ID    int64  `json:"id"` // the last change
+	TS    int64  `json:"ts"` // and its time, by that device's clock
+	Sweep int64  `json:"sweep"`
+	Name  string `json:"name"` // the folder of the device then
 }
 
 func (f driveFS) followed(id string) (n followed) {
@@ -481,17 +483,15 @@ func (f driveFS) news(ctx context.Context, dev string, n followed) (dirs map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ask := func(since int64, limit int) (cs []Change, err error) { // the newest first
-		err = pe.json(ctx, "GET", fmt.Sprintf("/api/changes?limit=%d&since=%d", limit, since), nil, &cs)
-		return cs, err
-	}
 	var cs []Change
 	found := false // where we were: all that is newer is in the answer too
-	for _, limit := range []int{20, changesMost} {
-		if cs, err = ask(n.TS, limit); err != nil {
+	for _, limit := range []int{2, 20, changesMost} {
+		// The newest first. Not "since" a time: its clock may have been set back.
+		cs = nil
+		if err = pe.json(ctx, "GET", fmt.Sprintf("/api/changes?limit=%d", limit), nil, &cs); err != nil {
 			return nil, n, false, err
 		}
-		found = n.ID == 0 && len(cs) < limit || slices.ContainsFunc(cs, func(c Change) bool { return c.ID == n.ID })
+		found = n.ID == 0 && len(cs) < limit || slices.ContainsFunc(cs, func(c Change) bool { return c.ID == n.ID && c.TS == n.TS })
 		if found || len(cs) < limit || n.Sweep == 0 {
 			break
 		}
@@ -505,7 +505,7 @@ func (f driveFS) news(ctx context.Context, dev string, n followed) (dirs map[str
 	if len(cs) > 0 {
 		next.ID, next.TS = cs[0].ID, cs[0].TS
 	} else if n.ID != 0 {
-		next = followed{Sweep: n.Sweep} // its log was started again
+		next = followed{Sweep: n.Sweep, Name: n.Name} // its log was started again
 	}
 	if !found || now()-n.Sweep > int64(changesSweep/time.Second) {
 		next.Sweep = now()
@@ -552,12 +552,23 @@ func (f driveFS) Changes(ctx context.Context) <-chan string {
 					delete(read, id) // what changed meanwhile, right away
 					send(name + "/")
 				}
-				if t, ok := read[id]; !o || ok && (time.Since(t) < changesEvery*9/10 || time.Since(t) < changesAway && away()) {
+				if !o {
 					continue
 				}
 				n, ok := last[id]
 				if !ok {
 					n = f.followed(id)
+				}
+				if n.Name != name { // what is known below this name is another device's
+					if n != (followed{}) {
+						send(name)
+					}
+					n.Name = name
+					last[id] = n
+					f.follow(id, n)
+				}
+				if t, ok := read[id]; ok && (time.Since(t) < changesEvery*9/10 || time.Since(t) < changesAway && away()) {
+					continue
 				}
 				dirs, next, all, err := f.news(ctx, name, n)
 				read[id] = time.Now()
@@ -566,6 +577,9 @@ func (f driveFS) Changes(ctx context.Context) <-chan string {
 				}
 				if all {
 					send(name)
+					if n.Sweep != 0 { // looking at everything takes a while, and more may be on its way
+						read[id] = time.Now().Add(changesRest)
+					}
 				}
 				for d := range dirs {
 					send(d)

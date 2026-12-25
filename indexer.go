@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -76,6 +77,7 @@ type Indexer struct {
 	mapped   map[string]string // library folders that live outside DataDir: name -> absolute path
 
 	kick    chan struct{}
+	missed  chan struct{} // a watch couldn't keep up
 	dirtyMu sync.Mutex
 	dirty   map[string]bool
 
@@ -96,7 +98,7 @@ type Indexer struct {
 }
 
 func newIndexer(cfg Config, st *Store) *Indexer {
-	ix := &Indexer{cfg: cfg, st: st, kick: make(chan struct{}, 1), soon: make(chan struct{}, 1), dirty: map[string]bool{}, watched: map[string]bool{}, trees: map[string]context.CancelFunc{}}
+	ix := &Indexer{cfg: cfg, st: st, kick: make(chan struct{}, 1), missed: make(chan struct{}, 1), soon: make(chan struct{}, 1), dirty: map[string]bool{}, watched: map[string]bool{}, trees: map[string]context.CancelFunc{}}
 	ix.reloadSettings()
 	return ix
 }
@@ -244,11 +246,9 @@ func (ix *Indexer) Refresh(rels ...string) {
 }
 
 // Touch marks a directory for a quick shallow rescan (used when someone browses it).
-func (ix *Indexer) Touch(rel string) { ix.touch(rel, false) }
-
-func (ix *Indexer) touch(rel string, deep bool) {
+func (ix *Indexer) Touch(rel string) {
 	ix.dirtyMu.Lock()
-	ix.dirty[rel] = ix.dirty[rel] || deep
+	ix.dirty[rel] = true
 	ix.dirtyMu.Unlock()
 	poke(ix.soon)
 }
@@ -275,6 +275,7 @@ func (ix *Indexer) run(ctx context.Context) {
 	ix.fullScan()
 	t := time.NewTicker(ix.cfg.ScanInterval)
 	defer t.Stop()
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -285,6 +286,14 @@ func (ix *Indexer) run(ctx context.Context) {
 		case <-t.C:
 			ix.fullScan()
 		case <-ix.kick:
+			ix.fullScan()
+		case <-ix.missed:
+			if s := ix.Status(); again == nil { // it happens in bursts, and a scan reads everything
+				rest := max(missedRest, 10*time.Duration(s.LastDuration)*time.Millisecond)
+				again = time.After(max(2*time.Second, time.Until(time.Unix(s.LastEnd, 0).Add(rest))))
+			}
+		case <-again:
+			again = nil
 			ix.fullScan()
 		}
 	}
@@ -321,6 +330,9 @@ func (ix *Indexer) fullScan() {
 	}
 	if rows != nil {
 		rows.Close()
+	}
+	if watchTree != nil {
+		ix.setWatchNote("")
 	}
 	ix.dropTrees()
 	enabled := ix.enabledRoots()
@@ -415,7 +427,12 @@ func (ix *Indexer) scanDir(rel string, deep, logChanges bool) error {
 	entries, err := os.ReadDir(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			ix.deleteTree(rel)
+			// Its parent's turn may come after this and find nothing to report any more.
+			var known bool
+			_ = ix.st.db.QueryRow(`SELECT 1 FROM files WHERE path=? AND parent!=''`, rel).Scan(&known)
+			b := ix.newBatch(logChanges && known)
+			b.remove(rel, true, 0)
+			b.flush()
 			return nil
 		}
 		return nil // permission errors etc.: keep what we have
@@ -607,6 +624,8 @@ func (b *batch) flush() {
 
 // ---- live updates ----
 
+var missedRest = 5 * time.Minute // between scans because a watch couldn't keep up; shorter in tests
+
 // addTree watches a folder and everything below it, unless one above it is watched.
 func (ix *Indexer) addTree(abs string) {
 	ix.mu.Lock()
@@ -625,15 +644,14 @@ func (ix *Indexer) addTree(abs string) {
 		defer cancel()
 		err := watchTree(ctx, abs, func(p string) {
 			if p == abs { // too much changed at once to say what
-				if rel, ok := ix.relFromAbs(abs); ok {
-					ix.touch(rel, true)
-				}
+				poke(ix.missed)
 			} else if rel, ok := ix.relFromAbs(filepath.Dir(p)); ok {
 				ix.Touch(rel)
 			}
 		})
 		if ctx.Err() == nil {
 			log.Printf("watch: %v", err) // the next scan tries again
+			ix.setWatchNote("Some folders can't be watched: they update on the periodic rescan and when you open them.")
 		}
 		ix.mu.Lock()
 		delete(ix.trees, abs)
@@ -659,7 +677,9 @@ func (ix *Indexer) dropTrees() {
 
 func (ix *Indexer) addWatch(abs string) {
 	if ix.cfg.Watch && watchTree != nil {
-		ix.addTree(abs)
+		if rel, ok := ix.relFromAbs(abs); ok && !strings.Contains(rel, "/") { // that covers all below it
+			ix.addTree(abs)
+		}
 		return
 	}
 	ix.mu.Lock()
@@ -779,8 +799,8 @@ func (ix *Indexer) dirtyLoop(ctx context.Context) {
 			continue // the first full scan will pick these up
 		}
 		ix.refreshMu.Lock()
-		for d, deep := range list {
-			_ = ix.scanDir(d, deep, true)
+		for _, d := range slices.Sorted(maps.Keys(list)) { // a folder before what is in it, so one that went is one change
+			_ = ix.scanDir(d, false, true)
 		}
 		ix.refreshMu.Unlock()
 	}

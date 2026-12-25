@@ -43,7 +43,7 @@ A file on the drive is the file on its device, not a copy.
 
 On Windows, right-click a file, a folder or **{app}** itself in the left bar of Explorer.
 
-- **Always keep on this device** brings everything in it to this computer, so it opens at once and also while its device is off. New files and newer versions come by themselves. Choose it again to stop that.
+- **Always keep on this device** brings everything in it to this computer, so it opens at once and also while its device is off. New files and newer versions come by themselves, on a phone's hotspot too. Choose it again to stop that.
 - **Free up space** takes the files off this computer's disk. **Nothing is deleted on the device they live on.** Their names stay, and a file comes back when you open it.
 
 A file that is open, or that has a change still to send, stays until it's closed and sent. If this computer's disk is almost full, the files to keep wait until there's room again.

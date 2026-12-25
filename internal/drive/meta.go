@@ -93,7 +93,7 @@ func (d *Drive) known(dir string) *listing {
 			l.entries[i.Name] = i
 		}
 		if len(d.dirs) >= maxListings {
-			d.forgetLocked(time.Minute)
+			d.forgetLocked(0)
 		}
 		d.dirs[dir] = l
 	}
@@ -116,7 +116,7 @@ func (d *Drive) forgetLocked(age time.Duration) {
 	cut := time.Now().Add(-age)
 	for p, l := range d.dirs {
 		// one that is out of date has to stay known as that
-		if !l.dirty && !l.stale && l.used.Before(cut) && d.refreshes[p] == nil {
+		if !l.dirty && (!l.stale || l.unsure) && l.used.Before(cut) && d.refreshes[p] == nil {
 			delete(d.dirs, p)
 		}
 	}
@@ -168,6 +168,14 @@ func (d *Drive) persist() {
 	}
 	if err := tx.Commit(); err != nil {
 		d.log("drive: the folder cache couldn't be written: %v", err)
+		d.mu.Lock()
+		for _, r := range rows { // with the next change
+			if l := d.dirs[r.path]; l != nil {
+				l.dirty = true
+				d.doubt(r.path, l)
+			}
+		}
+		d.mu.Unlock()
 	}
 }
 
@@ -194,9 +202,19 @@ func (d *Drive) moveTree(from, to string) {
 		to, len([]rune(from))+1, from, from+"/", from+"0")
 }
 
+// doubt has the database say that dir has to be asked for again, until it is written the
+// next time: a crash before that must not bring an older listing back. d.mu is held.
+func (d *Drive) doubt(dir string, l *listing) {
+	if !l.unsure {
+		_, err := d.db.Exec(`UPDATE dirs SET at=0 WHERE path=?`, dir)
+		l.unsure = err == nil
+	}
+}
+
 // edit changes a known listing after something was done here. d.mu is held.
 func (d *Drive) edit(dir string, f func(map[string]Info)) {
 	if l := d.known(dir); l != nil {
+		d.doubt(dir, l)
 		f(l.entries)
 		l.dirty = true
 		poke(d.dirty)
@@ -422,6 +440,7 @@ func (d *Drive) watch(ch <-chan string) {
 				if d.hooks.back != nil {
 					d.hooks.back(dev)
 				}
+				d.sharesOf(dev)
 				continue
 			}
 			d.remoteChange(strings.Trim(p, "/"))
@@ -429,7 +448,26 @@ func (d *Drive) watch(ch <-chan string) {
 	}
 }
 
+// sharesOf asks a device for its shared folders. Which ones there are isn't in its log of
+// changes.
+func (d *Drive) sharesOf(dev string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.known(dev) != nil && d.online(dev) {
+		d.refreshLocked(dev)
+	}
+}
+
 func (d *Drive) remoteChange(p string) {
+	if parts := strings.SplitN(p, "/", 3); len(parts) > 1 {
+		d.mu.Lock()
+		l := d.known(parts[0])
+		isNew := l != nil && !l.entries[parts[1]].Dir
+		d.mu.Unlock()
+		if isNew {
+			d.sharesOf(parts[0])
+		}
+	}
 	d.mu.Lock()
 	d.touch(p)         // an answer that is on its way may be from before the change
 	if depth(p) == 1 { // everything of the device may have changed

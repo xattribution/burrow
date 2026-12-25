@@ -53,10 +53,13 @@ func WatchTree(ctx context.Context, root string, fn func(path string)) error {
 		}
 	}()
 	buf := make([]byte, 64<<10)
-	for {
+	for ctx.Err() == nil {
 		ov := &windows.Overlapped{HEvent: ev}
 		if err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), true, watchFilter, nil, ov, 0); err != nil {
 			return fmt.Errorf("cloudfiles: watch %s: %w", root, err)
+		}
+		if ctx.Err() != nil { // a cancel only ends what has begun, and that one may have come before this
+			_ = windows.CancelIoEx(h, ov)
 		}
 		var n uint32
 		err := windows.GetOverlappedResult(h, ov, &n, true)
@@ -66,6 +69,9 @@ func WatchTree(ctx context.Context, root string, fn func(path string)) error {
 				return ctx.Err()
 			}
 			return fmt.Errorf("cloudfiles: watch %s: %w", root, err)
+		}
+		if errors.Is(err, windows.ERROR_NOTIFY_ENUM_DIR) {
+			n, err = 0, nil
 		}
 		if err != nil {
 			return fmt.Errorf("cloudfiles: watch %s: %w", root, err)
@@ -88,6 +94,7 @@ func WatchTree(ctx context.Context, root string, fn func(path string)) error {
 			off += rec.NextEntryOffset
 		}
 	}
+	return ctx.Err()
 }
 
 // UserSID is the security identifier of the user this process runs as, the
