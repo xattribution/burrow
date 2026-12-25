@@ -1,0 +1,108 @@
+import XCTest
+
+/// The app on a simulator against the server of test-server.sh, as a person uses it.
+/// simulator.sh starts both. Each test goes on where the one before stopped.
+@MainActor final class PhoneTests: XCTestCase {
+    private let server = URL(string: "https://localhost:48824")!
+    private let password = "correct horse battery"
+    private let app = XCUIApplication()
+
+    override func setUp() async throws { continueAfterFailure = false }
+
+    private func see(_ e: XCUIElement, _ seconds: Double = 20, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(e.waitForExistence(timeout: seconds), "never seen: \(e)", file: file, line: line)
+        return e
+    }
+
+    private func picture(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func row(_ name: String) -> XCUIElement { app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+
+    func test1SignInAndBeApproved() async throws {
+        let mara = Person(server: server)
+        try await mara.call("POST", "/api/login", ["user": "mara", "password": password])
+        do {
+            app.launch()
+            picture("1 sign in")
+            see(app.buttons["Use my own server"].firstMatch).tap()
+            let f = see(app.alerts.textFields.firstMatch)
+            f.typeText("localhost:48824")
+            app.alerts.buttons["Continue"].tap()
+            see(app.buttons["Sign in with a password"]).tap()
+            see(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"]).tap()
+            let web = see(app.webViews.firstMatch, 40)
+            _ = see(web.textFields.firstMatch, 40)
+            sleep(1) // the page puts the cursor there
+            web.textFields.firstMatch.typeText("mara")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.235, dy: 0.585)).tap() // the keyboard's way to the next field, which it covers
+            sleep(1)
+            web.secureTextFields.firstMatch.typeText(password + "\n")
+            if app.buttons["Not Now"].waitForExistence(timeout: 5) { app.buttons["Not Now"].tap() } // the system offers to save the password
+            picture("2 the server's page")
+            see(web.buttons["Sign in this device"]).tap()
+            _ = see(app.staticTexts["Approve this device on another one"])
+        }
+        try await mara.approve { @MainActor [app] in
+            let t = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")).firstMatch
+            return t.exists ? t.label.replacingOccurrences(of: " ", with: "") : nil
+        }
+        do {
+            _ = see(app.buttons["Yes, the same"])
+            picture("3 the question")
+            app.buttons["Yes, the same"].tap()
+            _ = see(row("Photos"))
+            picture("4 files")
+        }
+    }
+
+    func test2OpenAFile() {
+        app.launch()
+        see(row("Photos")).tap()
+        see(row("Canada 2026")).tap()
+        _ = see(row("Route.txt"))
+        sleep(2)
+        picture("5 a folder")
+        row("Route.txt").tap()
+        _ = see(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Route'")).firstMatch)
+        picture("6 a file")
+    }
+
+    func test3SendAPhotoAndComeBack() {
+        app.launch()
+        see(row("Family")).tap()
+        see(app.buttons["New"]).tap()
+        see(app.buttons["Upload Photos"]).tap()
+        let photo = see(app.scrollViews.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch, 30)
+        photo.tap()
+        picture("7 choosing")
+        see(app.buttons["Add"].firstMatch).tap()
+        let sent = see(row(".jpeg").exists ? row(".jpeg") : row("IMG_"), 40)
+        XCTAssertTrue(sent.exists)
+        picture("8 sent")
+
+        XCUIDevice.shared.press(.home)
+        sleep(45) // the system has suspended it by then
+        app.activate()
+        app.navigationBars.buttons.firstMatch.tap()
+        see(row("Documents")).tap()
+        _ = see(row("Budget 2027.txt"), 8)
+        picture("9 back again")
+    }
+
+    func test4Places() {
+        app.launch()
+        _ = see(row("Photos"))
+        app.tabBars.buttons["Devices"].tap()
+        _ = see(row("Atlas"))
+        picture("10 devices")
+        app.tabBars.buttons["Transfers"].tap()
+        picture("11 transfers")
+    }
+
+    func test5Start() { measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)]) { app.launch() } }
+}

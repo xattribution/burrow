@@ -1,0 +1,33 @@
+{
+  "fill": {
+    "solid": "srgb:0.06667,0.06667,0.07843,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "one.svg",
+          "name": "one"
+        },
+        {
+          "image-name": "two.svg",
+          "name": "two"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": [
+      "watchOS"
+    ],
+    "squares": "shared"
+  }
+}

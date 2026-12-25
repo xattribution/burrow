@@ -1,13 +1,13 @@
 #!/bin/sh
 # Builds the program as a library for iPhone, iPad, their simulator and the Mac's tests:
 # NetsplineKit/Go/NetsplineGo.xcframework. Needs Go and Xcode. Run it again after a change
-# to the Go code.
-#   apple/build-go.sh [ios|sim|mac ...]      only these, for a quicker turn
+# to the Go code. "node" is the program that runs next to the app on the Mac.
+#   apple/build-go.sh [ios|sim|mac|node ...]      only these, for a quicker turn
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT="$HERE/NetsplineKit/Go"
 WORK="$HERE/build/go"
-[ $# -gt 0 ] || set -- ios sim mac
+[ $# -gt 0 ] || set -- ios sim mac node
 mkdir -p "$WORK"
 cd "$HERE/.."
 one() { # name, GOOS, sdk, clang's target
@@ -23,6 +23,7 @@ for x in "$@"; do
     ios) one ios ios iphoneos arm64-apple-ios26.0 ;;
     sim) one sim ios iphonesimulator arm64-apple-ios26.0-simulator ;;
     mac) one mac darwin macosx arm64-apple-macos26.0 ;;
+    node) CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$HERE/build/netspline-node" . ;;
     *) echo "unknown: $x" >&2; exit 1 ;;
   esac
 done
