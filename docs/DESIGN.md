@@ -91,7 +91,7 @@ Environment variables cover plumbing only. Everything a user changes lives in th
 | `BURROW_WATCH` | `true` | inotify live updates |
 | `BURROW_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | peers allowed to set X-Forwarded-For; the reverse proxy's address must be added. Settings shows one that isn't |
 
-Settings keys: `public_url` (must be https), `lan_url` (the home address phones are given; must be https), `public_ui` and `public_mcp` (add the web UI or MCP to the public port), `roots` (JSON list of enabled top-level folders), `excludes` (newline globs), `default_expiry_hours` (default 168), `max_upload_mb` (0 or unset: no limit), `admin_cidrs`, `secret` (HMAC key, generated), `setup_done`, `initial_scan_done`. Versions before multi-user kept the one admin account in `admin_user`, `admin_hash` and the `totp_*` keys. The upgrade moves that account into the `users` table as user 1 and deletes those keys.
+Settings keys: `public_url` (must be https), `lan_url` (the home address phones are given; must be https), `lan_more` (further ones, one to a line), `lan_learned` (addresses on private networks that admins' browsers used and at which Burrow itself answers, see homeaddrs.go), `public_ui` and `public_mcp` (add the web UI or MCP to the public port), `roots` (JSON list of enabled top-level folders), `excludes` (newline globs), `default_expiry_hours` (default 168), `max_upload_mb` (0 or unset: no limit), `admin_cidrs`, `secret` (HMAC key, generated), `setup_done`, `initial_scan_done`. Versions before multi-user kept the one admin account in `admin_user`, `admin_hash` and the `totp_*` keys. The upgrade moves that account into the `users` table as user 1 and deletes those keys.
 
 ---
 

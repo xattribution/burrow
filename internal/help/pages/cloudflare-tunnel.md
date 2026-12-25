@@ -76,7 +76,7 @@ Docker can give an app another address when it is installed again. If the messag
 - **Access:** no login from Cloudflare in front of these two names. Apps and people with a link can't pass it.
 - **Cache Rules:** none that keeps everything for these names or ignores what the server says.
 
-Then set the addresses in {server} as usual: **Public address** under **Settings**, and `BURROW_SERVE_CONNECT` for your devices. Set the home address too, so that devices at home don't go through Cloudflare.
+Then set the addresses in {server} as usual: **Public address** under **Settings**, and `BURROW_SERVE_CONNECT` for your devices. Devices at home don't go through Cloudflare once the NAS [knows its home address](burrow-connect#turn-it-on). A browser does: see [The browser at home](burrow-connect#the-browser-at-home).
 
 ## What Cloudflare can see
 

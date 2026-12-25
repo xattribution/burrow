@@ -66,10 +66,12 @@ The code works once, for an hour. Whoever has it gets into your account, so show
 
 | Words | What they mean |
 |---|---|
-| **Same network** | Files go straight across your own network |
+| **Home network** | Files go straight across your own network |
+| **Tailscale** or **VPN** | Files go straight between the two through a VPN both are in |
 | **Direct** | The device is away, and files go straight between it and the other one |
-| **Through {connect}** | There was no direct way, so files go through your server |
-| **On** | The connection is made when you open something |
+| **Through** and the name of your server | There was no direct way, so files go through your server |
+| **Cloudflare** | The same, and the server is behind Cloudflare |
+| **On** | The way there isn't known yet |
 | **Offline since …** | It's off, asleep or without internet |
 
 ## Remove a device

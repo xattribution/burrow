@@ -25,13 +25,19 @@ You need a name for it that's different from the one your share links have, such
    BURROW_SERVE_CONNECT: https://netspline.example.com
    ```
 
-3. At home, open `https://<address of the NAS>:47823` and choose **Settings**, **Addresses**. **For your devices and this app** shows the new address. Under **Address at home**, type the one you're on now, so that devices at home don't go through the proxy.
+3. At home, open `https://<address of the NAS>:47823` and choose **Settings**, **Addresses**. **For your devices and this app** shows the new address. Your devices are told the address you're on now, so at home they don't go through the proxy. If the NAS is in Tailscale too, open it once at that address, such as `https://100.101.102.103:47823`. Or write the addresses into **Addresses at home and in a VPN** yourself, one on each line.
 
-   ![Settings, Addresses: the address for devices, the one for links, and the address at home](web-connect)
+   ![Settings, Addresses: the address for devices, the one for links, and those at home](web-connect)
 
 4. Turn on [the second step](server-app#your-sign-in). This address takes sign-ins from the internet, and whoever has your password could add a device.
 
 Now open `https://netspline.example.com` and sign in with the username and password you have. You see [all your files](server-app). Next, [add a computer or a phone](burrow-devices).
+
+## The browser at home
+
+The apps find the short way by themselves. A browser at `https://netspline.example.com` goes where that name leads, so through Cloudflare or your router even from the next room. An address with numbers would be shorter, but no certificate fits it, and Google and Apple don't work there.
+
+If your proxy is at home and has a certificate for the name, let the name lead to it inside your network: add a DNS entry for `netspline.example.com` with the proxy's home address, such as `192.168.1.5`, in your router, Pi-hole or AdGuard Home. Outside nothing changes. With a Cloudflare tunnel alone there is no such proxy, so you'd need one first.
 
 ## Google and Apple for usernames
 
@@ -147,5 +153,5 @@ If this part can't start, your files, links and phones work as before. **Setting
 |---|---|
 | The new address shows the page of the old server, or an error of the proxy | The proxy still leads to the old port. It has to be `https` and `47824` |
 | Devices connect and drop again and again | Turn on **Websockets Support** in the proxy and set `proxy_read_timeout 3600s` |
-| Files at home are slow | Set the home address as in step 3 |
+| Files at home are slow | In the apps, see that the addresses in step 3 are right. In a browser, see [The browser at home](#the-browser-at-home) |
 | It goes round between two pages when you sign in | Open the address anew in a fresh tab. Check that the proxy passes the name on unchanged |
