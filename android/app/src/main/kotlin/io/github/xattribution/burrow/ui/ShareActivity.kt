@@ -79,7 +79,6 @@ import io.github.xattribution.burrow.ui.links.ExtendLink
 import io.github.xattribution.burrow.ui.links.copy
 import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
-import io.github.xattribution.burrow.ui.theme.BurrowTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,7 +127,7 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val shared = sharedOf(intent)
         setContent {
-            BurrowTheme {
+            EditionTheme {
                 var picking by remember { mutableStateOf(false) }
                 val account by graph.account.state.collectAsState()
                 val places by graph.places.list.collectAsState()

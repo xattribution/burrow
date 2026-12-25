@@ -50,7 +50,6 @@ import io.github.xattribution.burrow.BuildConfig
 import io.github.xattribution.burrow.core.Listing
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
-import io.github.xattribution.burrow.ui.account.deviceStatus
 import io.github.xattribution.burrow.ui.files.placeIcon
 import kotlinx.coroutines.launch
 
@@ -180,7 +179,7 @@ private fun ChooseDevice(title: String, choices: List<Place>, onCancel: () -> Un
                         modifier = Modifier.clickable { onPick(p.id) },
                         leadingContent = { Icon(placeIcon(p), null, tint = MaterialTheme.colorScheme.primary) },
                         headlineContent = { Text(p.name) },
-                        supportingContent = (p as? Place.Device)?.let { d -> { Text(deviceStatus(d.device)) } },
+                        supportingContent = (p as? Place.Device)?.let { seenText(it.device) }?.let { t -> { Text(t) } },
                     )
                 }
             }

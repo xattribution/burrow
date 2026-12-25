@@ -73,9 +73,6 @@ class AccountUiTest {
             world.close()
         }
 
-        const val PHONE = "w411dp-h914dp-port-xxhdpi"
-        const val COVER = "w412dp-h960dp-port-xhdpi"
-        const val OPEN = "w880dp-h980dp-port-xhdpi"
     }
 
     @get:Rule

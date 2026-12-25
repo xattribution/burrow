@@ -29,7 +29,7 @@ class PairingFirstTest {
 
     @Test
     fun startsWithPairing() {
-        for ((size, q) in listOf("cover" to AccountUiTest.COVER, "open" to AccountUiTest.OPEN)) for (link in listOf(null, "burrow://join?code=BJ-X")) {
+        for ((size, q) in listOf("cover" to COVER, "open" to OPEN)) for (link in listOf(null, "burrow://join?code=BJ-X")) {
             RuntimeEnvironment.setQualifiers(q)
             val ctx = ApplicationProvider.getApplicationContext<TestApp>()
             val i = Intent(ctx, MainActivity::class.java).apply { if (link != null) setAction(Intent.ACTION_VIEW).setData(Uri.parse(link)) }

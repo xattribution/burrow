@@ -12,6 +12,7 @@ import io.github.xattribution.burrow.core.OkHttpConnect
 import io.github.xattribution.burrow.data.KeyWrapper
 import io.github.xattribution.burrow.data.KeystoreWrapper
 import io.github.xattribution.burrow.data.PhoneAccess
+import io.github.xattribution.burrow.ui.editionStarted
 import io.github.xattribution.burrow.work.Problems
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +37,7 @@ open class BurrowApp : Application(), SingletonImageLoader.Factory {
         followUse()
         graph.notifications.createChannels()
         graph.scheduler.reschedule()
+        editionStarted(graph)
         Thread {
             tidyCache()
             // uploads cut off by a crash or a reboot carry on from where they stopped

@@ -64,7 +64,8 @@ import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.Paired
 import io.github.xattribution.burrow.data.RoutePreference
 import io.github.xattribution.burrow.graph
-import io.github.xattribution.burrow.ui.account.openPage
+import io.github.xattribution.burrow.ui.common.helpAddress
+import io.github.xattribution.burrow.ui.common.openPage
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.work.SAVED_IN
 import io.github.xattribution.burrow.work.unplace
@@ -75,12 +76,6 @@ import io.github.xattribution.burrow.ui.common.formatWhen
 import io.github.xattribution.burrow.ui.common.friendly
 import kotlinx.coroutines.launch
 import uniffi.tethersys_ffi.FfiLink
-
-/** The wiki is on the server this phone uses, never in the app: the account's, else the Burrow it is paired with. */
-internal fun helpAddress(server: String, paired: Paired?, status: Link): String? {
-    val at = server.ifEmpty { if ((status as? Link.Online)?.atHome == true) paired?.home ?: paired?.away else paired?.away ?: paired?.home }
-    return at?.takeIf { it.isNotEmpty() }?.let { it.trimEnd('/') + "/help" }
-}
 
 @Composable
 fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
@@ -126,7 +121,6 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }, snackbarHost = { androidx.compose.material3.SnackbarHost(snack) }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                item { io.github.xattribution.burrow.ui.account.AccountSection() }
                 if (p != null) item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(Modifier.fillMaxWidth()) {
@@ -318,21 +312,7 @@ fun SettingsScreen(pairLink: String?, onLinkUsed: () -> Unit) {
         }
     }
     if (BuildConfig.SELF_UPDATE && checkingUpdate) UpdatePrompt(force = true, onDone = { checkingUpdate = false })
-    if (pairLink != null && JoinCode.isLink(pairLink)) {
-        AlertDialog(
-            onDismissRequest = onLinkUsed,
-            title = { Text("Join with this code?") },
-            text = { Text(if (account.onAccount) "This phone is already on an account. Sign out first, then open the code again." else "This phone joins the account the code belongs to. Your pairing with your own Burrow stays.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val l = pairLink
-                    onLinkUsed()
-                    if (!account.onAccount) scope.launch { message = try { g.account.join(l); "This phone joined the account" } catch (e: Exception) { friendly(e) } }
-                }) { Text(if (account.onAccount) "OK" else "Join") }
-            },
-            dismissButton = if (account.onAccount) null else ({ TextButton(onClick = onLinkUsed) { Text("Cancel") } }),
-        )
-    } else if (pairLink != null && p == null) {
+    if (pairLink != null && p == null) {
         // no Burrow of its own to pair with here: it goes beside the account's devices
         AddConnectionDialog(onDismiss = onLinkUsed, onAdded = { pl -> onLinkUsed(); message = "Connected to ${pl.name}. Pick it at the top of Files." }, initialLink = pairLink)
     } else if (pairLink != null && p != null) {

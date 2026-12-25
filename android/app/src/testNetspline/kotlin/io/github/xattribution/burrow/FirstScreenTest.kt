@@ -72,19 +72,19 @@ class FirstScreenTest {
     }
 
     private fun shots(name: String) {
-        for ((size, q) in listOf("phone" to AccountUiTest.PHONE, "cover" to AccountUiTest.COVER, "open" to AccountUiTest.OPEN)) for (dark in listOf(null, true, false)) {
+        for ((size, q) in listOf("phone" to PHONE, "cover" to COVER, "open" to OPEN)) for (dark in listOf(null, true, false)) {
             RuntimeEnvironment.setQualifiers(if (dark == true) q.replace("-x", "-night-x") else q)
             compose.waitForIdle()
             if (dark == null) continue // the first layout after another size still has some of its measures
             captureScreenRoboImage("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.png")
             compose.places("$SHOTS/account-$name-$size${if (dark) "-dark" else ""}.json")
         }
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
     }
 
     @Test
     fun firstScreen() {
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Continue with Google")
@@ -109,7 +109,7 @@ class FirstScreenTest {
     /** Someone who runs their own server types its address, signs in there, and can go back. */
     @Test
     fun aServerOfOnesOwn() = ConnectWorld().use { world ->
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         val account = app.graph.account
         val use = "Use ${BuildConfig.APP_NAME}"
@@ -178,7 +178,7 @@ class FirstScreenTest {
     /** What a chosen server said about itself then counts while it can't be asked again, and only its own ways are offered. */
     @Test
     fun onlyTheWaysTheServerHas() {
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         val none = "no way to sign in yet"
         val password = "Sign in with a password"
@@ -211,7 +211,7 @@ class FirstScreenTest {
     /** What went wrong before belongs to the server before, and a way in added on the chosen one shows up by itself. */
     @Test
     fun theScreenFollowsTheServer() {
-        RuntimeEnvironment.setQualifiers(AccountUiTest.COVER)
+        RuntimeEnvironment.setQualifiers(COVER)
         val app = ApplicationProvider.getApplicationContext<TestApp>()
         fun says(ways: String) = ConnectReply(200, """{"name":"x","version":"1","providers":[$ways],"self_hosted":true}""".encodeToByteArray())
         ActivityScenario.launch(MainActivity::class.java).use { screen ->

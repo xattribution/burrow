@@ -133,7 +133,7 @@ data class ShareEvent(val ts: Long = 0, val kind: String = "", val ip: String = 
 
 /** A file or folder that was added, modified or deleted. */
 @Serializable
-data class Change(val id: Long = 0, val ts: Long = 0, val kind: String = "", val path: String = "", val dir: Boolean = false, val size: Long = 0) {
+data class FileChange(val id: Long = 0, val ts: Long = 0, val kind: String = "", val path: String = "", val dir: Boolean = false, val size: Long = 0) {
     val name get() = path.substringAfterLast('/')
 }
 
@@ -402,8 +402,8 @@ class BurrowApi(val channel: BurrowChannel) {
 
     suspend fun shareEvents(id: String): List<ShareEvent> = get("/api/shares/$id/events", ListSerializer(ShareEvent.serializer()))
 
-    suspend fun changes(since: Long, kind: String = "", root: String = "", limit: Int = 300): List<Change> =
-        get("/api/changes?" + q("since" to since, "kind" to kind, "root" to root, "limit" to limit), ListSerializer(Change.serializer())).filter { safePath(it.path) }
+    suspend fun changes(since: Long, kind: String = "", root: String = "", limit: Int = 300): List<FileChange> =
+        get("/api/changes?" + q("since" to since, "kind" to kind, "root" to root, "limit" to limit), ListSerializer(FileChange.serializer())).filter { safePath(it.path) }
 
     /** What AIs ask this account's owner; none from a device that has no such service. */
     suspend fun moreTime(): List<MoreTime> = try {

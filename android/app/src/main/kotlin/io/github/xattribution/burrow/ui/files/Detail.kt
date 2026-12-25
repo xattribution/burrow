@@ -330,7 +330,7 @@ private fun Facts(d: Info) {
 }
 
 @Composable
-private fun Preview(d: Info, place: String, modifier: Modifier) {
+internal fun Preview(d: Info, place: String, modifier: Modifier) {
     val e = d.entry
     when (d.preview) {
         "image" -> ZoomableImage(e.path, e.mtime, place, modifier)

@@ -15,17 +15,20 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
 /** A real Burrow that is its own Connect server (BURROW_SERVE_CONNECT), with the admin "ann" signed in to its web UI. */
-class NasWorld : AutoCloseable {
+class NasWorld(vararg folders: String = arrayOf("Photos"), before: (File) -> Unit = {}) : AutoCloseable {
     private val dir: File = Files.createTempDirectory("burrow-nas-test").toFile()
     private val port = ConnectWorld.freePort()
     private val home = "https://127.0.0.1:${ConnectWorld.freePort()}"
     private val log = File(dir, "burrow.log")
     val url = "https://localhost:$port"
-    val files = File(dir, "data/Photos").apply { mkdirs() }
+    val data = File(dir, "data")
+    val files = File(data, "Photos")
     private val proc: Process
     private val ann = trusting()
 
     init {
+        folders.forEach { File(data, it).mkdirs() }
+        before(data)
         val pb = ProcessBuilder(ConnectWorld.burrow.absolutePath)
         pb.environment().apply {
             keys.removeIf { it.startsWith("BURROW_") }
@@ -38,7 +41,7 @@ class NasWorld : AutoCloseable {
         }
         proc = pb.redirectErrorStream(true).redirectOutput(log).start()
         ConnectWorld.waitFor("Burrow", log) { runCatching { ann.newCall(Request.Builder().url("$home/healthz").build()).execute().use { it.code == 200 } }.getOrDefault(false) }
-        web("POST", "/api/setup", """{"user":"ann","password":"$PASSWORD","roots":["Photos"]}""")
+        web("POST", "/api/setup", """{"user":"ann","password":"$PASSWORD","roots":[${folders.joinToString(",") { "\"$it\"" }}]}""")
     }
 
     /** The web UI at home, as the admin or as whoever is signed in in [by]. */
@@ -51,6 +54,9 @@ class NasWorld : AutoCloseable {
 
     /** Another person's browser, signed in to the web UI. */
     fun person(name: String) = trusting().also { web("POST", "/api/login", """{"user":"$name","password":"$PASSWORD"}""", it) }
+
+    /** Straight into its database, for what takes an AI and a day otherwise. */
+    fun db(sql: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:" + File(dir, "state/burrow.db").absolutePath + "?busy_timeout=5000").use { db -> db.createStatement().use { it.executeUpdate(sql) } }
 
     /** The requests to join, as the web UI shows them. */
     fun joins(by: OkHttpClient = ann): List<String> = Regex("\"joins\":\\[(.*?)]").find(web("GET", "/api/app/state", by = by))?.groupValues?.get(1).orEmpty().let { j -> Regex("\"id\":\"([^\"]+)\"").findAll(j).map { it.groupValues[1] }.toList() }
