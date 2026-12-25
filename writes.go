@@ -1506,8 +1506,9 @@ func (a *App) apiSyncChanged(w http.ResponseWriter, r *http.Request) {
 	var cursor, oldest, hit int64
 	_ = a.st.db.QueryRow(`SELECT coalesce(max(id),0), coalesce(min(id),0) FROM changes`).Scan(&cursor, &oldest)
 	_ = a.st.db.QueryRow(`SELECT count(*) FROM (SELECT 1 FROM changes WHERE id > ? AND (path = ? OR (path >= ? AND path < ?)) LIMIT 1)`, since, rel, rel+"/", rel+"0").Scan(&hit)
-	// a cursor older than the log's start (pruned) can't vouch for anything
-	changed := hit > 0 || since <= 0 || (oldest > 0 && since < oldest-1)
+	// a cursor older than the log's start (pruned), or from after a database that was put
+	// back from a backup, can't vouch for anything
+	changed := hit > 0 || since <= 0 || (oldest > 0 && since < oldest-1) || since > cursor
 	writeJSON(w, map[string]any{"changed": changed, "cursor": cursor, "watching": a.idx.Status().Watching})
 }
 
