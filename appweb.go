@@ -100,7 +100,7 @@ func (s *appServer) hostState(u *User, out map[string]any, devices []map[string]
 		fs = append(fs, f)
 	}
 	slices.SortFunc(fs, func(x, y sharedFolder) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
-	out["host"] = map[string]any{"user": u.Name, "admin": u.Admin, "link_hours": a.currentSettings(u).DefaultExpiryHours, "folders": fs}
+	out["host"] = map[string]any{"user": u.Name, "admin": u.Admin, "link_hours": a.currentSettings(u).DefaultExpiryHours, "folders": fs, "ways": a.with.on()}
 	out["moving"] = s.moving(u)
 }
 

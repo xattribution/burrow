@@ -7,15 +7,16 @@ import { entryOf } from './files.js';
 import { cache } from './cache.js';
 
 const VERB = { added: 'added', modified: 'changed', deleted: 'deleted' };
-const DID = { view: 'opened', download: 'downloaded', zip: 'downloaded as zip', upload: 'got a file' };
+const DID = { view: 'opened', download: 'downloaded', zip: 'downloaded as zip', upload: 'got files', incomplete: 'got only a part of the files' };
 
 export function activityScreen(main) {
   const body = h('div', { class: 'content' });
   main.append(h('header', { class: 'top' }, h('h1', {}, 'Activity')), body);
   const me = devices().find(d => d.this)?.id;
-  let kind = '', days = '7', root = '', seq = 0;
+  let kind = '', what = '', days = '7', root = '', seq = 0;
   const list = h('div', {});
   const bar = h('div', { class: 'toolbar' }, segmented('Show', [['', 'All'], ['files', 'Files'], ['links', 'Links']], kind, v => { kind = v; read(); }),
+    select('Change', [['', 'All changes'], ['added', 'Added'], ['modified', 'Changed'], ['deleted', 'Deleted']], what, v => { what = v; read(); }),
     select('Time', [['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['180', 'Last 180 days']], days, v => { days = v; read(); }),
     select('Folder', [['', 'All folders'], ...(cache.get(me, '')?.entries || []).map(e => [e.path, e.name])], root, v => { root = v; read(); }));
   put(body, bar, list);
@@ -23,7 +24,7 @@ export function activityScreen(main) {
   async function read() {
     const n = ++seq, wait = setTimeout(() => n === seq && put(list, loading()), 250), since = Math.floor(Date.now() / 1000 - days * 86400);
     try {
-      const [ch, ev, sh] = await Promise.all([kind === 'links' ? [] : api('/api/changes?' + new URLSearchParams({ since, root, limit: 1000 })), kind === 'files' || root ? [] : api('/api/events?limit=500'), api('/api/shares')]);
+      const [ch, ev, sh] = await Promise.all([kind === 'links' ? [] : api('/api/changes?' + new URLSearchParams({ since, root, limit: 1000, ...(what && { kind: what }) })), kind === 'files' || root || what ? [] : api('/api/events?limit=500'), Promise.all([api('/api/shares'), api('/api/app/receives?here=1').then(v => v.receives, () => [])]).then(x => x.flat())]);
       if (n !== seq) return;
       const names = new Map(sh.map(s => [s.id, s]));
       const all = [...group(ch), ...visits(ev.filter(e => e.ts > since), names)].sort((a, b) => b.ts - a.ts);

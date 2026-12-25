@@ -4,6 +4,7 @@ package main
 // 30-second steps) plus single-use recovery codes. API tokens are unaffected.
 
 import (
+	"burrow/internal/product"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
@@ -114,6 +115,9 @@ func (a *App) api2FAStart(w http.ResponseWriter, r *http.Request) {
 	issuer := "Burrow"
 	if pu, err := url.Parse(a.st.get("public_url")); err == nil && pu.Host != "" {
 		issuer = "Burrow (" + pu.Host + ")"
+	}
+	if a.showsApp() {
+		issuer = product.Name
 	}
 	uri := fmt.Sprintf("otpauth://totp/%s:%s?secret=%s&issuer=%s&algorithm=SHA1&digits=6&period=30",
 		url.PathEscape(issuer), url.PathEscape(u.Name), secret, url.QueryEscape(issuer))

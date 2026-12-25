@@ -857,6 +857,56 @@ await test('server: a link that receives files goes to the folder chosen for it,
   await p.getByLabel('Search folders').fill('offers'); await p.locator('.pick-list').getByText('Offers').click(); await btn('Save in Offers').click();
   await until(() => s.path === 'House/Offers', 'the same link, another folder');
 });
+await test('server: the code after Google, an invitation, and the first set-up', { scene: 'nas', before: w => { w.out = true; w.halted = { code_for: 'mara' }; } }, async ({ p, w, btn }) => {
+  await p.getByLabel('Code from your authenticator app').fill('000000'); await btn('Continue').click(); await p.getByText('That code is wrong').waitFor();
+  w.halted = null; w.out = true; await p.goto(p.url().split('#')[0] + '#invite=abc'); await p.reload();
+  await p.getByRole('heading', { name: 'Welcome, greta' }).waitFor(); await btn('Continue with Google').click(); await until(() => w.started?.for === 'invite' && w.started.invite === 'abc', 'Google is asked');
+  w.fresh = true; await p.goto(p.url().split('#')[0]); await p.reload();
+  await p.getByLabel('Setup key').fill('nonsense'); await btn('Continue').click(); await p.getByText('That key is wrong').waitFor();
+  await p.getByLabel('Setup key').fill('log-key'); await btn('Continue').click();
+  await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill('correct horse'); await p.getByLabel('Films').uncheck(); await btn('Finish').click();
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  assert.ok(w.setup.key === 'log-key' && w.setup.roots.includes('Photos') && !w.setup.roots.includes('Films'));
+});
+await test('server: addresses of the page before lead to the same places', { scene: 'nas', size: [1440, 900] }, async ({ p }) => {
+  const root = p.url().split('#')[0];
+  for (const [old, now, title] of [['?path=Photos%2FCanada+2026&sel=Photos%2FCanada+2026%2FRed+boat.jpg', '#/files/d-nas/Photos/Canada%202026?see=Red+boat.jpg', 'Canada 2026'], ['?view=devices', '#/devices', 'Devices'], ['?view=shares&share=Mom9xK2vT4Lq', '#/links/d-nas/Mom9xK2vT4Lq', 'Links'], ['?view=settings', '#/settings', 'Settings'], ['?view=users&user=2', '#/settings/people/2', 'Settings'], ['?view=search&q=canada', '#/search?q=canada', 'Search'], ['?dev=d-desk&path=Pictures', '#/files/d-desk/Pictures', 'Pictures']]) {
+    await p.goto(root + old); await p.getByRole('heading', { name: title, level: 1 }).waitFor();
+    await until(async () => p.url() === root + now, `${old} is ${now}, not ${p.url()}`);
+  }
+});
+await test('server: a sign-in that is old asks once more, then goes on', { scene: 'nas', size: [1440, 900], hash: '#/settings/people/2', before: w => { w.old = true; } }, async ({ p, w, btn }) => {
+  await p.getByLabel('What Films is open for').selectOption('write');
+  const d = p.locator('dialog'); await d.getByLabel('Password').fill('wrong'); await d.getByRole('button', { name: 'Continue' }).click(); await d.getByText('That password is wrong').waitFor();
+  await d.getByLabel('Password').fill('correct horse'); await d.getByRole('button', { name: 'Continue' }).click();
+  await until(() => w.users[1].grants.find(g => g.path === 'Films').write, 'what was asked for is done');
+});
+await test('server: a new version loads by itself, once', { scene: 'nas' }, async ({ p, w, poke }) => {
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+  await p.evaluate(() => { window.old = true; }); w.version = '2.1.0'; poke();
+  await until(async () => await p.evaluate(() => !window.old).catch(() => false), 'the page is a new one');
+  await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor(); await p.evaluate(() => { window.old = true; }); poke(); await p.waitForTimeout(300);
+  assert.ok(await p.evaluate(() => window.old), 'and stays');
+});
+await test('server: a shared folder is made, filled and emptied', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos' }, async ({ p, w, act, btn }) => {
+  await act('Garden', 'Add to shared folder'); await p.locator('.panel').getByText('New shared folder').click();
+  await p.getByLabel('Name', { exact: true }).fill('Garden for Dad'); await btn('Make link').click(); await btn('Copy link').waitFor();
+  assert.deepEqual(w.ds[0].shares[0].in, ['Photos/Garden']); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
+  await act('Winter 2025', 'Add to shared folder'); await p.locator('.panel').getByText('Garden for Dad').click(); await p.getByText('Winter 2025 is in Garden for Dad').waitFor();
+  await p.goto(p.url().split('#')[0] + '#/links/d-nas/' + w.ds[0].shares[0].id); await btn('Take Garden out').click();
+  await until(() => w.ds[0].shares[0].in.join() === 'Photos/Winter 2025', 'it is out');
+});
+await test('server: a person comes in with Google, by a link', { scene: 'nas', size: [1440, 900], hash: '#/settings/people' }, async ({ p, w, btn }) => {
+  await btn('Add person').click(); await p.getByLabel('Username').fill('ola'); await p.locator('.panel').getByRole('button', { name: 'Add person' }).click();
+  await p.locator('.panel .url').waitFor(); assert.ok(w.users.at(-1).invited); await btn('Done').click(); await p.getByText('Invited').waitFor();
+});
+await test('server: signing in is linked, the second step set up, and Google\u2019s keys kept', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.settings.two_factor = false; } }, async ({ p, w, btn }) => {
+  await btn('Unlink Google').click(); await btn('Link Google').click(); await until(() => w.started?.for === 'link', 'Google is asked'); await p.waitForURL(/#\/files/);
+  await p.goto(p.url().split('#')[0] + '#/settings/sign-in');
+  await btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill('123456'); await p.locator('.panel').getByLabel('Password').fill('correct horse'); await btn('Turn on').click();
+  await p.getByText('aaaaa-bbbbb').waitFor(); await btn('I saved them').click(); await btn('Turn off the authenticator app').waitFor();
+  await p.locator('.set-page').getByRole('button', { name: /^Apple/ }).click(); await p.getByLabel('Services ID').fill('com.example.x'); await btn('Save').click(); await until(() => w.google[1].client_id === 'com.example.x', 'kept');
+});
 await test('server: favorites and copying to another device', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos' }, async ({ p, w, act, btn }) => {
   await act('Garden', 'Add to favorites');
   await p.locator('#places').getByText('Garden').waitFor();
@@ -890,7 +940,7 @@ await test('server: opening the preview and choosing files move nothing under th
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'recovery', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

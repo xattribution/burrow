@@ -22,7 +22,7 @@ const setup = () => store('setup') || {};
 const isFresh = s => s.phase === 'ready' && !setup().done && (setup().step || !(s.folders || []).length);
 
 export const welcome = {
-  wants: s => s.phase !== 'ready' || isFresh(s),
+  wants: s => !s.host && (s.phase !== 'ready' || isFresh(s)),
   open(el, ondone) { box = el; done = ondone; at = ''; step = ''; },
   update(s) {
     if (s.phase !== 'ready') { step = ''; if (setup().done) store('setup', null); }

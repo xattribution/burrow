@@ -11,18 +11,20 @@ const done = new Set();
 export const onSent = fn => done.add(fn);
 const me = () => { let w = store('sender'); if (!w) store('sender', w = Math.random().toString(36).slice(2)); return w; };
 
-function sendList(dev, dir, list) {
+// into: a shared folder instead, { name, url(action), after() }
+function sendList(dev, dir, list, into) {
   if (!list.items.length && !list.dirs.length && !list.bad.length) return;
-  const s = new Send({ who: me(), headers: { 'X-Burrow': '1' }, changed: draw, url: (a, q) => peerURL(dev, 'send/' + a, { dir, ...q }), single: { dev, dir, url: (p, q) => peerURL(dev, p.slice(1), q) } });
+  const s = new Send({ who: me(), headers: { 'X-Burrow': '1' }, changed: draw, url: (a, q) => (into ? into.url(a) + '?' + new URLSearchParams(q) : peerURL(dev, 'send/' + a, { dir, ...q })), single: into ? null : { dev, dir, url: (p, q) => peerURL(dev, p.slice(1), q) } });
   s.add(list);
   const top = [...new Set([...s.items.map(i => i.path), ...s.dirs, ...s.lost.map(l => l.path)].map(p => p.split('/')[0]))];
-  jobs.push({ dev, dir, s, name: top.length === 1 ? top[0] : plural(s.items.length, 'file'), waiting: true });
-  say(`Uploading ${plural(s.items.length, 'file')} to ${nameOf(dev)}`);
+  jobs.push({ dev, dir, s, into, name: top.length === 1 ? top[0] : plural(s.items.length, 'file'), waiting: true });
+  say(`Uploading ${plural(s.items.length, 'file')} to ${into?.name || nameOf(dev)}`);
   draw(); pump();
 }
-export function chooseFiles(dev, dir, folder) {
-  if (folder && window.showDirectoryPicker) { window.showDirectoryPicker().then(d => readFolder(d)).then(l => sendList(dev, dir, l), e => { if (e.name !== 'AbortError') toast(e.message); }); return; }
-  const i = h('input', { type: 'file', multiple: true, class: 'sr', tabindex: -1, 'aria-hidden': 'true', onchange: () => { sendList(dev, dir, readFiles(i.files)); i.remove(); }, oncancel: () => i.remove() });
+export const busyUploads = () => jobs.some(j => j.waiting || j.s.running);
+export function chooseFiles(dev, dir, folder, into) {
+  if (folder && window.showDirectoryPicker) { window.showDirectoryPicker().then(d => readFolder(d)).then(l => sendList(dev, dir, l, into), e => { if (e.name !== 'AbortError') toast(e.message); }); return; }
+  const i = h('input', { type: 'file', multiple: true, class: 'sr', tabindex: -1, 'aria-hidden': 'true', onchange: () => { sendList(dev, dir, readFiles(i.files), into); i.remove(); }, oncancel: () => i.remove() });
   if (folder) i.webkitdirectory = true;
   document.body.append(i);
   i.click();
@@ -44,7 +46,7 @@ function pump() {
   }
   draw();
 }
-const told = j => done.forEach(fn => fn(j.dev, j.dir));
+const told = j => (j.into ? j.into.after() : done.forEach(fn => fn(j.dev, j.dir)));
 const act = {
   pause(j) { j.waiting = false; j.s.pause(); draw(); pump(); },
   resume(j) { j.waiting = true; pump(); },
@@ -134,11 +136,11 @@ const line = j => {
     waiting: () => `Waiting, ${size(s.bytes)}`, paused: () => `Paused at ${size(s.sent)} of ${size(s.bytes)}`,
     failed: () => s.fail || `${s.arrived.toLocaleString('en-US')} of ${plural(n + s.lost.length, 'file')} uploaded`,
     sending: () => (s.trouble ? (s.trouble.text.startsWith('The connection') ? 'Reconnecting' : s.trouble.text) : `${many}${size(s.sent)} of ${size(s.bytes)}`),
-    done: () => (renamed.length === 1 ? `Saved as ${renamed[0].saved}` : renamed.length ? `${plural(renamed.length, 'file')} saved with a number, because the name was taken` : there ? (there === n ? 'Already there' : `${there.toLocaleString('en-US')} of ${n.toLocaleString('en-US')} were there already`) : `On ${nameOf(j.dev)}`),
+    done: () => (renamed.length === 1 ? `Saved as ${renamed[0].saved}` : renamed.length ? `${plural(renamed.length, 'file')} saved with a number, because the name was taken` : there ? (there === n ? 'Already there' : `${there.toLocaleString('en-US')} of ${n.toLocaleString('en-US')} were there already`) : (j.into ? `In ${j.into.name}` : `On ${nameOf(j.dev)}`)),
   }[stateOf(j)]();
 };
 
-addEventListener('beforeunload', e => { if (jobs.some(j => j.waiting || j.s.running)) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (busyUploads()) e.preventDefault(); });
 addEventListener('online', () => jobs.forEach(j => j.s.hurry()));
 // a computer that sleeps stops sending
 let wake = null;
@@ -154,22 +156,35 @@ setInterval(() => { if (jobs.length || wake) holdScreen(); }, 5000);
 
 // ---- dropping files onto a folder ----
 
+// Files of the list can be dragged too: to another folder, which moves them, to another
+// device, which copies them, or out of the window.
+const DRAG = 'application/x-netspline';
+let dragged = null; // { dev, may(target), drop(target) }
+export function drag(ev, what, url) {
+  dragged = what;
+  ev.dataTransfer.setData(DRAG, '1');
+  ev.dataTransfer.effectAllowed = 'copyMove';
+  if (url) { ev.dataTransfer.setData('DownloadURL', url); ev.dataTransfer.setData('text/uri-list', url.slice(url.indexOf('http'))); }
+}
+
 export function guardDrops() {
   let on = null, hint = null;
-  const isFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  const mine = e => [...(e.dataTransfer?.types || [])].includes(DRAG);
+  const isFiles = e => mine(e) || [...(e.dataTransfer?.types || [])].includes('Files');
   const clear = () => { on?.classList.remove('drop-on'); on = null; hint?.remove(); hint = null; };
   const target = e => { const t = e.target.closest?.('[data-drop]'); const dev = t?.closest('[data-dev]')?.dataset.dev; return t && dev && !$('dialog[open]') && reachable(device(dev)) ? { t, dev, dir: t.dataset.drop } : null; };
   addEventListener('dragover', e => {
     if (!isFiles(e)) return;
     e.preventDefault(); // a missed drop would otherwise open the file over the app
     const x = target(e);
-    e.dataTransfer.dropEffect = x ? 'copy' : 'none';
+    if (mine(e) && x && !dragged.may(x)) { e.dataTransfer.dropEffect = 'none'; clear(); return; }
+    e.dataTransfer.dropEffect = !x ? 'none' : mine(e) && x.dev === dragged.dev ? 'move' : 'copy';
     if (x?.t === on) return;
     clear();
     if (!x) return;
     on = x.t;
     on.classList.add('drop-on');
-    hint = h('div', { class: 'toast hint' }, icon('upload'), h('span', {}, `Upload to ${base(x.dir)} on ${nameOf(x.dev)}`));
+    hint = h('div', { class: 'toast hint' }, icon('upload'), h('span', {}, `${!mine(e) ? 'Upload' : x.dev === dragged.dev ? 'Move' : 'Copy'} to ${base(x.dir)} on ${nameOf(x.dev)}`));
     ($('#status') || document.body).prepend(hint);
   });
   addEventListener('dragleave', e => { if (!e.relatedTarget) clear(); });
@@ -179,6 +194,7 @@ export function guardDrops() {
     const x = target(e);
     clear();
     if (!x) return;
+    if (mine(e)) { if (dragged.may(x)) dragged.drop(x); return; }
     readDrop(e.dataTransfer).then(l => sendList(x.dev, x.dir, l), () => toast('The dropped files couldn\u2019t be read.'));
   });
 }

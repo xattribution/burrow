@@ -34,6 +34,7 @@ export function beside(node, { page = false } = {}) {
   shown = !!node; paged = page;
   fit();
 }
+export const formOpen = () => forms.length > 0;
 // a form closes when one goes elsewhere, but not one that asks to stay
 export function closeForms() { for (const f of [...forms].reverse()) if (!f.keep) f.close(); }
 

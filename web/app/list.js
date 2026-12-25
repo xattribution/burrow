@@ -123,6 +123,7 @@ export class FileList {
     ];
     const el = h('div', { class: 'file', role: 'row', 'data-i': i, 'aria-rowindex': i + 1, tabindex: -1 }, kids);
     if (e.dir && this.on.drop) el.dataset.drop = e.path;
+    if (this.on.drag && !coarse.matches) { el.draggable = true; el.addEventListener('dragstart', ev => this.on.drag(ev, this.sel.has(e.path) ? this.chosen : [e])); }
     return el;
   }
   mark() {

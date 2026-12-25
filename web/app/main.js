@@ -1,5 +1,5 @@
 // The frame: navigation, notices, and which screen is showing.
-import { APP, CONNECT, $, h, api, put, icon, iconBtn, btn, loading, date, store, toast, post, plural, kindOf } from './util.js';
+import { APP, CONNECT, $, h, api, put, icon, iconBtn, btn, loading, date, store, toast, post, plural, kindOf, dialog, askAgainWith } from './util.js';
 import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
 import { filesScreen, searchScreen, trashScreen, searchBox } from './files.js';
 import { linksScreen } from './links.js';
@@ -9,15 +9,34 @@ import { devicesScreen, reviewJoin } from './devices.js';
 import { aiScreen } from './ai.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { activityScreen } from './activity.js';
-import { signIn } from './signin.js';
+import { signIn, nextStep, goNext, againForm } from './signin.js';
 import { navEl, navState, drawTree, readFavorites } from './nav.js';
-import { sideEl, closeForms } from './side.js';
+import { sideEl, closeForms, formOpen } from './side.js';
 import { welcome, codeForm } from './welcome.js';
-import { guardDrops } from './uploads.js';
+import { guardDrops, busyUploads } from './uploads.js';
 
 const SCREENS = { files: filesScreen, search: searchScreen, trash: trashScreen, links: linksScreen, transfers: transfersScreen, activity: activityScreen, devices: devicesScreen, ai: aiScreen, settings: settingsScreen };
 const TITLES = { files: 'Files', search: 'Search', trash: 'Recently deleted', links: 'Links', transfers: 'Transfers', activity: 'Activity', devices: 'Devices', ai: 'AI access', settings: 'Settings' };
 
+// Addresses of the page that was here before, kept as bookmarks and in links of the apps.
+function oldAddress() {
+  const q = new URLSearchParams(location.search), g = k => q.get(k) || '';
+  if (location.hash.startsWith('#/') || !['view', 'path', 'dev', 'q', 'sel', 'share'].some(k => q.has(k))) return;
+  const split = p => p.split('/').filter(Boolean), me = 'this';
+  let linking = false;
+  try { linking = !!sessionStorage.getItem('burrow.linking'); sessionStorage.removeItem('burrow.linking'); } catch { /* storage can be off */ }
+  const to = {
+    search: () => href('search', [], { q: g('q') }), shares: () => href('links', g('share') ? [me, g('share')] : []), activity: () => href('activity'), overview: () => href('settings', ['storage']),
+    settings: () => href('settings', linking ? ['sign-in'] : []), users: () => href('settings', ['people', ...(g('user') ? [g('user')] : [])]), devices: () => href('devices', g('dev') ? [g('dev')] : []), trash: () => href('trash', g('dev') ? [g('dev')] : []),
+  }[g('view')]?.() || (g('path') || g('dev') || g('sel') ? href('files', [g('dev') || me, ...split(g('path'))], g('sel') && split(g('sel')).slice(0, -1).join('/') === g('path') ? { see: split(g('sel')).at(-1) } : null) : href('files'));
+  const keep = new URLSearchParams([...q].filter(([k]) => ['next', 'again'].includes(k))).toString();
+  history.replaceState(history.state, '', '/' + (keep ? '?' + keep : '') + to);
+}
+oldAddress();
+let asking = null;
+askAgainWith(x => (asking ||= dialog('Confirm', close => againForm(close, { error: x.message, data: x.data }), { cls: 'narrow' }).finally(() => { asking = null; })));
+
+let leaving = false;
 let mode = '', screen = null, screenKey = '';
 const scrolls = new Map(); // where each place was scrolled to, for going back
 let lastHash = location.hash, returning = false;
@@ -37,7 +56,7 @@ function notice(ic, title, text, ...actions) {
 }
 function notices() {
   const out = [], s = S.state, a = s?.account;
-  if (S.down) out.push(notice('warn', `${APP} stopped.`, 'It isn\u2019t running on this device. This page carries on when it is.', btn('Try again', refresh)));
+  if (S.down) out.push(notice('warn', S.state?.host ? 'The server doesn\u2019t answer.' : `${APP} stopped.`, S.state?.host ? 'This page carries on when it does.' : 'It isn\u2019t running on this device. This page carries on when it is.', btn('Try again', refresh)));
   else if (s) {
     const others = devices().some(d => !d.this);
     const url = accountURL();
@@ -87,6 +106,16 @@ function arrivals() {
 function draw(fromState) {
   const s = S.state;
   if (S.locked && S.site) { if (mode !== 'signin') { mode = 'signin'; screen = null; signIn($('#app'), S.site, () => { mode = ''; refresh().then(listen); }); } return; }
+  const next = s?.host && nextStep();
+  if (next && !leaving) {
+    if (next.again) { mode = 'signin'; api('/api/state').then(v => signIn($('#app'), v, () => { mode = ''; draw(); })); leaving = true; return; }
+    leaving = goNext(next);
+    if (leaving) return;
+    history.replaceState(history.state, '', '/' + location.hash);
+  }
+  if (mode === 'signin' && leaving && nextStep()) return;
+  // the server was updated: this page is of the version before
+  if (S.newer && !busyUploads() && !formOpen() && !$('dialog[open]') && store('reloaded') !== S.newer) { store('reloaded', S.newer); location.reload(); return; }
   if (S.locked) { mode = 'locked'; screen = null; put($('#app'), gate(`Open ${APP} from its icon`, `This window isn\u2019t signed in to ${APP} on this device. Opening it from its icon signs it in.`, btn('Try again', refresh, { cls: 'primary' }))); return; }
   if (!s) {
     if (S.down || S.error) { mode = 'down'; put($('#app'), gate(`${APP} isn\u2019t running`, S.error || 'Start it on this device. This page opens as soon as it answers.', btn('Try again', refresh, { cls: 'primary' }))); }
@@ -103,6 +132,7 @@ function draw(fromState) {
   }
   if (mode !== 'app') { mode = 'app'; shell(); screen = null; screenKey = ''; }
   const r = route();
+  if (r.parts[0] === 'this' && ['files', 'links', 'trash'].includes(r.view)) { const me = devices().find(d => d.this)?.id; if (me) { go(href(r.view, [me, ...r.parts.slice(1)], Object.fromEntries(r.q)), true); return; } }
   if (r.view === 'join') { toast('This device is already on an account. The code is for another device.'); go(href('files'), true); return; }
   if (!SCREENS[r.view]) { go(href('files'), true); return; }
   if (!fromState) closeForms();

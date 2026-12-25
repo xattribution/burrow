@@ -156,6 +156,12 @@ export class ApiError extends Error {
 }
 const sentence = s => { s = cap(String(s).trim()); return /[.?]$/.test(s) ? s : s + '.'; };
 
+let again = null;
+export const askAgainWith = fn => { again = fn; };
+// The server's own page and the program on a computer lose their other end in different ways.
+export let away = `${APP} isn\u2019t running on this device. Start it, then try again.`;
+export const setAway = t => { away = t; };
+
 export async function api(path, opts = {}) {
   const { method = 'GET', body, signal } = opts;
   const o = { method, signal, headers: { 'X-Burrow': '1' } };
@@ -164,17 +170,19 @@ export async function api(path, opts = {}) {
   try { r = await fetch(path, o); } catch (e) {
     if (e.name === 'AbortError') throw e;
     dispatchEvent(new Event('burrow-down'));
-    throw new ApiError(`${APP} isn\u2019t running on this device. Start it, then try again.`, 0);
+    throw new ApiError(away, 0);
   }
   let data = null;
   try { data = await r.json(); } catch { /* an empty answer */ }
-  if (r.status === 401) dispatchEvent(new Event('burrow-locked'));
+  if (r.status === 401 && !opts.guess) dispatchEvent(new Event('burrow-locked')); // guess: a wrong password is no lost session
+  // what outlasts a session asks once more who sits here, then goes on
+  if (r.status === 403 && data?.code === 'password' && !opts.sure && again) { if (await again(new ApiError(sentence(data.error), 403, data))) return api(path, { ...opts, sure: true }); throw new ApiError('Nothing was changed.', 403, {}); }
   // a NAS behind Cloudflare can't keep a request open for minutes, so it says when to ask again
   if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
   if (!r.ok) throw new ApiError(sentence(data?.error || `That didn\u2019t work (error ${r.status})`), r.status, data);
   return data;
 }
-export const post = (p, body = {}) => api(p, { method: 'POST', body });
+export const post = (p, body = {}, opts = {}) => api(p, { method: 'POST', body, ...opts });
 export const peerURL = (dev, path, q) => `/api/peer/${encodeURIComponent(dev)}/api/${path}` + (q ? '?' + new URLSearchParams(q) : '');
 
 export function store(key, val) {

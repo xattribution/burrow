@@ -3,10 +3,10 @@ import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, lo
 import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh, inOrder } from './state.js';
 import { cache, load, warm, onChange, changed } from './cache.js';
 import { FileList, plainRow, skeleton, thumb } from './list.js';
-import { fileMenu, newFolder, remove, rename, moveTo, download } from './actions.js';
+import { fileMenu, newFolder, remove, rename, moveTo, moveInto, copyInto, download } from './actions.js';
 import { shareSheet } from './share.js';
 import { openViewer, closeViewer } from './viewer.js';
-import { chooseFiles, onSent } from './uploads.js';
+import { chooseFiles, onSent, drag } from './uploads.js';
 import { host, favorites, addMenu } from './nav.js';
 import { wide, beside } from './side.js';
 import { preview } from './preview.js';
@@ -138,7 +138,7 @@ function home(head, body) {
     parts.clear();
     const me = ds.find(d => d.this)?.id;
     fav.hidden = !favorites().length;
-    put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, favorites().map(e => plainRow(me, { ...e, dir: true }, { href: fileHref(me, e.path), open: () => go(fileHref(me, e.path)) }))));
+    put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, favorites().map(e => { const to = e.dir ? fileHref(me, e.path) : fileHref(me, parent(e.path), { open: e.name }); return plainRow(me, e, { href: to, open: () => go(to) }); })));
     put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
       ds.length < 2 && h('div', { class: 'alone' }, h('p', {}, 'Add your other devices to open their files here.'), btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
     if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
@@ -188,6 +188,8 @@ function folder(head, body, d, path, first) {
     },
     select: () => tools(), warm: e => live() && warm(dev, e.path), up: () => go(path ? (path.includes('/') ? fileHref(dev, parent(path)) : fileHref(dev)) : href('files')),
     del: es => data.canWrite && live() && kill(es), rename: e => data.canWrite && live() && rename(dev, e), drop: data.canWrite,
+    drag: (ev, es) => drag(ev, { dev, may: x => x.dir && (x.dev === dev ? data.canWrite && !top && x.dir !== path && !es.some(e => x.dir === e.path || x.dir.startsWith(e.path + '/')) : !!host()), drop: x => (x.dev === dev ? moveInto(dev, es, x.dir).then(() => list.clear()) : copyInto(dev, es, x.dev, x.dir)) },
+      es.length === 1 && !es[0].dir && `application/octet-stream:${es[0].name.replaceAll(':', '_')}:${new URL(peerURL(dev, 'raw', { path: es[0].path, dl: 1 }), location.href)}`),
   });
   const cols = h('div', { class: 'cols' });
   const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Folder actions' });
@@ -278,14 +280,19 @@ function folder(head, body, d, path, first) {
 export function searchScreen(main) {
   const head = h('header', { class: 'top' }), body = h('div', { class: 'content', 'aria-live': 'off' }), bar = h('div', { class: 'progress', hidden: true });
   main.append(bar, head, body);
-  let ctl, last = null, results = [], got = null, kind = '', dev = '', age = '';
+  let ctl, last = null, results = [], got = null, kind = '', dev = '', age = '', folder = '', order = '';
   const KIND = [['', 'Any kind'], ['folder', 'Folders'], ['image', 'Pictures'], ['video', 'Video'], ['audio', 'Audio'], ['doc', 'Documents'], ['archive', 'Archives'], ['3d', '3D models']];
-  const filters = () => h('div', { class: 'toolbar' }, select('Kind', KIND, kind, v => { kind = v; draw(last, got); }), select('Device', [['', 'All devices'], ...inOrder(devices()).map(d => [d.id, d.name])], dev, v => { dev = v; draw(last, got); }),
+  let folders = [];
+  const ORDER = { new: (a, b) => b.mtime - a.mtime, old: (a, b) => a.mtime - b.mtime, big: (a, b) => b.size - a.size, name: (a, b) => a.name.localeCompare(b.name) };
+  const filters = () => h('div', { class: 'toolbar' }, select('Kind', KIND, kind, v => { kind = v; draw(last, got); }), select('Device', [['', 'All devices'], ...inOrder(devices()).map(d => [d.id, d.name])], dev, v => { dev = v; folder = ''; draw(last, got); }), folders.length > 1 && select('Folder', [['', 'All folders'], ...folders.map(f => [f, f])], folder, v => { folder = v; draw(last, got); }),
+    select('Order', [['', 'Best match'], ['new', 'Newest first'], ['old', 'Oldest first'], ['big', 'Largest first'], ['name', 'Name']], order, v => { order = v; draw(last, got); }),
     select('Changed', [['', 'Any time'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['365', 'Last year']], age, v => { age = v; draw(last, got); }));
   const mark = (name, q) => { const i = name.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? name : [name.slice(0, i), h('b', {}, name.slice(i, i + q.length)), name.slice(i + q.length)]; };
   function draw(q, all) {
     got = all;
-    const d = { ...all, results: (all.results || []).filter(r => (!kind || (r.dir ? 'folder' : r.kind) === kind) && (!dev || r.device === dev) && (!age || r.mtime > Date.now() / 1000 - age * 86400)) };
+    folders = dev ? [...new Set((all.results || []).filter(r => r.device === dev).map(r => r.path.split('/')[0]))].sort() : [];
+    const d = { ...all, results: (all.results || []).filter(r => (!folder || r.path.split('/')[0] === folder) && (!kind || (r.dir ? 'folder' : r.kind) === kind) && (!dev || r.device === dev) && (!age || r.mtime > Date.now() / 1000 - age * 86400)) };
+    if (order) d.results.sort(ORDER[order]);
     const groups = new Map();
     for (const r of d.results) { if (!groups.has(r.device)) groups.set(r.device, []); groups.get(r.device).push(r); }
     results = d.results || [];

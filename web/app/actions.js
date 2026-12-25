@@ -1,11 +1,13 @@
 // What can be done with files, the same from every list and from the viewer.
-import { h, post, api, peerURL, dialog, btn, busy, errorLine, fail, toast, plural, base, parent, say, size, when, menu } from './util.js';
+import { h, post, api, peerURL, dialog, btn, busy, errorLine, fail, toast, plural, base, parent, say, size, when, menu, copy } from './util.js';
 import { S, device, nameOf, reachable, go, fileHref } from './state.js';
 import { cache, changed } from './cache.js';
 import { shareSheet } from './share.js';
 import { pickFolder, chooseFolder } from './choose.js';
 import { host, favorites, readFavorites } from './nav.js';
 import { receive } from './receive.js';
+import { addTo } from './shared.js';
+import { read } from './moves.js';
 
 export async function newFolder(dev, path) {
   await dialog('New folder', close => nameForm('Name', '', 'Create', async name => {
@@ -54,7 +56,10 @@ async function moveOne(dev, from, to) {
 export async function moveTo(dev, es) {
   const from = parent(es[0].path);
   const dest = await pickFolder({ title: es.length === 1 ? `Move ${es[0].name}` : `Move ${plural(es.length, 'item')}`, dev, start: from, action: 'Move here', bad: p => p === from || es.some(e => p === e.path || p.startsWith(e.path + '/')) });
-  if (dest == null) return;
+  if (dest != null) await moveInto(dev, es, dest);
+}
+export async function moveInto(dev, es, dest) {
+  const from = parent(es[0].path);
   const done = [], bad = [];
   for (const e of es) {
     try { await moveOne(dev, e.path, dest + '/' + e.name); done.push(e); } catch (x) { bad.push([e, x]); }
@@ -125,10 +130,19 @@ async function details(dev, e) {
 
 // copyTo copies to any folder on any device; it runs on the server or the program, page or no page
 async function copyTo(dev, e) {
-  const x = await chooseFolder({ title: `Copy ${e.name}`, action: 'Copy to', bad: p => p === parent(e.path) });
-  if (!x) return;
+  const x = await chooseFolder({ title: `Copy ${e.name}`, action: 'Copy to' });
+  if (x) await copyInto(dev, [e], x.dev, x.path);
+}
+export async function copyInto(dev, es, to, path) {
   const at = id => (device(id)?.this ? '' : id);
-  try { await post('/api/app/copy', { from: { device: at(dev), path: e.path }, to: { device: at(x.dev), path: `${x.path}/${e.name}` } }); toast(`Copying ${e.name} to ${base(x.path)}`, 'Show', () => go('#/transfers')); } catch (x2) { toast(x2.message); }
+  for (const e of es) {
+    const send = more => post('/api/app/copy', { from: { device: at(dev), path: e.path }, to: { device: at(to), path: `${path}/${e.name}` }, more });
+    const said = () => toast(`Copying ${e.name} to ${base(path)}`, 'Show', () => go('#/transfers'));
+    try { await send(false); said(); read(); } catch (x) {
+      // a folder of that name is there already, maybe from a copy that didn't end
+      if (x.data?.folder) toast(`${base(path)} has a folder ${e.name} already`, 'Copy what\u2019s missing', () => send(true).then(said, y => toast(y.message))); else toast(x.message);
+    }
+  }
 }
 async function favorite(e, on) {
   try { await api('/api/favorites' + (on ? '' : '?' + new URLSearchParams({ path: e.path })), on ? { method: 'POST', body: { path: e.path } } : { method: 'DELETE' }); await readFavorites(); } catch (x) { toast(x.message); }
@@ -140,9 +154,11 @@ export function fileMenu(dev, e, at, { canWrite, canShare, onopen, top, reveal }
     on && onopen && ['Open', 'open', onopen],
     reveal && ['Show in folder', 'files', () => go(fileHref(dev, parent(e.path)))],
     on && canShare && ['Share link', 'link', () => shareSheet(dev, e)],
+    on && host() && d?.this && canShare && ['Add to shared folder', 'plus', () => addTo(e)],
     on && canWrite && e.dir && ['Receive files here', 'inbox', () => receive({ dev, path: e.path })],
     on && [e.dir ? 'Download as zip' : 'Download', 'download', () => download(dev, [e])],
-    host() && d?.this && e.dir && (favorites().some(f => f.path === e.path) ? ['Take off favorites', 'star', () => favorite(e, false)] : ['Add to favorites', 'star', () => favorite(e, true)]),
+    host() && d?.this && (favorites().some(f => f.path === e.path) ? ['Take off favorites', 'star', () => favorite(e, false)] : ['Add to favorites', 'star', () => favorite(e, true)]),
+    ['Copy path', 'copy', () => copy(e.path).then(() => toast('Path copied'))],
     ['Details', 'list', () => details(dev, e)],
     on && canWrite && !top && ['Rename', 'edit', () => rename(dev, e), { sep: true }],
     on && canWrite && !top && ['Move', 'move', () => moveTo(dev, [e])],

@@ -1,5 +1,5 @@
 // What the app knows: the node's state, kept current by its event stream, and the route.
-import { CONNECT, api, when, cap } from './util.js';
+import { CONNECT, api, when, cap, setAway } from './util.js';
 
 export const S = { state: null, down: false, locked: false };
 const subs = new Set();
@@ -13,7 +13,10 @@ export function refresh() {
     do {
       again = false;
       try {
-        S.state = await api('/api/app/state');
+        const s = await api('/api/app/state');
+        if (s.host) { s.folders = s.host.folders; setAway('The server didn\u2019t answer. Try again in a moment.'); }
+        if (s.host && S.state && s.version !== S.state.version) S.newer = s.version;
+        S.state = s;
         S.down = S.locked = false;
       } catch (e) {
         if (e.status === 401) { S.site = await site(); S.locked = true; } else if (!e.status) S.down = true;
@@ -29,7 +32,7 @@ export function refresh() {
 // A server that shows this app in the browser says how one can sign in there. The program on
 // a computer has no such answer: its window is signed in by its icon.
 async function site() {
-  try { const r = await fetch('/api/state'), v = await r.json(); return v.connect ? v : null; } catch { return null; }
+  try { const r = await fetch('/api/state'), v = await r.json(); return v.connect || v.setup_done === false ? { connect: {}, ...v } : null; } catch { return null; }
 }
 
 let es = null, timer = null;

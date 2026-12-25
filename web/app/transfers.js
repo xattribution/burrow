@@ -23,7 +23,7 @@ function ofCopy(c) {
 }
 function ofGift(r, t) {
   return { id: r.id + t.id, state: t.state, dir: true, name: t.saved?.length ? words(t.saved) : labelOf(r), line: `From ${t.who || 'someone'} to ${base(r.path)} on ${nameOf(r.device)}`,
-    bytes: t.bytes, done: t.bytes_done, files: t.files, files_done: t.files_done, speed: t.speed, left: t.left, link: t.link, ended: t.updated, lost: t.failed, why: { stopped: 'Stopped by you', left: 'Stopped by the sender' }[t.state], to: r.in_library === false ? '' : fileHref(r.device, r.path),
+    bytes: t.bytes, done: t.bytes_done, files: t.files, files_done: t.files_done, speed: t.speed, left: t.left, link: t.link, ended: t.updated, lost: t.failed, why: { stopped: 'Stopped by you', left: 'Stopped by the sender' }[t.state], to: r.outside ? '' : fileHref(r.device, r.path),
     fixed: r.mode === 'drop', again: t.state === 'stopped' && 'Let it go on', act: a => post(peerURL(r.device, `receives/${r.id}/transfers/${t.id}`), { action: a === 'again' ? 'resume' : a }) };
 }
 const ofSend = s => ({ id: 's' + s.id, state: s.ended ? (s.phase === 'done' && !s.failed_count ? 'done' : 'stopped') : s.paused ? 'paused' : s.waiting ? 'waiting' : s.phase, theirs: s.paused === 'there', dir: s.count > 1, name: s.count > 2 ? `${s.names[0]} and ${s.count - 1} more` : s.names.join(' and '), line: s.to ? `To ${s.to}` : 'To someone with a code',

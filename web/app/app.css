@@ -406,6 +406,8 @@ dialog { color: var(--ink); }
 .pick-file { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: var(--r-small); cursor: pointer; } .pick-file span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .newsbox { display: grid; gap: 8px; } .over .btn { position: relative; z-index: 1; }
 
+details.more { margin-top: 18px; } details.more summary { cursor: pointer; font-weight: 650; color: var(--accent-ink); min-height: 32px; } .contents { margin-top: 28px; } .share .contents { margin-top: 20px; } .notice code { overflow-wrap: anywhere; }
+
 /* uploads */
 .tray { border-radius: var(--r-fill); background: var(--surface); overflow: hidden; }
 .tray header { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; padding: 6px 4px 6px 14px; } .tray header b { flex: 1; min-width: 0; } .tray header .note { order: 1; flex: 0 0 100%; } .tray header .note:empty { display: none; } .tray > progress { display: block; margin: 0 14px 12px; width: calc(100% - 28px); } .tray > progress[hidden] { display: none; } .tray ul { max-height: 264px; overflow: auto; padding: 0 8px 8px 16px; }

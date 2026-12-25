@@ -1,6 +1,8 @@
 // The frame's own parts: where one can go, the folders of every device one step away, and
 // what can be added.
-import { h, put, icon, api, btn, iconBtn, menu, kindOf, store, $, $$ } from './util.js';
+import { h, put, icon, api, btn, iconBtn, menu, kindOf, store, parent, $, $$ } from './util.js';
+import { kindIcon } from './list.js';
+import { newShared } from './shared.js';
 import { S, devices, reachable, href, fileHref, route, helpURL, offWords, inOrder } from './state.js';
 import { cache, load, onChange } from './cache.js';
 import { chooseFiles } from './uploads.js';
@@ -54,6 +56,7 @@ export function addMenu(at) {
     ['Upload folder', 'files', async () => { const x = await where('Upload to', 'Upload to'); if (x) chooseFiles(x.dev, x.path, true); }],
     ['New folder', 'newfolder', async () => { const x = await where('New folder in', 'Create in'); if (x) newFolder(x.dev, x.path); }],
     ['Receive files', 'inbox', () => receive(here || {}), { sep: true }],
+    host() && ['Shared folder', 'link', () => newShared()],
     ['Add device', 'devices', () => addDevice(), { sep: true }],
   ]);
 }
@@ -66,7 +69,7 @@ const open = store('tree') || {};
 let favs = store('favorites') || [], drawn = '';
 export async function readFavorites() {
   if (!host()) return;
-  try { favs = (await api('/api/favorites')).filter(f => f.dir); store('favorites', favs); drawTree(); } catch { /* the folders are there anyway */ }
+  try { favs = await api('/api/favorites'); store('favorites', favs); drawTree(); } catch { /* the folders are there anyway */ }
 }
 export const favorites = () => favs;
 export function drawTree() {
@@ -80,7 +83,7 @@ export function drawTree() {
   if (key === drawn && box.firstChild) return;
   drawn = key;
   put(box,
-    favs.length > 0 && h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), favs.map(f => twig(me, f.path, f.name))),
+    favs.length > 0 && h('div', { class: 'branch-of' }, h('h3', {}, 'Favorites'), favs.map(f => (f.dir ? twig(me, f.path, f.name) : h('a', { class: 'leaf', href: fileHref(me, parent(f.path), { open: f.name }) }, icon(kindIcon(f)), h('span', {}, f.name))))),
     ds.map(d => {
       const on = reachable(d), out = on && open[d.id], list = cache.get(d.id, '')?.entries || [];
       if (on && !cache.get(d.id, '')) load(d.id, '').then(drawTree, () => {});

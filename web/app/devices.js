@@ -11,13 +11,18 @@ export function devicesScreen(main) {
   const head = h('header', { class: 'top' }), body = h('div', { class: 'content' });
   main.append(head, body);
   const sp = split(body, { view: 'devices' });
-  let sel, seen = '', drawn = '';
+  let sel, seen = '', drawn = '', phones = [];
+  // phones with the app from before there were accounts
+  const readPhones = () => S.state.host && api('/api/devices').then(v => { phones = v; draw(); }, () => {});
+  addEventListener('phones-changed', readPhones);
+  readPhones();
+  const unpair = async d => { if (!await confirm({ title: `Remove ${d.name}?`, text: 'It has to be paired again to open files here.', action: 'Remove' })) return; try { await api('/api/devices/' + d.id, { method: 'DELETE' }); toast(`${d.name} was removed`); readPhones(); } catch (x) { toast(x.message); } };
   const manager = () => S.state.account?.manager !== false;
 
   function draw() {
     const me = here(), others = devices().filter(d => !d.this).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const joins = S.state.joins || [];
-    const key = JSON.stringify([devices(), joins, manager()]);
+    const key = JSON.stringify([devices(), joins, manager(), phones]);
     if (key !== drawn) {
       drawn = key;
       put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: joins.length ? '' : 'primary' }));
@@ -28,6 +33,7 @@ export function devicesScreen(main) {
         joins.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Waiting to join'), h('div', { class: 'section' }, joins.map(j => h('div', { class: 'row ask' }, h('span', { class: 'dev-ic' }, icon(kindOf(j.kind).icon)),
           h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `A ${kindOf(j.kind).word}`), h('span', { class: 'note' }, `Asked ${when(j.created)}`)), btn('Review', () => reviewJoin(j), { cls: 'primary' }))))),
         h('section', { class: 'group' }, joins.length > 0 && h('h2', {}, 'On your account'), h('div', { class: 'section' }, one(me), others.map(one))),
+        phones.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Paired phones'), h('div', { class: 'section' }, phones.map(d => h('div', { class: 'row twig' }, h('span', { class: 'dev-ic' }, icon('phone')), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, d.name), h('span', { class: 'note' }, d.last_seen ? `Paired, last seen ${when(d.last_seen)}` : 'Paired')), btn('Remove', () => unpair(d), { 'aria-label': `Remove ${d.name}` }))))),
         !others.length && h('div', { class: 'alone' }, h('p', {}, 'Add your other devices to open their files here.')));
     }
     pick();
@@ -59,15 +65,15 @@ export function devicesScreen(main) {
       h('div', { class: 'section todo' },
         !(d.folders > 0 && on) && h('a', { class: 'row', href: fileHref(d.id) }, icon('files', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
         on && !['android', 'ios', 'web'].includes(d.kind) && h('a', { class: 'row', href: href('trash', [d.id]) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Recently deleted'), icon('chevron', 'go')),
-        d.this && h('button', { type: 'button', class: 'row', onclick: renameThis }, icon('edit', 'lead'), h('span', { class: 'row-text' }, 'Rename')),
-        d.this ? h('a', { class: 'row', href: href('settings') }, icon('gear', 'lead'), h('span', { class: 'row-text' }, 'Settings for this device'), icon('chevron', 'go'))
+        d.this && (!S.state.host || S.state.host.admin) && h('button', { type: 'button', class: 'row', onclick: renameThis }, icon('edit', 'lead'), h('span', { class: 'row-text' }, 'Rename')),
+        d.this ? h('a', { class: 'row', href: href('settings') }, icon('gear', 'lead'), h('span', { class: 'row-text' }, S.state.host ? 'Settings' : 'Settings for this device'), icon('chevron', 'go'))
           : manager() && !(d.kind === 'nas' && d.manager) && h('button', { type: 'button', class: 'row danger', onclick: () => removeDevice(d) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Remove from account'))));
   }
-  return { show(r) { sel = r.parts[0]; draw(); }, update: draw, leave() { sp.leave(); } };
+  return { show(r) { sel = r.parts[0]; draw(); }, update: draw, leave() { removeEventListener('phones-changed', readPhones); sp.leave(); } };
 }
 
 export async function renameThis() {
-  await dialog('Rename this device', close => {
+  await dialog(S.state.host ? 'Rename this server' : 'Rename this device', close => {
     const err = errorLine(), f = h('input', { type: 'text', value: here().name, required: true, maxlength: 60, autocomplete: 'off', autofocus: true });
     const b = h('button', { class: 'btn primary', type: 'submit' }, h('span', {}, 'Rename'));
     setTimeout(() => f.select());
@@ -131,18 +137,54 @@ const compose = code => `services:
       - /path/to/photos:/data/Photos
 `;
 
+// apps: where a server's people get the app, and what they type into it
+function apps() {
+  const box = h('div', {}), host = new URL(S.state.account.url).host, c = btn('Copy address', () => copy(host, c), { cls: 'copy' });
+  api('/api/state').then(v => {
+    const got = p => (v.connect?.downloads || []).find(d => d.platform === p && /^https:\/\//.test(d.url));
+    const list = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']].map(([p, name]) => [p, name, got(p)]).filter(x => x[2]);
+    put(box, list.length > 0 && h('div', { class: 'section' }, list.map(([p, name, d]) => h('a', { class: 'row', href: d.url, rel: 'noopener' }, icon(kindOf(p).icon, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `${APP} for ${name}`), h('span', { class: 'note num' }, [d.version, d.size].filter(Boolean).join(', '))), icon('download', 'go')))),
+      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.'), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ', then approve it here. Or use a code:')), h('div', { class: 'actions start' }, c));
+  }, () => {});
+  return box;
+}
+
+// pairPhone: for the phone app from before there were accounts
+function pairPhone(done) {
+  const box = h('div', { class: 'join' }), err = errorLine();
+  const b = btn('Show QR code', () => busy(b, async () => {
+    put(err);
+    try {
+      const d = await post('/api/devices/pair'), left = h('span', { class: 'num' }), c = btn('Copy link', () => copy(d.link, c), { ic: 'copy', cls: 'copy' });
+      put(box, h('div', { class: 'qr-row' }, h('div', { class: 'qr' }, h('img', { src: d.qr, alt: 'QR code that pairs a phone', width: 200, height: 200 })), h('div', { class: 'qr-side' }, h('p', {}, 'In the Burrow app, tap Pair with Burrow and scan this.'), h('p', { class: 'fine' }, 'Works once, for another ', left))), h('div', { class: 'actions start' }, c), err);
+      const tick = async () => {
+        if (!box.isConnected) { api('/api/devices/pair/' + d.id, { method: 'DELETE' }).catch(() => {}); return; }
+        const s = Math.max(0, Math.round(d.expires - Date.now() / 1000));
+        left.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        const st = await api('/api/devices/pair/' + d.id).catch(() => ({ status: 'waiting' }));
+        if (st.status === 'paired') { done(); toast(`${st.device.name} is paired`); dispatchEvent(new Event('phones-changed')); return; }
+        if (st.status === 'expired') { put(box, b, err); fail(err, new Error('That code ran out.')); return; }
+        setTimeout(tick, 2000);
+      };
+      tick();
+    } catch (x) { fail(err, x); }
+  }), { cls: 'primary big', autofocus: true });
+  put(box, b, err);
+  return box;
+}
+
 export async function addDevice() {
   const known = new Set(devices().map(d => d.id));
   let stop;
   await panel('Add a device', close => {
     const pane = h('div', {});
-    const show = v => put(pane, v === 'nas' ? joinCode({ nas: true }) : [
-      h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account, then approve it here. Or use a code:'] : 'Sign in there with the same account, then approve it here. Or use a code:')),
+    const show = v => put(pane, v === 'old' ? pairPhone(close) : v === 'nas' ? joinCode({ nas: true }) : [
+      S.state.host ? apps() : h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account, then approve it here. Or use a code:'] : 'Sign in there with the same account, then approve it here. Or use a code:')),
       joinCode()]);
     show('any');
     // when the new device appears, say so and get out of the way
     stop = onState(() => { const n = devices().find(d => !known.has(d.id)); if (n) { close(); toast(`${n.name} was added`, 'Show', () => go(href('devices', [n.id]))); } });
-    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server']], 'any', show), pane);
+    return h('div', { class: 'add' }, segmented('What kind of device', [['any', 'Computer or phone'], ['nas', 'NAS or server'], ...(S.state.host ? [['old', 'Burrow phone app']] : [])], 'any', show), pane);
   });
   stop?.();
 }

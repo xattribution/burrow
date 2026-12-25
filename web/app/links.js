@@ -1,6 +1,7 @@
 // Links: everything that is shared right now, on every device, and who opened it.
 import { h, put, icon, api, peerURL, empty, loading, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm } from './util.js';
-import { devices, device, reachable, nameOf, go, href, fileHref } from './state.js';
+import { S, devices, device, here, reachable, nameOf, go, href, fileHref } from './state.js';
+import { contents } from './shared.js';
 import { linkView, visits, ends } from './share.js';
 import { split } from './split.js';
 import { thumb } from './list.js';
@@ -49,7 +50,7 @@ export function linksScreen(main) {
   };
   const pic = r => (recv(r) ? h('span', { class: 'pic' }, icon('inbox')) : r.s.mode === 'collection' ? h('span', { class: 'pic k-folder' }, icon('folder')) : thumb(r.dev, { path: r.s.path, name: base(r.s.path), dir: r.s.dir, ext: r.s.dir ? '' : base(r.s.path).split('.').pop().toLowerCase(), kind: r.s.kind || 'doc', mtime: r.s.created }));
   const item = r => h('a', { class: 'row link-row', href: href('links', [r.dev, r.s.id]), 'data-id': r.s.id, 'aria-current': sel === r.s.id ? 'true' : null }, pic(r),
-    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, r.s.label || base(r.s.path)), h('span', { class: 'note' }, `${recv(r) ? 'Into' : 'From'} ${recv(r) || r.s.mode === 'collection' ? base(r.s.path) : base(parent(r.s.path)) || base(r.s.path)} on ${nameOf(r.dev)}`)),
+    h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, r.s.label || base(r.s.path)), h('span', { class: 'note' }, `${recv(r) ? 'Into' : 'From'} ${recv(r) || r.s.mode === 'collection' ? base(r.s.path) : base(parent(r.s.path)) || base(r.s.path)} on ${nameOf(r.dev)}${r.s.owner && S.state.host && r.s.owner !== S.state.host.user ? `, by ${r.s.owner}` : ''}`)),
     r.s.state === 'active' && h('span', { class: 'num visits' }, summary(r)),
     h('span', { class: 'num visits until' }, r.s.state !== 'active' ? STATES[r.s.state] || 'Not working' : r.s.expires ? `Until ${shortDate(r.s.expires)}` : 'No end'), icon('chevron', 'go'));
 
@@ -87,11 +88,12 @@ export function linksScreen(main) {
     const name = s.label || base(s.path);
     return h('div', {},
       h('header', {}, h('h2', { class: 'd-title', tabindex: -1 }, name), iconBtn('x', 'Close', () => go(href('links')), { cls: 'plain only-wide' })),
-      !recv(r) && h('p', { class: 'fine' }, h('a', { href: s.dir ? fileHref(r.dev, s.path) : fileHref(r.dev, parent(s.path)) }, `${nameOf(r.dev)} / ${(s.dir ? s.path : parent(s.path)).replaceAll('/', ' / ')}`)),
+      !recv(r) && s.mode !== 'collection' && h('p', { class: 'fine' }, h('a', { href: s.dir ? fileHref(r.dev, s.path) : fileHref(r.dev, parent(s.path)) }, `${nameOf(r.dev)} / ${(s.dir ? s.path : parent(s.path)).replaceAll('/', ' / ')}`)),
       on && device(r.dev) ? h('div', { class: 'section' }, linkView(r.dev, s, { onoff: () => {}, changed: x => { if (x) { r.s = { ...x, state: x.state || 'active' }; seen = r.s.id + r.s.state + (r.ev?.length ?? ''); } else { seen = ''; read(); } } }))
         : h('div', { class: 'section' }, h('div', { class: 'row' }, h('span', { class: 'row-text' }, STATES[s.state] || 'Not working'), ['revoked', 'expired', 'used-up'].includes(s.state) && btn(s.state === 'expired' ? 'Turn on for 7 days' : 'Turn on again', () => change(r, s.state === 'expired' ? { expires_hours: 168 } : s.state === 'used-up' ? { reset_count: true } : { revoked: false })),
           btn('Delete', () => gone(r), { cls: 'danger' }))),
       gifts?.el,
+      s.mode === 'collection' && r.dev === here().id && contents(s),
       h('h2', {}, 'Visits'),
       h('div', { class: 'section' }, r.ev?.length ? r.ev.slice(0, 50).map(e => h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, KINDS[e.kind] || cap(e.kind)), h('span', { class: 'note' }, [e.ip && `From ${e.ip}`, e.detail].filter(Boolean).join(', '))), h('span', { class: 'num note' }, when(e.ts))))
         : h('div', { class: 'row' }, h('span', { class: 'note' }, r.ev === null ? 'The visits couldn\u2019t be read.' : r.ev ? 'Nobody has opened it yet.' : 'Loading'))));
