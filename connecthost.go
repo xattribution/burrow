@@ -39,8 +39,9 @@ import (
 // hosting is the Connect server of this Burrow. The accounts themselves are in App.hosted.
 type hosting struct {
 	a         *App
-	url, host string // https://netspline.example.com, and what a request for it has as its Host
-	err       string // why it didn't start; the rest is unset then
+	url, host string   // https://netspline.example.com, and what a request for it has as its Host
+	err       string   // why it didn't start; the rest is unset then
+	former    []string // names it had before, where devices from then still come in
 
 	srv       *broker.Server
 	inside    *http.Server // srv for this process's own requests
@@ -103,8 +104,10 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	}
 
 	h := &hosting{a: a, url: srvURL, host: strings.TrimPrefix(srvURL, "https://"), locks: map[int64]*sync.Mutex{}, looped: make(chan struct{})}
+	h.former = h.formerNames()
 	conf := broker.Config{
-		URL: srvURL, DBPath: filepath.Join(h.dir(), "connect.db"), Version: version,
+		Hosts: h.former,
+		URL:   srvURL, DBPath: filepath.Join(h.dir(), "connect.db"), Version: version,
 		People: h, LoginPage: "/", ApproveAt: srvURL + "/?view=devices", Ways: func() []string { return a.with.on() }, Site: site.Default(),
 	}
 	for _, n := range a.proxyNets {
@@ -136,6 +139,28 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	go h.loop(lctx)
 	h.stun.apply()
 	return h, nil
+}
+
+// formerNames are the other names this server had. A device keeps the address it signed in
+// at and names it in each signature. So when the line in the container's settings changes,
+// devices go on at the old name for as long as that leads here, with nothing to do for anyone.
+func (h *hosting) formerNames() []string {
+	var names []string
+	h.a.st.getJSON("connect_names", &names)
+	if names == nil { // a version that didn't keep them; each account says where it began
+		files, _ := filepath.Glob(filepath.Join(h.dir(), "users", "*", "account.json"))
+		for _, f := range files {
+			var s struct{ Server string }
+			if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &s) == nil && strings.HasPrefix(s.Server, "https://") {
+				names = append(names, strings.TrimPrefix(s.Server, "https://"))
+			}
+		}
+	}
+	names = append(names, h.host)
+	slices.Sort(names)
+	names = slices.Compact(names)
+	h.a.st.setJSON("connect_names", names)
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == h.host })
 }
 
 // readDownloads takes the app's download links from BURROW_CONNECT_DOWNLOADS_FILE, as the
@@ -697,8 +722,18 @@ func (h *hosting) byName(public http.Handler) http.Handler {
 		web.ServeHTTP(w, r)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if webHost(r.Host) == h.host {
+		name, p := webHost(r.Host), r.URL.Path
+		switch {
+		case name == h.host:
 			ours.ServeHTTP(w, r)
+			return
+		case !slices.Contains(h.former, name):
+		case strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/r/"): // devices, never the web UI
+			ours.ServeHTTP(w, r)
+			return
+		case r.Method == "GET" && (p == "/signin" || p == "/device"): // what an app opens in the browser
+			w.Header().Set("Cache-Control", "no-store, no-transform")
+			http.Redirect(w, r, h.url+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 			return
 		}
 		public.ServeHTTP(w, r)

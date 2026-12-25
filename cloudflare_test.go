@@ -449,7 +449,7 @@ func TestHostedThroughCloudflare(t *testing.T) {
 		f    func(*testing.T)
 	}{{"FrontRoutes", TestFrontRoutes}, {"SigninFromOutside", TestSigninFromOutside}, {"SignIn", TestHostedSignIn}, {"Approval", TestHostedApproval},
 		{"Files", TestHostedFiles}, {"UsersApart", TestHostedUsersApart}, {"Restart", TestHostedRestart}, {"OldPairedPhone", TestOldPairedPhone},
-		{"ResetCutsOff", TestHostedResetCutsOffAtOnce}} {
+		{"ResetCutsOff", TestHostedResetCutsOffAtOnce}, {"ServerMoves", testServerMoves}} {
 		t.Run(x.name, x.f)
 	}
 }

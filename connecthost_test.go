@@ -1159,6 +1159,90 @@ func TestHostedRestart(t *testing.T) {
 	}
 }
 
+// The line in the container's settings changes from one of the two names to the other.
+// Devices notice nothing, new ones sign in at either, and each name still serves what it should.
+func TestServerMoves(t *testing.T) { testServerMoves(t) }
+
+func testServerMoves(t *testing.T) {
+	h := newHostEnv(t, "Music")
+	ben := h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	d := h.pc("PC", false)
+	id := b.addBySignin(netURL, d)
+	nas := h.acct(ben).myID()
+	var s Share
+	b.want(200, "POST", netURL+"/api/shares", map[string]any{"path": "Music/in Music.txt"}).into(t, &s)
+
+	works := func(at string) *browser {
+		t.Helper()
+		if h.acct(ben).myID() != nas {
+			t.Fatal("another key")
+		}
+		web := h.browser("203.0.113.9").login(at, "ben")
+		if err := soon(func() error {
+			if got, err := lists(d.n.a.acct, nas); err != nil || got != "Music" {
+				return fmt.Errorf("the PC sees %q %v", got, err)
+			}
+			if g := web.send("GET", at+"/api/peer/"+id+"/api/raw?path=Docs%2Fplan.txt", nil); g.body != "the plan of PC" {
+				return errors.New(g.body)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if g := h.browser("198.51.100.7").want(200, "GET", s.URL+"/raw", nil); g.body != "from Music" {
+			t.Fatal(g.body)
+		}
+		return web
+	}
+	works(netURL)
+
+	// from a version that kept no names, straight to the other one
+	h.a.st.exec(`DELETE FROM settings WHERE k='connect_names'`)
+	h.stop()
+	t.Setenv("BURROW_SERVE_CONNECT", shareURL)
+	h.start()
+	web := works(shareURL)
+	x := h.browser("198.51.100.8")
+	for _, u := range []string{"/", "/api/state", "/mcp", "/consent?id=x", "/api/app/state", "/account", "/v1/../api/state"} {
+		if g := x.send("GET", netURL+u, nil); g.code == 200 && !strings.HasPrefix(u, "/v1/") || strings.Contains(g.body, "signed_in") {
+			t.Errorf("the old name serves %s: %d %.80s", u, g.code, g.body)
+		}
+	}
+	if g := x.send("POST", netURL+"/api/login", map[string]string{"user": "ben", "password": goodPass}); g.code != 404 {
+		t.Error("the old name takes passwords:", g.code)
+	}
+	if g := x.send("GET", netURL+"/signin?device=a&state=b", nil); g.to() != shareURL+"/signin?device=a&state=b" {
+		t.Error("to", g.code, g.to())
+	}
+	// an app that still has the old address signs in: the browser ends up at the new one
+	old := h.pc("Laptop", false)
+	g := x.want(307, "GET", old.startSignin(), nil)
+	step := web.want(303, "GET", g.to(), nil)
+	page := web.want(200, "GET", shareURL+step.to(), nil)
+	m := csrfField.FindStringSubmatch(page.body)
+	old.follow(web.want(303, "POST", shareURL+step.to(), url.Values{"csrf": {html.UnescapeString(m[1])}}).to())
+	j := web.until(shareURL, "a request to join", func(s webState) bool { return len(s.Joins) == 1 }).Joins[0]
+	web.want(200, "DELETE", shareURL+"/api/app/joins/"+j.ID, nil)
+
+	// a name it never had is no way in
+	req, _ := http.NewRequest("GET", shareURL+"/v1/config", nil)
+	req.Host = "third.test"
+	if !throughCloudflare.Load() {
+		if r, err := h.tr.RoundTrip(req); err != nil || r.StatusCode != 404 {
+			t.Error("third.test", r, err)
+		}
+	}
+
+	h.stop()
+	t.Setenv("BURROW_SERVE_CONNECT", netURL)
+	h.start()
+	works(netURL)
+	if g := h.browser("198.51.100.7").want(404, "GET", shareURL+"/", nil); strings.Contains(g.body, "app") {
+		t.Error(g.body)
+	}
+}
+
 func TestHostedSetup(t *testing.T) {
 	h := newHostEnv(t)
 	h.a.st.set("setup_done", "")
