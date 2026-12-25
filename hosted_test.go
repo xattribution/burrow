@@ -513,6 +513,7 @@ func TestAccountHomeAddress(t *testing.T) {
 	h := newHostNAS(t, "Music")
 	ben, anna := h.user("ben", true), h.user("anna", false)
 	c := h.load(ben)
+	c.port = "" // only what is learned; the machine this runs on has addresses of its own
 	visit := func(u *User, host string, wrap func(http.Handler) http.Handler) string {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "https://"+host+"/", nil)

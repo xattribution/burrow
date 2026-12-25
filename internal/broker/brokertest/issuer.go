@@ -47,6 +47,11 @@ func NewIssuer(t testing.TB) *Issuer {
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		f := r.PostForm
+		if f.Get("client_id") == "gclient" && f.Get("client_secret") != "secret" {
+			w.WriteHeader(401)
+			_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+			return
+		}
 		i.mu.Lock()
 		g, ok := i.codes[f.Get("code")]
 		delete(i.codes, f.Get("code"))

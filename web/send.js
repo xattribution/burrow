@@ -195,7 +195,7 @@ export class Send {
     this.items = []; this.dirs = []; this.lost = [];
     this.state = 'idle'; // idle | listing | sending | paused | done | failed
     this.id = '';
-    this.trouble = null; // { text, auth } while waiting for something
+    this.trouble = null; // { text, auth, door } while waiting for something
     this.retries = 0; this.waited = 0; this.fails = 0; // in a row, of requests that bring files
     this.problem = '';
     this.most = 100 * MB; // smaller once something on the way refuses a request
@@ -291,14 +291,15 @@ export class Send {
       if (status === 404 && d && action === 'list') return { status, d };
       if ((status === 404 && d) || (status === 410 && this.headers['X-Burrow'])) { this.trouble = null; throw new Gone(); }
       if (status === 413 && !d && body && this.most > MB / 2) { this.most = Math.max(MB / 2, Math.min(this.most, body.size ?? body.byteLength) / 2); this.piece = Math.min(this.piece, this.most); return { status: 413 }; }
+      const door = status === 401 && !this.headers['X-Burrow'] && !!d; // of a link for certain people; a password is asked for with a page
       const [text, ms] = status === 507 ? ['The receiver\u2019s disk is full. Sending goes on when there is room.', 20000]
-        : status === 401 ? [this.headers['X-Burrow'] ? 'You were signed out. Sign in again, and sending goes on.' : 'The password is needed again.', this.headers['X-Burrow'] ? 10000 : 60000]
+        : status === 401 ? [this.headers['X-Burrow'] ? 'You were signed out. Sign in again, and sending goes on.' : door ? 'Sign in again, and sending goes on.' : 'The password is needed again.', this.headers['X-Burrow'] || door ? 10000 : 60000]
           : status === 404 || status === 410 ? ['This link was turned off or has ended. Sending goes on when it works again.', 60000]
             : ['The connection was lost. Trying again.', Math.min(500 * 2 ** (resync ? this.fails / LANES | 0 : tries), 15000)];
       tries++; this.retries++;
       if (resync) this.fails++;
       this.problem = status === 507 ? 'the receiver\u2019s disk is full' : status === 401 ? 'signing in was needed again' : status === 404 || status === 410 ? 'the link was turned off' : status ? `the server answered with error ${status}` : 'the connection was lost';
-      this.trouble = { text, auth: status === 401 };
+      this.trouble = { text, auth: status === 401 && !door, door };
       if (!status || status >= 500) this.piece = Math.max(MB / 4, this.piece / 2);
       this.changed();
       // a break is tried again at once, on each line; what only answers where things stand is let be

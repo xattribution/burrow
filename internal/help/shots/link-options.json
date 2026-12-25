@@ -31,7 +31,7 @@
    "side": "left"
   },
   {
-   "target": ".panel .seg >> nth=0",
+   "target": "role=radiogroup[name=\"Ends after\"]",
    "n": 3
   }
  ],
@@ -55,7 +55,7 @@
     "side": "top"
    },
    {
-    "target": ".panel .seg >> nth=0",
+    "target": "role=radiogroup[name=\"Ends after\"]",
     "n": 3
    }
   ]

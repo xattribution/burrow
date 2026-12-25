@@ -378,7 +378,7 @@ await test('files: new folder, rename, move, and a name that is taken', { hash: 
   await act('parts.js', 'Move');
   await p.locator('.pick-list').getByText('Receipts').click();
   await btn('Move here').click();
-  await p.getByText('Moved parts.js to Receipts').waitFor();
+  await p.getByText('Moved parts.js to Receipts', { exact: true }).waitFor();
   assert.ok(w.ds[0].tree.has('Documents/Receipts/parts.js'));
 });
 await test('upload: progress, a dropped connection, and carrying on', { hash: '#/files/d-desk/Projects/Lamp' }, async ({ p, w, btn }) => {
@@ -480,6 +480,30 @@ await test('a sleeping device says so, and its files open when it is back', { ha
   Object.assign(w.ds[4], { online: true, link: 'home' }); poke();
   await p.locator('main').getByRole('link', { name: 'Recipes' }).waitFor();
 });
+await test('links: only for certain people, and what a device that can\u2019t do that shows', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos', before: w => { w.people.mail = true; } }, async ({ p, w, btn, act }) => {
+  await act('Garden', 'Share link'); await btn('Make link').waitFor();
+  assert.equal(await p.getByLabel('Email address').count() && await p.getByLabel('Email address').isVisible(), false);
+  await p.getByRole('radio', { name: 'Only these people' }).check({ force: true });
+  const n = w.ds[0].shares.length, email = p.getByLabel('Email address');
+  await btn('Make link').click(); await p.getByText('Add an email address first').waitFor();
+  await email.fill('mom'); await email.press('Enter'); await p.getByText('mom isn\u2019t an email address').waitFor();
+  await email.fill('mom@example.com, dad@example.com'); await email.press('Enter'); await btn('Remove dad@example.com').waitFor();
+  await email.fill('lena@example.com'); // typed and not added
+  await p.getByRole('switch', { name: 'Email them the link' }).check({ force: true });
+  await btn('Make link').click(); await btn('Copy link').waitFor();
+  const s = w.ds[0].shares[0];
+  assert.deepEqual([s.people, s.mailed], [['mom@example.com', 'dad@example.com', 'lena@example.com'], true]);
+  await p.getByText('for 3 people').waitFor();
+  assert.equal(await p.getByRole('switch', { name: 'Email them the link' }).isVisible(), false);
+  await btn('Remove dad@example.com').click(); await until(() => s.people.length === 2, 'taken off');
+  await email.fill('dad@example.com'); await email.press('Enter'); await until(() => s.people.length === 3, 'added');
+  for (const a of ['mom', 'lena', 'dad']) await btn(`Remove ${a}@example.com`).click();
+  await p.getByText('nobody can open it yet').waitFor(); assert.ok(s.limited, 'an empty list isn\u2019t everyone');
+  await p.getByRole('radio', { name: 'Anyone with the link' }).check({ force: true }); await until(() => !s.limited, 'open again');
+  await btn('Close').first().click();
+  w.people = null; await p.goto(p.url().split('#')[0] + '#/links'); await p.reload(); await btn('Receive files').first().click();
+  await btn('Make link').waitFor(); assert.equal(await p.getByText('Who can open it').first().isVisible(), false);
+});
 await test('a device that drops out leaves its list up, and says from when', { hash: '#/files/d-mac/Work' }, async ({ p, w, poke, btn }) => {
   await p.getByRole('link', { name: 'Notes.md' }).waitFor();
   Object.assign(w.ds[2], { online: false, link: 'offline' }); poke();
@@ -558,6 +582,7 @@ await test('a browser is no nearer to a device than the server it comes through'
   Object.assign(w.host, { way: 'home', cloudflare: false }); // opened at its home address
   poke();
   await fact('Connection').filter({ hasText: 'Home network' }).waitFor();
+  assert.equal(await fact('From Atlas').count(), 0, 'the same way isn\u2019t said twice');
   Object.assign(w.host, { way: 'relay' });
   poke();
   await fact('Connection').filter({ hasText: 'Through connect.example' }).waitFor();
@@ -1000,11 +1025,63 @@ await test('server: a person comes in with Google, by a link', { scene: 'nas', s
   await p.locator('.panel .url').waitFor(); assert.ok(w.users.at(-1).invited); await p.locator('.side').getByRole('button', { name: 'Close' }).click(); await p.getByText('Invited').waitFor();
 });
 await test('server: signing in is linked, the second step set up, and Google\u2019s keys kept', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.settings.two_factor = false; } }, async ({ p, w, btn }) => {
-  await btn('Unlink Google').click(); await btn('Link Google').click(); await until(() => w.started?.for === 'link', 'Google is asked'); await p.waitForURL(/#\/files/);
+  await btn('Remove mara.lindqvist@example.com').click(); await btn('Remove mara.lindqvist@example.com').waitFor({ state: 'detached' }); await btn('Add a Google account').click(); await until(() => w.started?.for === 'link', 'Google is asked'); await p.waitForURL(/#\/files/);
   await p.goto(p.url().split('#')[0] + '#/settings/sign-in');
   await btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill('123456'); await p.locator('.panel').getByLabel('Password').fill('correct horse'); await btn('Turn on').click();
   await p.getByText('aaaaa-bbbbb').waitFor(); await btn('I saved them').click(); await btn('Turn off the authenticator app').waitFor();
-  await p.locator('.set-page').getByRole('button', { name: /^Apple/ }).click(); await p.getByLabel('Services ID').fill('com.example.x'); await btn('Save').click(); await until(() => w.google[1].client_id === 'com.example.x', 'kept');
+  await p.locator('.set-page').getByRole('button', { name: /^Apple sign-in/ }).click(); await p.getByLabel('Services ID').fill('com.example.x'); await btn('Save').click(); await until(() => w.google[1].client_id === 'com.example.x', 'kept');
+});
+await test('server: two Google accounts, only one of them enough without the code', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.linked.push({ ...w.linked[0], key: 'g2', email: 'mara@work.example', used: 1 }); } }, async ({ p, w, btn }) => {
+  await p.getByLabel('mara@work.example is enough without the code').check(); await p.locator('.panel').getByLabel('Code from your authenticator app').fill('123456'); await btn('Allow').click(); await until(() => w.linked[1].trusted && !w.linked[0].trusted, 'the one that was meant');
+  await btn('Remove mara@work.example').click(); await btn('Remove mara@work.example').waitFor({ state: 'detached' }); assert.deepEqual(w.linked.map(l => l.key), ['g1']);
+});
+await test('server: a long address stays clear of its button on a phone', { scene: 'nas', size: [412, 900], hash: '#/settings/sign-in', before: w => { w.linked[0].email = 'mara.with.quite.a.long.address@privaterelay.appleid.example'; } }, async ({ p, btn }) => {
+  const b = await btn('Remove mara.with.quite.a.long.address@privaterelay.appleid.example').boundingBox();
+  for (const t of await p.locator('.address .row-label').all()) { const right = await t.evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); assert.ok(right <= b.x + b.width - 60 && right <= 412, `it ends at ${right}`); }
+  const name = await p.locator('.account .row-label').evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }); assert.ok(name <= b.x, `${name} under ${b.x}`);
+});
+await test('server: who came by Google types the password before an authenticator app counts', { scene: 'nas', before: w => { w.out = true; w.settings.two_factor = false; w.halted = { setup_for: 'mara', setup_password: true }; } }, async ({ p, w, btn }) => {
+  await p.getByLabel('Code from the app').fill('123456'); await p.getByLabel('Password').fill('a guess'); await btn('Turn on').click(); await p.getByText('Password is wrong.').waitFor(); assert.ok(!w.settings.two_factor);
+  await p.getByLabel('Password').fill('correct horse'); await btn('Turn on').click(); await p.getByText('aaaaa-bbbbb').waitFor();
+});
+await test('server: the password is turned off by way of Google, and set again', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn }) => {
+  await p.getByRole('radiogroup', { name: 'Sign in with', exact: true }).getByLabel('Only Google').check({ force: true }); await until(() => w.started?.for === 'no-password' && w.started.provider === 'google', 'Google is asked'); await p.waitForURL(/#\/files/);
+  w.nopass = true; await p.goto(p.url().split('#')[0] + '#/settings/sign-in');
+  const g = p.getByRole('radiogroup', { name: 'Sign in with', exact: true }); assert.ok(await g.getByLabel('Only Google').isChecked()); assert.equal(await btn('Change password').count(), 0);
+  await g.getByLabel('Password too').check({ force: true }); await p.locator('.panel').getByRole('button', { name: 'Close' }).click(); await until(() => g.getByLabel('Only Google').isChecked(), 'nothing was set, nothing changed');
+});
+await test('server: a recovery email counts once its code is typed', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn }) => {
+  await btn('Change the recovery email').click(); await p.locator('.panel').getByLabel('Email').fill('mara@new.example'); await btn('Send code').click();
+  await p.getByLabel('Code sent to mara@new.example').fill('000000'); await btn('Save').click(); await p.getByText('That code is wrong or too old.').waitFor(); assert.equal(w.recoveryEmail, 'mara@lindqvist.example');
+  await p.getByLabel('Code sent to mara@new.example').fill('123456'); await btn('Save').click(); await p.locator('.set-page').getByText('mara@new.example').waitFor();
+});
+await test('server: what everyone needs to sign in', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.settings.two_factor = false; } }, async ({ p, w, btn }) => {
+  const g = p.getByRole('radiogroup', { name: 'Authenticator app for everyone' });
+  await g.getByLabel('Required').check({ force: true }); await p.getByText('Set up your own authenticator app first.').waitFor(); assert.ok(await g.getByLabel('Optional').isChecked());
+  w.settings.two_factor = true; await p.reload(); await g.getByLabel('Required').check({ force: true }); await p.getByLabel('Google and Apple sign-ins count').check(); await until(() => w.rules.required && w.rules.counts, 'kept');
+  assert.equal(await btn('Turn off the authenticator app').count(), 0);
+  await p.getByRole('radiogroup', { name: 'Everyone signs in with' }).getByLabel('Only Google').check({ force: true }); await until(() => w.started?.for === 'no-passwords', 'Google is asked');
+});
+await test('server: the mail server is tried before it is kept, and a test is sent', { scene: 'nas', size: [1440, 900], hash: '#/settings/email', before: w => { w.mail = { on: false }; } }, async ({ p, w, btn }) => {
+  await p.getByLabel('Mail server').fill('smtp.example.com'); await p.getByRole('radio', { name: 'STARTTLS' }).check({ force: true }); assert.equal(await p.getByLabel('Port').inputValue(), '587');
+  await p.getByLabel('Username').fill('nas'); await p.getByLabel('Password').fill('wrong'); await p.getByLabel('Mails come from').fill('nas@example.com'); await btn('Save').click(); await p.getByText('535').waitFor(); assert.ok(!w.mail.on);
+  await p.getByLabel('Password').fill('right'); await btn('Save').click(); await p.getByLabel('Test goes to').fill('mara@example.com'); await btn('Send a test').click(); await until(() => w.tested === 'mara@example.com', 'it is sent');
+  await btn('Turn off').click(); await p.getByLabel('Test goes to').waitFor({ state: 'detached' });
+});
+await test('server: forgot the password, the link in the mail, and an authenticator app at the door', { scene: 'nas', before: w => { w.out = true; } }, async ({ p, w, btn }) => {
+  const root = p.url().split('#')[0];
+  await p.getByLabel('Username').fill('mara'); await btn('Forgot password?').click(); assert.equal(await p.getByLabel('Username').inputValue(), 'mara'); await btn('Send link').click(); await p.getByRole('heading', { name: 'Check your email' }).waitFor(); assert.equal(w.forgot, 'mara');
+  await btn('Back to sign in').click(); await p.getByRole('heading', { name: 'Sign in' }).waitFor();
+  await p.goto(root + '#reset=old'); await p.getByText('was used already or has expired').waitFor(); await btn('Sign in').click(); await p.getByLabel('Password').waitFor();
+  await p.goto(root + '#reset=abc'); await p.getByLabel('New password').fill('a new password'); await p.getByLabel('Code from your authenticator app').fill('111111'); await btn('Set password').click(); await p.getByText('That code is wrong').waitFor();
+  await p.getByLabel('Code from your authenticator app').fill('123456'); await btn('Set password').click(); await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor(); assert.equal(w.reset.password, 'a new password'); assert.ok(!p.url().includes('reset'));
+  await p.goto(root + '#reset=abc'); await p.getByLabel('New password').waitFor(); // also for someone who is signed in
+  w.out = true; w.halted = { setup_for: 'mara' }; await p.goto(root); await p.reload();
+  await p.getByRole('heading', { name: 'Set up an authenticator app' }).waitFor(); await p.getByLabel('Code from the app').fill('123456'); await btn('Turn on').click(); await p.getByText('aaaaa-bbbbb').waitFor(); await btn('I saved them').click(); await p.getByRole('heading', { name: 'Files', level: 1 }).waitFor();
+});
+await test('server: without passwords people get another invitation', { scene: 'nas', size: [1440, 900], hash: '#/settings/people/3', before: w => { w.rules.passwords = false; } }, async ({ p, w, btn }) => {
+  assert.equal(await btn('Set a new password for jonas').count(), 0); await btn('New invitation').click(); await btn('Make link').click(); await p.locator('.panel .url').waitFor();
+  await p.locator('.side').getByRole('button', { name: 'Close' }).click(); await btn('Add person').click(); await p.getByLabel('Username').waitFor(); assert.ok(!await p.locator('.panel').getByLabel('Password').isVisible());
 });
 await test('server: favorites and copying to another device', { scene: 'nas', size: [1440, 900], hash: '#/files/d-nas/Photos' }, async ({ p, w, act, btn }) => {
   await act('Garden', 'Add to favorites');
@@ -1106,7 +1183,7 @@ await test('server: a shared folder is deleted with what was sent to it, when th
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'email', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

@@ -11,10 +11,24 @@ permissions:
 # runner-setup.sh, see docs/CI.md), where the SDKs and build caches stay warm.
 # Pull requests run on GitHub's runners: a fork's code never runs on that machine.
 jobs:
+  # what changed since the last run that passed decides which of the others run (ci/jobs.sh)
+  changes:
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { jobs: "${{ steps.jobs.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event.pull_request.head.sha || github.sha }}", fetch-depth: 0, filter: 'blob:none' }
+      - id: jobs
+        run: sh ci/jobs.sh | tee -a "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: "${{ github.token }}", WORKFLOW: release.yml, BRANCH: "${{ github.head_ref }}" }
   # tethersys, for Reach from anywhere: the bridge that runs next to Burrow, and
   # the app's library (Android ABIs, a host copy for the JVM tests, the Kotlin
   # bindings), all at the revision pinned in tether/Cargo.toml.
   native:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'native')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -53,10 +67,11 @@ jobs:
             tether/target/release/burrow-tether
             android/app/src/main/jniLibs
             android/tether/build/host
-          retention-days: 7
+          retention-days: 1
 
   test:
-    needs: native
+    needs: [changes, native]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'test')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -110,7 +125,8 @@ jobs:
   # The phone app: shared-core tests against the real server, UI tests at phone,
   # foldable and tablet sizes, lint, and a debug APK to try out.
   android:
-    needs: native
+    needs: [changes, native]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'android')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -144,7 +160,7 @@ jobs:
         with:
           name: burrow-debug-apk
           path: app-debug.apk
-          retention-days: 14
+          retention-days: 2
       # the consumer edition of the same app (android/app/build.gradle.kts); tested here, not published
       - name: Test, lint and build the Netspline edition
         working-directory: android
@@ -154,7 +170,7 @@ jobs:
         with:
           name: netspline-debug-apk
           path: android/app/build/outputs/apk/netspline/debug/app-netspline-debug.apk
-          retention-days: 14
+          retention-days: 2
       - uses: actions/upload-artifact@v4
         if: failure() || (always() && runner.environment == 'github-hosted')
         with:
@@ -163,13 +179,14 @@ jobs:
             android/app/build/outputs/roborazzi
             android/app/build/reports
             android/shared/build/reports
-          retention-days: 14
+          retention-days: 2
 
   # The app on a real Android (an emulator): the device key in the Keystore, a
   # photo backup from the media library, background sync through WorkManager,
   # and the R8-shrunk release build paired and browsed through its own screens.
   android-device:
-    needs: native
+    needs: [changes, native]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'android-device')
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","burrow","emulator"]') }}
     steps:
       - uses: actions/checkout@v4

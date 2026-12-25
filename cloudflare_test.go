@@ -640,6 +640,14 @@ func TestSlowAnswerOfAnotherDevice(t *testing.T) {
 	b := h.browser("203.0.113.9").login(netURL, "ben")
 	d := h.pc("PC", false)
 	b.addBySignin(netURL, d)
+	if err := soon(func() error {
+		if !d.n.a.acct.isTunneled() {
+			return errors.New("no tunnel yet") // without one the short wait below is already over on the way there
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	at := netURL + "/api/peer/" + d.id() + "/api/uploads"
 	var up struct{ ID string }
 	b.want(200, "POST", at, map[string]any{"dir": "Docs", "name": "a.txt", "size": 3}).into(t, &up)

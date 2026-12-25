@@ -66,6 +66,7 @@ A file of up to 1 MB can also go in one request: `PUT /api/uploads` with `dir`, 
 | Address | What it does |
 |---|---|
 | `GET /api/shares`, `POST /api/shares` | List links, make one |
+| `GET /api/shares/people` | Whether links here can be [for certain people](link-people). Then `POST` takes `people` (a list) and `mail_people`, and `PATCH` takes `people` or `anyone` |
 | `PATCH /api/shares/{id}`, `DELETE /api/shares/{id}` | Change or turn off, delete |
 | `GET /api/shares/{id}/events` | Who opened it |
 | `GET /api/shares/{id}/qr.png` | Its QR code |

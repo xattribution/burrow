@@ -3,15 +3,16 @@
 import { h, put, icon, iconBtn, btn, busy, api, post, errorLine, fail, field, toggle, toast, say, size, base, cap, parent, plural, when } from './util.js';
 import { S, here, nameOf } from './state.js';
 import { panel } from './side.js';
-import { options, linkView, usual } from './share.js';
+import { options, linkView, usual, limits } from './share.js';
 import { thumb } from './list.js';
 import { chooseFiles } from './uploads.js';
 
 // es: what it holds from the start
-export function newShared(es, from) {
+export async function newShared(es, from) {
   es = [es || []].flat();
+  const can = await limits(here().id);
   return panel('Shared folder', close => {
-    const box = h('div', { class: 'share' }), err = errorLine(), o = options({ ends: usual(), plain: true });
+    const box = h('div', { class: 'share' }), err = errorLine(), o = options({ ends: usual(), can, plain: true });
     const name = h('input', { type: 'text', placeholder: 'Lena turns six', autocomplete: 'off', maxlength: 100, required: true, autofocus: true, value: from ? `From ${from}` : null });
     let add = false;
     const go = h('button', { class: 'btn primary big', type: 'submit' }, icon('link'), h('span', {}, 'Make link'));

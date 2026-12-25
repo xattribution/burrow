@@ -62,7 +62,7 @@ await test('the appearance chosen in the app', { colorScheme: 'light' }, async p
   await p.addInitScript(() => localStorage.setItem('burrow.theme', 'dark'));
   await p.goto(U + '/make-link');
   assert.equal(await p.locator('.shot img:visible').first().getAttribute('class'), 'dark');
-  assert.equal(await p.evaluate(() => getComputedStyle(document.body).color), 'rgb(245, 245, 247)');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.body).color), 'rgb(230, 232, 236)');
 });
 await test('every page fits a small phone, with its pictures', { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async p => {
   await p.goto(U);

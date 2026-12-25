@@ -31,3 +31,8 @@ func Revert(string) error                                        { return ErrUns
 func UserSID() (string, error)                                   { return "", ErrUnsupported }
 func WatchTree(context.Context, string, func(string)) error      { return ErrUnsupported }
 func FileSystem(string) (string, error)                          { return "", ErrUnsupported }
+
+type Marker struct{}
+
+func NewMarker(string, string) (*Marker, error) { return nil, ErrUnsupported }
+func (*Marker) Set(string, bool) error          { return ErrUnsupported }

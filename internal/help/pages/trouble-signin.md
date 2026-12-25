@@ -13,7 +13,7 @@ related: password, approve-device, join-code, recovery-code, trouble-server
 - **No browser opened?** Choose **Open the page again**. If nothing happens, your system has no standard browser set.
 - **You finished, and nothing happens in {app}?** Go back to its window. If it still waits after a minute, choose **Cancel** and start again.
 - **You chose the wrong account?** Choose **Cancel**, sign out of Google or Apple in the browser, and start again. With a username and password, type the other one.
-- **Forgot your password?** With Google or Apple, ask them. On a server with usernames and passwords, [ask the person who runs it](password#if-you-forgot-it).
+- **Forgot your password?** With Google or Apple, ask them. If the sign-in page has **Forgot password?**, [use that](server-signin#get-back-in-by-email). On another server with usernames and passwords, [ask the person who runs it](password#if-you-forgot-it).
 
 If {app} says **Signing in** and "Trying again", it has no connection to the server. It goes on by itself.
 
