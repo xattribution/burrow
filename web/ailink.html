@@ -8,8 +8,8 @@
 <title>{{if eq .State "open"}}{{.Share.Title}}{{else}}Shared files{{end}}</title>
 <link rel="icon" href="/assets/netspline.svg">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/nunito-sans-latin-wght-normal.woff2">
-<link rel="stylesheet" href="/assets/page.css">
-<script type="module" src="/assets/share.js"></script>
+<link rel="stylesheet" href="/assets/page.css">{{if eq .State "open"}}
+<script type="module" src="/assets/share.js"></script>{{end}}
 </head>
 <body>
 {{if eq .State "open"}}{{$link := .Share.Link}}<main class="sheet">

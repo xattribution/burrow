@@ -5,8 +5,10 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -229,5 +231,54 @@ func TestHostedCopyPaused(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(h.lib("Music/long.bin")); !bytes.Equal(got, data) {
 		t.Fatal("it arrived wrong")
+	}
+}
+
+// Over a slow line the app comes compressed, and the page names all of it at once.
+func TestTheAppComesSmall(t *testing.T) {
+	h := newHostEnv(t, "Photos")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	page := b.want(200, "GET", netURL+"/", nil).body
+	for _, f := range []string{"util.js", "files.js", "server.js"} {
+		if !strings.Contains(page, `<link rel="modulepreload" href="/app/`+f+`">`) {
+			t.Errorf("the page doesn't ask for %s", f)
+		}
+	}
+	plain, small := b.want(200, "GET", netURL+"/app/util.js", nil), b.send("GET", netURL+"/app/util.js", nil, "Accept-Encoding", "gzip")
+	if plain.h.Get("Content-Encoding") != "" || small.h.Get("Content-Encoding") != "gzip" || small.h.Get("Vary") != "Accept-Encoding" {
+		t.Fatal(plain.h, small.h)
+	}
+	z, err := gzip.NewReader(strings.NewReader(small.body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(z); err != nil || string(got) != plain.body || len(small.body)*2 > len(got) {
+		t.Fatalf("%v: %d bytes, %d compressed", err, len(got), len(small.body))
+	}
+}
+
+// A folder that is shown for the first time was there before: nothing in it is new.
+func TestAFolderNewlyShownIsNoNews(t *testing.T) {
+	h := newHostEnv(t, "Music", "Photos")
+	h.user("ben", true)
+	b := h.browser("203.0.113.9").login(netURL, "ben")
+	b.want(200, "PUT", netURL+"/api/settings", map[string]any{"roots": []string{"Photos"}})
+	h.a.idx.fullScan()
+	if err := os.WriteFile(h.lib("Photos/new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.want(200, "PUT", netURL+"/api/settings", map[string]any{"roots": []string{"Music", "Photos"}})
+	h.a.idx.fullScan()
+	if g := b.want(200, "GET", netURL+"/api/changes?kind=added", nil).body; !strings.Contains(g, "Photos/new.txt") || strings.Contains(g, "Music/") {
+		t.Fatal(g)
+	}
+}
+
+func TestSizesReadAsInTheApp(t *testing.T) {
+	for n, want := range map[int64]string{0: "0 bytes", 1: "1 byte", 999: "999 bytes", 1000: "1 KB", 105472: "103 KB", 5 << 20: "5.0 MB", 200 << 20: "200 MB", 1023 << 20: "1.0 GB"} {
+		if got := sizeWords(n); got != want {
+			t.Errorf("%d: %s, not %s", n, got, want)
+		}
 	}
 }

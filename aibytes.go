@@ -333,7 +333,11 @@ type aiLinkView struct {
 func (s *aiServer) linkPage(w http.ResponseWriter, code int, v aiLinkView) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	script := "'none'"
+	if v.State == "open" { // the page's own, which writes the end in the visitor's time zone
+		script = "'self'"
+	}
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src "+script+"; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(code)
 	_ = aiLinkPage.Execute(w, v)
 }

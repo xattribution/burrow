@@ -1028,6 +1028,15 @@ await test('server: what arrived is moved, and gets a link', { scene: 'nas', siz
   await more('Move 2 items'); await btn('Up one folder').click(); await p.locator('.pick-list').getByText('Summer at the farm').click(); await btn('Move here').click();
   await until(() => w.ds[0].tree.has('Family/Summer at the farm/Old cars, Sunday.jpg'), 'moved');
 });
+// the server tells someone who isn't an admin less, and leaves out how much the whole index holds
+await test('server: settings of someone who isn\u2019t an admin', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.host.admin = w.settings.admin = false; w.stats.status = { scanning: false, scanned_dirs: 0, last_end: w.stats.status.last_end }; } }, async ({ p }) => {
+  await p.locator('.set-index').getByText('Storage and index').waitFor(); assert.equal(await p.locator('.set-index').getByText('People', { exact: true }).count(), 0);
+  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.locator('.set-page').getByRole('heading', { name: 'AIs' }).waitFor(); await p.getByText('Netspline Files').waitFor(); assert.equal(await p.getByRole('switch').count(), 0);
+});
+await test('server: on a phone, news goes by itself and Transfers keeps its number', { scene: 'nas', size: [412, 915], hash: '#/files' }, async ({ p }) => {
+  await p.locator('.toast.news').waitFor(); await p.locator('.nav [data-view=transfers] .badge').waitFor(); await p.locator('.toast.news').waitFor({ state: 'detached', timeout: 12000 }); assert.ok(await p.locator('.nav [data-view=transfers] .badge').isVisible());
+  await p.locator('.nav [data-view=transfers]').click(); await p.locator('.nav [data-view=transfers] .badge').waitFor({ state: 'hidden' });
+});
 await test('server: a shared folder is deleted with what was sent to it, when that is chosen', { scene: 'nas', size: [1440, 900], hash: '#/links/d-nas/Col4aS9dG2Hj' }, async ({ p, w, btn }) => {
   await p.locator('.side').getByRole('button', { name: 'Turn off' }).click(); await btn('Delete').click(); await btn('Delete link and uploads').click(); await until(() => w.purged === 'Col4aS9dG2Hj', 'both are gone');
 });
