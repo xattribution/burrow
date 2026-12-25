@@ -1,8 +1,8 @@
 // Activity: what changed in the folders and who opened the links, day by day. Changes that
 // belong together are one line, with the pictures among them.
-import { h, put, icon, api, segmented, select, empty, loading, plural, base, parent, when, btn } from './util.js';
+import { h, put, icon, api, segmented, select, empty, plural, base, parent, when, btn } from './util.js';
 import { devices, href, fileHref } from './state.js';
-import { thumb } from './list.js';
+import { thumb, skeleton } from './list.js';
 import { entryOf } from './files.js';
 import { cache } from './cache.js';
 
@@ -22,7 +22,7 @@ export function activityScreen(main) {
   put(body, bar, list);
 
   async function read() {
-    const n = ++seq, wait = setTimeout(() => n === seq && put(list, loading()), 250), since = Math.floor(Date.now() / 1000 - days * 86400);
+    const n = ++seq, wait = setTimeout(() => n === seq && put(list, skeleton()), 250), since = Math.floor(Date.now() / 1000 - days * 86400);
     try {
       const [ch, ev, sh] = await Promise.all([kind === 'links' ? [] : api('/api/changes?' + new URLSearchParams({ since, root, limit: 1000, ...(what && { kind: what }) })), kind === 'files' || root || what ? [] : api('/api/events?limit=500'), Promise.all([api('/api/shares'), api('/api/app/receives?here=1').then(v => v.receives, () => [])]).then(x => x.flat())]);
       if (n !== seq) return;

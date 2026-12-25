@@ -28,7 +28,7 @@ export function devicesScreen(main) {
       put(head, h('h1', {}, 'Devices'), manager() && btn('Add device', () => addDevice(), { ic: 'plus', cls: joins.length ? '' : 'primary' }));
       const one = d => h('a', { class: 'row twig' + (reachable(d) ? '' : ' off'), href: href('devices', [d.id]), 'data-id': d.id }, h('span', { class: 'dev-ic' }, icon(kindOf(d.kind).icon)),
         h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, d.name), h('span', { class: 'note' }, linkWords(d))),
-        d.total > 0 && h('span', { class: 'visits num' }, `${size(d.free)} free`), icon('chevron', 'go'));
+        d.total > 0 && reachable(d) && h('span', { class: 'visits num' }, `${size(d.free)} free`), icon('chevron', 'go'));
       sp.list(
         joins.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Waiting to join'), h('div', { class: 'section' }, joins.map(j => h('div', { class: 'row ask' }, h('span', { class: 'dev-ic' }, icon(kindOf(j.kind).icon)),
           h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `A ${kindOf(j.kind).word}`), h('span', { class: 'note' }, `Asked ${when(j.created)}`)), btn('Review', () => reviewJoin(j), { cls: 'primary' }))))),
@@ -140,12 +140,13 @@ const compose = code => `services:
 // apps: where a server's people get the app, and what they type into it
 function apps() {
   const box = h('div', {}), host = new URL(S.state.account.url).host, c = btn('Copy address', () => copy(host, c), { cls: 'copy' });
-  api('/api/state').then(v => {
+  // all at once: the code below the list would move otherwise
+  api('/api/state').catch(() => ({})).then(v => {
     const got = p => (v.connect?.downloads || []).find(d => d.platform === p && /^https:\/\//.test(d.url));
     const list = [['windows', 'Windows'], ['mac', 'Mac'], ['linux', 'Linux'], ['android', 'Android']].map(([p, name]) => [p, name, got(p)]).filter(x => x[2]);
     put(box, list.length > 0 && h('div', { class: 'section' }, list.map(([p, name, d]) => h('a', { class: 'row', href: d.url, rel: 'noopener' }, icon(kindOf(p).icon, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `${APP} for ${name}`), h('span', { class: 'note num' }, [d.version, d.size].filter(Boolean).join(', '))), icon('download', 'go')))),
-      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.'), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ', then approve it here. Or use a code:')), h('div', { class: 'actions start' }, c));
-  }, () => {});
+      h('ol', { class: 'steps' }, !list.length && h('li', {}, `Install ${APP} on the other device.`), h('li', {}, 'There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, host), '.', h('div', { class: 'actions start' }, c)), h('li', {}, 'Sign in as ', h('b', {}, S.state.host.user), ', then approve it here.')), h('h2', {}, 'Or with a code'), joinCode());
+  });
   return box;
 }
 
@@ -178,9 +179,8 @@ export async function addDevice() {
   let stop;
   await panel('Add a device', close => {
     const pane = h('div', {});
-    const show = v => put(pane, v === 'old' ? pairPhone(close) : v === 'nas' ? joinCode({ nas: true }) : [
-      S.state.host ? apps() : h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account, then approve it here. Or use a code:'] : 'Sign in there with the same account, then approve it here. Or use a code:')),
-      joinCode()]);
+    const show = v => put(pane, v === 'old' ? pairPhone(close) : v === 'nas' ? joinCode({ nas: true }) : S.state.host ? apps() : [h('ol', { class: 'steps' }, h('li', {}, `Install ${APP} on the other device`, SITE() && [' from ', h('a', { href: new URL(S.state.account.url).origin, target: '_blank', rel: 'noopener' }, SITE())], '.'), h('li', {}, S.state.server?.own ? ['There, choose ', h('b', {}, 'Use my own server'), ' and type ', h('b', {}, S.state.server.address), '. Sign in with the same account, then approve it here.'] : 'Sign in there with the same account, then approve it here.')),
+      h('h2', {}, 'Or with a code'), joinCode()]);
     show('any');
     // when the new device appears, say so and get out of the way
     stop = onState(() => { const n = devices().find(d => !known.has(d.id)); if (n) { close(); toast(`${n.name} was added`, 'Show', () => go(href('devices', [n.id]))); } });

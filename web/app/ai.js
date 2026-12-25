@@ -1,8 +1,9 @@
 // AI access: one key per AI, for chosen folders on any of the devices. The device a key
 // is made on answers the AI and asks the others. Other devices are only ever read;
 // changing files is for this device alone, and only when the person turns it on.
-import { APP, h, put, icon, iconBtn, btn, busy, api, post, confirm, dialog, field, segmented, toggle, errorLine, fail, copy, when, empty, loading, plural, toast, base, cap, row, section } from './util.js';
+import { APP, h, put, icon, iconBtn, btn, busy, api, post, confirm, dialog, field, segmented, toggle, errorLine, fail, copy, when, empty, plural, toast, base, cap, row, section } from './util.js';
 import { S, here, devices, device, reachable, linkWords, nameOf, go, href } from './state.js';
+import { skeleton } from './list.js';
 import { load } from './cache.js';
 import { split } from './split.js';
 import { panel, sideHead } from './side.js';
@@ -30,7 +31,7 @@ export function aiScreen(main) {
   const off = onAsks(() => keys && draw());
 
   async function read() {
-    const t = setTimeout(() => !keys && sp.list(loading()), 250);
+    const t = setTimeout(() => !keys && sp.list(skeleton()), 250);
     try {
       [keys] = await Promise.all([api('/api/tokens'), readTools()]);
       if (!dead) draw();

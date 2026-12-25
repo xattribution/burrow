@@ -1,7 +1,8 @@
 // Transfers: what is on its way right now, on any device, what waits for files to arrive,
 // and what is done. What this page itself uploads is in the frame's own place as well.
-import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, date, ago, empty, loading, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
+import { h, menu, put, icon, btn, iconBtn, busy, post, api, peerURL, size, plural, base, parent, when, date, ago, empty, CONNECT, toast, cap, errorLine, fail, field, store } from './util.js';
 import { nameOf, here, go, href, fileHref } from './state.js';
+import { skeleton } from './list.js';
 import { M, read, watch, onMoves, labelOf, sawIt, news, mineIs, timeLeft } from './moves.js';
 import { host } from './nav.js';
 import { receive } from './receive.js';
@@ -142,7 +143,7 @@ export function transfersScreen(main) {
     show(r) {
       const [a, b] = r.parts;
       if (b && a !== 'send') { go(href('links', [a, b]), true); return; }
-      if (!un) { wait = setTimeout(() => !M.receives && put(body, loading()), 250); const stop = watch(), off = onMoves(draw); un = () => { stop(); off(); }; }
+      if (!un) { wait = setTimeout(() => !M.receives && put(body, skeleton()), 250); const stop = watch(), off = onMoves(draw); un = () => { stop(); off(); }; }
       draw();
     },
     leave() { clearTimeout(wait); un?.(); },

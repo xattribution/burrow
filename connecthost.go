@@ -123,6 +123,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 	go func() { _ = h.inside.Serve(h.ln) }()
 
 	a.host, a.hosted = h, &hostedAccts{}
+	a.idx.quietNew.Store(true)
 	h.stun = newStunner(a)
 	if err := a.startSigninWith(); err != nil {
 		log.Printf("connect: sign-in with Google and Apple is off: %v", err)

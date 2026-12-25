@@ -38,7 +38,7 @@ let asking = null;
 askAgainWith(x => (asking ||= dialog('Confirm', close => againForm(close, { error: x.message, data: x.data }), { cls: 'narrow' }).finally(() => { asking = null; })));
 
 let leaving = false;
-let mode = '', screen = null, screenKey = '';
+let mode = '', screen = null, screenKey = '', lastSpot = '';
 const scrolls = new Map(); // where each place was scrolled to, for going back
 let lastHash = location.hash, returning = false;
 history.scrollRestoration = 'manual';
@@ -151,6 +151,9 @@ function draw(fromState) {
   drawTree();
   navState(r.view);
   // a screen stays up while its view is the same, so moving between folders never blanks it
+  // another place starts at its top; a row that is only chosen in a list moves nothing
+  const spot = of === 'settings' ? `${r.view}/${r.view === 'settings' ? r.parts[0] || '' : ''}` : r.view, moved = spot !== lastSpot;
+  lastSpot = spot;
   if (screenKey !== of) {
     screen?.leave?.();
     screenKey = of;
@@ -162,6 +165,7 @@ function draw(fromState) {
     screen.show(r, { restore: restoreTo() });
   } else if (fromState) screen.update?.();
   else screen.show(r, { restore: restoreTo() });
+  if (moved && r.view !== 'files') scrollTo(0, restoreTo());
   notices();
   if (!fromState) document.title = `${screen.title?.() || TITLES[r.view]} \u2013 ${APP}`;
 }

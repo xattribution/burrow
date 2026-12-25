@@ -1,7 +1,8 @@
 // The AIs of a server: the two addresses an AI signs in at, the agents that hand files to
 // one another, what is on its way between them, and what may read the person's own files.
-import { APP, h, put, icon, iconBtn, btn, busy, api, confirm, dialog, toggle, field, input, errorLine, fail, copy, when, ago, empty, loading, plural, shortDate, size, toast, cap, row, section } from './util.js';
+import { APP, h, put, icon, iconBtn, btn, busy, api, confirm, dialog, toggle, field, input, errorLine, fail, copy, when, ago, empty, plural, shortDate, size, toast, cap, row, section } from './util.js';
 import { S, go, href } from './state.js';
+import { skeleton } from './list.js';
 import { split } from './split.js';
 import { panel, sideHead } from './side.js';
 import { A, askRow, askButtons, onAsks } from './asks.js';
@@ -21,7 +22,7 @@ export function aisPage(box) {
   async function read() {
     if (reading) return;
     reading = true;
-    const t = setTimeout(() => !v && sp.list(loading()), 250);
+    const t = setTimeout(() => !v && sp.list(skeleton()), 250);
     try {
       const [a, s, k] = await Promise.all([api('/api/ai'), api('/api/ai/shares'), api('/api/tokens'), readTools()]);
       v = a; shares = s; keys = k;

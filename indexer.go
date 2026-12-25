@@ -9,8 +9,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -81,7 +83,8 @@ type Indexer struct {
 	watched map[string]bool
 	wFull   bool
 
-	refreshMu sync.Mutex // one shallow rescan at a time
+	quietNew  atomic.Bool // on a server that shows the app: folders newly shown are no news
+	refreshMu sync.Mutex  // one shallow rescan at a time
 }
 
 func newIndexer(cfg Config, st *Store) *Indexer {
@@ -321,10 +324,15 @@ func (ix *Indexer) fullScan() {
 			ix.deleteTree(r)
 			continue
 		}
-		b := ix.newBatch(logChanges)
+		// a folder that is shown for the first time was there before: nothing arrived
+		logs := logChanges
+		if ix.quietNew.Load() && !slices.Contains(topRows, r) {
+			logs = false
+		}
+		b := ix.newBatch(logs)
 		b.upsert(r, "", r, info, true)
 		b.flush()
-		if err := ix.scanDir(r, true, logChanges); err != nil {
+		if err := ix.scanDir(r, true, logs); err != nil {
 			scanErr = err
 		}
 	}

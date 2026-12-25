@@ -1,6 +1,6 @@
 // Settings of a server that shows this app: what an owner sets once, in groups, each on its
 // own page, and all of them found by typing.
-import { h, put, icon, api, post, btn, busy, segmented, toggle, field, size, plural, when, row, section, empty, loading, errorLine, fail, toast, confirm, cap, copy } from './util.js';
+import { h, put, icon, api, post, btn, busy, segmented, toggle, field, size, plural, when, row, section, empty, errorLine, fail, toast, confirm, cap, copy } from './util.js';
 import { S, here, href, go, helpURL } from './state.js';
 import { setTheme } from './settings.js';
 import { signingPage } from './account.js';
@@ -31,7 +31,7 @@ const PAGES = [
   ['This server', [
     ['folders', 'Folders', 'files', c => `${c.st.roots.filter(r => r.enabled).length} of ${c.st.roots.length} shown`, 'libraries hidden names excludes patterns', true],
     ['nas', 'Connected NAS', 'nas', c => n(c.remotes.length, 'connected', 'connected'), 'smb samba remote share another server', true],
-    ['storage', 'Storage and index', 'chart', c => `${size(c.stats.status.bytes)} in ${plural(c.stats.status.files, 'file')}`, 'overview size scan rescan types'],
+    ['storage', 'Storage and index', 'chart', c => { const sum = k => c.stats.by_root.reduce((n, r) => n + r[k], 0); return `${size(sum('bytes'))} in ${plural(sum('files'), 'file')}`; }, 'overview size scan rescan types'],
     ['links', 'New links', 'link', c => (!c.st.default_expiry_hours ? 'No end' : `End after ${EXPIRY.find(e => +e[0] === c.st.default_expiry_hours)?.[1] || `${c.st.default_expiry_hours} hours`}`), 'default expiry size limit upload', true]]],
   ['Reaching it', [
     ['address', 'Addresses', 'globe', c => c.st.public_url.replace(/^https:\/\//, '') || 'Not set', 'public home url name proxy lan', true],
@@ -59,9 +59,9 @@ export function serverSettings(main) {
   function draw() {
     const q = find.value.trim().toLowerCase();
     main.classList.toggle('on-page', !!at);
-    const item = ([id, title, ic, value]) => h('a', { class: 'row', href: id === 'ai' ? href('ai') : href('settings', [id]), 'aria-current': id === at ? 'true' : null }, icon(ic, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, title), h('span', { class: 'note' }, value(c))), icon('chevron', 'go'));
-    const got = pages.map(([t, ps]) => [t, ps.filter(([, title, , value, words]) => !q || `${title} ${value(c)} ${words}`.toLowerCase().includes(q))]).filter(([, ps]) => ps.length);
-    const pr = !q && !at && c.st.unnamed_proxies, line = pr && btn('Copy line', () => copy(pr.line, line), { cls: 'copy' });
+    const item = ([id, title, ic, value]) => h('a', { class: 'row', href: id === 'ai' ? href('ai') : href('settings', [id]), 'aria-current': id === at ? 'true' : null }, icon(ic, 'lead'), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, title), h('span', { class: 'note' }, c ? value(c) : '\u00a0')), icon('chevron', 'go'));
+    const got = pages.map(([t, ps]) => [t, ps.filter(([, title, , value, words]) => !q || `${title} ${c ? value(c) : ''} ${words}`.toLowerCase().includes(q))]).filter(([, ps]) => ps.length);
+    const pr = c && !q && !at && c.st.unnamed_proxies, line = pr && btn('Copy line', () => copy(pr.line, line), { cls: 'copy' });
     put(warn, pr && h('div', { class: 'notice in' }, icon('warn'), h('p', {}, h('b', {}, `A proxy at ${pr.addresses.join(', ')} isn\u2019t named.`), ' Everyone who comes through it counts as one visitor. Add this line to the container\u2019s settings: ', h('code', {}, pr.line)), line));
     put(index, got.length ? got.map(([t, ps]) => h('section', { class: 'group' }, h('h2', {}, t), h('div', { class: 'section' }, ps.map(item)))) : h('p', { class: 'none' }, `Nothing in Settings is called \u201c${find.value.trim()}\u201d`));
   }
@@ -126,18 +126,18 @@ export function serverSettings(main) {
         (!s.status.watching || s.status.watch_note) && row('Changes made by other programs', h('span', { class: 'value' }, 'Shown after a scan'), { note: s.status.watch_note }))];
   }
 
+  const top = (p, add) => [h('a', { class: 'btn plain back', href: href('settings') }, icon('back'), h('span', {}, 'Settings')), h('header', { class: 'top' }, h('h2', { class: 'd-title', tabindex: -1 }, p[1]), add)];
   async function show(r) {
     const id = !r ? at : r.view === 'ai' ? 'ai' : r.parts[0] || '', p = flat.find(x => x[0] === id);
-    if (!c) { main.classList.toggle('on-page', !!p); if (OWN[id] && r.parts[id === 'ai' ? 0 : 1]) beside(h('div', {}), { page: true }); const t = setTimeout(() => put(index, loading()), 250); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } finally { clearTimeout(t); } if (dead) return; }
+    if (!c) { main.classList.toggle('on-page', !!p); if (OWN[id] && r.parts[id === 'ai' ? 0 : 1]) beside(h('div', {}), { page: true }); at = p ? id : ''; draw(); if (p) put(pane, ...top(p)); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } if (dead) return; }
     at = p ? id : '';
     if (page?.id !== id) { page?.leave?.(); if (!OWN[id]) beside(null); }
     draw();
     if (!p) { put(pane); page = null; return; }
     if (OWN[id] && page?.id === id) { if (r) page.show(r); return; }
-    const back = h('a', { class: 'btn plain back', href: href('settings') }, icon('back'), h('span', {}, 'Settings'));
     const box = h('div', { class: 'content' });
     page = { id, ...OWN[id]?.(box, async () => { await read(); draw(); }) };
-    put(pane, back, h('header', { class: 'top' }, h('h2', { class: 'd-title', tabindex: -1 }, p[1]), page.add), box);
+    put(pane, ...top(p, page.add), box);
     if (OWN[id]) page.show(r); else put(box, VIEW[id]());
   }
   return { show, update() { page?.update?.(); }, title: () => flat.find(x => x[0] === at)?.[1] || 'Settings', leave() { dead = true; page?.leave?.(); beside(null); if (bar && files) bar.replaceChildren(files); } };

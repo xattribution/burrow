@@ -7,6 +7,8 @@ package main
 // devices are reached with the same calls as local ones, under /api/peer/<device>/.
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -25,6 +27,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -308,7 +311,7 @@ func (s *appServer) file(w http.ResponseWriter, r *http.Request, f string) {
 	if f == "send.js" { // the same one that share pages use
 		at = "web/send.js"
 	}
-	b, err := fs.ReadFile(webFS, at)
+	b, small, err := packed(at)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -317,7 +320,48 @@ func (s *appServer) file(w http.ResponseWriter, r *http.Request, f string) {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, "", startTime, strings.NewReader(string(b)))
+	if small != nil {
+		w.Header().Set("Vary", "Accept-Encoding")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			b = small
+		}
+	}
+	http.ServeContent(w, r, "", startTime, bytes.NewReader(b))
+}
+
+var packs sync.Map // of the app's files: the bytes, and the same compressed
+
+// packed is a file of the app, and for text a small one for the way over a slow line. The
+// page names every module, so the browser asks for all of them at once and not for each
+// only when another one mentions it.
+func packed(at string) (b, small []byte, err error) {
+	if v, ok := packs.Load(at); ok {
+		p := v.([2][]byte)
+		return p[0], p[1], nil
+	}
+	if b, err = fs.ReadFile(webFS, at); err != nil {
+		return nil, nil, err
+	}
+	if at == "web/app/index.html" {
+		names, _ := fs.Glob(webFS, "web/app/*.js")
+		var links strings.Builder
+		for _, n := range names {
+			if n = path.Base(n); n != "main.js" && n != "theme.js" {
+				links.WriteString(`<link rel="modulepreload" href="/app/` + n + "\">\n")
+			}
+		}
+		b = bytes.Replace(b, []byte("<script type=\"module\""), []byte(links.String()+"<script type=\"module\""), 1)
+	}
+	if slices.Contains([]string{".js", ".css", ".html", ".svg"}, path.Ext(at)) {
+		var out bytes.Buffer
+		z, _ := gzip.NewWriterLevel(&out, gzip.BestCompression)
+		_, _ = z.Write(b)
+		_ = z.Close()
+		small = out.Bytes()
+	}
+	packs.Store(at, [2][]byte{b, small})
+	return b, small, nil
 }
 
 // ---- state ----

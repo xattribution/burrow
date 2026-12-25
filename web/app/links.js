@@ -1,10 +1,10 @@
 // Links: everything that is shared right now, on every device, and who opened it.
-import { h, put, icon, api, peerURL, empty, loading, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm, dialog } from './util.js';
+import { h, put, icon, api, peerURL, empty, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm, dialog } from './util.js';
 import { S, devices, device, here, reachable, nameOf, go, href, fileHref } from './state.js';
 import { contents } from './shared.js';
 import { linkView, visits, ends } from './share.js';
 import { split } from './split.js';
-import { thumb } from './list.js';
+import { thumb, skeleton } from './list.js';
 import { receive } from './receive.js';
 import { M, onMoves, watch } from './moves.js';
 import { giftList } from './transfers.js';
@@ -20,7 +20,7 @@ export function linksScreen(main) {
   let away = [], gifts = null, sel, dead = false, seen = '', only = '';
 
   async function read() {
-    const t = !all && setTimeout(() => !all && sp.list(loading()), 250);
+    const t = !all && setTimeout(() => !all && sp.list(skeleton()), 250);
     const up = devices().filter(reachable);
     away = devices().filter(d => !reachable(d) && d.kind !== 'web');
     const failed = [];
@@ -63,7 +63,7 @@ export function linksScreen(main) {
       all.some(recv) && h('div', { class: 'toolbar' }, segmented('Show', [['', 'All'], ['out', 'Sharing'], ['in', 'Receiving']], only, v => { only = v; draw(failed); })),
       failed.length > 0 && h('p', { class: 'missing' }, icon('warn'), h('span', {}, `Links on ${failed.map(d => d.name).join(', ')} couldn\u2019t be read.`)),
       live.length ? h('section', { class: 'group' }, over.length > 0 && h('h2', {}, 'On'), h('div', { class: 'section' }, live.map(item)))
-        : empty('No links are on', 'Open the actions of any file or folder and choose Share link.', btn('Show files', () => go(href('files')), { cls: 'primary' })),
+        : empty('No links are on', '', btn('Show files', () => go(href('files')), { cls: 'primary' })),
       over.length > 0 && h('section', { class: 'group' }, h('h2', {}, 'Off'), h('div', { class: 'section' }, over.map(item))),
       miss.map(d => h('p', { class: 'missing' }, `${d.name} is offline, so its links don\u2019t open.`)));
     pick();

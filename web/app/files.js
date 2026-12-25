@@ -1,5 +1,5 @@
 // Files: every device's folders, one folder, search over all devices, and what was deleted.
-import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, loading, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say, kindOf, ago, cap, select } from './util.js';
+import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say, kindOf, ago, cap, select } from './util.js';
 import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh, inOrder } from './state.js';
 import { cache, load, warm, onChange, changed } from './cache.js';
 import { FileList, plainRow, skeleton, ghosts, thumb } from './list.js';
@@ -142,7 +142,7 @@ function home(head, body) {
     fav.hidden = !favorites().length && !favoritesComing();
     put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, ghosts(favoritesComing()), favorites().map(e => { const to = e.dir ? fileHref(me, e.path) : fileHref(me, parent(e.path), { open: e.name }); return plainRow(me, e, { href: to, open: () => go(to) }); })));
     put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
-      ds.length < 2 && h('div', { class: 'alone' }, btn('Add device', () => addDevice(), { ic: 'plus', cls: 'primary' })));
+      ds.length < 2 && h('div', { class: 'alone' }, btn('Add device', () => addDevice(), { ic: 'plus' })));
     if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
   }
   draw();
@@ -198,7 +198,7 @@ function folder(head, body, d, path, first) {
   const cols = h('div', { class: 'cols' });
   const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Folder actions', onkeydown: e => { if (e.key === 'Escape' && (list.sel.size || list.picking)) { e.preventDefault(); list.clear(); } } });
   const note = h('div', {}), holder = h('div', { class: 'section list-section' });
-  const kill = async es => { if (await remove(dev, es)) list.clear(); };
+  const kill = async es => { if (await remove(dev, es)) list.clear() };
   const many = at => { const es = list.chosen; menu(at, [['Download', 'download', () => download(dev, es)], data.canWrite && ['Move', 'move', () => moveTo(dev, es)], data.canWrite && ['Delete', 'trash', () => kill(es), { danger: true, sep: true }]], plural(es.length, 'item')); };
 
   function tools() {
@@ -249,7 +249,7 @@ function folder(head, body, d, path, first) {
     body.classList.toggle('off', !on);
   }
   const same = (a, b) => a.length === b.length && a.every((x, i) => x.path === b[i].path && x.size === b[i].size && x.mtime === b[i].mtime && x.shared === b[i].shared);
-  const fresh = v => { const eq = same(v.entries, data.entries) && v.canWrite === data.canWrite; data = v; list.on.drop = v.canWrite; dropZone(); if (!eq) redraw(); };
+  const fresh = v => { const eq = same(v.entries, data.entries) && v.canWrite === data.canWrite; data = v; list.on.drop = v.canWrite; dropZone(); if (!eq) redraw(); if (seen && !v.entries.some(e => e.name === seen)) go(fileHref(dev, path), true); };
   const again = () => load(dev, path).then(v => !dead && fresh(v)).catch(() => {});
   let dead = false;
   const unwatch = onChange((dv, p, read) => { if (dv !== dev || p !== path) return; const c = cache.get(dev, path); if (c) fresh(c); if (read) again(); });
@@ -325,7 +325,7 @@ export function searchScreen(main) {
   async function run(q, quiet) {
     ctl?.abort();
     ctl = new AbortController();
-    const t = setTimeout(() => { bar.hidden = false; if (!last) put(body, loading('Searching')); }, 200);
+    const t = setTimeout(() => { bar.hidden = false; if (!last) put(body, skeleton()); }, 200);
     try {
       const d = await api('/api/app/search?' + new URLSearchParams({ q }), { signal: ctl.signal });
       last = q;
@@ -361,7 +361,7 @@ export function trashScreen(main) {
   async function show(r) {
     const only = r.parts[0], ds = only ? [device(only)].filter(Boolean) : devices().filter(d => reachable(d) && !['android', 'ios', 'web'].includes(d.kind));
     put(head, h('div', { class: 'place' }, only && h('nav', { class: 'crumbs', 'aria-label': 'Place' }, h('a', { class: 'iconbtn plain up', href: href('devices', [only]), 'aria-label': 'Back' }, icon('back')), h('ol', {}, h('li', {}, h('a', { href: href('devices', [only]) }, ds[0]?.name || 'Devices')))), h('h1', {}, 'Recently deleted')));
-    const t = setTimeout(() => put(body, loading()), 200);
+    const t = setTimeout(() => put(body, skeleton(4)), 200);
     const got = await Promise.all(ds.map(async d => { try { return { d, items: await api(peerURL(d.id, 'trash')) }; } catch (x) { return { d, x }; } }));
     clearTimeout(t);
     const full = got.filter(g => g.x && only || g.items?.length);

@@ -936,7 +936,7 @@ await test('server: a shared folder is made, filled and emptied', { scene: 'nas'
 });
 await test('server: a person comes in with Google, by a link', { scene: 'nas', size: [1440, 900], hash: '#/settings/people' }, async ({ p, w, btn }) => {
   await btn('Add person').click(); await p.getByLabel('Username').fill('ola'); await p.locator('.panel').getByRole('button', { name: 'Add person' }).click();
-  await p.locator('.panel .url').waitFor(); assert.ok(w.users.at(-1).invited); await btn('Done').click(); await p.getByText('Invited').waitFor();
+  await p.locator('.panel .url').waitFor(); assert.ok(w.users.at(-1).invited); await p.locator('.side').getByRole('button', { name: 'Close' }).click(); await p.getByText('Invited').waitFor();
 });
 await test('server: signing in is linked, the second step set up, and Google\u2019s keys kept', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.settings.two_factor = false; } }, async ({ p, w, btn }) => {
   await btn('Unlink Google').click(); await btn('Link Google').click(); await until(() => w.started?.for === 'link', 'Google is asked'); await p.waitForURL(/#\/files/);
@@ -1003,7 +1003,7 @@ await test('server: the AIs: switched on, addresses copied, an agent renamed, tu
   await btn('Copy the address of Netspline Share').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.example.com/share/mcp');
   await p.locator('main').getByRole('link', { name: /^Claude Code on Studio PC/ }).click(); const s = p.locator('.side');
   await s.getByLabel('Name').fill('Workbench'); await s.getByLabel('Name').press('Tab'); await until(() => w.ai.agents[1].name === 'Workbench', 'renamed');
-  await s.getByRole('switch', { name: 'On' }).click(); await btn('Cancel').click(); assert.ok(await s.getByRole('switch', { name: 'On' }).isChecked()); assert.equal(w.ai.agents[1].state, 'on');
+  await s.getByRole('switch', { name: 'On' }).click(); await btn('Cancel').click(); await until(() => s.getByRole('switch', { name: 'On' }).isChecked(), 'still on'); assert.equal(w.ai.agents[1].state, 'on');
   await s.getByRole('switch', { name: 'On' }).click(); await btn('Turn off and end them').click(); await until(() => w.ai.agents[1].state === 'off' && w.ended && w.lent[0].state === 'ended', 'off, and what it shared ended');
   await s.getByRole('button', { name: 'Remove' }).click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click(); await until(() => w.ai.agents.length === 2, 'removed'); await s.waitFor({ state: 'hidden' });
 });
