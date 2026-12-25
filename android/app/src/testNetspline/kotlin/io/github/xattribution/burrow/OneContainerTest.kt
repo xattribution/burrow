@@ -70,7 +70,7 @@ class OneContainerTest {
         for (p in listOf("Photos/Canada 2026", "Family", "House")) nas.web("POST", "/api/favorites", """{"path":"$p"}""")
     }
 
-    /** In through the server's own sign-in and an approval in a browser. */
+    /** In through the server's own sign-in, and with one button there. */
     private fun signIn(nas: NasWorld, pictures: Boolean = false) {
         s.app.real = OkHttpConnect(NasWorld.trusting())
         s.launch()
@@ -85,7 +85,9 @@ class OneContainerTest {
         s.gone("Continue with Google")
         if (pictures) s.shots("sign-in")
         s.press("Sign in with a password")
-        s.open(nas.signIn(s.page(), "ann"))
+        // with the pictures it goes the longer way too, as with a server from before
+        s.open(nas.signIn(if (pictures) s.page().replace("&add=1", "") else s.page(), "ann"))
+        if (!pictures) return s.until(30_000) { g.account.state.value.let { it.phase == AccountPhase.READY && it.devices.size == 2 } }
         s.waitFor("Approve this phone")
         assertTrue(s.texts().none { "any of my devices" in it }) // starting over is refused there
         if (pictures) s.shots("sign-in-waiting")
@@ -192,7 +194,7 @@ class OneContainerTest {
         s.waitFor("ann")
         s.shots("account")
         s.press("Sign out")
-        s.waitFor("approve it on another device, or at")
+        s.waitFor("To come back, sign in again.")
         s.shots("sign-out")
     }
 

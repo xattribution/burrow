@@ -183,7 +183,7 @@ fun SignOut(s: AccountState, onCode: (() -> Unit)? = null, onClose: () -> Unit) 
             noCode -> "You’d have no way back into this account. First answer the question about your devices, then make a new recovery code."
             s.lastManager -> "None of your other devices can let one in, so your recovery code is the only way back. Make sure you have it."
             s.devices.size == 1 -> "It is the only device on the account. The next time you sign in, a new device list starts."
-            s.onNas -> "To come back, sign in and approve it on another device, or at ${serverName(s.server)} in a browser."
+            s.onNas -> "To come back, sign in again."
             else -> "To come back, sign in and approve it on another device."
         }, style = if (s.lastManager) Type.mBold else Type.m)
         if (noCode && onCode != null) Button("Make recovery code", { onClose(); onCode() }, kind = Btn.PRIMARY, big = true, enabled = !busy)
