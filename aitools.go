@@ -604,6 +604,9 @@ func (s *aiServer) toolList(c *aiConn, box string) (any, error) {
 			to := []map[string]any{}
 			for _, t := range sh.To {
 				r := map[string]any{"id": t.Agent, "has_it": t.Got > 0}
+				if g := s.agent(t.Agent); g != nil {
+					r["name"] = g.Name
+				}
 				if t.Got > 0 {
 					r["since"] = aiTime(t.Got)
 				}

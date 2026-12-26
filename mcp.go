@@ -132,7 +132,7 @@ var mcpTools = []mcpTool{
 		Description: "Remove a library path from a shared folder. Nothing on disk is deleted.",
 		InputSchema: obj(map[string]any{"id": str("Shared folder id"), "path": str("Library path to remove")}, "id", "path")},
 	{Name: "list_share_links", group: groupRead, Annotations: readOnly,
-		Description: "List web links to the person's files with their state (active, expired, revoked, used-up, missing), when they end and download counts. Only the people in `only_for` can open a link; without it, anyone who has the link can." + when("dropoff", " What is in the drop-off isn't here."),
+		Description: "List web links to the person's files with their state (active, expired, revoked, used-up, missing), when they end and download counts. Only the people in `only_for` can open a link; without it, anyone who has the link can." + when("admin", " Links of other users are listed too: see `owner`.") + when("dropoff", " What is in the drop-off isn't here."),
 		InputSchema: obj(map[string]any{"active_only": map[string]any{"type": "boolean"}, "path": str("Only links for this library path")})},
 	{Name: "revoke_share_link", group: groupShare,
 		Description: "Turn off a web link to the person's files immediately." + when("end_share", " For something in the drop-off, whose ID begins with sh-, use "+callName("end_share")+"."),
@@ -666,6 +666,9 @@ func shareSummary(s Share) map[string]any {
 	}
 	if s.Limited {
 		m["only_for"] = s.People
+	}
+	if s.Owner != "" { // for an admin, who sees those of others too
+		m["owner"] = s.Owner
 	}
 	if s.Device != "" { // else its path would pass for one of this server
 		m["on_device"] = s.Device

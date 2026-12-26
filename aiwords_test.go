@@ -208,6 +208,11 @@ func TestAIGettingIsNoLooking(t *testing.T) {
 	if ends() >= before {
 		t.Error("getting it no longer ends it, so the words are wrong")
 	}
+	// the sender reads who has it, by name
+	to := desk.ok("list_shares", M{"box": "sent"})["shares"].([]any)[0].(M)["to"].([]any)[0].(M)
+	if to["id"] != me(a) || to["name"] != "Claude" || to["has_it"] != true {
+		t.Error(to)
+	}
 }
 
 func TestAIIsToldWhatWentWrong(t *testing.T) {
@@ -229,4 +234,19 @@ func TestAIIsToldWhatWentWrong(t *testing.T) {
 	// the ID of the other kind
 	a.no("revoke_share_link", M{"id": "sh-4mz8tq2w"}, "dropoff_end")
 	a.no("revoke_share_link", M{"id": "4mz8tq2w"}, "no share with that id")
+}
+
+func TestAILinksOfOthers(t *testing.T) {
+	e := newAIEnv(t)
+	k, _ := e.key("Admin", M{"folders": []string{}, "tools": M{"list_share_links": "on", "create_share_link": "on", "create_file_drop": "on"}})
+	k.ok("create_share_link", M{"path": "Work"})
+	says(t, "an admin's", k.tools()["list_share_links"].Description, true, "`owner`")
+	if l := k.ok("list_share_links", nil)["links"].([]any)[0].(M); l["owner"] == nil || l["owner"] == "" {
+		t.Error(l)
+	}
+	n, _ := e.key("Plain", M{"folders": []string{}, "tools": M{"list_share_links": "on"}})
+	says(t, "without those powers", n.tools()["list_share_links"].Description, false, "`owner`")
+	if l := n.ok("list_share_links", nil)["links"].([]any)[0].(M); l["owner"] != nil {
+		t.Error(l)
+	}
 }
