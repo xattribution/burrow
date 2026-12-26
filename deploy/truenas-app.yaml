@@ -1,29 +1,21 @@
-# TrueNAS: Apps > Discover Apps > Custom App (three-dot menu) > Install via YAML. Paste this.
-# The app name must be lowercase letters, digits and dashes, e.g. burrow.
-# Before installing:
-#   1. user: run `id <username>` in the TrueNAS shell for the account that owns your files,
-#      and use that uid:gid, so Burrow can read what that account can read and uploads are owned by it.
-#   2. Replace the three host paths below with your own.
-#   3. Create the state and drop folders first (mkdir -p), owned by that account.
-#   4. Open https://<truenas-ip>:47823 and accept the self-signed certificate. Setup asks
-#      for the key printed in the app's log.
-# Updates are in place: everything Burrow keeps is in the state folder. See "Updating" in
-# the README. To stay on one version, replace :latest with its tag, e.g. :1.0.0.
+# This file installs Netspline on TrueNAS. You can also paste it into Portainer, Dockge or
+# Container Manager on a Synology. Change the two lines marked CHANGE before you save it.
+# The steps are in docs/install.md.
 services:
-  burrow:
+  netspline:
     image: ghcr.io/xattribution/netspline:latest
     restart: unless-stopped
-    user: "1000:1000"
+    user: "1000:1000"            # CHANGE: put in the two numbers that stat -c '%u:%g' /mnt/tank/files prints for your folder
     ports:
-      - "47823:47823"   # the whole app, HTTPS: keep this one on your LAN
-      - "47824:47824"   # share links and the phone app, HTTPS: point your reverse proxy here
-      # - "3478:3478/udp"   # with BURROW_SERVE_CONNECT: lets files go straight between two places outside your home
+      - "47823:47823"            # for your browser at home
+      - "47824:47824"            # for a reverse proxy or a tunnel
+      # - "3478:3478/udp"        # helps devices away from home connect directly
     environment:
-      TZ: UTC
-      BURROW_SCAN_HOURS: "6"
-      # BURROW_TRUSTED_PROXIES: 192.168.1.5                    # your reverse proxy's address
-      # BURROW_SERVE_CONNECT: https://netspline.example.com    # also be the server your computers and phones sign in to: see "All your devices" in the README
+      BURROW_DROP: /data/Uploads   # for uploads into a shared folder; created when needed
+      # BURROW_SERVE_CONNECT: https://netspline.example.com   # the address you use away from home, see docs/reach.md
+      # BURROW_TRUSTED_PROXIES: 192.168.1.5                   # the address of your reverse proxy
     volumes:
-      - /mnt/pool/files:/data                   # your files; add :ro to make them read-only
-      - /mnt/pool/files/Drop:/drop              # where uploads land; inside the library makes them searchable
-      - /mnt/pool/apps/burrow/state:/state      # database and thumbnails
+      - /mnt/tank/files:/data    # CHANGE: put the path of your main folder before the colon
+      - state:/state             # settings, users, links and thumbnails
+volumes:
+  state:

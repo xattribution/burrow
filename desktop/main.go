@@ -35,7 +35,7 @@ var trayTemplate []byte
 
 const (
 	// The packages, the installers and the connect workflow read these three from here
-	// (package/names.sh, package/windows.nsi). docs/PRODUCT.md says what else to change.
+	// (package/names.sh, package/windows.nsi). docs/DESIGN.md, section 19, says what else to change.
 	appName = "Netspline"
 	appID   = "com.netspline.desktop"
 	scheme  = "netspline://" // without the ://, also the start of the programs' file names

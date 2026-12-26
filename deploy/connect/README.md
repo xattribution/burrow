@@ -1,24 +1,24 @@
 # Run your own Connect server
 
-The Connect server, called Netspline Connect in the app, lets a person's devices find each other. It signs people in, with a username and password or with Google or Apple, stores each account's signed list of devices, carries encrypted traffic between devices that can't reach each other directly, and passes visitors of a share link through to the device that has the file.
+The Connect server, which the app calls Netspline Connect, lets a person's devices find each other. People sign in there with a username and password, or with Google or Apple, and it keeps the signed list of devices for each account. When two devices can't reach each other directly, their encrypted traffic goes through it. It also passes visitors of a share link on to the device that has the file.
 
-It can't read any of that traffic, and it can't add a device to an account. [docs/CONNECT.md](../../docs/CONNECT.md) explains why.
+It can't read any of that traffic or add a device to an account. [docs/CONNECT.md](../../docs/CONNECT.md) explains why.
 
-It is one program and one SQLite file. A small VPS with 1 CPU and 512 MB of memory is a sensible start. Its internet connection matters most, because relayed files and share downloads pass through it twice: in and out.
+The server is one program with one SQLite file, and a small rented server with 1 CPU and 512 MB of memory is enough to start with. It needs a fast internet connection, because files that go through the server are received and sent again.
 
 ## What you need
 
-- A machine with Docker whose port **443** is reachable from the internet
+- A machine with Docker whose port **443** can be reached from the internet
 - A domain name for the server, like `connect.example.com`
-- For share links: a **second** domain, like `example-links.net`
+- A second domain, like `example-links.net`, if you want share links
 
-Signing in needs nothing else: you make a username and password when you first open the server. [Google and Apple](#google) are optional.
+You make a username and password when you first open the server. Signing in with [Google](#google) or [Apple](#apple) is optional.
 
 ## Quick start
 
 ```bash
 git clone https://github.com/xattribution/netspline.git
-cd burrow/deploy/connect
+cd netspline/deploy/connect
 cp .env.example .env && chmod 600 .env && mkdir -p secrets
 ```
 
@@ -32,26 +32,28 @@ cp .env.example .env && chmod 600 .env && mkdir -p secrets
    docker compose up -d
    docker compose logs
    ```
-4. Open the link from the last line of the log. It leads to a page that asks for a username and password. That is your [login](#logins). The first visit takes a few seconds while the server gets its certificate.
-5. On each device, open the app, choose **Use my own server** on its first screen and type your address. Then sign in. A container has no first screen: add it with a join code from **Devices > Add device**, which names your server, or set `BURROW_CONNECT_URL` to your address before starting it.
+4. Open the link in the last line of the log, and choose a username and password there. They are your [login](#logins). The first visit takes a few seconds while the server gets its certificate.
+5. On each device, open the app, choose **Use my own server** on the first screen, type your address and sign in. A container has no first screen, so add it with a join code from **Devices > Add device**, which includes the address of your server. You can also set `BURROW_CONNECT_URL` to your address before you start the container.
 
 ## On TrueNAS at home
 
-For your own devices, a NAS you already run is enough. For other people, use a rented server: their sign-ins and traffic then don't depend on your home connection, or come through it.
+If the server is only for your own devices, you can run it on your NAS. If other people will use it too, a rented server is better, because their sign-ins and traffic then don't go through your home connection or depend on it.
 
-[truenas-app.yaml](truenas-app.yaml) is the whole app, for a NAS behind a reverse proxy that you already have:
+[truenas-app.yaml](truenas-app.yaml) contains the whole app, for a NAS behind a reverse proxy you already have.
 
-1. Change the address in it to the one you want, like `https://connect.example.com`.
-2. **Apps → Discover Apps → ⋮ → Install via YAML**, name it `connect`, and paste the file.
+1. In the file, change the address to the one you want, like `https://connect.example.com`.
+2. Open **Apps → Discover Apps → ⋮ → Install via YAML**, name it `connect`, and paste the file.
 3. Point that address at port **47834** of the NAS in your proxy, [as below](#certificates-and-share-links).
-4. Open the app's **Logs** in TrueNAS and follow the link in the last line. It asks for a username and password. If the address doesn't open yet, fix the proxy first; the link stays the same until it's used.
+4. Open the app's **Logs** in TrueNAS and open the link in the last line, where you choose a username and password. If the address doesn't open yet, fix the proxy first. The link stays the same until it is used.
 5. On your devices, choose **Use my own server** and type the address.
 
-Everything is in the volume `data`. TrueNAS keeps it when you update or stop the app. To have it in a dataset, so your snapshots cover it, make one that user 568 owns, add `user: "568:568"` under `restart`, and put its path in place of `data`: `- /mnt/pool/apps/connect:/data`.
+All data is in the volume `data`, which TrueNAS keeps when you update or stop the app. If you want your snapshots to cover it, make a dataset that user 568 owns, add `user: "568:568"` under `restart`, and put its path in place of `data`, as in `- /mnt/pool/apps/connect:/data`.
 
-`BURROW_CONNECT_TRUSTED_PROXIES` lists the private networks a proxy at home can be on, so that limits count visitors and not the proxy. If you make port 47834 reachable for people you don't trust, name only the proxy's address there.
+`BURROW_CONNECT_TRUSTED_PROXIES` lists the private networks where a proxy at home can be, so that the limits count each visitor and not the proxy. If people you don't trust can reach port 47834, put only the proxy's address there.
 
-**Without a proxy.** TrueNAS uses port 443 for itself, so the app can listen on 47833 instead and get its own certificate:
+### Without a proxy on TrueNAS
+
+TrueNAS uses port 443 itself, but the app can listen on 47833 and get its own certificate.
 
 | Your router's port 443 | Do this | Links from other devices |
 |---|---|---|
@@ -59,12 +61,20 @@ Everything is in the volume `data`. TrueNAS keeps it when you update or stop the
 | is free | forward it to the NAS, port **47833**. In the file, publish `47833:47833`, and leave out `BURROW_CONNECT_HTTP_ADDR` and `BURROW_CONNECT_TRUSTED_PROXIES` | work |
 | goes to a proxy that can pass TCP on by name | the same, and pass this server's name on to port 47833 | work |
 
-If your devices can't open the address while they are at home, your router doesn't lead its own public address back in. Give the name the NAS's local address in your home DNS; this only works if port 443 answers there too, so it is easiest with the proxy.
+If your devices can't open the address while they are at home, your router doesn't send requests for its own public address back into your network. In your home DNS, you can point the name to the NAS's local address, but only if something answers for it on port 443 there. If you have a proxy at home, point the name to the proxy instead.
 
-- **Update:** pull the image in **System → Shell** (`sudo docker pull ghcr.io/xattribution/netspline:connect-preview`), then **Stop** and **Start** the app.
-- **Your own image:** `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/netspline.git"`, then use that name in the file with `pull_policy: never` under it.
-- **Commands** go through **System → Shell**. For another person's login: `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect invite`
-- **Back up while it runs:** `umask 077; sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup - > connect-$(date +%F).db`
+### Everyday tasks on TrueNAS
+
+You run these commands in **System → Shell**.
+
+| Task | Command |
+|---|---|
+| Update | `sudo docker pull ghcr.io/xattribution/netspline:connect-preview`, then **Stop** and **Start** the app |
+| Let another person make a login | `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect invite` |
+| Back up while it runs | `umask 077; sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup - > connect-$(date +%F).db` |
+| Build your own image | `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/netspline.git"` |
+
+If you build your own image, put its name in the file, with `pull_policy: never` under it.
 
 ## DNS
 
@@ -73,24 +83,26 @@ If your devices can't open the address while they are at home, your router doesn
 | `connect.example.com` | A (and AAAA if you have IPv6) | your server's address |
 | `*.example-links.net` | A (and AAAA) | the same address |
 
-For the public Netspline service the owner chose `connect.netspline.com` for the server and `eezg.net` for links, so the second record is `*.eezg.net`. Neither is set up yet. The website, `netspline.com`, needs a record of its own. Once the server answers, build the apps with `-ldflags "-X main.connectURL=https://connect.netspline.com"`. Build the container image with the same setting, because a join code leaves the address out when it is the app's default. Until then no build has a default server.
+Use plain DNS records. A proxy in front of the server, like Cloudflare's orange cloud, opens the encrypted connection itself, and share links then don't work.
 
-Use plain DNS records. A proxy in front, like Cloudflare's orange cloud, ends TLS itself, which breaks share links.
+Share links need a second domain because people's own files are served under it. On the server's domain, a shared web page could interfere with the server's cookies, and one abuse report could take your sign-in page offline. The server refuses a links domain that contains its own address.
 
-**Why a second domain for links?** People's own files are served under it. On the server's domain, a shared web page could interfere with the server's cookies, and one abuse report could take your sign-in page offline. The server refuses a links domain that contains its own address.
+If you build the apps yourself, you can set your server as the default, so that they don't ask for it. Give the desktop app and the container image the same address with `-ldflags "-X main.connectURL=https://connect.example.com"`. A join code leaves the address out when it is the app's default.
 
 ## Certificates and share links
 
 | Setup | Server's own address | Share links |
 |---|---|---|
-| **Default.** This server has port 443 and gets its certificate from Let's Encrypt | works | **work** |
-| Your own certificate files (`BURROW_CONNECT_TLS_CERT`, `BURROW_CONNECT_TLS_KEY`), port 443 | works | **work** |
-| Plain HTTP behind a reverse proxy (`BURROW_CONNECT_HTTP_ADDR`) | works | **don't work** |
-| A proxy that passes TCP on by name (nginx `stream` with `ssl_preread`, HAProxy in TCP mode) to port 47833 | works | **work**, but every visitor seems to come from the proxy |
+| This server has port 443 and gets its certificate from Let's Encrypt (the default) | works | work |
+| Your own certificate files (`BURROW_CONNECT_TLS_CERT`, `BURROW_CONNECT_TLS_KEY`), port 443 | works | work |
+| Plain HTTP behind a reverse proxy (`BURROW_CONNECT_HTTP_ADDR`) | works | don't work |
+| A proxy that passes TCP on by name (nginx `stream` with `ssl_preread`, HAProxy in TCP mode) to port 47833 | works | work, but every visitor seems to come from the proxy |
 
-Share links need the visitor's TLS connection to arrive here unopened, because the certificate and its key are on the device. Each device gets its own certificate from Let's Encrypt through this server, using only port 443.
+Share links need the visitor's TLS connection to arrive unopened, because the certificate and its key are on the device that has the file. Each device gets its own certificate from Let's Encrypt through this server, for which only port 443 is needed.
 
-**Behind an HTTP proxy**, set `BURROW_CONNECT_HTTP_ADDR=:47834`, publish that port to the proxy only, and add the proxy's address to `BURROW_CONNECT_TRUSTED_PROXIES`. The proxy must pass on the `Host` header unchanged, pass on WebSockets (apps up to 0.1.1 also need the `burrow-tunnel/1` upgrade), not buffer, and wait at least 10 minutes. For nginx:
+### Behind an HTTP proxy
+
+Set `BURROW_CONNECT_HTTP_ADDR=:47834`, let only the proxy reach that port, and add the proxy's address to `BURROW_CONNECT_TRUSTED_PROXIES`. The proxy has to pass on WebSockets and the unchanged `Host` header, must not buffer, and has to wait at least 10 minutes. Apps up to 0.1.1 also need the `burrow-tunnel/1` upgrade. For nginx, use this:
 
 ```nginx
 location / {
@@ -108,7 +120,7 @@ location / {
 }
 ```
 
-**With Nginx Proxy Manager**, add a proxy host for the server's name: scheme `http`, port 47834, **Websockets Support** on (the tunnel needs it), a certificate on the SSL tab, and this on the Advanced tab:
+In Nginx Proxy Manager, add a proxy host for the server's name with the scheme `http` and port 47834. Turn on **Websockets Support**, which the tunnel needs, and choose a certificate on the SSL tab. Put this on the Advanced tab:
 
 ```nginx
 proxy_buffering off;
@@ -118,41 +130,49 @@ proxy_read_timeout 600s;
 proxy_send_timeout 600s;
 ```
 
-The proxy can be a small rented server that reaches your home through a VPN such as Tailscale. Then nothing at home is open to the internet.
+The proxy can also be a small rented server that reaches your home through a VPN such as Tailscale, so that you don't have to open a port at home.
 
-**Codes for sending files** work with either kind of address, also behind an HTTP proxy. To let the files go straight from one computer to the other, publish UDP port **3478** as well, and forward it to this server: over it the server only tells each side its public address. If the server's name leads to a proxy service such as Cloudflare, set `BURROW_CONNECT_STUN` to a name that leads to this machine. Without the port everything still arrives, through this server.
+### Codes for sending files
 
-**One name for this server and a self-hosted Burrow.** The two use the same path only for `/send/`, which belongs to this server here, so one name can serve both. On the same proxy host, add three custom locations, `/s/`, `/api/d` and `/assets/`, that go to Burrow's public port (`https`, 47824). Share links, upload links and paired phones then work under this name as well as under Burrow's own, whose proxy host stays as it is. New links keep the address set in Burrow's settings. Leave Burrow's web UI off on its public port: this server's pages take its place under the shared name.
+These codes also work when the server is behind an HTTP proxy. The files go through this server unless you also publish UDP port **3478** and forward it here, which lets them go directly from one computer to the other. The server uses that port only to tell each side its public address. If the server's name leads to a proxy service such as Cloudflare, set `BURROW_CONNECT_STUN` to a name that leads to this machine.
 
-**Before opening share links to many people**, know Let's Encrypt's limit: 50 new certificates per registered domain a week, so 50 new devices a week. Ask them for a higher limit early. Also ask for a private entry for your links domain in the [Public Suffix List](https://publicsuffix.org/submit/), so browsers keep different people's links apart.
+### One name for this server and a NAS with Netspline
+
+Both can use the same name. The only path they have in common is `/send/`, and the Connect server answers that one. On the same proxy host, add the three custom locations `/s/`, `/api/d` and `/assets/`, and point them to the public port of the NAS (`https`, 47824). Share links, upload links and paired phones then work under this name too. They also keep working under the NAS's own name, so leave its proxy host as it is.
+
+New links keep the address set in the NAS's settings. Keep the NAS's web pages turned off on its public port, because the shared name shows the Connect server's pages instead.
+
+### Share links for many people
+
+Let's Encrypt gives out 50 new certificates a week for each registered domain, so you can add 50 new devices a week. If you expect more, ask them early for a higher limit. Also ask for a private entry for your links domain in the [Public Suffix List](https://publicsuffix.org/submit/), so that browsers keep different people's links apart.
 
 ## Logins
 
-With neither Google nor Apple set up, people sign in with a username and password. While nobody has one, the log ends with a link and a setup key each time the server starts. Whoever opens it makes the first login. The key works once.
+If neither Google nor Apple is set up, people sign in with a username and password. Until somebody has a login, the log ends with a link and a setup key each time the server starts. The person who opens the link makes the first login, and the key works once.
 
-Nobody can sign up by themselves. These print a link that works once, for 24 hours, also while the server runs:
+After that, people need an invitation from you. These commands print a link that works once, for 24 hours. You can run them while the server is running.
 
 | For | Command |
 |---|---|
 | one more person | `docker compose exec connect /burrow-connect invite` |
 | a forgotten password | `docker compose exec connect /burrow-connect reset-password <username>` |
 
-Send the link only to the person it's for. Each login is its own account, with its own devices. People who share one account share the login.
+Send the link only to the person it is for. Each login has a separate account and list of devices, so people who want to share an account have to use the same login.
 
-A username has 2 to 64 letters, digits or `. _ - @ +`. A password has at least 10 characters. People change theirs on the account page of the server. A new password signs out other browsers, and devices stay connected.
+A username has 2 to 64 letters, digits or `. _ - @ +`, and a password has at least 10 characters. People can change theirs on the account page of the server. A new password signs out other browsers, but devices stay connected.
 
-**A stolen password doesn't open files.** A device still has to approve the new one, or a recovery code be used. It does let someone delete the account from this server or, if no computer or phone was on for a day, start the device list over. [docs/CONNECT.md](../../docs/CONNECT.md#usernames-and-passwords) has the whole list.
+A stolen password isn't enough to open files, because one of the person's devices still has to approve the new one, or somebody has to enter a recovery code. Someone with the password can still delete the account from this server, or start a new device list if no computer or phone was on for a day. [docs/CONNECT.md](../../docs/CONNECT.md#usernames-and-passwords) has the whole list.
 
-**Next to Google or Apple**, set `BURROW_CONNECT_PASSWORDS=1`. `0` turns passwords off. A server with payments doesn't take them.
+If you use Google or Apple and also want usernames and passwords, set `BURROW_CONNECT_PASSWORDS=1`. Set it to `0` to turn passwords off. A server with payments doesn't accept passwords.
 
-**To stop using Google and keep your account:** set `BURROW_CONNECT_PASSWORDS=1`, sign in on the account page with Google, and add a username there. After that you can remove the Google settings. Your devices stay as they are. Everyone else on the server has to do the same first, or they can't sign in anymore.
+If you want to stop using Google and keep your account, set `BURROW_CONNECT_PASSWORDS=1`, sign in on the account page with Google, and add a username there. Everyone else on the server has to do the same, or they can't sign in anymore. After that you can remove the Google settings, and your devices stay as they are.
 
 ## Google
 
-Optional.
+Do this if you want people to sign in with Google.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project.
-2. Go to **Google Auth Platform** and set up the consent screen: **External**, your app's name, your email address. Under **Data access** add the scopes `openid` and `.../auth/userinfo.email`. Nothing else is needed.
+2. Go to **Google Auth Platform** and set up the consent screen: **External**, your app's name, your email address. Under **Data access** add only the scopes `openid` and `.../auth/userinfo.email`.
 3. Under **Clients**, create a client of type **Web application**. Add this **Authorized redirect URI**:
    ```
    https://connect.example.com/signin/google/callback
@@ -162,14 +182,14 @@ Optional.
 
 ## Apple
 
-Optional. Needs a paid Apple Developer membership.
+Signing in with Apple requires a paid Apple Developer membership.
 
 1. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list), create an **App ID** with **Sign in with Apple** turned on.
 2. Create a **Services ID**, for example `com.example.connect`. Turn on **Sign in with Apple**, choose **Configure**, pick the App ID, and enter:
    - Domain: `connect.example.com`
    - Return URL: `https://connect.example.com/signin/apple/callback`
 3. In the App ID's Sign in with Apple settings, set the **Server-to-Server Notification Endpoint** to `https://connect.example.com/signin/apple/notify`.
-4. Under **Keys**, create a key with **Sign in with Apple**, and download the `.p8` file. Apple lets you download it once. Save it as `secrets/apple.p8`, readable by the container: `sudo chown 65532 secrets/apple.p8 && sudo chmod 400 secrets/apple.p8`.
+4. Under **Keys**, create a key with **Sign in with Apple**, and download the `.p8` file. Apple lets you download it only once. Save it as `secrets/apple.p8` and let the container read it with `sudo chown 65532 secrets/apple.p8 && sudo chmod 400 secrets/apple.p8`.
 5. Fill in `.env`:
    ```
    BURROW_CONNECT_APPLE_SERVICES_ID=com.example.connect
@@ -178,11 +198,11 @@ Optional. Needs a paid Apple Developer membership.
    BURROW_CONNECT_APPLE_KEY_FILE=/run/secrets/apple.p8
    ```
 
-Signing in with Google and with Apple makes two accounts, even with the same email address. On the account page, a username can be added to either.
+If someone signs in once with Google and once with Apple, they get two accounts, even with the same email address. On the account page, they can add a username to either.
 
 ## Payments with Stripe
 
-Skip this unless you charge for the service. Without it there are no plans and no limits.
+With Stripe you can charge people for the service. Without it, there are no plans, and traffic has no limit.
 
 1. In Stripe, create a product with two recurring prices, monthly and yearly. Copy their IDs (`price_…`).
 2. Turn on the [customer portal](https://dashboard.stripe.com/settings/billing/portal). Allow changing the card and canceling.
@@ -191,7 +211,7 @@ Skip this unless you charge for the service. Without it there are no plans and n
 5. Add a webhook to `https://connect.example.com/v1/stripe/webhook` with these events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`. Copy its signing secret (`whsec_…`).
 6. Fill in the `BURROW_CONNECT_STRIPE_…` lines, the price texts, and `OPERATOR`, `CONTACT` and `LEGAL_DATE` in `.env`.
 
-An account starts with 30 free days. A failed payment changes nothing for 7 days. When a plan has ended, the relay, tunnels and share links stop. The device list and events go on, so devices still reach each other at home. An account over its monthly traffic is slowed down, not cut off.
+An account starts with 30 free days, and after a failed payment everything keeps working for 7 days. When a plan has ended, the relay, tunnels and share links stop. The device list and events continue, so devices still reach each other at home. If an account goes over its monthly traffic, it is slowed down but stays connected.
 
 ## Limits
 
@@ -206,11 +226,11 @@ An account starts with 30 free days. A failed payment changes nothing for 7 days
 | Open connections | 512 per address, 20,000 in all |
 | Streams | 64 relayed requests and 128 visitors per device, 512 per account |
 
-Only the first line has settings. The rest are in `internal/broker/config.go`.
+You can change the first one in the settings. The others are in `internal/broker/config.go`.
 
 ## What the server stores
 
-In `/data/connect.db`:
+The database `/data/connect.db` contains:
 
 - For each account: the ID that Google or Apple gives the person, their email address, when the account was made, and with Stripe the customer ID, subscription ID, plan state and dates
 - For each login: the username, and a bcrypt hash of the password. For an invitation or a new password: a hash of the key, for a day
@@ -222,11 +242,13 @@ In `/data/connect.db`:
 - Browser sign-ins on the account page, as hashes, for 12 hours
 - IDs of handled Stripe events, for 60 days
 
-In `/data/certs`: the server's own certificate and key.
+The folder `/data/certs` contains the server's own certificate and key.
 
-**In memory only:** sign-ins under way, and IP addresses for as long as rate limits need them. **Never:** request logs, file names, paths, or contents. The log has starts, stops and errors. While nobody has a login, it also has the setup key. Errors don't name people, except that two billing messages name an account ID, so you can find it in Stripe.
+Sign-ins that aren't finished, and the IP addresses the limits need, are kept only in memory. The server doesn't store requests or the names, paths and contents of files.
 
-Removed devices are deleted after 30 days, and so are devices that signed in but were never approved. Deleting an account deletes all of the above at once, except in your backups. Stripe keeps its own payment records. Someone who deletes an account and signs in again gets a new free trial.
+The log contains starts, stops and errors, and the setup key until somebody has a login. Errors don't name people, but two billing messages contain an account ID so that you can find it in Stripe.
+
+Devices that were removed, or that signed in but were never approved, are deleted after 30 days. When someone deletes an account, the server deletes its data right away, but your backups and Stripe's payment records still contain it. Someone who deletes an account and signs in again gets a new free trial.
 
 ## Everyday tasks
 
@@ -240,9 +262,9 @@ Removed devices are deleted after 30 days, and so are devices that signed in but
 | Turn off a share hostname after an abuse report | `docker compose exec connect /burrow-connect block-host <hostname>` |
 | Turn it on again | `docker compose exec connect /burrow-connect unblock-host <hostname>` |
 
-Keep backups somewhere else, and keep them private: they hold email addresses, usernames and password hashes. **Losing the database doesn't lose anyone's files**, but every device would have to sign in and be approved again.
+Keep backups on another machine, and keep them private, because they contain email addresses, usernames and password hashes. If you lose the database, nobody loses files, but every device has to sign in and be approved again.
 
-**Restore:**
+To restore a backup, run this:
 
 ```bash
 docker compose down
@@ -252,7 +274,7 @@ docker compose up -d
 
 The database it replaces stays in the volume as `connect.db.before-restore`.
 
-Restoring an old backup brings back an old device list. Devices that have seen a newer one refuse it, because that is also what an attack looks like. Back up often, and restore the newest copy.
+Restore the newest backup you have. An older one contains an older device list, and devices that have seen a newer list refuse it because it could be an attack.
 
 ## Try it on your own computer
 
@@ -260,22 +282,22 @@ Restoring an old backup brings back an old device list. Devices that have seen a
 BURROW_CONNECT_DEV=1 BURROW_CONNECT_DATA=./connect-data go run ./cmd/burrow-connect
 ```
 
-This listens on `http://127.0.0.1:47834` with a sign-in that has no password. It refuses to run on any other address. Sign in as different people by adding `&as=name@example.com` to a `/signin/dev?…` address.
+The server then listens on `http://127.0.0.1:47834` and lets you sign in without a password. It refuses to run on any other address in this mode. To sign in as different people, add `&as=name@example.com` to a `/signin/dev?…` address.
 
 ## For an AI agent setting this up
 
-Follow the steps in order. Don't go on until a step's check passes. Ask the person only for what is marked **ASK**.
+Follow the steps in order, and continue only when the check of a step passes. Ask the person only where a step says **ASK**.
 
-1. **ASK** for the server's domain (`CONNECT`), the separate links domain (`LINKS`, may be empty), and whether a username and password is fine for signing in. It needs nothing else, so suggest it. Google or Apple are for people who want them. Never ask for a password or have a secret pasted into the chat. Tell them which file or page to put it in.
-2. Check the machine: `docker compose version` works, and nothing uses port 443 (`sudo ss -ltnp 'sport = :443'` prints no listener). If something does, stop and tell the person. Don't stop their web server.
-3. Get the code: `git clone https://github.com/xattribution/netspline.git && cd burrow/deploy/connect && cp .env.example .env && chmod 600 .env && mkdir -p secrets`.
-4. Find the public address: `curl -4 https://api.ipify.org`. Have the DNS records for `CONNECT` and `*.LINKS` made, pointing to it. Check: `dig +short CONNECT` and `dig +short test.LINKS` both print that address. New records can take a few minutes.
+1. **ASK** for the server's domain (`CONNECT`), the separate links domain (`LINKS`, may be empty), and how people should sign in. Suggest a username and password, because Google and Apple need more setup. Never ask for a password or have a secret pasted into the chat. Tell the person which file or page to put it in.
+2. Check the machine: `docker compose version` works, and nothing uses port 443 (`sudo ss -ltnp 'sport = :443'` prints no listener). If something does, tell the person and wait, and don't stop their web server.
+3. Get the code: `git clone https://github.com/xattribution/netspline.git && cd netspline/deploy/connect && cp .env.example .env && chmod 600 .env && mkdir -p secrets`.
+4. Find the public address: `curl -4 https://api.ipify.org`. Ask the person to make DNS records for `CONNECT` and `*.LINKS` that point to it, unless you can do that yourself. Check: `dig +short CONNECT` and `dig +short test.LINKS` both print that address. New records can take a few minutes.
 5. Set `BURROW_CONNECT_URL=https://CONNECT` and, if there is one, `BURROW_CONNECT_LINKS_DOMAIN=LINKS` in `.env`.
-6. Skip this for a username and password. Otherwise **ASK** the person to do the [Google](#google) or [Apple](#apple) steps, since those need their account. Give them the exact redirect address: `https://CONNECT/signin/google/callback` or `https://CONNECT/signin/apple/callback`. They write the values into `.env` themselves.
+6. Skip this step if people sign in with a username and password. Otherwise **ASK** the person to do the [Google](#google) or [Apple](#apple) steps, because they need their own account for that. Give them the exact redirect address: `https://CONNECT/signin/google/callback` or `https://CONNECT/signin/apple/callback`. They write the values into `.env` themselves.
 7. Leave everything else in `.env` empty unless the person asked for payments or a proxy.
-8. Build and check: `docker compose build && docker compose run --rm connect check`. Check: it prints `The settings are complete.` and the ways to sign in. Otherwise it lists every problem by setting name. Fix them and repeat.
+8. Build and check: `docker compose build && docker compose run --rm connect check`. Check: it prints `The settings are complete.` and the ways to sign in. If it lists problems by the name of the setting, fix them and run it again.
 9. Start: `docker compose up -d`. Check: within a minute, `docker compose ps` says `healthy`.
 10. Check from outside: `curl -fsS https://CONNECT/v1/config` prints JSON whose `providers` and `links_domain` match the settings. If it fails on the certificate, port 443 isn't reachable from the internet, or the DNS record is wrong or proxied. Fix that before trying again, because Let's Encrypt limits failed attempts.
-11. **ASK** the person to open the link in the last line of `docker compose logs connect` and make their username and password there. They type it into the page, not into the chat. Check: `docker compose exec connect /burrow-connect invite` no longer says that nobody has a login. With only Google or Apple, ask them to open `https://CONNECT/signin` instead. Right after setup, "You don't have a Netspline account yet" is the correct result there: it proves that signing in works.
+11. **ASK** the person to open the link in the last line of `docker compose logs connect` and make their username and password there. They type it into the page, not into the chat. Check: `docker compose exec connect /burrow-connect invite` no longer says that nobody has a login. With only Google or Apple, ask them to open `https://CONNECT/signin` instead. Right after setup, "You don't have a Netspline account yet" is the correct result there, because it shows that signing in works.
 12. Set up a daily backup with the backup command above, copied to another machine. Check that the copy exists and isn't empty.
-13. Tell the person: on each device, choose **Use my own server** on the app's first screen and type `CONNECT`; where backups go; and how to update. Containers join with a code from **Devices > Add device**, or get `BURROW_CONNECT_URL=https://CONNECT`.
+13. Tell the person to choose **Use my own server** on the app's first screen on each device and type `CONNECT`. Containers join with a code from **Devices > Add device**, or with `BURROW_CONNECT_URL=https://CONNECT`. Also tell them where the backups go and how to update.

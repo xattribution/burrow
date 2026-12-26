@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 372" font-family="-apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="20" fill="#24292f">
+<title>A NAS and computers at home hold the files. A phone, a laptop and other people with a link open them from anywhere over an encrypted connection.</title>
+<g fill="#eef1f6"><rect x="4" y="4" width="248" height="364" rx="24"/><rect x="372" y="4" width="264" height="364" rx="24"/></g>
+<text x="28" y="42" fill="#59636e">At home</text><text x="396" y="42" fill="#59636e">Anywhere</text>
+<g fill="#ffffff"><rect x="20" y="60" width="216" height="172" rx="16"/><rect x="20" y="276" width="216" height="76" rx="16"/>
+<rect x="388" y="60" width="232" height="84" rx="16"/><rect x="388" y="164" width="232" height="84" rx="16"/><rect x="388" y="268" width="232" height="84" rx="16"/></g>
+<g stroke="#4a72b8" stroke-width="3" fill="none" stroke-linejoin="round"><path d="M128 232v44"/><path d="M236 206H388"/><path d="M388 102H336V310H388"/></g>
+<text x="286" y="192" text-anchor="middle" fill="#59636e" font-size="17">Encrypted</text>
+<g fill="none" stroke="#24292f" stroke-width="2" stroke-linejoin="round"><rect x="38" y="78" width="26" height="34" rx="4"/><path d="M45 86v18M51 86v18M57 86v18"/>
+<rect x="36" y="300" width="32" height="22" rx="3"/><path d="M52 322v8M43 330h18"/></g>
+<text x="80" y="102" font-weight="600">Your NAS</text><text x="84" y="321" font-weight="600">Computers</text>
+<g fill="#f0b93a"><path d="M38 132h12l4 4h16v18H38z"/><path d="M38 164h12l4 4h16v18H38z"/><path d="M38 196h12l4 4h16v18H38z"/></g>
+<text x="84" y="150">Photos</text><text x="84" y="182">Documents</text><text x="84" y="214">Films</text>
+<g transform="translate(404 80)"><g fill="none" stroke="#24292f" stroke-width="2" stroke-linejoin="round"><rect x="8" y="2" width="22" height="38" rx="4"/><path d="M16 34h6"/></g>
+<text x="48" y="27" font-weight="600">Your phone</text></g>
+<g transform="translate(404 184)"><g fill="none" stroke="#24292f" stroke-width="2" stroke-linejoin="round"><rect x="4" y="8" width="30" height="21" rx="3"/><path d="M-1 35h40"/></g>
+<text x="48" y="27" font-weight="600">Your laptop</text></g>
+<g transform="translate(404 288)"><g fill="none" stroke="#24292f" stroke-width="2" stroke-linejoin="round"><circle cx="19" cy="12" r="8"/><path d="M3 40c1-23 31-23 32 0z"/></g>
+<text x="48" y="18" font-weight="600">Other people</text><text x="48" y="42" fill="#59636e" font-size="17">with a link</text></g>
+</svg>
