@@ -629,6 +629,26 @@ await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai
   await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click();
   await until(() => !w.tokens.includes(k), 'it is off');
 });
+await test('a phone has no files for others: it is on, and nothing says it can\u2019t be reached', { hash: '#/devices/d-phone', before: w => { Object.assign(w.ds.find(d => d.id === 'd-phone'), { link: 'on', folders: 0, away: true }); } }, async ({ p, w, go, text, poke }) => {
+  await p.getByRole('heading', { name: 'Pixel 10 Pro Fold', level: 2 }).waitFor();
+  assert.equal(await p.locator('.row', { hasText: 'Connection' }).locator('.value').innerText(), 'On');
+  assert.equal(await p.getByText('Show its files').count(), 0);
+  await p.getByRole('button', { name: 'Remove from account' }).waitFor();
+  // an address from before, or typed
+  await go('#/files/d-phone');
+  await text('Pixel 10 Pro Fold shares no folders').waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Try again' }).count(), 0);
+  Object.assign(w.ds.find(d => d.id === 'd-phone'), { online: false, link: 'offline' }); poke();
+  await p.waitForTimeout(200);
+  await text('Pixel 10 Pro Fold shares no folders').waitFor();
+  await p.getByRole('button', { name: 'Show device' }).click();
+  await p.getByText(/^Offline since/).first().waitFor();
+  await go('#/links');
+  await p.locator('.row', { hasText: 'Norway 2026' }).first().waitFor();
+  await p.waitForTimeout(300);
+  assert.equal(await p.locator('main').getByText(/Pixel 10 Pro Fold/).count(), 0, 'it has no links to miss');
+  assert.ok(!w.log.some(l => /peer\/d-phone\//.test(l)), 'nobody asked it for anything');
+});
 await test('AI: one key for folders on other devices only', { hash: '#/ai' }, async ({ p, w, btn }) => {
   await btn('Make a key').click();
   const on = n => p.getByRole('group', { name: `Folders on ${n}`, exact: true });

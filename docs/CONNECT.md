@@ -195,7 +195,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
   "signin":{"url":"","user_code":"","error":"","declined":false},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
   "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"recovery_exists":false,"new_code":"|used|gone","manager":true,"last_manager":false},
-  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|offline","cloudflare":false,"folders":3}],
+  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|on|offline","cloudflare":false,"folders":3}],
   "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
   "folders":[{"name":"Photos","path":"C:\\Users\\…","ok":true,"files":0,"bytes":0}],
   "drive":{"available":true,"on":true,"path":"","error":""} }
@@ -239,6 +239,10 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 **The phone's outbox.** The phone app keeps the same promises for what other apps change through the system picker, or share to a device: the file lies in the app's own storage under a fixed name (never one that came from elsewhere), waits as long as the device is away, goes only over the version it was made from, and otherwise becomes "report (from Phone).docx" next to it. Until it has arrived, the phone itself reads the new version. Settings lists what waits or failed, with Try again, Save to phone and Discard. What an app left half written is never taken for the newest version: it stays in Settings, and sending it makes a separate copy. What waits for a paired Burrow is sent to that one only, not to another one the phone is paired with later.
 
 **Names a phone can't use.** A file whose name holds a backslash, say, is not shown on the phone, but it is never treated as missing: the folder says how many there are, a folder that holds one can be copied but not moved away, and folder sync leaves it alone on both sides and says so. A folder deleted or renamed on the phone stays on the other device while it holds hidden files or names the phone can't use.
+
+**What the phone app may see.** Asked for once, right after signing in, with one tap: Android's windows for photos and notifications, then its page for all files (there is no window for that one; the app opens its own entry there and comes back when the switch is on). After a no, only what needs it asks again.
+
+**When a backup runs.** `pair.runs` in the app's database: empty is what its kind did before (photos: after a new one, and hourly; other folders: hourly), `hour`, `day` (at `pair.at` minutes after midnight) or `wifi`. All of it is WorkManager's, so it survives restarts and waits for Doze. The day's time is worked out from when it was last tried, so a start of the app never puts off a run that is due. Android never tells an app that isn't running that Wi-Fi went, so for `wifi` one job is due an hour after its last look and then waits for Wi-Fi; it compares the number Android gives the connection with the last one it saw, and sends nothing.
 
 **A server of one's own, on the phone.** The first screen has Use my own server: an address the person types, never one from a link. The app asks `GET /v1/config` there (ten seconds, 64 KB, no redirects) and keeps the address only if a Connect server answers. The ways to sign in are asked for again while the first screen is open, so one added later shows up. The choice lies next to the account's files and outlasts canceling and signing out. It can't change on an account or while signing in. A join code names its server unless it is the one the build has, and a code without a server means that one, whatever was chosen here.
 

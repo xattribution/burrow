@@ -19,7 +19,7 @@ Open **Devices**. Your own device is at the top, the others are below it with a 
 | **Direct** | Straight between the two devices, over the internet |
 | **Through {connect}**, or the name of your own server | No direct way was found, so the server passes the data along. It's sealed on one device and opened on the other. It's slower, and it counts toward [the data limit](plan) |
 | **Cloudflare** | The same, with a server that is behind Cloudflare |
-| **On** | The device is on. The way there isn't known yet |
+| **On** | The device is on. The way there isn't known yet. A phone says only this: it has no files for others, so nothing looks for a way to it |
 | **On, but out of reach from here** | It's connected to the server, but no connection from here got through |
 | **Offline since** a time | The device is off, asleep, or has no internet |
 
@@ -50,5 +50,5 @@ Each device tells the server that it's on, and leaves its name and its addresses
 
 ## Limits
 
-- A phone shows files of others, but its own files can't be opened from your other devices.
+- A phone shows files of others, but its own files can't be opened from your other devices. So it isn't in **Files**, and an address that leads there says **… shares no folders**. **Show device** goes to its details.
 - If the server can't be reached, devices on the same network still find each other. The others don't.

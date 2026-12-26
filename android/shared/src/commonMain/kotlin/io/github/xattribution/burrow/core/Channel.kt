@@ -187,14 +187,14 @@ class BurrowChannel(
                         winner.complete(b to IncomingResponse(r.code, Buffer().write(bytes)) {})
                         return@launch
                     }
-                    last = if (r.code == 401) refused("") else ChannelException("$b answered ${r.code}, which isn't Burrow.")
+                    last = if (r.code == 401) refused("") else ChannelException("$b answered ${r.code}, which isn't your server.")
                 } catch (e: UnreachableException) {
                     routes.failed(b)
                     last = e
                 } catch (e: Exception) {
                     last = e
                 }
-                if (left.decrementAndFetch() == 0) winner.completeExceptionally(UnreachableException("Can't reach Burrow (tried ${order.joinToString()}).", last))
+                if (left.decrementAndFetch() == 0) winner.completeExceptionally(UnreachableException("Can't reach the server (tried ${order.joinToString()}).", last))
             }
         }
         try {
@@ -225,7 +225,7 @@ class BurrowChannel(
                 last = e
             }
         }
-        throw UnreachableException("Can't reach Burrow (tried ${tried.joinToString()}).", last)
+        throw UnreachableException("Can't reach the server (tried ${tried.joinToString()}).", last)
     }
 
     /**
@@ -333,10 +333,10 @@ class BurrowChannel(
                     200 -> Pairing.finish(link, hs, bytes)
                     403 -> throw ChannelException(errorText(bytes, "This pairing code is wrong, expired or already used. Show a new one."))
                     429 -> throw ChannelException("Too many attempts. Try again in 15 minutes.")
-                    else -> throw ChannelException(errorText(bytes, "Burrow answered ${resp.code}."))
+                    else -> throw ChannelException(errorText(bytes, "The server answered ${resp.code}."))
                 }
             }
-            throw UnreachableException("Can't reach Burrow at ${link.addresses.joinToString(" or ")}.", last)
+            throw UnreachableException("Can't reach the server at ${link.addresses.joinToString(" or ")}.", last)
         }
     }
 }
@@ -362,7 +362,7 @@ private const val NOT_PAIRED = "this device isn't paired"
 
 /** What a 401 means. Only Burrow's own word ends the pairing: whoever hears that throws the keys away. */
 private fun refused(msg: String) =
-    if (msg == NOT_PAIRED) NotPairedException("This phone was removed from Burrow. Pair it again.")
+    if (msg == NOT_PAIRED) NotPairedException("This phone was removed from the server. Pair it again.")
     else ChannelException("Something between this phone and the other device asks for a sign-in.")
 
 private fun turnedOff(msg: String) = if (msg.isNotEmpty()) AccountDisabledException(msg) else ChannelException("Something between this phone and the other device refused the connection.")

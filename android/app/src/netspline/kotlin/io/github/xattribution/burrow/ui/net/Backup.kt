@@ -1,10 +1,12 @@
 package io.github.xattribution.burrow.ui.net
 
-import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
-import android.os.Build
+import android.os.BatteryManager
 import android.provider.DocumentsContract
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -19,7 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.work.WorkInfo
 import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.core.SyncMode
 import io.github.xattribution.burrow.core.db.Pair as Folder
@@ -41,6 +47,7 @@ import io.github.xattribution.burrow.data.MediaTree
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.files.rememberPhoneAccessRequest
+import io.github.xattribution.burrow.work.When
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -100,6 +107,7 @@ class BackupPane(val id: Long, name: String) : Pane(name) {
         val p = remember(live, tick) { g.db.pairQueries.all().executeAsList().firstOrNull { it.id == id } }
         LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
         if (p == null) { Empty("This folder isn’t backed up any more"); return }
+        val plans by remember { g.scheduler.plans(id) }.collectAsState(null to null)
         fun save(on: Long = p.enabled, wifi: Long = p.wifi_only, charging: Long = p.charging_only) { g.db.pairQueries.update(p.name, p.mode, wifi, charging, on, p.id); g.scheduler.reschedule(); tick++ }
         val run = live?.takeIf { it.pairId == p.id }
         val log = remember(p.last_sync, run == null) { g.db.pairQueries.recentLog(p.id, 50).executeAsList() }
@@ -110,6 +118,7 @@ class BackupPane(val id: Long, name: String) : Pane(name) {
                     "On this phone" to p.local_label, "On ${g.places.nameOf(p.place)}" to p.remote.replace("/", " / "),
                     "Direction" to when (mode) { SyncMode.BACKUP -> "To ${g.places.nameOf(p.place)}"; SyncMode.TWO_WAY -> "Both ways"; SyncMode.DOWNLOAD -> "To this phone" },
                     "Files" to plural(g.db.pairQueries.countBase(p.id).executeAsOne(), "file"), "Last run" to if (p.last_sync > 0) ago(ctx, p.last_sync) else "Not yet",
+                    "Next run" to if (run != null) "Now" else nextWords(ctx, p, plans.first, plans.second),
                 )) { (a, b) -> Fact(a, b) }
             }
             // the room for a run is held, so the buttons stay where they are
@@ -124,10 +133,9 @@ class BackupPane(val id: Long, name: String) : Pane(name) {
                 Button(if (p.enabled != 0L) "Pause" else "Resume", { save(on = if (p.enabled != 0L) 0 else 1) })
                 Button("Remove", { ending = true }, kind = Btn.DANGER)
             }
-            Column(Modifier.padding(top = 14.dp)) {
-                ToggleRow("Only on Wi-Fi", p.wifi_only != 0L) { save(wifi = if (it) 1 else 0) }
-                Hairline()
-                ToggleRow("Only while charging", p.charging_only != 0L) { save(charging = if (it) 1 else 0) }
+            Times(p.local_uri.startsWith(MediaTree.PREFIX), When.of(p), p.at, p.wifi_only != 0L, p.charging_only != 0L) { w, at, wifi, charging ->
+                if (w != When.of(p) || at != p.at) g.db.pairQueries.setWhen(w.id, at, System.currentTimeMillis() / 1000, p.id)
+                save(wifi = if (wifi) 1 else 0, charging = if (charging) 1 else 0)
             }
             if (log.isNotEmpty()) {
                 Head("Last changes", Modifier.padding(top = 24.dp))
@@ -144,6 +152,64 @@ class BackupPane(val id: Long, name: String) : Pane(name) {
     }
 }
 
+/** When it runs, and what it waits for. Wi-Fi that comes back is Wi-Fi, so it isn't asked for twice. */
+@Composable
+private fun Times(photos: Boolean, on: When, at: Long, wifi: Boolean, charging: Boolean, onChange: (When, Long, Boolean, Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    var asking by remember { mutableStateOf(false) }
+    Column(Modifier.padding(top = 18.dp)) {
+        Label("When")
+        Row(Modifier.heightIn(min = 44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Select(
+                listOfNotNull((When.NEW to "After new photos").takeIf { photos }, When.HOUR to "Every hour", When.DAY to "Every day", When.WIFI to "When Wi-Fi comes back"),
+                on, "When it runs", Modifier.weight(1f),
+            ) { onChange(it, at, wifi, charging) }
+            if (on == When.DAY) Button(timeWords(ctx, at), { asking = true }, icon = Ic.clock)
+        }
+        Column(Modifier.padding(top = 10.dp)) {
+            if (on != When.WIFI) { ToggleRow("Only on Wi-Fi", wifi) { onChange(on, at, it, charging) }; Hairline() }
+            ToggleRow("Only while charging", charging) { onChange(on, at, wifi, it) }
+        }
+    }
+    if (asking) TimeAsk(at, { asking = false }) { onChange(on, it, wifi, charging) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeAsk(at: Long, onClose: () -> Unit, onTime: (Long) -> Unit) {
+    val t = rememberTimePickerState((at / 60).toInt(), (at % 60).toInt(), DateFormat.is24HourFormat(LocalContext.current))
+    Ask("Every day at", onClose) {
+        TimePicker(t, Modifier.fillMaxWidth())
+        Answers {
+            Button("Cancel", onClose, kind = Btn.QUIET)
+            Button("Set", { onTime(t.hour * 60L + t.minute); onClose() }, kind = Btn.PRIMARY)
+        }
+    }
+}
+
+private fun timeWords(ctx: Context, at: Long) = clock(ctx, java.time.LocalDate.now().atTime((at / 60).toInt(), (at % 60).toInt()).atZone(java.time.ZoneId.systemDefault()).toEpochSecond())
+
+/** When a pair runs next, as Android has it. It may let a run wait to save battery, so a time is the earliest. */
+internal fun nextWords(ctx: Context, p: Folder, own: WorkInfo?, soon: WorkInfo?): String {
+    if (p.enabled == 0L) return "Paused"
+    val on = When.of(p)
+    if (soon == null && on == When.NEW) return "After new photos"
+    if (soon == null && on == When.WIFI) return "When Wi-Fi comes back"
+    val next = (soon ?: own)?.nextScheduleTimeMillis ?: return ""
+    val now = System.currentTimeMillis()
+    val g = ctx.graph
+    val battery = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    return when {
+        next > now && next < Long.MAX_VALUE -> "After ${clock(ctx, next / 1000)}".let { t -> if (next / 1000 < tomorrow()) t else "Tomorrow " + t.replaceFirstChar(Char::lowercase) }
+        p.charging_only != 0L && battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0 -> "When it’s charging"
+        (p.wifi_only != 0L || on == When.WIFI) && !g.places.network.unmetered() -> "When it’s on Wi-Fi"
+        battery?.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) == true -> "When the battery isn’t low"
+        else -> "Soon"
+    }
+}
+
+private fun tomorrow() = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
+
 /** A folder of this phone, where it goes, and when. */
 class AddBackupPane : Pane("Add folder") {
     private var photos by mutableStateOf(true)
@@ -152,6 +218,8 @@ class AddBackupPane : Pane("Add folder") {
     private var to by mutableStateOf<Spot?>(null)
     private var wifi by mutableStateOf(true)
     private var charging by mutableStateOf(false)
+    private var at by mutableStateOf(120L)
+    private var runs by mutableStateOf<When?>(null)
 
     @Composable
     override fun Body() {
@@ -160,6 +228,7 @@ class AddBackupPane : Pane("Add folder") {
         val shell = LocalShell.current
         val notify = rememberNotify()
         var error by remember { mutableStateOf<String?>(null) }
+        var refused by remember { mutableStateOf(false) }
         val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
             if (uri != null) {
                 ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -179,6 +248,7 @@ class AddBackupPane : Pane("Add folder") {
             val q = g.db.pairQueries
             q.insertAt(name.base(), uri, if (photos) "Photos and videos" else name, at.path, (if (photos) SyncMode.BACKUP else mode).id, if (wifi) 1 else 0, if (charging) 1 else 0, System.currentTimeMillis() / 1000, at.place)
             val id = q.lastId().executeAsOne()
+            runs?.let { q.setWhen(it.id, this.at, System.currentTimeMillis() / 1000, id) }
             g.net.used(at)
             g.scheduler.reschedule()
             g.scheduler.syncNow(id)
@@ -186,20 +256,21 @@ class AddBackupPane : Pane("Add folder") {
             shell.open(BackupPane(id, name.base()))
         }
         val media = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-            if (r[if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE] == true) start()
-            else error = "Allow Netspline all photos and videos, not only selected ones."
+            if (r[Allow.photos.first()] == true || g.phoneAccess()) start()
+            else { error = "Allow Netspline all photos and videos, not only selected ones."; refused = true }
         }
         Form(foot = {
             Button("Start", {
+                refused = false
                 error = when { !photos && local == null -> "Choose the folder on this phone first."; to == null -> "Choose where it goes first."; else -> null }
                 if (error == null) {
-                    if (photos) media.launch((if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)) + Manifest.permission.ACCESS_MEDIA_LOCATION)
+                    if (photos) media.launch(Allow.photos.toTypedArray())
                     else start()
                 }
             }, kind = Btn.PRIMARY, big = true)
         }) {
             Label("On this phone")
-            Segments(listOf(true to "Photos and videos", false to "A folder"), photos, { photos = it; error = null })
+            Segments(listOf(true to "Photos and videos", false to "A folder"), photos, { photos = it; error = null; refused = false; if (!it && runs == When.NEW) runs = null })
             if (!photos) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 10.dp).clip(Round.fill).background(look.field).border(1.dp, look.fieldLine, Round.fill).clickable(role = Role.Button) { if (g.phoneAccess()) choose() else access() }.heightIn(min = 56.dp).padding(horizontal = 15.dp),
@@ -216,12 +287,9 @@ class AddBackupPane : Pane("Add folder") {
                 }
             }
             FolderField(to, if (!photos && mode == SyncMode.DOWNLOAD) "Copy from" else "Save in") { to = it; error = null }
-            Column(Modifier.padding(top = 12.dp)) {
-                ToggleRow("Only on Wi-Fi", wifi) { wifi = it }
-                Hairline()
-                ToggleRow("Only while charging", charging) { charging = it }
-            }
+            Times(photos, runs ?: if (photos) When.NEW else When.HOUR, at, wifi, charging) { w, t, wi, ch -> runs = w; at = t; wifi = wi; charging = ch }
             Trouble(error, Modifier.padding(top = 14.dp))
+            if (refused) Button("Open Android’s settings", { Allow.settings(ctx) }, Modifier.padding(top = 10.dp))
         }
     }
 }

@@ -1,6 +1,6 @@
 // Links: everything that is shared right now, on every device, and who opened it.
 import { h, put, icon, api, peerURL, empty, when, plural, base, parent, btn, cap, segmented, shortDate, iconBtn, toast, confirm, dialog } from './util.js';
-import { S, devices, device, here, reachable, carrier, nameOf, go, href, fileHref } from './state.js';
+import { S, devices, device, here, reachable, offers, carrier, nameOf, go, href, fileHref } from './state.js';
 import { contents } from './shared.js';
 import { linkView, visits, ends, limits } from './share.js';
 import { split } from './split.js';
@@ -21,8 +21,8 @@ export function linksScreen(main) {
 
   async function read() {
     const t = !all && setTimeout(() => !all && sp.list(skeleton()), 250);
-    const up = devices().filter(reachable);
-    away = devices().filter(d => !reachable(d) && d.kind !== 'web');
+    const up = devices().filter(d => offers(d) && reachable(d));
+    away = devices().filter(d => offers(d) && !reachable(d));
     const failed = [];
     const got = await Promise.all(up.map(async d => {
       try {
@@ -108,7 +108,7 @@ export function linksScreen(main) {
   const stop = watch(), off = onMoves(() => gifts?.draw());
   return {
     show(r) { sel = r.parts[1]; if (sel && !all) sp.room(); if (all) draw(); if (!all || !this.once) { this.once = true; read(); } else if (sel) { const x = all.find(y => y.s.id === sel); if (x && x.ev === undefined) api(peerURL(x.dev, `shares/${x.s.id}/events`, { limit: 200 })).then(ev => { x.ev = ev; pick(); }, () => { x.ev = null; pick(); }); } },
-    update() { const k = devices().map(d => d.id + reachable(d)).join(); if (k !== this.k) { this.k = k; if (this.once) read(); } },
+    update() { const k = devices().filter(offers).map(d => d.id + reachable(d)).join(); if (k !== this.k) { this.k = k; if (this.once) read(); } },
     leave() { dead = true; stop(); off(); removeEventListener('links-changed', read); sp.leave(); },
   };
 }

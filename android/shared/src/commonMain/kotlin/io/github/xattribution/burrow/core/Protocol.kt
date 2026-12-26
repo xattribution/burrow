@@ -86,15 +86,15 @@ class PairingLink(
     companion object {
         fun parse(link: String): PairingLink {
             val t = link.trim()
-            require(t.startsWith("burrow://pair?")) { "That isn't a Burrow pairing code." }
+            require(t.startsWith("burrow://pair?")) { "That isn't a pairing code." }
             val q = parseQuery(t.substringAfter('?'))
-            require(q["v"] == "1") { "This pairing code is from a newer Burrow. Update the app." }
+            require(q["v"] == "1") { "This pairing code is from a newer server. Update the app." }
             val code = runCatching { b64url.decode(q["c"].orEmpty()) }.getOrNull()
             val key = runCatching { b64url.decode(q["k"].orEmpty()) }.getOrNull()
             require(code?.size == Wire.ID && key?.size == 32) { "This pairing code is damaged. Show a new one." }
             val lan = q["lan"]?.takeIf { it.startsWith("https://") }
             val pub = q["pub"]?.takeIf { it.startsWith("https://") }
-            require(lan != null || pub != null) { "This pairing code has no address to reach Burrow." }
+            require(lan != null || pub != null) { "This pairing code has no address to reach the server." }
             return PairingLink(code, key, lan, pub, q["pin"])
         }
     }
@@ -161,7 +161,7 @@ internal object Pairing {
 
     fun finish(link: PairingLink, hs: Handshake, reply: ByteArray): PairResult {
         val rh = 1 + Wire.ID + Wire.NONCE + Wire.CT + Wire.X
-        if (reply.size <= rh || reply[0] != Wire.VERSION) throw ChannelException("Burrow sent a reply the app doesn't understand.")
+        if (reply.size <= rh || reply[0] != Wire.VERSION) throw ChannelException("The server sent a reply the app doesn't understand.")
         val ct = reply.copyOfRange(1 + Wire.ID + Wire.NONCE, 1 + Wire.ID + Wire.NONCE + Wire.CT)
         val sx = reply.copyOfRange(rh - Wire.X, rh)
         val ss = hs.offer.finish(ct, sx)

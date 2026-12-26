@@ -143,6 +143,7 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
         for (t in all) {
             assertEquals("no exclamation marks: $t", false, t.contains('!'))
             assertEquals("no em dashes: $t", false, t.contains('\u2014'))
+            assertEquals("the other edition's name: $t", false, t.contains("burrow", ignoreCase = true))
         }
         fun desc(n: SemanticsNode): List<String> = n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + n.children.flatMap(::desc)
         val icons = compose.onAllNodes(isRoot()).fetchSemanticsNodes().flatMap(::desc)
