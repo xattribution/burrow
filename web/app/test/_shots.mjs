@@ -79,6 +79,7 @@ const SHOTS = {
   '27-ai-agent': ['#/ai/agent/desk-2p8x4v'],
   '28-ai-share': ['#/ai/share/sh-4mz8tq2w'],
   '29-ai-files': ['#/ai/files/31', async p => { await name(p, 'Change').click(); await p.getByText('Choose each tool').click(); }],
+  '29-ai-hub': ['#/ai/key/7', p => p.getByRole('heading', { name: 'AIs that use this key' }).scrollIntoViewIfNeeded()],
   '30-ai-limits': ['#/ai/limits'],
   '31-ai-history': ['#/ai/history'],
   '32-ai-make-key': ['#/ai', p => name(p, 'Make a key').click()],

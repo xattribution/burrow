@@ -4,7 +4,7 @@ package main
 // which of the two it may use. For the drop-off it is an agent like any other: one that
 // signed in has it through its connection, one with a key through the key. Several AIs that
 // share a key, because a hub passes their calls on, can each say who they are and are agents
-// of their own then, below the key and marked with its name.
+// of their own then, below the key and marked with its name (aihub.go).
 
 import (
 	"encoding/json"
@@ -16,15 +16,6 @@ import (
 	"strings"
 
 	"burrow/internal/product"
-)
-
-// What a hub says about the AI a call comes from: in the call's _meta, in a header, or in an
-// input every tool then has, for a hub that passes on nothing else.
-const (
-	hubMeta   = product.ID + "/agent"
-	hubHeader = product.Name + "-Agent"
-	hubArg    = "as"
-	hubMost   = 30 // agents of one key
 )
 
 // ---- one tool, two names ----
@@ -77,8 +68,8 @@ func (t mcpTool) labeled() mcpTool {
 	return t
 }
 
-// offered is what tools/list says to r's sender.
-func (a *App) offered(r *http.Request) []mcpTool {
+// offered is what tools/list says to r's sender; named, when its program says who calls.
+func (a *App) offered(r *http.Request, named bool) []mcpTool {
 	u, sc, drop, h := userOf(r), authOf(r).scope, authOf(r).drop, a.aiHas(r)
 	as := "Your own name, the same in every call"
 	if drop != nil {
@@ -87,7 +78,7 @@ func (a *App) offered(r *http.Request) []mcpTool {
 	as += ". Leave it out only if the program you run in already says who you are."
 	tools := []mcpTool{}
 	add := func(t mcpTool, mode string) {
-		if t = h.fit(t); sc.Hub {
+		if t = h.fit(t); sc.Hub && !named {
 			t = withArg(t, hubArg, str(as))
 		}
 		switch mode {
@@ -180,13 +171,15 @@ func (s *aiServer) kin(agent string) string {
 // reachable are the agents of a person that others can send to now.
 func (s *aiServer) reachable(uid int64) []aiAgent {
 	all := s.agents(uid)
-	keys := map[int64]bool{}
+	keys := map[int64]TokenScope{} // that may use the drop-off
 	if rows, err := s.a.st.db.Query(`SELECT id,scope FROM tokens WHERE user_id=? AND (expires=0 OR expires>?)`, uid, now()); err == nil {
 		for rows.Next() {
 			var id int64
 			var sc string
-			if rows.Scan(&id, &sc) == nil && sc != "" && parseScope(sc).DropOff {
-				keys[id] = true
+			if rows.Scan(&id, &sc) == nil && sc != "" {
+				if scope := parseScope(sc); scope.DropOff {
+					keys[id] = scope
+				}
 			}
 		}
 		rows.Close()
@@ -198,23 +191,39 @@ func (s *aiServer) reachable(uid int64) []aiAgent {
 		}
 	}
 	return slices.DeleteFunc(all, func(g aiAgent) bool {
-		tok, _ := keyOf(g.Client)
-		return g.State != "on" || tok != 0 && !(keys[tok] && base[tok])
+		tok, named := keyOf(g.Client)
+		return g.State != "on" || g.gone > 0 || tok != 0 && !(keys[tok].DropOff && base[tok] && (!named || keys[tok].Hub))
 	})
 }
 
 // newAgent adds an agent of u's.
 func (s *aiServer) newAgent(u *User, name, called, client, ip string) (*aiAgent, error) {
-	if len(s.agents(u.ID)) >= aiMaxAgents {
+	if s.full(u.ID) {
 		return nil, fmt.Errorf("you have %d agents, which is the limit. Remove one first", aiMaxAgents)
-	}
-	word := aiWord.FindString(strings.ToLower(called))
-	if word == "" || word == "an" {
-		word = "agent"
 	}
 	state, kind := "on", "connected"
 	if s.settings().Approve && !u.Admin {
 		state, kind = "waiting", "waiting"
+	}
+	return s.addAgent(u, name, called, client, state, kind, ip)
+}
+
+// full: a person has as many AIs as there may be. Those a hub named don't count: they have
+// a limit of their own.
+func (s *aiServer) full(uid int64) bool {
+	n := 0
+	for _, g := range s.agents(uid) {
+		if _, named := keyOf(g.Client); !named {
+			n++
+		}
+	}
+	return n >= aiMaxAgents
+}
+
+func (s *aiServer) addAgent(u *User, name, called, client, state, kind, ip string) (*aiAgent, error) {
+	word := aiWord.FindString(strings.ToLower(called))
+	if word == "" || word == "an" {
+		word = "agent"
 	}
 	g := &aiAgent{ID: trunc(word, 12) + "-" + aiRand(6), Name: name, State: state, Client: client, Created: now(), user: u.ID}
 	if _, err := s.a.st.exec(`INSERT INTO ai_agents(id,user_id,name,state,client,created) VALUES(?,?,?,?,?,?)`, g.ID, u.ID, g.Name, g.State, g.Client, g.Created); err != nil {
@@ -351,69 +360,12 @@ func (s *aiServer) connOfKey(row int64) *aiConn {
 	if u == nil || s.a.st.db.QueryRow(`SELECT scope FROM tokens WHERE id=? AND user_id=? AND (expires=0 OR expires>?)`, tok, g.user, now()).Scan(&sc) != nil || sc == "" {
 		return nil
 	}
-	if b := s.keyAgent(tok); named && (b == nil || b.State != "on") {
+	if b := s.keyAgent(tok); named && (b == nil || b.State != "on" || g.gone > 0) {
 		return nil
 	}
 	c := &aiConn{id: -row, server: aiFiles, user: u, agent: &g, token: tok, scope: parseScope(sc)}
-	if !c.scope.DropOff {
+	if !c.scope.DropOff || named && !c.scope.Hub {
 		return nil
 	}
 	return c
-}
-
-// hubMark ends the name of an agent a hub speaks for, so that it can't pass for another.
-func hubMark(hub string) string { return " (" + hub + ")" }
-
-// named is the agent a hub says a call comes from. It has what the key has and no more.
-func (s *aiServer) named(c *aiConn, who string) (*aiConn, error) {
-	if c.agent.State != "on" { // the answer is the same as without a name
-		return c, nil
-	}
-	client := keyPart(c.token) + "/" + strings.ToLower(who)
-	s.grant.Lock() // two first calls at once are one agent
-	defer s.grant.Unlock()
-	l := s.agentsWhere(`client=?`, client)
-	if len(l) == 0 {
-		if n := len(s.keyAgents(c.token)) - 1; n >= hubMost {
-			return nil, fmt.Errorf("%d AIs use this key already, which is the limit. The person can remove one in %s", n, s.a.aiPlace())
-		}
-		full, err := s.a.loadUser(c.user.ID)
-		if err != nil {
-			return nil, err
-		}
-		g, err := s.newAgent(full, who+hubMark(c.agent.Name), who, client, c.ip)
-		if err != nil {
-			return nil, err
-		}
-		if g.State == "waiting" { // an admin allowed the key
-			_, _ = s.a.st.exec(`UPDATE ai_agents SET state='on' WHERE id=?`, g.ID)
-		}
-		if l = s.agentsWhere(`id=?`, g.ID); len(l) == 0 {
-			return nil, errors.New("couldn't add the agent; try again")
-		}
-		s.changed(full.ID)
-	}
-	n := *c
-	n.agent, n.id = &l[0], -l[0].row
-	return s.seen(&n), nil
-}
-
-// hubName is the AI a call says it comes from, "" when it doesn't say. The program's word
-// counts for more than the model's, and they can't differ.
-func hubName(r *http.Request, meta map[string]json.RawMessage, args map[string]any) (string, error) {
-	var in, by string
-	_ = json.Unmarshal(meta[hubMeta], &by)
-	if by == "" {
-		by = r.Header.Get(hubHeader)
-	}
-	in, _ = args[hubArg].(string)
-	delete(args, hubArg)
-	tidy := func(n string) string { return strings.Join(strings.Fields(aiText(n, 40, false)), " ") }
-	if by, in = tidy(by), tidy(in); by != "" && in != "" && !strings.EqualFold(by, in) {
-		return "", fmt.Errorf("the program says that you are %q, so you can't go by %q. Leave %q out", by, in, hubArg)
-	}
-	if by == "" {
-		by = in
-	}
-	return by, nil
 }

@@ -767,7 +767,7 @@ burrow-settings | BURROW_LAN_URL must look like https://192.168.1.20:47823
 burrow-connect | BURROW_SERVE_CONNECT must look like https://connect.example.com, not …
 burrow-settings | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.
 burrow-users | Change your own password and two-factor sign-in under Settings.
-ai-share | Choose at least one agent.
+ai-share | Choose at least one agent, and … at most.
 transfers | Choose files or folders to send
 server-signin | Choose how the connection is encrypted.
 server-signin | Confirm this another way.
@@ -946,6 +946,7 @@ trouble-signin | account.json is damaged: …
 link-people | add the email address of someone who may open it
 burrow-users | admins only
 burrow | already set up
+ai-hub | an AI's id has 1 to 100 characters that can be seen, and no space at either end
 trouble-server | another burrow-connect seems to be running: …
 burrow-nas | another connection already has that name
 trouble-drive | another copy of the app is already running this drive

@@ -100,7 +100,9 @@ func (s *aiServer) apiState(w http.ResponseWriter, r *http.Request) {
 	u, set := userOf(r), s.settings()
 	agents, others := []aiAgentView{}, []aiAgentView{}
 	for _, g := range s.agents(u.ID) {
-		agents = append(agents, s.view(g))
+		if g.gone == 0 {
+			agents = append(agents, s.view(g))
+		}
 	}
 	type conn struct {
 		ID       int64       `json:"id"`
@@ -144,7 +146,7 @@ func (s *aiServer) apiState(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Admin {
 		out["settings"] = set
-		for _, g := range s.agentsWhere(`user_id<>?`, u.ID) {
+		for _, g := range s.agentsWhere(`user_id<>? AND gone=0`, u.ID) {
 			v := s.view(g)
 			v.LastIP = ""
 			if o, err := s.a.loadUser(g.user); err == nil {
@@ -335,7 +337,7 @@ func (s *aiServer) apiPutGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(in.Agents) == 0 || len(in.Agents) > aiMaxAgents {
-		httpErr(w, 400, "Choose at least one agent.")
+		httpErr(w, 400, fmt.Sprintf("Choose at least one agent, and %d at most.", aiMaxAgents))
 		return
 	}
 	for _, id := range in.Agents {

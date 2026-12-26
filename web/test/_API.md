@@ -230,7 +230,8 @@ GET    /api/ai            {"address": where to add an AI, "servers": {"files": {
                            "agents": [agent], "connections": [connection], "groups": [group], "requests": [request],
                            admins only: "settings": settings, "others": [agent with "user", without "last_ip"]}
 agent:      {"id", "name", "state": "on"|"waiting"|"off", "created", "last_used", "last_ip", "sent", "got", "held", "connected": bool,
-             "token"?: the key it has, "named"?: true for one of a hub's AIs}
+             "token"?: the key it has, "named"?: true for one of a hub's AIs, also one that never called (last_used 0).
+             One its hub doesn't have now isn't in the list; a group can still have its ID}
 connection: {"id", "server", "client", "host", "name", "created", "last_used", "agent"?, "token"?, "scope"? (at /mcp)}
 group:      {"name", "agents": ["<id>"]}
 request:    {"share", "title", "bytes", "from": {"id", "name"}, "by": {"id", "name"}, "why", "hours", "asked", "ends"}
@@ -274,7 +275,7 @@ GET    /api/ai/log?before=<id>&agent=<id>    100 at a time, newest first
 `agent` in the log is an agent's ID, `files:<token>` for a connection to Files, or empty for the person or
 someone with a link. `kind`: connected, waiting, declined, disconnected, copied (someone used a copy of a
 sign-in, so it was ended), renamed, allowed, turned_off, removed, shared, ready, got, wrong_secret (`bytes`
-is how many), asked, extended, refused, ended.
+is how many), asked, extended, refused, ended; of a hub's AIs also added, gone, back.
 
 **Phones and computers of the account** may call `GET /api/ai/requests` and `PATCH /api/ai/shares/{id}`
 too, through their channel (`/api/peer/<this server>/api/ai/…` in the app). API tokens can't call any of this.
