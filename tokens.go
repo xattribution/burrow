@@ -411,9 +411,10 @@ func (a *App) apiTokenTools(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 	}
 	out := []tool{}
+	h := a.aiAll()
 	for _, t := range a.tools() {
 		if t.group != groupAdmin || u.Admin {
-			out = append(out, tool{t.Name, t.group, t.Description})
+			out = append(out, tool{t.Name, t.group, h.words(t.Description)})
 		}
 	}
 	writeJSON(w, out)

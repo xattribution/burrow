@@ -115,7 +115,7 @@ func TestAIBothAtOnce(t *testing.T) {
 	if me(a) != id {
 		t.Error("another agent than before")
 	}
-	a.no("read_text_file", M{"path": "Music/in Music.txt"}, "doesn't offer")
+	a.no("read_text_file", M{"path": "Music/in Music.txt"}, "aren't allowed to use")
 	if s := a.instructions(); !strings.Contains(s, "no access to the person's files") || a.tools()["search_files"].Name != "" {
 		t.Error(s)
 	}

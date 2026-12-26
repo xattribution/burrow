@@ -29,8 +29,8 @@ func TestAINoneHereSeesNoLinks(t *testing.T) {
 		sc.Tools[n] = toolOn
 	}
 	_, _ = e.a.st.exec(`UPDATE tokens SET scope=? WHERE id=?`, sc.stored(), id)
-	k.no("list_share_links", nil, "doesn't offer")
-	k.no("create_shared_folder", M{"label": "x", "allow_uploads": true}, "doesn't offer")
+	k.no("list_share_links", nil, "aren't allowed to use")
+	k.no("create_shared_folder", M{"label": "x", "allow_uploads": true}, "aren't allowed to use")
 	k.no("revoke_share_link", M{"id": link.ID}, "")
 	k.no("add_to_shared_folder", M{"id": link.ID, "paths": []string{"Music"}}, "")
 	k.no("list_directory", M{"path": "Work"}, "")

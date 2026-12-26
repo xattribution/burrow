@@ -66,21 +66,23 @@ var (
 	destructive = map[string]any{"destructiveHint": true}
 )
 
+var aiExpiresIn = num("Hours until the link stops working, e.g. 720 for 30 days. Left out or 0: " + slot("life") + ". -1: never, only if the person asked for that.")
+
 var mcpTools = []mcpTool{
 	{Name: "search_files", group: groupRead, Annotations: readOnly,
-		Description: "Search the NAS index by file or folder name. Every word must appear somewhere in the path (substring match, case-insensitive). Prefix a word with - to exclude it. Supports ext:pdf and type:video inside the query.",
+		Description: "Search the person's files by file or folder name. Every word must appear somewhere in the path (substring match, case-insensitive). Prefix a word with - to exclude it. Supports ext:pdf and type:video inside the query.",
 		InputSchema: obj(map[string]any{
 			"query":          str("Words to match in the path, e.g. 'taxes 2024 -draft' or 'ext:stl bracket'"),
 			"type":           map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "doc", "archive", "code", "3d", "folder", "other"}},
-			"folder":         str("Only search inside this library path, e.g. 'DOCUMENTS/Taxes'"),
+			"folder":         str("Only search inside this library path, e.g. 'Documents/Taxes'"),
 			"modified_after": str("ISO date (YYYY-MM-DD); only items modified on or after it"),
 			"min_size_mb":    num("Minimum size in MB"),
 			"sort":           map[string]any{"type": "string", "enum": []string{"relevance", "newest", "oldest", "largest", "name"}},
 			"limit":          num("Max results (default 50, max 500)"),
 		})},
 	{Name: "list_directory", group: groupRead, Annotations: readOnly,
-		Description: "List a folder. Use an empty path to list the library roots.",
-		InputSchema: obj(map[string]any{"path": str("Library path, e.g. 'PROJECTS/website'")})},
+		Description: "List a folder. An empty path shows the top folders.",
+		InputSchema: obj(map[string]any{"path": str("Library path, e.g. 'Projects/website'")})},
 	{Name: "file_info", group: groupRead, Annotations: readOnly,
 		Description: "Details for one file or folder, including any share links that point at it.",
 		InputSchema: obj(map[string]any{"path": str("Library path")}, "path")},
@@ -88,7 +90,7 @@ var mcpTools = []mcpTool{
 		Description: "Read the start of a text file (code, notes, csv, logs). Binary files are refused.",
 		InputSchema: obj(map[string]any{"path": str("Library path"), "max_kb": num("How much to read in KB (default 64, max 512)")}, "path")},
 	{Name: "recent_changes", group: groupRead, Annotations: readOnly,
-		Description: "Files added, modified or deleted on the NAS, newest first.",
+		Description: "Files added, modified or deleted in the folders you can read, newest first.",
 		InputSchema: obj(map[string]any{
 			"hours":  num("Look back this many hours (default 24)"),
 			"folder": str("Only changes inside this library path"),
@@ -96,29 +98,29 @@ var mcpTools = []mcpTool{
 			"limit":  num("Max results (default 100)"),
 		})},
 	{Name: "create_share_link", group: groupShare,
-		Description: "Create a public share link for a file or folder, for a person who is to get it. It opens the original and lasts as long as you say. Returns the URL and a QR code URL. Ask the user before sharing anything sensitive.",
+		Description: "Create a public share link for one file or folder, for a person who is to get it. It opens the original. Returns the URL, a QR code URL and `expires`: tell the person when it ends. How long an existing link lasts can't be changed here. The person can do that in " + slot("app") + when("revoke_share_link", ", or you make a new link and turn off the old one with revoke_share_link") + ". Ask the user before sharing anything sensitive.",
 		InputSchema: obj(map[string]any{
 			"path":          str("Library path to share"),
-			"expires_hours": num("Hours until the link stops working. 0 uses the default; -1 means never."),
+			"expires_hours": aiExpiresIn,
 			"password":      str("Optional password the recipient must enter"),
 			"max_downloads": num("Optional download limit"),
 			"note":          str("Optional note shown to the recipient"),
 			"label":         str("Optional label for your own list of links"),
 		}, "path")},
-	{Name: "create_file_drop", group: groupAdmin,
-		Description: "Create an upload-only link so a person can send files to the owner without seeing anything here. It has nothing to do with the drop-off between AIs.",
+	{Name: "create_file_drop", group: groupAdmin, Title: "let a person upload files",
+		Description: "Create an upload-only link so a person can send files to the owner without seeing anything here." + when("dropoff", " It has nothing to do with the drop-off between AIs."),
 		InputSchema: obj(map[string]any{
 			"label":         str("Name for the drop; also the folder name uploads land in"),
-			"expires_hours": num("Hours until the link stops working. 0 uses the default; -1 means never."),
+			"expires_hours": aiExpiresIn,
 			"password":      str("Optional password"),
 			"note":          str("Optional note shown on the upload page"),
 		}, "label")},
 	{Name: "create_shared_folder", group: groupShare,
-		Description: "Create a shared folder: one link whose contents you can keep changing. Add library files or folders now or later with add_to_shared_folder; the link and password stay the same.",
+		Description: "Make one web link to several files or folders from different places" + when("add_to_shared_folder", ". You can add to it later with add_to_shared_folder; the link and password stay the same") + ". It makes no folder on the disk." + when("create_share_link", " For a single file or folder use create_share_link."),
 		InputSchema: obj(map[string]any{
 			"label":         str("Name shown to the recipient"),
 			"paths":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Library paths to include"},
-			"expires_hours": num("Hours until the link stops working. 0 uses the default; -1 means never."),
+			"expires_hours": aiExpiresIn,
 			"password":      str("Optional password"),
 			"note":          str("Optional note shown to the recipient"),
 			"allow_uploads": map[string]any{"type": "boolean", "description": "Let recipients add files too"},
@@ -130,21 +132,21 @@ var mcpTools = []mcpTool{
 		Description: "Remove a library path from a shared folder. Nothing on disk is deleted.",
 		InputSchema: obj(map[string]any{"id": str("Shared folder id"), "path": str("Library path to remove")}, "id", "path")},
 	{Name: "list_share_links", group: groupRead, Annotations: readOnly,
-		Description: "List share links with their state (active, expired, revoked, used-up, missing) and download counts.",
+		Description: "List web links to the person's files with their state (active, expired, revoked, used-up, missing), when they end and download counts. Only the people in `only_for` can open a link; without it, anyone who has the link can." + when("dropoff", " What is in the drop-off isn't here."),
 		InputSchema: obj(map[string]any{"active_only": map[string]any{"type": "boolean"}, "path": str("Only links for this library path")})},
 	{Name: "revoke_share_link", group: groupShare,
-		Description: "Turn off a share link immediately.",
+		Description: "Turn off a web link to the person's files immediately." + when("end_share", " For something in the drop-off, whose ID begins with sh-, use "+callName("end_share")+"."),
 		InputSchema: obj(map[string]any{"id": str("Share id (the part after /s/)")}, "id")},
 	{Name: "create_folder", group: groupEdit,
-		Description: "Create a folder. Needs edit access where it goes, in a folder mounted writable.",
+		Description: "Create a folder, where you may change files.",
 		InputSchema: obj(map[string]any{
-			"path":    str("Library path of the new folder, e.g. 'PROJECTS/website/assets'"),
+			"path":    str("Library path of the new folder, e.g. 'Projects/website/assets'"),
 			"parents": map[string]any{"type": "boolean", "description": "Also create missing folders on the way"},
 		}, "path")},
 	{Name: "write_text_file", group: groupEdit,
-		Description: "Create a text file (notes, code, csv). Replacing an existing file needs overwrite: true; the old version then goes to Recently deleted for 30 days.",
+		Description: "Create a text file (notes, code, csv). Text only: pictures, PDFs and other binary files can't be saved with it. Replacing an existing file needs overwrite: true; the old version then goes to Recently deleted for 30 days.",
 		InputSchema: obj(map[string]any{
-			"path":      str("Library path of the file, e.g. 'DOCUMENTS/notes/todo.md'"),
+			"path":      str("Library path of the file, e.g. 'Documents/notes/todo.md'"),
 			"text":      str("The whole content of the file"),
 			"overwrite": map[string]any{"type": "boolean", "description": "Replace the file if it exists"},
 		}, "path", "text")},
@@ -152,7 +154,7 @@ var mcpTools = []mcpTool{
 		Description: "Move or rename a file or folder. Never replaces anything at the destination. Links, favorites and folder access follow it.",
 		InputSchema: obj(map[string]any{"from": str("Library path to move"), "to": str("New library path, including the name")}, "from", "to")},
 	{Name: "delete_item", group: groupEdit, Annotations: destructive,
-		Description: "Move a file or folder to Recently deleted, where it stays 30 days and can be restored from the web UI.",
+		Description: "Move one file, or a folder with everything in it, to Recently deleted, where the person can restore it for 30 days, in " + slot("app") + ". If you chose yourself what to delete, such as 'the old ones', show the person the list first.",
 		InputSchema: obj(map[string]any{"path": str("Library path to delete")}, "path")},
 	{Name: "index_status", group: groupRead, Annotations: readOnly,
 		Description: "How many files and folders are indexed, total size, and whether a scan is running (totals for admins only).",
@@ -398,7 +400,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 	case tool.group == groupAdmin && !u.Admin:
 		return nil, errAdminsOnly
 	case authOf(r).scope.mode(u, *tool) == toolOff:
-		return nil, fmt.Errorf("this token doesn't offer %s. The person can allow it in %s. Tell them, and don't look for another way", name, a.aiPlace())
+		return nil, fmt.Errorf("you aren't allowed to use %s. The person can allow it in %s. Tell them, and don't look for another way", name, a.aiPlace())
 	}
 	if name == aiFilesTool.Name {
 		return a.shareFromLibrary(r, u, args)
@@ -608,7 +610,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"deleted": rel, "restore": "Recently deleted in the web UI, for 30 days"}, nil
+		return map[string]any{"deleted": rel, "restore": "Recently deleted, for 30 days"}, nil
 
 	case "index_status":
 		s := a.idx.Status()

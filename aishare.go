@@ -531,6 +531,9 @@ func (s *aiServer) receivers(by aiSender, to []string) (ids []string, one bool, 
 			if len(meant) > 0 {
 				msg += " Did you mean " + strings.Join(meant, " or ") + "?"
 			}
+			if len(known) == 0 && !s.settings().Links {
+				return nil, false, errors.New(msg + " No agents are connected")
+			}
 			if len(known) == 0 {
 				return nil, false, errors.New(msg + " No agents are connected. Use link: true for an AI that isn't connected here, or for a person")
 			}
@@ -565,6 +568,8 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 	}
 	in.note = aiText(in.note, 1000, true)
 	switch {
+	case len(in.to) == 0 && !in.link && !set.Links:
+		return nil, "", errors.New("say who it is for: agent IDs in `to`")
 	case len(in.to) == 0 && !in.link:
 		return nil, "", errors.New("say who it is for: agent IDs in `to`, or link: true for an AI that isn't connected here or for a person")
 	case in.link && !set.Links:
@@ -585,7 +590,7 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 		}
 	}
 	if hours < aiMinHours || hours > set.MaxHours {
-		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it, and "+callName("ask_to_extend")+" asks them", aiMinHours, set.MaxHours, set.MaxHours)
+		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it", aiMinHours, set.MaxHours, set.MaxHours)
 	}
 	once := one && !in.link
 	if in.once != nil {

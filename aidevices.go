@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS token_events_token ON token_events(token_id, id);
 const tokenEventsKeep = 2000 // per key
 
 var devicesTool = mcpTool{Name: "list_devices", group: groupRead, Annotations: readOnly,
-	Description: "The person's other devices this key can read, with their folders and whether each is on right now. `you_may_change` are the ones in which you can change files too. Pass a device's name as `device` to the tools that take it.",
+	Description: "The person's other devices you can read, with their folders and whether each is on right now. `you_may_change` are the ones in which you can change files too. Pass a device's name as `device` to the tools that take it.",
 	InputSchema: obj(map[string]any{})}
 
 var deviceArgTools = map[string]bool{"search_files": true, "list_directory": true, "file_info": true, "read_text_file": true}
