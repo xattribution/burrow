@@ -37,6 +37,8 @@ export function nas(w, dev, put, t, receive) {
   share('k3vQm8ZtR2pA', 'Photos/Canada 2026', { downloads: 3, has_password: true, ev: [ev('zip', 2, '84.210.14.9'), ev('view', 2.1, '84.210.14.9'), ev('view', 2.4, '84.210.14.9'), ev('password-fail', 26, '193.90.1.77'), ev('download', 27, '193.90.1.77', 'Red boat.jpg')] });
   share('Kit5tY7uW1Ze', 'House/Kitchen plan v3.pdf', { downloads: 1, expires: t + 26 * DAY, created: t - 4 * DAY, ev: [ev('view', 5, '51.174.2.8')] });
   share('Col4aS9dG2Hj', 'Photos/Birthdays', { mode: 'collection', label: 'Lena turns six', items: 1, created: t - 9 * DAY, expires: t + 21 * DAY, ev: [ev('view', 30, '84.210.14.9'), ev('view', 60, '51.174.2.8')] });
+  // to what is on her computers: one waits, one has a copy here
+  atlas.shares.push({ id: 'Lap8wE4rT6yU', on_device: 'd-lap', path: 'Notes', dir: true, mode: 'link', label: 'Notes', note: '', created: t - 3 * DAY, expires: t + 4 * DAY, has_password: false, max_downloads: 0, downloads: 0, revoked: false, waiting: true, last_access: 0, ev: [] });
   share('oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
 
   w.host = { user: 'mara', admin: true, tailscale: true, way: 'relay', cloudflare: true };
@@ -64,7 +66,7 @@ export function nas(w, dev, put, t, receive) {
   w.linked = [{ id: 'google', name: 'Google', key: 'g1', email: 'mara.lindqvist@example.com', on: true, trusted: false, used: t - 300 }];
   w.rules = { required: false, counts: false, passwords: true, asking: '' }; w.asking = { way: 'password', ways: ['provider', 'password', 'code', 'pin', 'ok'] }; w.oks = 0; w.pinTries = 0; w.recoveryEmail = 'mara@lindqvist.example';
   w.mail = { on: true, host: 'smtp.example.com', port: 465, security: 'tls', user: 'nas@example.com', from: 'nas@example.com', has_secret: true, to: 'mara@lindqvist.example' };
-  w.people = { providers: [{ id: 'google', name: 'Google' }], mail: true };
+  w.people = { providers: [{ id: 'google', name: 'Google' }], mail: true, devices: true };
   w.google = [{ id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true }, { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '' }];
   const H = 3600, agent = (id, name, o) => ({ id, name, state: 'on', created: t - 9 * DAY, last_used: t - H, last_ip: '84.210.14.9', sent: 0, got: 0, held: 0, connected: true, ...o });
   const claude = { id: 'claude-7k3m9q', name: 'Claude' }, desk = { id: 'desk-2p8x4v', name: 'Claude Code on Studio PC' }, gpt = { id: 'chatgpt-5r1n8c', name: 'ChatGPT' };

@@ -306,18 +306,24 @@ func TestUnknownNameTakesAsLong(t *testing.T) {
 	if err := db.QueryRow(`SELECT hash FROM logins`).Scan(&hash); err != nil || !strings.HasPrefix(hash, "$2a$12$") {
 		t.Fatal(hash, err)
 	}
-	took := func(name string) time.Duration {
-		b, least := newTab(t, s), time.Hour
-		for range 3 {
-			at := time.Now()
-			b.signIn(name, "wrong password")
-			least = min(least, time.Since(at))
+	// In turns, so a machine that gets busy in the middle slows both.
+	took := func(names ...string) []time.Duration {
+		tabs, least := []*tab{}, []time.Duration{}
+		for range names {
+			tabs, least = append(tabs, newTab(t, s)), append(least, time.Hour)
+		}
+		for range 4 {
+			for i, name := range names {
+				at := time.Now()
+				tabs[i].signIn(name, "wrong password")
+				least[i] = min(least[i], time.Since(at))
+			}
 		}
 		return least
 	}
 	for _, n := range []string{"nobody", "no/body"} {
-		if known, unknown := took("ann"), took(n); unknown < known/2 || known < unknown/2 {
-			t.Errorf("%s: %v, a real one %v", n, unknown, known)
+		if l := took("ann", n); l[1] < l[0]/2 || l[0] < l[1]/2 {
+			t.Errorf("%s: %v, a real one %v", n, l[1], l[0])
 		}
 	}
 }

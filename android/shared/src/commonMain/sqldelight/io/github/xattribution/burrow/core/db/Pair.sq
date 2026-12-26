@@ -17,7 +17,12 @@ CREATE TABLE pair (
   -- the place its folder is in: 'home', or a device of the account ('dev-<id>')
   place TEXT NOT NULL DEFAULT 'home',
   -- which Burrow 'home' was when the pair was made; empty: the one paired now
-  burrow TEXT NOT NULL DEFAULT ''
+  burrow TEXT NOT NULL DEFAULT '',
+  -- when it runs: '' as its kind does by itself, 'hour', 'day' or 'wifi'
+  runs TEXT NOT NULL DEFAULT '',
+  -- for 'day': minutes after midnight, and when it was last tried (unix seconds)
+  at INTEGER NOT NULL DEFAULT 120,
+  ran INTEGER NOT NULL DEFAULT 0
 );
 
 all:
@@ -37,6 +42,13 @@ SELECT last_insert_rowid();
 
 update:
 UPDATE pair SET name = ?, mode = ?, wifi_only = ?, charging_only = ?, enabled = ? WHERE id = ?;
+
+-- Counts from now: a time of day that has passed already is tomorrow's.
+setWhen:
+UPDATE pair SET runs = ?, at = ?, ran = ? WHERE id = ?;
+
+setRan:
+UPDATE pair SET ran = ? WHERE id = ?;
 
 -- Says which Burrow the pairs that don't name one belong to.
 claim:

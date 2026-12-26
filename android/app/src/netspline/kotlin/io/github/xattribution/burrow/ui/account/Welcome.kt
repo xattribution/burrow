@@ -74,6 +74,7 @@ import io.github.xattribution.burrow.core.Recovery
 import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.common.openPage
+import io.github.xattribution.burrow.ui.net.addresses
 import io.github.xattribution.burrow.ui.net.Btn
 import io.github.xattribution.burrow.ui.net.Button
 import io.github.xattribution.burrow.ui.net.Confirm
@@ -107,8 +108,7 @@ import kotlinx.coroutines.launch
 private enum class Step { START, SCAN, CODE, SERVER, ADDRESS }
 
 /**
- * Getting this phone onto an account: sign in, scan or type a code, or pair with
- * one's own server as before. Once signed in, it waits here to be let in.
+ * Getting this phone onto an account: sign in, or scan or type a code. Once signed in, it waits here to be let in.
  */
 @Composable
 fun WelcomeScreen(
@@ -238,7 +238,7 @@ fun WelcomeScreen(
             }
             else -> Start(
                 s, providers, error, working, recovering = recovery != null, onSignIn = signIn, onScan = scan, onCode = { error = null; step = Step.CODE },
-                onPair = if (inside) null else ({ step = Step.SERVER }), onAddress = { step = Step.ADDRESS }, onDefaultServer = { run { g.account.useDefaultServer() } },
+                onAddress = { step = Step.ADDRESS }, onDefaultServer = { run { g.account.useDefaultServer() } },
             )
         }
     }
@@ -247,7 +247,7 @@ fun WelcomeScreen(
 @Composable
 private fun Start(
     s: AccountState, providers: List<String>?, error: String?, working: Boolean, recovering: Boolean,
-    onSignIn: (String?) -> Unit, onScan: () -> Unit, onCode: () -> Unit, onPair: (() -> Unit)?, onAddress: () -> Unit, onDefaultServer: () -> Unit,
+    onSignIn: (String?) -> Unit, onScan: () -> Unit, onCode: () -> Unit, onAddress: () -> Unit, onDefaultServer: () -> Unit,
 ) {
     val g = LocalContext.current.graph
     val own = s.server != g.account.defaultServer
@@ -285,7 +285,6 @@ private fun Start(
             Column(Modifier.padding(top = 20.dp).fillMaxWidth().outsetLines()) {
                 val more = buildList {
                     if (!recovering) { add(Triple("Scan a code", Ic.scan, onScan)); add(Triple("Type a code", Ic.key, onCode)) }
-                    if (onPair != null && !recovering) add(Triple("Pair with a Burrow", Ic.nas, onPair))
                     if (own) add(Triple("Sign in at Netspline instead", Ic.globe, onDefaultServer))
                 }
                 Lines(more, 38.dp) { (label, icon, act) -> Line(label, lead = { LeadIcon(icon) }, go = true, min = 54.dp, onClick = if (working) null else act) }
@@ -329,35 +328,22 @@ private fun AddressStep(onBack: () -> Unit, onChosen: () -> Unit) {
     }
 }
 
-/** This phone and a Burrow of one's own, without an account: the code from its Settings, under Phones. */
+/** This phone and a server without accounts: only the code its Settings show under Phones leads here. */
 @Composable
-private fun PairStep(from: String, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val g = ctx.graph
+private fun PairStep(link: String, onBack: () -> Unit) {
+    val g = LocalContext.current.graph
     val run = rememberRun()
-    var link by rememberSaveable { mutableStateOf(from) }
     var name by rememberSaveable { mutableStateOf(android.os.Build.MODEL) }
-    var scanning by rememberSaveable { mutableStateOf(false) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) scanning = true else run.error = "Scanning needs the camera. Paste the link instead." }
-    val parsed = remember(link) { link.trim().ifEmpty { null }?.let { runCatching { PairingLink.parse(it) } } }
+    val parsed = remember(link) { runCatching { PairingLink.parse(link) } }
+    val l = parsed.getOrNull()
     Box(Modifier.fillMaxSize().background(look.surface).safeDrawingPadding()) {
-        Page("Pair with a Burrow", onBack) {
-            if (scanning) {
-                QrScanner(onCode = { link = it; scanning = false }, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(Round.notice))
-                Button("Cancel", { scanning = false }, kind = Btn.QUIET, big = true)
-                return@Page
+        Page("Connect to this server?", onBack) {
+            if (l != null) {
+                Text(addresses(l), color = look.ink2)
+                Field(name, { name = it }, label = "Name of this phone", example = "Pixel")
             }
-            Field(
-                link, { link = it; run.error = null }, label = "Pairing link from Burrow’s Settings", example = "burrow://pair?…", lines = 2, style = Type.mono, error = parsed?.exceptionOrNull()?.message?.replace('\'', '’'),
-                below = parsed?.getOrNull()?.let { l -> "At " + listOfNotNull(l.lan, l.public).joinToString(" or ") { it.substringAfter("://") } } ?: "",
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("Scan", { if (ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true else camera.launch(Manifest.permission.CAMERA) }, icon = Ic.scan)
-                Button("Paste", { link = ctx.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty() }, icon = Ic.copy)
-            }
-            Field(name, { name = it }, label = "Name of this phone", example = "Pixel")
-            Trouble(run.error)
-            Button("Pair", { run.go { g.connection.pair(parsed!!.getOrThrow(), name.trim().ifEmpty { android.os.Build.MODEL }) } }, kind = Btn.PRIMARY, big = true, enabled = parsed?.isSuccess == true, busy = run.busy)
+            Trouble(run.error ?: parsed.exceptionOrNull()?.let(::said))
+            Button("Connect", { run.go { g.connection.pair(l!!, name.trim().ifEmpty { android.os.Build.MODEL }) } }, kind = Btn.PRIMARY, big = true, enabled = l != null, busy = run.busy)
         }
     }
 }

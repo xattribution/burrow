@@ -246,6 +246,9 @@ func (a *App) shareInScope(u *User, s Share) bool {
 	if u.lim == nil {
 		return true
 	}
+	if s.Device != "" {
+		return false // it opens what is on another device, and folders here say nothing about that
+	}
 	if len(u.lim.folders) == 0 {
 		return u.lim.read // all folders, or with NoneHere none at all
 	}
@@ -408,9 +411,10 @@ func (a *App) apiTokenTools(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 	}
 	out := []tool{}
+	h := a.aiAll()
 	for _, t := range a.tools() {
 		if t.group != groupAdmin || u.Admin {
-			out = append(out, tool{t.Name, t.group, t.Description})
+			out = append(out, tool{t.Name, t.group, h.words(t.Description)})
 		}
 	}
 	writeJSON(w, out)

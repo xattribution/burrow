@@ -158,6 +158,15 @@ func TestHostConfig(t *testing.T) {
 			t.Errorf("%s together with People: %v", name, err)
 		}
 	}
+	// a server for the public can't be told to pass its users' files on in the clear
+	open := broker.Config{URL: "https://nas.test", Providers: []broker.Provider{broker.Google("id", "secret")}, CarriesLinks: true}
+	if err := open.Validate(); err == nil || !strings.Contains(err.Error(), "it sees the files") {
+		t.Error("links to devices on a public server:", err)
+	}
+	ok.CarriesLinks = true
+	if err := ok.Validate(); err != nil {
+		t.Error(err)
+	}
 	plain := brokertest.NewTest(t)
 	if _, err := plain.HostDevice(ann(), account.NewIdentity().Public, "nas"); err == nil {
 		t.Error("a server without People took a host's device")

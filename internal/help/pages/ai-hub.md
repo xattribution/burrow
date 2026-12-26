@@ -28,7 +28,7 @@ A key you already have becomes one for a hub with **Several AIs use this key**.
 | In a header | `{app}-Agent: Reviewer` |
 | In the inputs | `as: "Reviewer"`. Every tool has this input with such a key, so the AI can fill it in by itself |
 
-The same name is always the same AI. Capitals don't matter, and a name has 40 characters at most. Without a name, the call comes from the hub itself, as with any other key.
+The same name is always the same AI. Capitals don't matter, and a name has 40 characters at most. Without a name, the call comes from the hub itself, as with any other key. The AI doesn't see what was left for it under its name then, and the answer says so.
 
 ## What a name is worth
 
@@ -49,6 +49,7 @@ These go to the AI, which should tell you.
 
 | Message | What to do |
 |---|---|
+| You gave no name, so this is only about the connection itself, not about you. Call again with your name in `as` | The AI looked in the drop-off without saying who it is. Tell it to give its name, or let the hub do it |
 | the program says that you are …, so you can't go by …. Leave … out | The AI gave another name than the hub. It can leave the name to the hub |
 | … AIs use this key already, which is the limit. The person can remove one in … | Remove those that aren't used any more. A hub that makes up a new name each time runs into this |
 | this agent is turned off, or waits until it is allowed in …. Tell the person | Turn it on under **AIs**, or ask an admin to allow it |

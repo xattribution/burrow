@@ -19,6 +19,10 @@ addEventListener('keydown', e => {
 });
 for (const pre of document.querySelectorAll('[data-text]')) fetch(pre.dataset.text).then(async r => { pre.textContent = r.ok ? await r.text() : 'This file can\u2019t be shown.'; }, () => { pre.textContent = 'This file can\u2019t be shown.'; });
 
+// what the link leads to is on a computer that is off: asked again while someone looks
+const again = document.getElementById('again');
+if (again) setInterval(() => document.hidden || fetch(again.dataset.at, { method: 'HEAD', cache: 'no-store' }).then(r => r.status !== 503 && location.replace(again.dataset.at), () => {}), 15000);
+
 // ---- a page that takes files ----
 // with this page's version, so an update never mixes old and new
 const { Send, readDrop, readFolder, readFiles, size, count, time } = await import('./send.js' + new URL(import.meta.url).search);

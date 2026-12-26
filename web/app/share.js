@@ -1,6 +1,6 @@
 // Making a link to a file or folder, and changing one that exists.
 import { h, put, icon, iconBtn, btn, busy, api, post, peerURL, segmented, errorLine, fail, copy, when, plural, toast, toggle, say, parent, base, $ } from './util.js';
-import { S, nameOf, device } from './state.js';
+import { S, nameOf, device, carrier } from './state.js';
 import { changed } from './cache.js';
 import { panel } from './side.js';
 import { folderField, remember } from './choose.js';
@@ -28,11 +28,22 @@ export const ends = s => (s.expires ? `Ends ${when(s.expires)}` : 'No end date')
 
 // limits says whether links on a device can be for certain people, and whether it can mail
 // them; null where they can't. An older version doesn't know the question.
-const known = new Map();
+const known = new Map(), far = new Map();
+// linkAt is the device on which links to what is on dev are made: the server, where it can
+// lead people to other devices, else dev itself.
+async function linkAt(dev) {
+  const c = carrier();
+  if (!c || c.id === dev) return dev;
+  await limits(c.id);
+  if (!far.has(c.id)) throw new Error(`${c.name} didn\u2019t answer. Links are made there.`);
+  return far.get(c.id) ? c.id : dev;
+}
 export async function limits(dev) {
   if (known.get(dev)?.at > Date.now() - 6e4) return known.get(dev).v;
   let v = null;
-  try { v = await api(peerURL(dev, 'shares/people')); if (!v.providers?.length) v = null; } catch { /* it can't */ }
+  try { v = await api(peerURL(dev, 'shares/people')); } catch (x) { if (x.away) return null; }
+  far.set(dev, !!v?.devices);
+  if (!v?.providers?.length) v = null;
   known.set(dev, { v, at: Date.now() });
   return v;
 }
@@ -78,29 +89,34 @@ function audience({ can, limited, people = [] }, save) {
 }
 
 export async function shareSheet(dev, e) {
-  let made = null, can = null;
+  let made = null, can = null, at = dev;
   await panel('Share link', close => {
     const box = h('div', { class: 'share' });
     const what = () => h('div', { class: 'what' }, thumb(dev, e), h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, e.name), h('span', { class: 'note' }, [nameOf(dev), ...parent(e.path).split('/').filter(Boolean)].join(' / '))));
     const draw = async () => {
       let live = [];
-      const asked = limits(dev);
-      try { live = (await api(peerURL(dev, 'shares', { path: e.path, active: 1 }))).filter(s => s.mode === 'link'); } catch { /* the form says what's wrong when it is used */ }
-      can = await asked;
-      if (live.length) put(box, what(), linkView(dev, live[0], { another: () => put(box, form()), onoff: () => { made = true; put(box, form()); } })); else put(box, form());
+      try {
+        at = await linkAt(dev);
+        const [mine, theirs] = await Promise.all([dev, ...(at !== dev ? [at] : [])].map(d => api(peerURL(d, 'shares', { active: 1, path: e.path, ...(d !== dev && { device: dev }) })).catch(() => [])));
+        live = [...(theirs || []).filter(s => !s.pushed).map(s => [at, s]), ...mine.filter(s => s.mode === 'link' && !s.on_device).map(s => [dev, s])];
+      } catch { /* the form says what's wrong when it is used */ }
+      can = await limits(at);
+      if (live.length) put(box, what(), linkView(...live[0], { another: () => put(box, form()), onoff: () => { made = true; put(box, form()); } })); else put(box, form());
     };
     const form = () => {
-      const o = options({ ends: usual(), own: true, can });
+      const o = options({ ends: usual(), own: true, can, keep: at !== dev && { on: ['android', 'ios'].includes(device(dev)?.kind), at } });
       const err = errorLine();
       const b = btn('Make link', () => busy(b, async () => {
         put(err);
         try {
-          const v = o.read(), s = await post(peerURL(dev, 'shares'), { path: e.path, mode: 'link', ...v });
+          const v = o.read();
+          at = await linkAt(dev);
+          const s = await post(peerURL(at, 'shares'), { path: e.path, mode: 'link', ...(at !== dev && { device: dev }), ...v });
           made = s;
           say('Link made');
-          put(box, what(), linkView(dev, { ...s, typed: v.password }, { onoff: () => put(box, form()) }));
+          put(box, what(), linkView(at, { ...s, typed: v.password }, { onoff: () => put(box, form()) }));
           $('.copy', box)?.focus();
-        } catch (x) { fail(err, x.away ? new Error(`${nameOf(dev)} didn\u2019t answer. Links are made on the device that has the file.`) : x); }
+        } catch (x) { fail(err, x.away ? new Error(`${nameOf(dev)} didn\u2019t answer.`) : x); }
       }), { ic: 'link', cls: 'primary big', autofocus: true });
       return [what(), o.el, err, h('div', { class: 'actions foot' }, b)];
     };
@@ -128,23 +144,29 @@ export function options(init, save) {
   const slug = init.own && h('input', { type: 'text', class: 'mono', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'Address of this link', placeholder: 'lake-photos', minlength: 6, maxlength: 64, pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]{5,63}' });
   const date = h('input', { type: 'date', 'aria-label': 'End date', hidden: end !== 'date', value: until ? day(until) : '', min: day(Date.now() / 1000), onchange: () => { until = Math.floor(new Date(date.value + 'T23:59:00') / 1000); if (until) save?.({ expires_at: until }); } });
   const who = !init.code && audience(init, save);
+  let keep = !!init.keep?.on;
   return {
     can: v => who.can(v),
     el: h('div', {}, who && who.el,
       h('div', { class: 'field' }, h('span', {}, 'Ends after'), segmented('Ends after', ENDS, end, v => { v = isNaN(v) ? v : +v; end = v; date.hidden = v !== 'date'; if (v === 'date') date.focus(); else save?.({ expires_hours: v }); }), date),
       h('div', { class: 'opts' }, !init.code && on('Password', pw, !!init.pw, { password: '' }),
         init.receive ? on('Size limit', max, init.bytes > 0, { max_bytes: 0 }) : !init.plain && on('Download limit', max, init.max > 0, { max_downloads: 0 }),
+        init.keep && h('div', { class: 'opt' }, h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `Keep a copy on ${nameOf(init.keep.at)}`)), toggle(keep, v => { keep = v; save?.({ keep: v }); }, { 'aria-label': `Keep a copy on ${nameOf(init.keep.at)}` }))),
         on('Message', note, !!init.note, { note: '' }), slug && on('Address', slug, false))),
-    read: () => ({ ...(who && who.read()), ...(end === 'date' && until ? { expires_at: until } : { expires_hours: end === 'date' ? 168 : end }), password: pw.value, note: note.value, ...(slug?.value && { slug: slug.value.trim() }), ...(init.receive ? { max_bytes: max.value > 0 ? max.value * 2 ** 30 : 0 } : { max_downloads: max.value > 0 ? Math.floor(+max.value) : 0 }) }),
+    read: () => ({ ...(who && who.read()), ...(end === 'date' && until ? { expires_at: until } : { expires_hours: end === 'date' ? 168 : end }), password: pw.value, note: note.value, ...(init.keep && { keep }), ...(slug?.value && { slug: slug.value.trim() }), ...(init.receive ? { max_bytes: max.value > 0 ? max.value * 2 ** 30 : 0 } : { max_downloads: max.value > 0 ? Math.floor(+max.value) : 0 }) }),
   };
 }
+
+// away: why a link to another device doesn't open everywhere yet, or its copy isn't whole
+export const away = s => (s.waiting ? `waits for ${nameOf(s.on_device)}` : s.copy === 'failed' ? `the copy didn\u2019t work: ${s.copy_error || 'try again'}` : s.copy === 'copying' && 'being copied');
 
 // linkView shows one working link: the address, its limits, the QR code, off. s.typed is the
 // password as it was just made; later nobody can read it again.
 export function linkView(dev, s, { another, onoff, changed: tell }) {
   const recv = s.mode === 'receive' || s.mode === 'drop';
   const state = h('p', { class: 'note', role: 'status' });
-  const facts = x => put(state, [x.expires && ends(x), device(dev)?.kind !== 'nas' && `${recv ? 'takes files' : 'opens'} while ${nameOf(dev)} is on`, x.has_password && 'password needed', x.limited && (x.people?.length ? `for ${plural(x.people.length, 'person', 'people')}` : 'nobody can open it yet'), x.max_downloads && `${plural(Math.max(0, x.max_downloads - x.downloads), 'download')} left`].filter(Boolean).join(', '));
+  const on = s.on_device || dev;
+  const facts = x => put(state, [x.expires && ends(x), away(x), !(x.keep && (!x.copy || x.copy === 'copying')) && !x.waiting && device(on)?.kind !== 'nas' && `${recv ? 'takes files' : 'opens'} while ${nameOf(on)} is on`, x.has_password && 'password needed', x.limited && (x.people?.length ? `for ${plural(x.people.length, 'person', 'people')}` : 'nobody can open it yet'), x.max_downloads && `${plural(Math.max(0, x.max_downloads - x.downloads), 'download')} left`].filter(Boolean).join(', '));
   facts(s);
   const err = errorLine();
   const save = async body => {
@@ -158,7 +180,7 @@ export function linkView(dev, s, { another, onoff, changed: tell }) {
   };
   const left = s.expires ? (s.expires - s.created) / 3600 : -1;
   const near = ENDS.find(([v]) => v === Math.round(left))?.[0];
-  const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, typed: s.typed, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection', can: known.get(dev)?.v, limited: s.limited, people: s.people }, save);
+  const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, typed: s.typed, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection', can: known.get(dev)?.v, limited: s.limited, people: s.people, keep: s.on_device && !s.pushed && { on: s.keep, at: dev } }, save);
   const named = s.mode !== 'link' && h('input', { type: 'text', value: s.label, autocomplete: 'off', maxlength: 100, onchange: () => named.value.trim() && save({ label: named.value.trim() }) });
   const c = btn('Copy link', () => copy(s.url, c), { ic: 'copy', cls: 'primary copy' });
   const warn = recv && REACH[s.reach]?.(dev) || reach(s.url, dev) || s.tailnet && 'Opens only in your Tailscale network.';

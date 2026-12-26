@@ -33,19 +33,27 @@ Every link is under **Links**, also the ones on your other devices. Choose one t
 
 **Turn off** stops a link right away. To use it once more, find it further down under **Links** and choose **Turn on again**. Files that someone already downloaded stay with them.
 
+## With a server of your own
+
+If your account is on [a server you run yourself](burrow-connect), every link has the server's address, also one to a file on a computer. The other person talks to the server, and the server gets the file from the computer while they read it.
+
+**Keep a copy on** the server makes the link work while the computer is off too. The copy is made right away, and you can turn this on or off later under **Links**. If the server has the same file already, from a backup for example, it uses that one. When you add or change files in the folder, the copy follows at the next visit. The copy is deleted with the link.
+
+When the computer is off and there is no copy, **Links** says that the link **Waits for** it. It opens again by itself when the computer is back.
+
 ## What the other person sees
 
 A page with the file, or with the folder and everything in it. They can look at pictures and documents there and download them, one by one or a whole folder as a zip. They can't change or add anything, and they don't see your other files.
 
 ## What happens behind it
 
-The link leads to the device that has the file, and the file comes straight from there. {connect} passes the connection on without opening it and keeps no copy.
+The link leads to the device that has the file, and the file comes straight from there. {connect} passes the connection on without opening it and keeps no copy. On a server of your own the file passes through the server, which can read it and stores it only if you ask for a copy.
 
 There is one difference from the way your own devices talk. A browser checks who it is talking to by the web address, and that address belongs to whoever runs the server. In theory they could stand in for your device, and that would leave a public record. For something very private, add the person's device to your account, or don't use a link.
 
 ## Limits
 
-- **The device with the file has to be on.** Until it's back, the page says that it's asleep or offline.
+- **The device with the file has to be on.** Until it's back, the page says that it's asleep or offline. With a copy on your server it can be off.
 - A link to a folder shows what is in the folder now, not what was in it when you made the link.
 - **Download limit** counts downloads, not visits. A whole folder as a zip counts as one.
 - You can only make a link to something in a [shared folder](share-folder).
@@ -56,5 +64,8 @@ There is one difference from the way your own devices talk. A browser checks who
 |---|---|
 | This link only opens on your own network. | Your server isn't set up for links from outside. The link works for people in your home |
 | This link only opens on Studio PC itself. It has no address other people can reach right now. | The device isn't connected to {connect}. Check its internet connection, then open the link's page again |
-| Studio PC didn't answer. Links are made on the device that has the file. | Wake that device or start {app} on it, then try again |
+| Atlas didn't answer. Links are made there. | Your server is off, or you have no connection to it. Try again when it's back |
+| that device has an older version. Update it first | Update {app} on the computer that has the file |
+| it isn't in a folder that device shares, or can't be shared by you | [Share the folder](share-folder) on that computer first |
+| links to other devices need a server of your own | Only a server you run yourself can do that. Make the link on the computer itself |
 | **Download limit reached** | Choose the link under **Links** and allow more downloads, or make a new link |

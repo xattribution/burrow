@@ -1,6 +1,6 @@
 // Files: every device's folders, one folder, search over all devices, and what was deleted.
 import { APP, h, put, icon, api, btn, iconBtn, segmented, menu, store, empty, peerURL, post, plural, size, when, base, parent, toast, confirm, $, say, kindOf, ago, cap, select } from './util.js';
-import { S, devices, device, reachable, linkWords, lastSeen, nameOf, go, href, fileHref, refresh, inOrder } from './state.js';
+import { S, devices, device, reachable, offers, linkWords, lastSeen, nameOf, go, href, fileHref, refresh, inOrder } from './state.js';
 import { cache, load, warm, onChange, changed } from './cache.js';
 import { FileList, plainRow, skeleton, ghosts, thumb } from './list.js';
 import { fileMenu, newFolder, remove, rename, moveTo, moveInto, copyInto, download } from './actions.js';
@@ -33,6 +33,8 @@ const sleeping = (d, retry) => h('div', { class: 'empty' },
   h('p', {}, d.online ? 'It\u2019s on, but no connection got through.' : lastSeen(d)),
   h('div', { class: 'actions' }, btn('Try again', async e => { e.currentTarget.setAttribute('aria-disabled', 'true'); await refresh(); retry(); }, { ic: 'retry' })));
 
+const bare = d => empty(`${d.name} shares no folders`, '', btn('Show device', () => go(href('devices', [d.id])), { cls: 'primary' }));
+
 export function filesScreen(main) {
   const head = h('header', { class: 'top' }), bar = h('div', { class: 'progress', hidden: true }), body = h('div', { class: 'content' });
   main.append(bar, head, body);
@@ -49,6 +51,7 @@ export function filesScreen(main) {
     if (!dev) { place(home(head, body)); return; }
     const d = device(dev);
     if (!d) { place(plain('Files', empty('That device isn\u2019t on your account any more', '', btn('Show all files', () => go(href('files')), { cls: 'primary' })))); return; }
+    if (!offers(d)) { place(plain(d, bare(d))); return; }
     const known = cache.get(dev, path);
     // its name and the room for its actions are there from the start
     if (!known && !view) { crumbs(head, d, path); head.append(h('div', { class: 'toolbar' })); }
@@ -79,7 +82,7 @@ export function filesScreen(main) {
       if (!cur) return;
       const d = device(cur.dev);
       // a device that came back shows its files without being asked
-      if (view.kind === 'plain' && d && reachable(d) && !view.tried) { cur = null; const r = { parts: location.hash.replace(/^#\/?/, '').split('?')[0].split('/').slice(1).map(decodeURIComponent), q: new URLSearchParams() }; show(r, { restore: 0 }); view && (view.tried = true); return; }
+      if (view.kind === 'plain' && d && offers(d) && reachable(d) && !view.tried) { cur = null; const r = { parts: location.hash.replace(/^#\/?/, '').split('?')[0].split('/').slice(1).map(decodeURIComponent), q: new URLSearchParams() }; show(r, { restore: 0 }); view && (view.tried = true); return; }
       view.update?.();
     },
   };
@@ -141,7 +144,7 @@ function home(head, body) {
     const me = ds.find(d => d.this)?.id;
     fav.hidden = !favorites().length && !favoritesComing();
     put(fav, h('h2', {}, 'Favorites'), h('div', { class: 'section folders' }, ghosts(favoritesComing()), favorites().map(e => { const to = e.dir ? fileHref(me, e.path) : fileHref(me, parent(e.path), { open: e.name }); return plainRow(me, e, { href: to, open: () => go(to) }); })));
-    put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(d => d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind)).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
+    put(body, recent, fav, h('div', { class: 'homes' }, ds.filter(offers).map(d => { const p = part(d); parts.set(d.id, p); return p.el; })),
       ds.length < 2 && h('div', { class: 'alone' }, btn('Add device', () => addDevice(), { ic: 'plus' })));
     if (had && document.activeElement === document.body) body.querySelector(`a[href="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
   }

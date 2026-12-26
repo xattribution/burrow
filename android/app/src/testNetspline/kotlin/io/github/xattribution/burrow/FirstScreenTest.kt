@@ -92,10 +92,7 @@ class FirstScreenTest {
             waitFor("Continue with Google")
             waitFor("Continue with Apple")
             shots("welcome")
-            tap("Pair with a Burrow")
-            waitFor("Pairing link")
-            shots("pair")
-            compose.onNodeWithContentDescription("Back").performClick()
+            assertTrue(texts().none { "burrow" in it.lowercase() })
             compose.onNodeWithText("Continue with Google").performClick()
             waitFor("No server found at 127.0.0.1:1.") // said here, and no browser opens for it
             assertTrue(shadowOf(app).peekNextStartedActivity() == null)

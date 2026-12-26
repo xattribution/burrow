@@ -91,8 +91,9 @@ class FilePane(val place: String, val entry: Entry) : Pane(entry.name) {
                 else -> Pic(place, e.copy(kind = if (e.kind == "image") "file" else e.kind), Modifier.fillMaxWidth().aspectRatio(16 / 8f).clip(Round.notice), 52.dp)
             }
             FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val shares = g.places.conn(place) != null && g.places.get(place) !is Place.Peer
-                if (shares) Button("Share link", { shell.open(SharePane(place, e), on = true) }, kind = Btn.PRIMARY, icon = Ic.link, enabled = i?.canShare != false)
+                val own = g.places.get(place) is Place.Phone
+                val shares = if (own) g.places.server() != null else g.places.conn(place) != null && g.places.get(place) !is Place.Peer
+                if (shares) Button("Share link", { shell.open(SharePane(place, e), on = true) }, kind = Btn.PRIMARY, icon = Ic.link, enabled = own || i?.canShare != false)
                 if (e.dir) Button("Open", { shell.folder(place, e.path) }, icon = Ic.files)
                 else if (preview.isEmpty()) Button("Open with", { runCatching { openWith(ctx, place, e) }.onFailure { shell.say(said(it)) } }, icon = Ic.open)
                 else if (g.places.get(place) !is Place.Phone) Button("Download", { download(g, shell, place, e) }, icon = Ic.download)
@@ -156,7 +157,7 @@ fun FileMenu(place: String, e: Entry, vm: FilesViewModel?, filled: Boolean = fal
     Box {
         IconBtn(Ic.more, "More for ${e.name}", { menu.open = true }, filled = filled, tint = if (filled) look.ink else look.ink2)
         Menu(menu) {
-            if (!filled && burrow != null && p !is Place.Peer) Item("Share link", Ic.link) { shell.open(SharePane(place, e)) }
+            if (!filled && (if (p is Place.Phone) g.places.server() != null else burrow != null && p !is Place.Peer)) Item("Share link", Ic.link) { shell.open(SharePane(place, e)) }
             if (e.dir && burrow != null && p !is Place.Peer) Item("Receive files here", Ic.inbox) { shell.open(ReceivePane(Spot(place, e.path))) }
             if (!e.dir && away && (!filled || previewOf(e).isEmpty())) Item("Download", Ic.download) { download(g, shell, place, e) }
             if (!e.dir && (!filled || away)) Item("Send", Ic.send) { runCatching { sendFiles(ctx, place, listOf(e)) }.onFailure { shell.say(said(it)) } }

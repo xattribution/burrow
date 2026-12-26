@@ -45,6 +45,8 @@
 <p>Ask the person who sent it for a new one.</p>
 {{else if eq .State "used-up"}}<h1>This link reached its limit</h1>
 <p>It allowed {{.S.MaxDL}} download{{if ne .S.MaxDL 1}}s{{end}}. Ask the person who sent it for a new one.</p>
+{{else if eq .State "away"}}<h1 id="again" data-at="{{.At .Sub ""}}">This isn't available right now</h1>
+<p>It opens here by itself when it is.</p>
 {{else if eq .State "throttled" "locked"}}<h1>{{if eq .State "locked"}}Too many wrong passwords{{else}}Too many tries{{end}}</h1>
 <p>Wait 15 minutes, then open the link again.</p>
 {{else}}<h1>This link doesn't work anymore</h1>

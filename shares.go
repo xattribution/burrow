@@ -57,17 +57,30 @@ type Share struct {
 	Owner      string   `json:"owner,omitempty"`   // filled in for admins, who see everyone's links
 	Limited    bool     `json:"limited,omitempty"` // only for People, see sharepeople.go
 	People     []string `json:"people,omitempty"`
-	pwHash     string
-	maxDrop    int64 // a file drop's limit for all of it
+	// a link to something on another device, see carry.go
+	Device    string `json:"on_device,omitempty"`  // its id in the owner's account; Path is there
+	Keep      bool   `json:"keep,omitempty"`       // with a copy here
+	Pushed    bool   `json:"pushed,omitempty"`     // which that device sends by itself
+	Copy      string `json:"copy,omitempty"`       // copying | waiting | failed, "" once it is whole
+	CopyError string `json:"copy_error,omitempty"` //
+	Waiting   bool   `json:"waiting,omitempty"`    // it opens when the device is back
+	whole     bool
+	gone      bool // what the device said last
+
+	pwHash  string
+	maxDrop int64 // a file drop's limit for all of it
 	receiveStats
 }
 
 // A share is only a database row: it points at library paths and never copies files.
-const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expires,s.pw_hash,s.max_dl,s.dl,s.revoked,s.last_access,s.allow_upload,s.owner_id,s.quick,s.in_library,s.sort,s.max_bytes`
+const shareCols = `s.id,s.path,s.is_dir,s.mode,s.label,s.note,s.created,s.expires,s.pw_hash,s.max_dl,s.dl,s.revoked,s.last_access,s.allow_upload,s.owner_id,s.quick,s.in_library,s.sort,s.max_bytes,s.keep,s.gone,s.pushed`
 
 func scanShare(sc interface{ Scan(...any) error }, extra ...any) (Share, error) {
 	var s Share
-	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID, &s.Quick, &s.InLibrary, &s.Sort, &s.maxDrop}, extra...)...)
+	keep := 0
+	err := sc.Scan(append([]any{&s.ID, &s.Path, &s.IsDir, &s.Mode, &s.Label, &s.Note, &s.Created, &s.Expires, &s.pwHash, &s.MaxDL, &s.DL, &s.Revoked, &s.LastAccess, &s.AllowUp, &s.OwnerID, &s.Quick, &s.InLibrary, &s.Sort, &s.maxDrop, &keep, &s.gone, &s.Pushed}, extra...)...)
+	s.Device, s.Path = farOf(s.Path)
+	s.Keep, s.whole = keep > 0, keep == 2
 	s.pwHash, s.Limited = strings.CutPrefix(s.pwHash, peopleMark)
 	s.HasPW = s.pwHash != ""
 	if s.Mode == "drop" {
@@ -99,6 +112,14 @@ func (a *App) shareStateFor(s *Share, owner *User) string {
 		return "expired"
 	case s.MaxDL > 0 && s.DL >= s.MaxDL:
 		return "used-up"
+	}
+	if s.Device != "" {
+		if c := a.acctOf(owner.ID); s.Mode != "link" || !a.carries() || c == nil {
+			return "unavailable"
+		} else if rs, _, ok := c.ready(); !ok || !rs.Has(s.Device) { // a removed device's links end
+			return "unavailable"
+		}
+		return "active"
 	}
 	if s.Mode == "link" || s.Mode == "receive" || s.Mode == "drop" && s.InLibrary {
 		if _, _, err := a.resolve(s.Path); err != nil {
@@ -221,6 +242,7 @@ func (a *App) sharesOf(r *http.Request, u *User, pathFilter string, activeOnly b
 			owners[s.OwnerID] = o
 		}
 		s.State = a.shareStateFor(&s, o)
+		a.fillFar(&s)
 		if (activeOnly && s.State != "active") || !a.shareInScope(u, s) {
 			continue
 		}
@@ -257,6 +279,11 @@ type ShareInput struct {
 	Quick        bool     `json:"quick"`       // a temporary shared folder for files sent from the phone
 	People       []string `json:"people"`      // email addresses; left out, whoever has the link can open it
 	MailPeople   bool     `json:"mail_people"` // send them the link
+
+	Device string `json:"device"` // link: Path is on this other device of the account
+	Keep   bool   `json:"keep"`   // and a copy of it is wanted here
+	Push   bool   `json:"push"`   // which that device, a phone, sends by itself
+	Dir    bool   `json:"dir"`    // of what it sends; other devices are asked
 }
 
 var slugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
@@ -285,6 +312,11 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	if err := a.newPeople(&in); err != nil {
 		return Share{}, err
 	}
+	if in.Device != "" {
+		if err := a.newFar(r, u, &in); err != nil {
+			return Share{}, err
+		}
+	}
 	// held from choosing an upload folder name until the row exists, so two new
 	// shared folders can't claim the same folder
 	a.shareMu.Lock()
@@ -296,6 +328,10 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	}
 	switch in.Mode {
 	case "link":
+		if in.Device != "" { // newFar has asked it
+			rel, isDir = farPath(in.Device, in.Path), in.Dir
+			break
+		}
 		if _, _, remote := a.remoteOf(in.Path); remote {
 			return Share{}, errRemoteNoLinks
 		}
@@ -370,7 +406,8 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			return Share{}, errors.New("custom link name: 6-64 letters, digits, - or _")
 		}
 		var n int
-		_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE id=?`, s).Scan(&n)
+		// a copy lies in a folder with the link's name, and some disks don't tell A from a
+		_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE id=? OR ? AND id=? COLLATE NOCASE AND substr(path,1,1)=?`, s, in.Device != "", s, farMark).Scan(&n)
 		if n > 0 {
 			return Share{}, errors.New("that link name is taken")
 		}
@@ -417,9 +454,21 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	if label == "" && (in.Mode == "link" || in.Mode == "receive" || inLibrary) {
 		label = path.Base(rel)
 	}
+	keep := 0
+	switch {
+	case in.Device == "":
+		in.Push = false
+	case in.Push: // there is nobody to ask what is missing
+		keep = 2
+	case in.Keep:
+		keep = 1
+	}
+	if in.Device != "" { // what is left of an earlier link with this name isn't this one's
+		a.dropKept(Share{ID: id, OwnerID: u.ID})
+	}
 	err := a.tx(func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick,in_library,sort,max_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick, inLibrary, in.Sort, max64(in.MaxBytes, 0))
+		_, err := tx.Exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick,in_library,sort,max_bytes,keep,pushed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, rel, isDir, in.Mode, trunc(label, 200), trunc(in.Note, 2000), now(), exp, pw, max64(in.MaxDownloads, 0), in.Mode == "collection" && in.AllowUpload, u.ID, in.Quick, inLibrary, in.Sort, max64(in.MaxBytes, 0), keep, in.Push)
 		if err == nil && in.People != nil { // only now is the name this link's
 			err = setPeople(tx, id, in.People)
 		}
@@ -445,6 +494,10 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	made = true
 	s, err := a.getShare(id)
 	s.State, s.People = a.shareState(&s), in.People
+	if keep == 1 {
+		go func(s Share) { _ = a.keep(s) }(s)
+	}
+	a.fillFar(&s)
 	a.address(r, &s)
 	if err == nil && in.MailPeople {
 		a.mailLink(u, s, in.People)
@@ -468,6 +521,7 @@ type SharePatch struct {
 	Sort         *string   `json:"sort"`
 	People       *[]string `json:"people"` // only these can open it from now on, or nobody if it is empty
 	Anyone       bool      `json:"anyone"` // whoever has the link can open it again
+	Keep         *bool     `json:"keep"`   // a link to another device: a copy here, or none any more
 }
 
 // patchShare changes a link u may manage (see ownedShare).
@@ -592,6 +646,9 @@ func (a *App) patchShare(u *User, id string, p SharePatch) error {
 			return err
 		}
 	}
+	if s.Device != "" {
+		a.keepAsSaid(s.ID, p.Keep)
+	}
 	if p.Anyone {
 		return a.limitShare(s, nil, true)
 	}
@@ -651,6 +708,9 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 		if fc, fargs := u.lim.foldersCond("path", permRead); fc != "" {
 			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND mode='link' AND ` + fc + `)`
 			args = append(args, fargs...)
+		}
+		if u.lim != nil { // an AI: nothing of links to other devices, which it can't see, or of deleted ones, which could have been that
+			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND NOT ` + farSQL + `)`
 		}
 		q += ` ORDER BY id DESC LIMIT ?`
 	}
@@ -981,6 +1041,10 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		a.handleCollection(w, r, s, owner, action)
 		return
 	}
+	if s.Device != "" {
+		a.handleFar(w, r, s, owner, action)
+		return
+	}
 
 	sub := r.URL.Query().Get("p")
 	abs, rel, err := a.shareTarget(s, owner, sub)
@@ -1026,10 +1090,16 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pg := sharePage{S: s, Title: s.Label, Sub: cleanRel(sub), State: "active"}
-	if pg.Title == "" {
-		pg.Title = info.Name()
+	sub = cleanRel(sub)
+	if sub == "" {
+		a.logShare(r, s.ID, "view", "")
 	}
+	a.renderShare(w, 200, a.pageOf(s, sub, a.linkHas(s, owner, abs, rel, info, sub, a.netspline())))
+}
+
+// pageOf is the page of what is at sub in the link s.
+func (a *App) pageOf(s Share, sub string, p linkPage) sharePage {
+	pg := sharePage{S: s, Title: cmp.Or(s.Label, p.Entry.Name), Sub: sub, State: "active"}
 	if s.IsDir {
 		pg.Crumbs = []crumb{{Name: path.Base(s.Path), Sub: ""}}
 		if pg.Sub != "" {
@@ -1040,21 +1110,13 @@ func (a *App) handleShare(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if info.IsDir() {
-		pg.Entries = a.entriesFor(owner, abs, rel, pg.Sub)
-		sortEntries(pg.Entries)
+	if p.Entry.IsDir {
+		pg.Entries = p.Entries
 	} else {
-		e := entryFromInfo(cmp.Or(strings.TrimPrefix(strings.TrimPrefix(rel, s.Path), "/"), info.Name()), info)
-		pg.File = &e
-		pg.Preview = previewKind(e)
-		if pg.Sub != "" && a.netspline() {
-			pg.beside(a.entriesFor(owner, filepath.Dir(abs), path.Dir(rel), cleanRel(path.Dir(pg.Sub))))
-		}
+		pg.File, pg.Preview = &p.Entry, previewKind(p.Entry)
+		pg.beside(p.Entries)
 	}
-	if pg.Sub == "" {
-		a.logShare(r, s.ID, "view", "")
-	}
-	a.renderShare(w, 200, pg)
+	return pg
 }
 
 // entriesFor lists the folder abs as visitors may see it. lib is its path in the library,
@@ -1326,7 +1388,13 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, abs string, info
 		return
 	}
 	defer f.Close()
-	w.Header().Set("Content-Type", safeContentType(w, abs))
+	fileHeaders(w, info.Name(), attachment)
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+// fileHeaders says what a file called name is served as.
+func fileHeaders(w http.ResponseWriter, name string, attachment bool) {
+	w.Header().Set("Content-Type", safeContentType(w, name))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if w.Header().Get("Cache-Control") == "" {
 		w.Header().Set("Cache-Control", "private")
@@ -1335,8 +1403,12 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, abs string, info
 	if attachment {
 		disp = "attachment"
 	}
-	w.Header().Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": info.Name()}))
-	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": name}))
+}
+
+func zipHeaders(w http.ResponseWriter, name string) {
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeFileName(name) + ".zip"}))
 }
 
 // safeContentType is the type to serve a file named name as. A shared HTML or
@@ -1383,8 +1455,7 @@ var copyBufs = sync.Pool{New: func() any { b := make([]byte, 256<<10); return &b
 // so it runs at disk speed, needs no temporary file and uses almost no memory.
 // allow, if set, is checked for every library path before it goes in.
 func (a *App) streamZipMany(w http.ResponseWriter, zipName string, srcs []zipSource, allow func(rel string, dir bool) bool) {
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeFileName(zipName) + ".zip"}))
+	zipHeaders(w, zipName)
 	zw := zip.NewWriter(w)
 	defer zw.Close()
 	bp := copyBufs.Get().(*[]byte)

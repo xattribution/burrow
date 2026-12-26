@@ -195,7 +195,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
   "signin":{"url":"","user_code":"","error":"","declined":false},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
   "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"recovery_exists":false,"new_code":"|used|gone","manager":true,"last_manager":false},
-  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|offline","cloudflare":false,"folders":3}],
+  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|on|offline","cloudflare":false,"folders":3}],
   "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
   "folders":[{"name":"Photos","path":"C:\\Users\\…","ok":true,"files":0,"bytes":0}],
   "drive":{"available":true,"on":true,"path":"","error":""} }
@@ -239,6 +239,10 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 **The phone's outbox.** The phone app keeps the same promises for what other apps change through the system picker, or share to a device: the file lies in the app's own storage under a fixed name (never one that came from elsewhere), waits as long as the device is away, goes only over the version it was made from, and otherwise becomes "report (from Phone).docx" next to it. Until it has arrived, the phone itself reads the new version. Settings lists what waits or failed, with Try again, Save to phone and Discard. What an app left half written is never taken for the newest version: it stays in Settings, and sending it makes a separate copy. What waits for a paired Burrow is sent to that one only, not to another one the phone is paired with later.
 
 **Names a phone can't use.** A file whose name holds a backslash, say, is not shown on the phone, but it is never treated as missing: the folder says how many there are, a folder that holds one can be copied but not moved away, and folder sync leaves it alone on both sides and says so. A folder deleted or renamed on the phone stays on the other device while it holds hidden files or names the phone can't use.
+
+**What the phone app may see.** Asked for once, right after signing in, with one tap: Android's windows for photos and notifications, then its page for all files (there is no window for that one; the app opens its own entry there and comes back when the switch is on). After a no, only what needs it asks again.
+
+**When a backup runs.** `pair.runs` in the app's database: empty is what its kind did before (photos: after a new one, and hourly; other folders: hourly), `hour`, `day` (at `pair.at` minutes after midnight) or `wifi`. All of it is WorkManager's, so it survives restarts and waits for Doze. The day's time is worked out from when it was last tried, so a start of the app never puts off a run that is due. Android never tells an app that isn't running that Wi-Fi went, so for `wifi` one job is due an hour after its last look and then waits for Wi-Fi; it compares the number Android gives the connection with the last one it saw, and sends nothing.
 
 **A server of one's own, on the phone.** The first screen has Use my own server: an address the person types, never one from a link. The app asks `GET /v1/config` there (ten seconds, 64 KB, no redirects) and keeps the address only if a Connect server answers. The ways to sign in are asked for again while the first screen is open, so one added later shows up. The choice lies next to the account's files and outlasts canceling and signing out. It can't change on an account or while signing in. A join code names its server unless it is the one the build has, and a code without a server means that one, whatever was chosen here.
 
@@ -305,9 +309,9 @@ One remote MCP server on the Connect name, `/mcp`, off until an admin turns it o
 
 **What it may do** is the row in `tokens` (`TokenScope`): folders to read, `change` for the ones in which it may also change files (null: all of them), the same for other devices, `dropoff`, `hub`. It is looked up at every call. Tools that change files in some folders only are kept apart in the database (`held`), so an older version finds none instead of allowing them everywhere. For the drop-off an AI is an agent in `ai_agents`: through its connection, or through its key (`client` is `key:<token>`). The person's switch for one ability never touches the other. Copies from the files to the drop-off (`share_with_agents`) need both, except for a key that had that tool before the two were one. An AI without a folder on this device (`none_here`) finds none of its links either.
 
-**The tools come in two groups**, by title, description and, for the drop-off, name: `dropoff_…`. `/share/mcp` keeps the first names. Texts for a model name a tool through `callName`, and `spell` puts in the name that reader knows. The instructions say what each group is for and isn't for, what this AI has, and what to do about a no.
+**The tools come in two groups**, by title, description and, for the drop-off, name: `dropoff_…`. `/share/mcp` keeps the first names. Texts for a model name a tool through `callName`, and `spell` puts in the name that reader knows. The instructions say what each group is for and isn't for, what this AI has, and what to do about a no. Instructions and tools are put together in `aiwords.go` from what the client really has: `when` keeps a part for those that have a tool, `slot` puts in the real limit or the usual lifetime of a link. So a new text that names a tool belongs in `when`; `TestAIReadsOnlyOfWhatItHas` finds one that doesn't. `dropoff_get` isn't marked read-only, because getting can end what was for one agent alone.
 
-**Several AIs behind one key.** With `hub` in the scope a call may name its AI: `_meta["netspline/agent"]`, then the header `Netspline-Agent`, then the input `as`. Each is an agent of its own (`key:<token>/<name>`), made at its first call, 30 at most. All agents of a key count together against every limit (`kin`), the key's own state and scope come first, and the name ends with the hub's, so none can pass for an agent that signed in. Between its own AIs the hub is believed: whoever has the key has all its names.
+**Several AIs behind one key.** With `hub` in the scope a call may name its AI: `_meta["netspline/agent"]`, then the header `Netspline-Agent`, then the input `as`. Each is an agent of its own (`key:<token>/<name>`), made at its first call, 30 at most. All agents of a key count together against every limit (`kin`), the key's own state and scope come first, and the name ends with the hub's, so none can pass for an agent that signed in. A call without a name is the key's own, and where that could look like "nothing for you" the answer says so. Between its own AIs the hub is believed: whoever has the key has all its names.
 
 **Changing files on another device** (`aichange.go`) needs three yeses: the folder in the scope, checked where the AI is connected; the person's switch on the other device, off at first; and that device's own rules when it does the work, with Recently deleted and no overwriting without the version before. It has an address of its own, so an older version refuses, and a browser can only ask there whether it is on.
 
@@ -368,3 +372,44 @@ A transfer: `{id, who, state, files, bytes, files_done, bytes_done, failed, spee
 **The program from a terminal:** `netspline-send [--as "Name"] CODE PATH…`. Exit code 0: all sent and checked; 2: all but the files it lists; 1: stopped, start it again with the same files. Without arguments it asks, and offers to go on with what wasn't finished. `desktop/package/send.sh` builds it for all systems.
 
 **The one with a window** (Windows, Mac) is the same underneath. It asks before it closes while something is sent, and offers to go on the next time. It draws with the system's own web view; on a Windows without WebView2 it opens a console and asks there. `send-mac.sh` packages it on a Mac.
+
+---
+
+## 11. Links to what is on another device
+
+`carry.go`, `carrykeep.go`. A server of one's own has an address people can open anywhere, and computers and phones mostly don't. So a link to something on any device of the account can be made on the server: `https://<server>/s/<name>`. The visitor talks to the server only. While someone reads, the server asks the device for the bytes and passes them on. It stores none of them, unless the owner asks for a copy.
+
+**What a link holds.** A row in the server's `shares`, like every link there, with two more facts: `device`, the id of the device in the owner's account, and `keep`. `path` is the path on that device. Neither can be changed later. In the database the two are one, `@<device>/<path>`, which is no path on the server. Everything else (end, password, download limit, certain people, message, address, off, visits) is the server's own and works without asking the device.
+
+**Who asks whom.** The server is a device on the account and asks as one, over the channel of section 5 and the way that `ways.go` finds. One family of calls answers, on the device:
+
+| Call | Answers |
+|---|---|
+| `GET /api/link/page?path=&p=` | `{entry, entries}`: what `path`, or `p` inside it, is, and what is in it, or beside it if it is a file |
+| `GET /api/link/raw?path=&p=` | the file, with ranges. Also `/thumb`, and `/zip` for a folder |
+
+They run the same code as a link on the device itself (`shareTarget`), so the two can't differ in what they let through. A file that breaks off goes on at the byte where it stopped, over another way if need be (`wayBody`).
+
+**What each side checks.**
+
+- Making one: the server looks the device up in the account of whoever asks, and asks the device whether that person may share the path. No AI and no key can make one, see it in a list, in the log of visits or in a number, change or end it, or put a file into its copy.
+- Each visit, the server: the link's own rules; the owner may still use the server; the device is still on the owner's list. A removed device never comes back under the same id, so its links end.
+- Each request, the device: the folder is shared right now, the link's owner may share it, `p` stays inside `path`, nothing excluded, no symlink. The device has the last word, and the server never answers from memory.
+- The answer is content, not part of a page: the server takes length, range and date from it, and sets type, name and policy itself.
+- Because the stored path is none of the server's, whatever looks links up by path there (the mark in a folder, renaming, the folders of a key) never takes one for a link to its own files, and an older version of the server opens it for nobody.
+
+**What a stranger can learn.** With the link: the names, sizes and dates in it, as on any link. Not the device's name, kind, address, path or error. When the device is off: that it isn't available right now. Without the link: nothing.
+
+**The device is off.** The page says that it isn't available right now, asks again every 15 seconds while it is on screen, and opens by itself. The owner sees "Waits for" and the device in the list of links.
+
+**A copy on the server** (`keep`). It is made by a copy as in section 8 (`peerside.go`), with `link` in the place of the device it goes to. So it waits for a device that went away, goes on after a restart, and shows under Transfers. It lies in `kept/<link>` in the state folder.
+
+- Before a file is sent, the server looks for one of the same size that it has already and that the owner may share. If the SHA-256 is the same too, the link uses that one, and nothing is sent. The table `kept` says which. When that file is changed, replaced, moved or deleted, it is fetched again, also when another one with its size and date takes its place.
+- Once the copy is whole, visitors get the copy. At a visit, at most once a minute, the server asks the device first whether the link may still show what is asked for (it has four seconds), and then compares the two: what is new comes, what is gone goes. While it isn't whole, a visitor gets the files that are there when the device is off, but no zip. If the device says that it doesn't share this any more, the link stops, copy or not. While the device is off, its last answer counts.
+- Deleting the link or its end deletes the copy, and never a file the library had. Turning a link off deletes it within the hour; turned on again, it is copied anew.
+- The copy's folder has the link's name. So a link to another device can't have a name that differs from another one's only by case, and what is left of an earlier link with the same name is deleted before the new one begins.
+- A phone offers no files to other devices. It makes the link itself (`push`; nobody else can for it) and sends what it leads to, into `@share/<link>/…`, after asking for each file whether the server has it (`POST /api/shares/{id}/have`).
+
+**Limits.** What a device sends waits on the server until the visitor takes it, and the device's connection waits with it. So a file is asked for in pieces (`carrypiece.go`): 512 KB at first, and larger ones only for a visitor who took 8 MB and is fast. Someone slow costs well under a megabyte. After two minutes in which a visitor took nothing, it ends. At most 64 files at a time from one device (the relay lets twice as many through, so the owner's own requests have room), 128 in all and 12 for one visitor's address. A zip can't come in pieces and counts as four. Pages and thumbnails wait for one of 16 places for each device. Beyond that the visitor reads that it isn't available right now. Whoever reads a page slowly takes no place while doing so. What a header asks for that can't be asked in pieces (the last so many bytes, `If-Range`) is worked out with a `HEAD` first. Every five seconds a file or zip on its way looks whether the link was turned off or its device removed, and ends then; that the link ran out or reached its limit since doesn't end it, as with the server's own. Measured in one process with a Connect relay in between: 50 visitors at 70 KB/s took 43 MB together, both ends counted; the first byte came after 3.4 ms instead of 1.8 for a file of the server's own, and one download ran at 340 MB/s instead of 990 (`BURROW_SPEED=1 go test -run AnotherDeviceSpeed`).
+
+**Only on a server of one's own.** `broker.Config.CarriesLinks` is refused for a server without users of its own program (`People`), which every public one is: it would see the files. `GET /api/shares/people` says `devices: true` where links can be made this way. Links made on a device before stay there and work as they did.

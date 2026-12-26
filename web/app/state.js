@@ -57,6 +57,8 @@ export const devices = () => S.state?.devices || [];
 export const device = id => devices().find(d => d.id === id);
 export const here = () => devices().find(d => d.this) || { id: S.state?.device?.id, name: S.state?.device?.name || 'This device', kind: S.state?.device?.kind, this: true, online: true, link: 'this' };
 export const reachable = d => !!d && (d.this || (d.online && d.link !== 'offline'));
+// Phones open files and share none yet. They are on or off, and nobody tries to open them.
+export const offers = d => !!d && (d.this || d.folders > 0 || !['android', 'ios', 'web'].includes(d.kind));
 
 // this one first, then computers and servers that are on, phones, and what is off
 export const inOrder = ds => { const at = d => (d.this ? 0 : !reachable(d) ? 3 : ['android', 'ios'].includes(d.kind) ? 2 : 1); return [...ds].sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name)); };
@@ -87,6 +89,9 @@ export function linkWords(d) {
 }
 export const lastSeen = d => (d.last_seen ? `Last seen ${when(d.last_seen)}` : 'Not seen yet');
 export const offWords = d => (d.online ? 'Out of reach' : 'Off');
+// carrier: a server of one's own, on whose address links to any device open. limits() in
+// share.js says whether it is new enough for that.
+export const carrier = () => devices().find(d => d.kind === 'nas' && d.manager);
 export const nameOf = id => device(id)?.name || 'a removed device';
 export const capLink = d => cap(linkWords(d));
 

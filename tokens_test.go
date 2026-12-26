@@ -65,7 +65,7 @@ func TestTokenScopeOffersOnlyChosenTools(t *testing.T) {
 	if len(tools) != 2 || !tools["search_files"] || tools["list_directory"] {
 		t.Fatalf("tools offered (name: asks): %v", tools)
 	}
-	if res := call("tools/call", toolCall("create_share_link", map[string]any{"path": "DOCS/notes.txt"})); res["isError"] != true || !strings.Contains(resultText(res), "doesn't offer") {
+	if res := call("tools/call", toolCall("create_share_link", map[string]any{"path": "DOCS/notes.txt"})); res["isError"] != true || !strings.Contains(resultText(res), "aren't allowed to use") {
 		t.Fatalf("a tool that is off ran: %v", res)
 	}
 	if res := call("tools/call", toolCall("search_files", map[string]any{"query": "notes"})); !strings.Contains(resultText(res), "DOCS/notes.txt") {

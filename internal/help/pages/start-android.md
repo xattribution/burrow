@@ -28,7 +28,7 @@ You see **All devices** with every computer and NAS that shares folders. Tap one
 - **Scan a code**, or **Scan a code instead** once you're signed in, is the quickest if your computer shows a QR code under **Add device**. It needs no digits.
 - **Use a join code or recovery code** is for typing or pasting a code. If you typed a recovery code first, sign in after it: it's used right then.
 - **Use my own server** is for [a Connect server](own-connect) that you or someone you know runs. The window says: For a Connect server that you or someone you know runs. Your devices sign in there. Type the **Server address**. After that the first screen says **Signing in to** with its name.
-- **Pair with a self-hosted Burrow** connects to one server directly, [without an account](phone-pair).
+- **Scan a code** also connects to one server directly, [without an account](phone-app#sign-in), with the code from its Settings.
 
 ![The window on the phone where you type the address of your own server](phone-own)
 

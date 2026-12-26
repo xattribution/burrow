@@ -19,6 +19,7 @@ import io.github.xattribution.burrow.core.PairingLink
 import io.github.xattribution.burrow.core.Routes
 import io.github.xattribution.burrow.core.UnreachableException
 import io.github.xattribution.burrow.core.Way
+import io.github.xattribution.burrow.ui.SERVER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -130,7 +131,7 @@ class Connection(context: Context, private val device: DeviceStore, private val 
 
     /** Runs [block] against Burrow, keeping [status] current. */
     override suspend fun <T> use(block: suspend (BurrowApi) -> T): T {
-        val api = api() ?: throw NotPairedException("This phone isn't paired with Burrow.")
+        val api = api() ?: throw NotPairedException("This phone isn't paired with $SERVER.")
         try {
             val r = block(api)
             val base = api.channel.activeBase.orEmpty()
@@ -144,7 +145,7 @@ class Connection(context: Context, private val device: DeviceStore, private val 
             _status.value = Link.Disabled(e.message.orEmpty())
             throw e
         } catch (e: UnreachableException) {
-            _status.value = Link.Offline(if (routes.candidates().isEmpty()) "No address to reach Burrow from this network." else "Can't reach Burrow right now.")
+            _status.value = Link.Offline(if (routes.candidates().isEmpty()) "No address to reach $SERVER from this network." else "Can't reach $SERVER right now.")
             throw e
         }
     }

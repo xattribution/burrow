@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ CREATE INDEX IF NOT EXISTS token_events_token ON token_events(token_id, id);
 const tokenEventsKeep = 2000 // per key
 
 var devicesTool = mcpTool{Name: "list_devices", group: groupRead, Annotations: readOnly,
-	Description: "The person's other devices this key can read, with their folders and whether each is on right now. `you_may_change` are the ones in which you can change files too. Pass a device's name as `device` to the tools that take it.",
+	Description: "The person's other devices you can read, with their folders and whether each is on right now. `you_may_change` are the ones in which you can change files too. Pass a device's name as `device` to the tools that take it.",
 	InputSchema: obj(map[string]any{})}
 
 var deviceArgTools = map[string]bool{"search_files": true, "list_directory": true, "file_info": true, "read_text_file": true}
@@ -160,12 +161,25 @@ func (a *App) callOnDevice(r *http.Request, name string, args map[string]any) (o
 		}
 		return map[string]any{"devices": list}, true, nil
 	}
-	if want == "" || len(sc.Devices) == 0 {
+	here := strings.EqualFold(want, "this device") || strings.EqualFold(want, a.aiHere(userOf(r))) // as search_files calls it, and by its name
+	if want == "" || here && !slices.ContainsFunc(devs, func(d aiDevice) bool { return strings.EqualFold(d.name, want) }) {
 		return nil, false, nil
+	}
+	if len(sc.Devices) == 0 {
+		if name == "search_files" && strings.EqualFold(want, "all") {
+			return nil, false, nil
+		}
+		return nil, true, fmt.Errorf("you see only this device, not one called %q. Leave `device` out to use this one", want)
 	}
 	changes := editTools[name] && len(sc.DeviceChange) > 0
 	if !deviceArgTools[name] && !changes {
-		return nil, true, errors.New("on other devices this key can only search, list and read")
+		switch {
+		case editTools[name]:
+			return nil, true, errors.New("on other devices you can only read")
+		case name == "recent_changes":
+			return nil, true, errors.New("recent_changes is only for this device" + when("search_files", ". For another one use search_files with `device`, modified_after and sort: 'newest'"))
+		}
+		return nil, true, fmt.Errorf("%s is only for this device", name)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -196,6 +210,9 @@ func (a *App) searchAll(ctx context.Context, r *http.Request, c *acct, devs []ai
 	res, err := a.mcpCall(r, "search_files", here)
 	if err != nil {
 		return nil, err
+	}
+	if m, ok := res.(map[string]any); ok { // the others are asked too
+		delete(m, "hint")
 	}
 	type answer struct {
 		name string
@@ -277,6 +294,8 @@ func readOn(ctx context.Context, c *acct, d aiDevice, name string, args map[stri
 			_, t, _ := strings.Cut(resp.Header["Content-Range"], "/")
 			_ = json.Unmarshal([]byte(t), &size)
 		case http.StatusOK, http.StatusRequestedRangeNotSatisfiable: // an empty file has no ranges
+		case http.StatusNotFound, http.StatusForbidden:
+			return nil, errNotAllowed
 		default:
 			return nil, errors.New("that file can't be opened")
 		}
@@ -289,7 +308,7 @@ func readOn(ctx context.Context, c *acct, d aiDevice, name string, args map[stri
 		}
 		size = max(size, int64(len(buf)))
 		if strings.ContainsRune(string(buf[:min(len(buf), 8000)]), 0) {
-			return nil, errors.New("binary file; not readable as text")
+			return nil, errAIBinary
 		}
 		got := int64(len(buf))
 		text := asText(buf, got < size)

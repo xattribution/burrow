@@ -57,6 +57,8 @@ It keeps no log of requests, and never file names, paths or contents.
 
 ## Links
 
+On a server of your own, a link to a file on any device has the server's address, and the file passes through the server, which can read it. The device still decides at each request whether the file may be shared. A server run by someone else can't be set up to do this. The rest of this section is about those.
+
 A visitor's TLS connection goes through the server unopened to the device, which has its own certificate for its random name. The part of a link after the `#` stays in the browser, so the server doesn't learn which file it's for.
 
 The limit: whoever controls the domain could get a certificate for that name and stand in for the device. It would leave a permanent entry in the public certificate logs.

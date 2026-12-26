@@ -422,6 +422,9 @@ func (s *appServer) state(w http.ResponseWriter, r *http.Request) {
 				}
 				if x.Online {
 					d["link"] = "ready" // reachable, nothing opened yet
+					if !hasFiles(m.Kind) {
+						d["link"] = "on" // there is nothing to open on it, so nobody looks for a way to it
+					}
 				}
 			}
 			if id == me.ID() {
