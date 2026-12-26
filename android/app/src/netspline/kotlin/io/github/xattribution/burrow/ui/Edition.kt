@@ -16,7 +16,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,6 +29,8 @@ import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.ui.account.WelcomeScreen
+import io.github.xattribution.burrow.ui.net.Allow
+import io.github.xattribution.burrow.ui.net.AllowStep
 import io.github.xattribution.burrow.ui.net.Btn
 import io.github.xattribution.burrow.ui.net.Button
 import io.github.xattribution.burrow.ui.net.ChoosePane
@@ -66,6 +70,9 @@ fun EditionUi(link: String?, onLinkUsed: () -> Unit, ask: String?, onAsked: () -
         WelcomeScreen(link, onLinkUsed)
     }
     else {
+        val ctx = LocalContext.current
+        var allow by remember { mutableStateOf(Allow.due(ctx)) }
+        if (allow) { AllowStep { allow = false }; return }
         OpenedWith(link, onLinkUsed)
         NetApp(ask, onAsked)
     }
