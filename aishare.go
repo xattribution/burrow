@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS ai_agents (
   id TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL, name TEXT NOT NULL,
   state TEXT NOT NULL,              -- on, waiting (for an admin), off
-  client TEXT NOT NULL,             -- client_id, or 'name:' and what a registered one calls itself
+  client TEXT NOT NULL,             -- client_id, 'name:' and what a registered one calls itself, or keyPart
   created INTEGER NOT NULL, last_used INTEGER NOT NULL DEFAULT 0, last_ip TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS ai_agents_user ON ai_agents(user_id);
 CREATE TABLE IF NOT EXISTS ai_conns (
@@ -148,6 +148,9 @@ func startAI(ctx context.Context, a *App, url string) *aiServer {
 	if _, err := a.st.exec(aiSchema); err != nil {
 		log.Printf("ai: %v", err)
 		return nil
+	}
+	for _, q := range []string{`ALTER TABLE ai_agents ADD COLUMN hub_name TEXT NOT NULL DEFAULT ''`, `ALTER TABLE ai_agents ADD COLUMN gone INTEGER NOT NULL DEFAULT 0`} {
+		_, _ = a.st.exec(q) // "duplicate column" means already applied
 	}
 	s := &aiServer{a: a, url: url, life: ctx, runs: map[*aiRun]struct{}{}, asks: map[string]*aiAsk{}, codes: map[string]*aiCode{}, docs: map[string]aiDoc{}, fetch: publicFetcher()}
 	s.dir = env("BURROW_AI_SHARE_DIR", filepath.Join(a.cfg.StateDir, "aishare"))
@@ -1077,6 +1080,9 @@ func (s *aiServer) tidy(first bool) {
 	_, _ = st.exec(`DELETE FROM ai_files WHERE share_id NOT IN (SELECT id FROM ai_shares WHERE ended=0 OR ended>=?)`, now()-aiKeepNames)
 	_, _ = st.exec(`DELETE FROM ai_share_to WHERE share_id NOT IN (SELECT id FROM ai_shares)`)
 	_, _ = st.exec(`DELETE FROM ai_events WHERE ts<?`, now()-aiKeepLog)
+	for _, g := range s.agentsWhere(`gone>0 AND gone<? AND state='on'`, now()-aiKeepLog) { // nothing in the log names it any more
+		s.dropAgent(g.ID)
+	}
 	_, _ = st.exec(`DELETE FROM ai_events WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY user_id,agent_id,kind ORDER BY id DESC) AS n FROM ai_events) WHERE n>?)`, aiLogRows)
 	s.sweep()
 	if s.bad != "" {
@@ -1116,9 +1122,11 @@ type aiAgent struct {
 	LastIP   string `json:"last_ip"`
 	user     int64
 	row      int64
+	hubName  string
+	gone     int64
 }
 
-const aiAgentCols = `id,name,state,client,created,last_used,last_ip,user_id,rowid`
+const aiAgentCols = `id,name,state,client,created,last_used,last_ip,user_id,rowid,hub_name,gone`
 
 func (s *aiServer) agentsWhere(where string, args ...any) (out []aiAgent) {
 	rows, err := s.a.st.db.Query(`SELECT `+aiAgentCols+` FROM ai_agents WHERE `+where+` ORDER BY max(last_used,created) DESC, id`, args...)
@@ -1128,7 +1136,7 @@ func (s *aiServer) agentsWhere(where string, args ...any) (out []aiAgent) {
 	defer rows.Close()
 	for rows.Next() {
 		var a aiAgent
-		if rows.Scan(&a.ID, &a.Name, &a.State, &a.Client, &a.Created, &a.LastUsed, &a.LastIP, &a.user, &a.row) == nil {
+		if rows.Scan(&a.ID, &a.Name, &a.State, &a.Client, &a.Created, &a.LastUsed, &a.LastIP, &a.user, &a.row, &a.hubName, &a.gone) == nil {
 			out = append(out, a)
 		}
 	}
@@ -1147,7 +1155,7 @@ func (s *aiServer) agent(id string) *aiAgent {
 // groups are a person's groups with the agents in them that are on.
 func (s *aiServer) groups(uid int64) map[string][]string {
 	out := map[string][]string{}
-	rows, err := s.a.st.db.Query(`SELECT g.name,g.agent_id FROM ai_groups g JOIN ai_agents a ON a.id=g.agent_id WHERE g.user_id=? AND a.user_id=g.user_id AND a.state='on' ORDER BY g.name,g.agent_id`, uid)
+	rows, err := s.a.st.db.Query(`SELECT g.name,g.agent_id FROM ai_groups g JOIN ai_agents a ON a.id=g.agent_id WHERE g.user_id=? AND a.user_id=g.user_id AND a.state='on' AND a.gone=0 ORDER BY g.name,g.agent_id`, uid)
 	if err != nil {
 		return out
 	}

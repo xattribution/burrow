@@ -450,7 +450,7 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			c.agent = in.Continue
-		} else if len(s.agents(u.ID)) >= aiMaxAgents {
+		} else if s.full(u.ID) {
 			httpErr(w, 400, fmt.Sprintf("You have %d agents, which is the limit. Remove one first.", aiMaxAgents))
 			return
 		}
@@ -485,7 +485,7 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 		sc.API, sc.Hub = false, false
 		c.scope = sc
 		goesOn := c.agent != "" || slices.ContainsFunc(before, func(b aiBefore) bool { return b.ID != 0 && b.ID == in.Conn && b.Agent != "" })
-		if sc.DropOff && !goesOn && len(s.agents(u.ID)) >= aiMaxAgents {
+		if sc.DropOff && !goesOn && s.full(u.ID) {
 			httpErr(w, 400, fmt.Sprintf("You have %d agents, which is the limit. Remove one first.", aiMaxAgents))
 			return
 		}

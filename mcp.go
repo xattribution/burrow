@@ -221,6 +221,12 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 	writeRPC(w, resp)
 }
 
+var errKeyRate = errors.New("600 calls a minute at most with this key; wait a minute")
+
+func (a *App) keyRate(token int64) bool {
+	return a.limiter.take(fmt.Sprintf("ai-key:%d", token), 600, time.Minute)
+}
+
 func writeRPC(w http.ResponseWriter, resp rpcResp) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -246,16 +252,31 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 		if a.cfg.App || a.ai != nil {
 			name = product.ID
 		}
+		can := map[string]any{"tools": map[string]any{"listChanged": false}}
+		if authOf(r).scope.Hub {
+			can["experimental"] = map[string]any{"agents": map[string]any{"version": 1}} // aihub.go
+		}
 		resp.Result = map[string]any{
 			"protocolVersion": pv,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"capabilities":    can,
 			"serverInfo":      map[string]any{"name": name, "version": version},
 			"instructions":    a.about(r),
 		}
 	case "ping":
 		resp.Result = map[string]any{}
 	case "tools/list":
-		resp.Result = map[string]any{"tools": a.offered(r)}
+		var p struct {
+			Meta map[string]json.RawMessage `json:"_meta"`
+		}
+		_ = json.Unmarshal(q.Params, &p)
+		by, err := hubAgent(p.Meta)
+		resp.Result = map[string]any{"tools": a.offered(r, err == nil && by.id != "")}
+	case "agents/sync":
+		if !authOf(r).scope.Hub {
+			resp.Error = &rpcErr{-32601, "method not found: " + q.Method}
+			break
+		}
+		resp.Result, resp.Error = a.hubSync(r, q.Params)
 	case "tools/call":
 		var p struct {
 			Name      string                     `json:"name"`
@@ -271,9 +292,9 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 		}
 		who, drop := "", authOf(r).drop
 		if authOf(r).scope.Hub {
-			var err error
-			if who, err = hubName(r, p.Meta, p.Arguments); err == nil && who != "" && drop != nil {
-				if drop, err = a.ai.named(drop, who); err == nil {
+			by, err := hubCaller(r, p.Meta, p.Arguments)
+			if who = by.name; err == nil && who != "" && drop != nil {
+				if drop, err = a.ai.named(drop, by); err == nil {
 					in := authOf(r)
 					in.drop = drop
 					r = withAuth(r, in)
@@ -294,8 +315,8 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 				resp.Error = &rpcErr{-32602, "unknown tool: " + aiText(p.Name, 60, false)}
 			case drop == nil:
 				no(errors.New("you have no drop-off here. The person can allow it in " + a.aiPlace() + ". Tell them, and don't look for another way"))
-			case drop.token != 0 && drop.id < 0 && !a.limiter.take(fmt.Sprintf("ai-key:%d", drop.token), 600, time.Minute):
-				no(errors.New("600 calls a minute at most with this key; wait a minute"))
+			case drop.token != 0 && drop.id < 0 && !a.keyRate(drop.token):
+				no(errKeyRate)
 			default:
 				resp.Result = a.ai.call(r.Context(), drop, a.aiHas(r), p.Name, p.Arguments)
 			}
@@ -309,14 +330,22 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 			no(err)
 			break
 		}
+		var meta map[string]any
 		if p.Name == aiFilesTool.Name { // its answer names tools
+			if m, ok := out.(map[string]any); ok && drop != nil {
+				meta = a.ai.hubLeft(drop, m)
+			}
 			var said any
 			if json.Unmarshal([]byte(spell(jsonString(out), drop != nil)), &said) == nil {
 				out = said
 			}
 		}
 		b, _ := json.MarshalIndent(out, "", " ")
-		resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": string(b)}}, "structuredContent": wrapStructured(out)}
+		res := map[string]any{"content": []any{map[string]any{"type": "text", "text": string(b)}}, "structuredContent": wrapStructured(out)}
+		if meta != nil {
+			res["_meta"] = meta
+		}
+		resp.Result = res
 	default:
 		resp.Error = &rpcErr{-32601, "method not found: " + q.Method}
 	}
