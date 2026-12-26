@@ -284,9 +284,14 @@ func TestLinkToAnotherDeviceOpensNothingElse(t *testing.T) {
 		t.Error(g.body)
 	}
 	b := e.a.activeUser(1)
-	k := e.a.narrow(b, TokenScope{Folders: []string{"Docs"}, Tools: map[string]string{"create_share_link": "on"}})
-	if s, _ := e.a.getShare(s.ID); e.a.shareInScope(k, s) {
-		t.Error("a key for a folder here sees it")
+	for name, folders := range map[string][]string{"a folder": {"Docs"}, "every folder": {}} {
+		k := e.a.narrow(b, TokenScope{Folders: folders, Tools: map[string]string{"create_share_link": "on"}})
+		if s, _ := e.a.getShare(s.ID); e.a.shareInScope(k, s) {
+			t.Errorf("a key for %s here sees it", name)
+		}
+		if _, err := e.a.createShare(httptest.NewRequest("POST", "/", nil), k, ShareInput{Mode: "link", Device: e.id, Path: "Docs"}); !errors.Is(err, errNotAllowed) {
+			t.Errorf("a key for %s here makes one: %v", name, err)
+		}
 	}
 	// an older version, which knows only paths of its own, opens nothing
 	var raw string

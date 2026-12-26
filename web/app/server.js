@@ -30,8 +30,7 @@ const PAGES = [
     ['ai', 'AIs', 'key', c => (A.list.length ? `${plural(A.list.length, 'question')} for you` : [S.state.host.ai?.files && 'Files on', S.state.host.ai?.share && 'Share on', c.tokens.length && plural(c.tokens.length, 'key')].filter(Boolean).join(', ') || 'Off'), 'ai access mcp token api key claude chatgpt agents groups share scripts scopes limits'],
     ['networks', 'Allowed networks', 'shield', c => c.st.admin_cidrs || 'Any network', 'ip range cidr admin access', true]]],
   ['This server', [
-    ['folders', 'Folders', 'files', c => `${c.st.roots.filter(r => r.enabled).length} of ${c.st.roots.length} shown`, 'libraries hidden names excludes patterns', true],
-    ['nas', 'Connected NAS', 'nas', c => n(c.remotes.length, 'connected', 'connected'), 'smb samba remote share another server', true],
+    ['folders', 'Folders', 'files', c => `${c.st.roots.filter(r => r.enabled).length} of ${c.st.roots.length} shown`, 'libraries hidden names excludes patterns connected another nas smb samba windows share network', true],
     ['storage', 'Storage and index', 'chart', c => { const sum = k => c.stats.by_root.reduce((n, r) => n + r[k], 0); return `${size(sum('bytes'))} in ${plural(sum('files'), 'file')}`; }, 'overview size scan rescan types'],
     ['links', 'New links', 'link', c => (!c.st.default_expiry_hours ? 'No end' : `End after ${EXPIRY.find(e => +e[0] === c.st.default_expiry_hours)?.[1] || `${c.st.default_expiry_hours} hours`}`), 'default expiry size limit upload', true]]],
   ['Reaching it', [
@@ -82,9 +81,8 @@ export function serverSettings(main) {
     look: () => section('', h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Theme')), segmented('Theme', LOOK, theme(), v => { setTheme(v); draw(); }))),
     notices: () => { const err = errorLine(); return [section('', row('Transfers that end or stand still, and questions from AIs', toggle(notifies(), async (v, el) => { put(err); try { await setNotify(v); } catch (x) { el.checked = false; fail(err, x); } draw(); }, { 'aria-label': 'Transfers and questions from AIs' }))), err]; },
     networks: () => line('Settings and files can be opened from', 'admin_cidrs', { placeholder: '192.168.1.0/24, 100.64.0.0/10', class: 'mono' }),
-    folders: () => [section('Shown to people and devices', c.st.roots.map(r => { const t = toggle(r.enabled, v => { r.enabled = v; set({ roots: c.st.roots.filter(x => x.enabled).map(x => x.name) }, t); }, { 'aria-label': r.name }); return h('div', { class: 'row' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, r.name), t); })),
+    folders: () => [section('On this server', c.st.roots.map(r => { const t = toggle(r.enabled, v => { r.enabled = v; set({ roots: c.st.roots.filter(x => x.enabled).map(x => x.name) }, t); }, { 'aria-label': r.name }); return h('div', { class: 'row' }, icon('folder', 'lead'), h('span', { class: 'row-text' }, r.name), t); })), elsewhere(),
       (() => { const f = h('textarea', { rows: 6, class: 'mono', spellcheck: 'false', onchange: () => set({ excludes: f.value }, f) }, c.st.excludes); return h('label', { class: 'field' }, h('span', {}, 'Names to leave out everywhere, one on each line', saved()), f); })()],
-    nas,
     storage,
     links: () => [h('div', { class: 'field' }, h('span', {}, 'New links end after', saved()), segmented('New links end after', EXPIRY, String(c.st.default_expiry_hours), v => set({ default_expiry_hours: +v }, pane.querySelector('.seg')))),
       line('Largest file people can send, in MB', 'max_upload_mb', { type: 'number', min: 0, placeholder: 'No limit', value: c.st.max_upload_mb || '' })],
@@ -119,10 +117,10 @@ export function serverSettings(main) {
     return [form, m.on && h('form', { class: 'group', onsubmit: e => { e.preventDefault(); busy(send, async () => { put(e2); try { toast(`Sent to ${(await post('/api/mail/test', { to: to.value })).sent}`); } catch (x) { fail(e2, x); } }); } }, field('Test goes to', to), e2, h('div', { class: 'actions start' }, send))];
   }
   const tether = () => { const v = h('span', { class: 'value' }, ''); api('/api/tether').then(t => put(v, !t.available ? t.error : !t.running ? t.error || 'Starting' : t.online ? `Reachable, ${plural(t.devices, 'phone')}` : 'Looking for a relay'), x => put(v, x.message)); return row('Now', v); };
-  function nas() {
-    const add = () => panel('Connect a NAS', close => {
-      const err = errorLine(), f = {}, box = h('div', {}), ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Connect'));
-      let kind = 'smb';
+  // elsewhere: shared folders of another NAS or a Windows computer, which show up here as this server's own.
+  function elsewhere() {
+    const add = () => panel('Add a folder from another NAS', close => {
+      const err = errorLine(), f = {}, ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, 'Add'));
       const inp = (k, label, a = {}) => field(label, f[k] = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...a }));
       const more = kids => h('details', { class: 'more' }, h('summary', {}, 'More'), kids);
       // finder signs in there and lists what it shares
@@ -133,13 +131,12 @@ export function serverSettings(main) {
         }), { ic: 'search' });
         return [h('div', { class: 'actions start' }, b), list];
       };
-      const values = () => { const { port, ...v } = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()])); return { kind, ...v, ...(+port > 0 && { port: +port }) }; };
-      const fields = () => put(box, kind === 'smb' ? [inp('host', 'Address', { placeholder: '192.168.1.20' }), inp('user', 'Username'), inp('password', 'Password', { type: 'password', autocomplete: 'new-password' }), inp('share', 'Shared folder', { placeholder: 'Media' }), finder(), more([inp('folder', 'Start in this folder of it', { placeholder: 'Photos/2026' }), inp('port', 'Port', { inputmode: 'numeric', placeholder: '445' }), inp('domain', 'Domain', { placeholder: 'WORKGROUP' })])] : [inp('url', 'Address', { placeholder: 'https://burrow.example.com' }), inp('token', 'Key made in its AI access', { type: 'password' }), more([inp('folder', 'Start in this folder of it', { placeholder: 'Photos/2026' }), inp('pin', 'Fingerprint of its certificate', { class: 'mono' })])]);
-      fields();
+      const values = () => { const { port, ...v } = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value.trim()])); return { kind: 'smb', ...v, ...(+port > 0 && { port: +port }) }; };
+      const fields = [inp('host', 'Address', { placeholder: '192.168.1.20' }), inp('user', 'Username'), inp('password', 'Password', { type: 'password', autocomplete: 'new-password' }), inp('share', 'Shared folder', { placeholder: 'Media' }), finder(), more([inp('folder', 'Start in this folder of it', { placeholder: 'Photos/2026' }), inp('port', 'Port', { inputmode: 'numeric', placeholder: '445' }), inp('domain', 'Domain', { placeholder: 'WORKGROUP' })])];
       return h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { try { await post('/api/remotes', values()); close(); await read(); draw(); show(); } catch (x) { fail(err, x); } }); } },
-        field('Name', f.name = h('input', { type: 'text', placeholder: 'Office NAS', required: true, autofocus: true })), h('div', { class: 'field' }, h('span', {}, 'What it is'), segmented('What it is', [['smb', 'Shared folder (SMB)'], ['burrow', 'Burrow']], kind, v => { kind = v; for (const k of Object.keys(f)) if (k !== 'name') delete f[k]; fields(); })), box, err, h('div', { class: 'actions foot' }, ok));
+        field('Name', f.name = h('input', { type: 'text', placeholder: 'Office NAS', required: true, autofocus: true })), fields, err, h('div', { class: 'actions foot' }, ok));
     });
-    return [section('', c.remotes.length ? c.remotes.map(r => row(r.name, btn('Remove', async () => { if (!await confirm({ title: `Remove ${r.name}?`, text: 'Its folders disappear from here. No file on it is touched.', action: 'Remove' })) return; await api('/api/remotes/' + r.id, { method: 'DELETE' }).catch(x => toast(x.message)); await read(); draw(); show(); }, { 'aria-label': `Remove ${r.name}` }), { ic: 'nas', note: r.error || `${r.config.host || r.config.url}, ${r.config.share || 'all folders'}` })) : h('p', { class: 'none' }, 'Nothing is connected')), h('div', { class: 'actions start' }, btn('Connect a NAS', add, { ic: 'plus' }))];
+    return section('From another NAS', c.remotes.map(r => row(r.name, btn('Remove', async () => { if (!await confirm({ title: `Remove ${r.name}?`, text: 'Its folders disappear from here. No file on it is touched.', action: 'Remove' })) return; await api('/api/remotes/' + r.id, { method: 'DELETE' }).catch(x => toast(x.message)); await read(); draw(); show(); }, { 'aria-label': `Remove ${r.name}` }), { ic: 'nas', note: r.error || `${r.config.host || r.config.url}, ${r.config.share || 'all folders'}` })), h('div', { class: 'actions start' }, btn('Add a folder', add, { ic: 'plus' })));
   }
   function storage() {
     const s = c.stats, KIND = { image: 'Pictures', video: 'Video', audio: 'Audio', doc: 'Documents', archive: 'Archives', code: 'Code', '3d': '3D models', other: 'Other' };
@@ -151,7 +148,7 @@ export function serverSettings(main) {
 
   const top = (p, add) => [h('a', { class: 'btn plain back', href: href('settings') }, icon('back'), h('span', {}, 'Settings')), h('header', { class: 'top' }, h('h2', { class: 'd-title', tabindex: -1 }, p[1]), add)];
   async function show(r) {
-    const id = !r ? at : r.view === 'ai' ? 'ai' : r.parts[0] || '', p = flat.find(x => x[0] === id);
+    const id = !r ? at : r.view === 'ai' ? 'ai' : r.parts[0] === 'nas' ? 'folders' : r.parts[0] || '', p = flat.find(x => x[0] === id);
     if (!c) { main.classList.toggle('on-page', !!p); if (OWN[id] && r.parts[id === 'ai' ? 0 : 1]) beside(h('div', {}), { page: true }); at = p ? id : ''; draw(); if (p) put(pane, ...top(p)); try { await read(); } catch (x) { put(index, empty('Settings couldn\u2019t be read', x.message, btn('Try again', () => show(r), { cls: 'primary' }))); return; } if (dead) return; }
     at = p ? id : '';
     if (page?.id !== id) { page?.leave?.(); if (!OWN[id]) beside(null); }

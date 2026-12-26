@@ -28,9 +28,16 @@ For a browser, Tailscale has to give out certificates. If it doesn't yet, the pa
 | **Waiting for approval in Tailscale** | Your network only takes machines an admin approved. Do that in Tailscale. It waits as long as that takes |
 | **Getting a certificate** | This takes about half a minute. If it fails, it says why and tries again |
 | **On for your devices** | Devices use it. Browsers need the two switches above |
-| **Signed in until …** | Tailscale signs machines out after a while. In its list of machines you can turn that off with **Disable key expiry** |
-| **No longer in your Tailscale network** | Someone removed the machine there, or its sign-in ran out. Choose **Connect** |
+| **Tailscale signs this server out on …** | [Turn that off](#before-tailscale-signs-it-out), or the address stops working then |
+| **Tailscale signed this server out on …** | That day has come. Open the server at another address and choose **Connect** |
+| **No longer in your Tailscale network** | Someone removed the machine there. Choose **Connect** |
 | **Off** | It is turned off and uses no memory. **Turn on** needs no new sign-in |
+
+## Before Tailscale signs it out
+
+Tailscale signs every machine out after a while, usually 180 days, and then nobody gets in at its address any more. Choose **Open in Tailscale**, open the menu of the machine there and choose **Disable key expiry**: the line on this page goes away by itself.
+
+If you leave it on, admins are told 30 days, 7 days and 1 day before, on the page, as a notification if they turned those on, and by [email](server-signin#email) if that is set up. Each time it says which other addresses the server still opens at. **If there is none, turn it off now.**
 
 ## What you get
 

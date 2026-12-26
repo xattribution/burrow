@@ -22,10 +22,7 @@
    ]
   },
   {
-   "click": ".panel >> text=\"Documents\""
-  },
-  {
-   "wait": ".panel >> text=\"Films\""
+   "click": "role=checkbox[name=\"Read Documents\"]"
   }
  ],
  "css": "main, .nav, .bar { visibility: hidden }",
@@ -42,7 +39,7 @@
    "n": 3
   },
   {
-   "target": ".panel fieldset >> nth=0",
+   "target": ".panel .tree",
    "n": 4
   },
   {

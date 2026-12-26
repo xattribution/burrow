@@ -182,7 +182,7 @@ export async function reviewJoin(j) {
     const form = h('form', { onsubmit: e => {
       e.preventDefault();
       busy(yes, async () => {
-        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }); approved = true; put(yes.closest('.panel-in, .dialog-in'), done(close, f.value)); say('Approved. Now tap Yes on the new device if it shows the same digits.'); await refresh(); } catch (x) { fail(err, x); f.select(); f.focus(); }
+        try { await post(`/api/app/joins/${j.id}/approve`, { code: f.value }, { asked: true }); approved = true; put(yes.closest('.panel-in, .dialog-in'), done(close, f.value)); say('Approved. Now tap Yes on the new device if it shows the same digits.'); await refresh(); } catch (x) { fail(err, x); f.select(); f.focus(); }
       });
     } },
     h('p', {}, `It will be able to open, change and delete files in every shared folder on all your devices${j.kind === 'nas' ? '.' : ', and add or remove devices.'}`),

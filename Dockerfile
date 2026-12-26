@@ -1,14 +1,16 @@
 # syntax=docker/dockerfile:1
 # Both programs cross-compile on the build machine, so a multi-arch build runs
 # only the final stage's mkdir under emulation.
-FROM --platform=$BUILDPLATFORM golang:1.26.9-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/burrow . \
+# Tailscale's own version goes in too: without it their list of machines says ERR-BuildInfo
+RUN TS=$(go list -m -f '{{.Version}}' tailscale.com | sed 's/^v//') \
+ && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -trimpath -ldflags "-s -w -X main.version=${VERSION} -X tailscale.com/version.longStamp=$TS -X tailscale.com/version.shortStamp=$TS" -o /out/burrow . \
  && cp "$(go list -m -f '{{.Dir}}' tailscale.com)/LICENSE" /out/tailscale-LICENSE
 
 # burrow-tether, for Settings > Reach from anywhere: a static musl binary

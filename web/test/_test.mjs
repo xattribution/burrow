@@ -775,22 +775,21 @@ for (const size of [[412, 860], [1280, 850]]) for (const scheme of ['light', 'da
   const at = `connect an AI, ${size[0]}, ${scheme}: `;
   const fits = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'too wide');
   await test(at + 'share', { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = shareAsk; w.stale = true; } }, async ({ p, w, btn }) => {
-    await p.getByRole('heading', { name: 'Connect Claude to Netspline Share?' }).waitFor();
+    await p.getByRole('heading', { name: 'Connect Claude to Netspline drop-off?' }).waitFor();
     assert.equal(await p.getByLabel('Name', { exact: true }).inputValue(), 'Claude on kdesktop');
-    await p.getByText('You turned this agent off. Connect turns it on again.').waitFor();
+    await p.getByText('You turned this AI off. Connect turns it on again.').waitFor();
     await fits(p);
     await btn('Connect').click();
-    await p.getByLabel('Password for jared').fill('wrong'); await btn('Connect').click(); await p.getByText('That password is wrong').waitFor();
-    await p.getByLabel('Password for jared').fill('correct horse battery'); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
+    await p.getByText('back at the program').waitFor(); // the page itself is the question, however long ago they signed in
     assert.deepEqual(w.answered, { allow: true, name: 'Claude on kdesktop', continue: 'claude-7k3m9q' });
   });
   await test(at + 'files', { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = filesAsk; } }, async ({ p, w, btn }) => {
     await p.getByText('Go on only if you just started it.').waitFor();
-    await btn('Connect').click(); await p.getByText('Choose at least one folder.').waitFor(); assert.equal(w.answered, undefined);
-    await p.getByRole('button', { name: 'Folders in DOCUMENTS' }).click(); await p.locator('.in .pick').first().waitFor(); await fits(p);
-    await p.getByLabel('DOCUMENTS', { exact: true }).check(); await p.getByLabel('Change files').selectOption('ask'); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
-    const { tools, folders } = w.answered.scope;
-    assert.deepEqual(folders, ['DOCUMENTS']); assert.equal(tools.read_text_file, 'on'); assert.equal(tools.move_item, 'ask'); assert.equal(tools.create_share_link, 'off');
+    await btn('Connect').click(); await p.getByText('Tick a folder, or turn Files off.').waitFor(); assert.equal(w.answered, undefined);
+    await p.getByRole('button', { name: 'DOCUMENTS' }).click(); await p.getByLabel('Read Taxes').waitFor(); await fits(p);
+    await p.getByLabel('Change DOCUMENTS').check(); assert.ok(await p.getByLabel('Read Taxes').isDisabled()); await p.getByText('Codex can read and change the folder DOCUMENTS on').waitFor(); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
+    const { tools, folders, change, dropoff } = w.answered.scope;
+    assert.deepEqual([folders, change, dropoff], [['DOCUMENTS'], null, true]); assert.equal(tools.read_text_file, 'on'); assert.equal(tools.move_item, 'ask'); assert.equal(tools.create_share_link, 'off');
   });
 }
 // a name nobody checked: who gets the answer stands there, and nothing of an earlier one is given by itself
@@ -798,15 +797,15 @@ const stranger = { name: 'Cursor', host: 'cursor.example', checked: false, local
 for (const [size, scheme] of [[[412, 860], 'dark'], [[1280, 850], 'light']]) {
   await test(`connect an AI, ${size[0]}, ${scheme}: a name nobody checked`, { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = { server: 'files', client: stranger, before: [{ id: 7, name: 'My Cursor', last_used: 1, scope: { folders: ['DOCUMENTS'], tools: { read_text_file: 'on', move_item: 'on' } } }] }; } }, async ({ p, w, btn }) => {
     await p.getByText('Nobody checked that name. The answer goes to cursor.example.').waitFor();
-    assert.ok(await p.getByLabel('A new connection').isChecked());
-    assert.equal(await p.getByLabel('DOCUMENTS', { exact: true }).isChecked(), false); assert.equal(await p.getByLabel('Change files').inputValue(), 'off');
-    await btn('Connect').click(); await p.getByText('Choose at least one folder.').waitFor(); assert.equal(w.answered, undefined);
+    assert.ok(await p.getByLabel('A new AI').isChecked());
+    await p.getByLabel('Read DOCUMENTS').waitFor(); assert.equal(await p.getByLabel('Read DOCUMENTS').isChecked(), false);
+    await btn('Connect').click(); await p.getByText('Tick a folder, or turn Files off.').waitFor(); assert.equal(w.answered, undefined);
     if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/new-${size[0]}.png`, fullPage: true });
-    await p.getByLabel('Continue as My Cursor').check(); await p.getByText('This signs out what is connected under this name now.').waitFor();
-    assert.ok(await p.getByLabel('DOCUMENTS', { exact: true }).isChecked()); assert.equal(await p.getByLabel('Change files').inputValue(), 'on');
+    await p.getByLabel('Go on as My Cursor').check(); await p.getByText('This signs out what is connected under this name now.').waitFor();
+    await p.getByRole('button', { name: /DOCUMENTS$/ }).first().click(); assert.ok(await p.getByLabel('Read DOCUMENTS').isChecked() && await p.getByLabel('Change DOCUMENTS').isChecked()); assert.equal(await p.getByRole('switch', { name: 'Drop-off' }).isChecked(), false, 'it had no drop-off');
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'too wide');
     if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/continue-${size[0]}.png`, fullPage: true });
-    await btn('Connect').click(); await p.getByText('back at the program').waitFor(); assert.equal(w.answered.connection, 7);
+    await btn('Connect').click(); await p.getByText('back at the program').waitFor(); assert.equal(w.answered.connection, 7); assert.equal(w.answered.scope.tools.move_item, 'on');
   });
 }
 await test('connect an AI: no, over, and signed out', { scene: 'on', url: ASK, before: w => { w.ask = shareAsk; } }, async ({ p, w, btn, go }) => {
@@ -814,7 +813,7 @@ await test('connect an AI: no, over, and signed out', { scene: 'on', url: ASK, b
   w.ask = null; await go(ASK); await p.getByText('This request is over.').waitFor();
   w.ask = shareAsk; w.signed = false; await go(ASK);
   await p.getByLabel('Username').fill('jared'); await p.getByLabel('Password').fill('correct horse battery'); await btn('Sign in').click();
-  await p.getByRole('heading', { name: 'Connect Claude to Netspline Share?' }).waitFor();
+  await p.getByRole('heading', { name: 'Connect Claude to Netspline drop-off?' }).waitFor();
   await go('/?next=' + enc('/?connect=x&evil')); await p.getByText('DOCUMENTS').first().waitFor(); // only exactly that
 });
 

@@ -417,22 +417,28 @@ func (a *App) apiMail(w http.ResponseWriter, r *http.Request) {
 	c := m.conf
 	out := mailView{m.set, c.Host, c.Port, c.Security, c.User, c.From, c.Password != "", m.err, ""}
 	m.mu.Unlock()
-	u := userOf(r)
-	if out.To = a.recoveryOf(u); out.To == "" {
-		for _, l := range a.linksOf(u) {
-			if out.To == "" {
-				out.To = l.Email
-			}
+	out.To = a.mailOf(userOf(r))
+	writeJSON(w, out)
+}
+
+// mailOf is where mail reaches u, "" when nothing is known.
+func (a *App) mailOf(u *User) string {
+	if to := a.recoveryOf(u); to != "" {
+		return to
+	}
+	for _, l := range a.linksOf(u) {
+		if l.Email != "" {
+			return l.Email
 		}
 	}
-	writeJSON(w, out)
+	return ""
 }
 
 // apiSetMail signs in to the mail server before it keeps anything, so what is saved works.
 func (a *App) apiSetMail(w http.ResponseWriter, r *http.Request) {
 	m := a.mail
 	if r.Method == http.MethodDelete {
-		if !a.sure(w, r) {
+		if !a.sure(w, r, "Turn off email?", "Nobody can get back in by email then.") {
 			return
 		}
 		_, _ = a.st.exec(`DELETE FROM settings WHERE k=?`, mailKey)
@@ -475,7 +481,7 @@ func (a *App) apiSetMail(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "Type the password for the mail server.")
 		return
 	}
-	if !a.sure(w, r) {
+	if !a.sure(w, r, "Use this mail server?", "Links that let people back in are sent through it.") {
 		return
 	}
 	if err := mailSaid(in.talk(r.Context(), a.host.host, func(*smtp.Client) error { return nil })); err != nil {

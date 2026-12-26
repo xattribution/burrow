@@ -92,6 +92,8 @@ func (s *appServer) routes() http.Handler {
 	adm := a.requireAdminSession
 	for pat, h := range map[string]http.HandlerFunc{
 		"GET /api/app/state":               s.state,
+		"GET /api/app/ai-change":           a.apiAIChanges,
+		"PUT /api/app/ai-change":           a.apiAIChanges,
 		"GET /api/app/events":              s.events,
 		"POST /api/app/signin":             s.signin,
 		"POST /api/app/signin/back":        s.signedIn,

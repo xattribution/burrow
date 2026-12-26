@@ -61,7 +61,8 @@ function stands(r, t) {
   if (was?.done !== t.bytes_done + t.files_done) moved.set(r.id + t.id, { done: t.bytes_done + t.files_done, at: t.state === 'waiting' ? t.updated : now });
   return now - moved.get(r.id + t.id).at > STILL;
 }
-export function newsLine({ r, t, s: x, c, still, ask }) {
+export function newsLine({ r, t, s: x, c, still, ask, text }) {
+  if (text) return text;
   if (ask) return ask.title;
   const part = t && `${t.files_done.toLocaleString('en-US')} of ${plural(t.files, 'file')} arrived in ${placeOf(r)}`;
   if (still) return `${t.who || 'Someone'} hasn\u2019t sent anything for a while. ${part}`;

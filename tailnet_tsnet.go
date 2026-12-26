@@ -108,12 +108,12 @@ func (n *tsNode) watch(ctx context.Context) {
 				n.trouble = *m.ErrMessage
 				n.mu.Unlock()
 			}
-			if m.SelfChange != nil || m.NetMap != nil {
+			if m.SelfChange != nil {
 				n.mu.Lock()
 				n.gone = false
 				n.mu.Unlock()
 			}
-			if m.State != nil || m.ErrMessage != nil || m.BrowseToURL != nil || m.SelfChange != nil || m.NetMap != nil {
+			if m.State != nil || m.ErrMessage != nil || m.BrowseToURL != nil || m.SelfChange != nil {
 				poke(n.changed)
 			}
 		}
