@@ -38,15 +38,12 @@ func (o *Outside) FormPost() bool { return o.p.FormPost }
 
 // URL is where the browser goes. fresh asks the provider to have the person prove
 // themselves again. Whether it did is only in Identity.AuthTime.
-func (o *Outside) URL(redirect, state, nonce, verifier string, fresh bool) string {
+func (o *Outside) URL(redirect, state, nonce, verifier string) string {
 	u := o.p.authURL(redirect, state, nonce, s256(verifier))
 	if o.p.ID != "google" { // Apple says when without being asked
 		return u
 	}
 	q := url.Values{"claims": {`{"id_token":{"auth_time":{"essential":true}}}`}}
-	if fresh {
-		q.Set("max_age", "0")
-	}
 	return u + "&" + q.Encode()
 }
 

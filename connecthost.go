@@ -860,21 +860,18 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 		s.reply(w, s.c.deny(r.Context(), r.PathValue("id")))
 	})
 	on("POST /api/app/joins/{id}/approve", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		var in struct{ Code, Password string }
+		var in struct{ Code string }
 		if readJSON(r, &in) != nil {
 			httpErr(w, 400, "bad request")
-		} else if a.passwordAgain(w, r, in.Password) {
+		} else if a.okay(w, r, "Let this device in?", "It can open the files of your devices until you remove it.") {
 			s.reply(w, s.c.approve(r.Context(), r.PathValue("id"), in.Code))
 		}
 	})
 	on("POST /api/app/invites", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Hours    int
-			Password string
-		}
+		var in struct{ Hours int }
 		if readJSON(r, &in) != nil {
 			httpErr(w, 400, "bad request")
-		} else if a.passwordAgain(w, r, in.Password) {
+		} else if a.okay(w, r, "Make a code for a new device?", "The device that uses it joins your account and can open the files of your devices.") {
 			s.newInvite(w, r, in.Hours)
 		}
 	})
@@ -891,6 +888,8 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 		s.reply(w, a.host.rename(in.Name))
 	})
 	m.HandleFunc("GET /app/{file...}", (&appServer{a: a}).asset)
+	m.HandleFunc("GET /api/app/ai-change", a.requireSession(a.apiAIChanges))
+	m.HandleFunc("PUT /api/app/ai-change", a.requireSession(a.apiAIChanges))
 	on("GET /api/app/search", (*appServer).search)
 	on("GET /api/app/receives", (*appServer).hostReceives)
 	m.HandleFunc("POST /api/app/stun", a.requireAdminSession(a.apiStunCheck))
@@ -899,7 +898,8 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	on("GET /api/app/copy", (*appServer).copies)
 	on("DELETE /api/app/copy/{id}", (*appServer).endCopy)
 	on("/api/peer/{device}/api/{rest...}", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		if !peerFileCall(r.PathValue("rest")) {
+		// also whether that device lets AIs change files; to change them this way is for AIs alone
+		if rest := r.PathValue("rest"); !peerFileCall(rest) && !(r.Method == http.MethodGet && "/api/"+rest == aiChangePath) {
 			httpErr(w, 404, "There is nothing here.")
 			return
 		}

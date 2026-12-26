@@ -61,6 +61,7 @@ type App struct {
 	jobs      jobSet       // copies between libraries
 	slow      slowAnswers  // work that outlasts a request through Cloudflare
 	tether    *tether      // reach from anywhere, over tethersys
+	okays     okays        // given and not used yet (asking.go)
 	certMu    sync.Mutex
 	certOwn   *tls.Certificate // see ownCert
 	tlsCfg    *tls.Config      // what the listeners serve, for the tether listener too
@@ -151,8 +152,11 @@ func httpErr(w http.ResponseWriter, code int, msg string) {
 func jsonEncode(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) }
 
 func readJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	return dec.Decode(v)
+	var read bytes.Buffer // about looks at it again
+	dec := json.NewDecoder(io.TeeReader(http.MaxBytesReader(nil, r.Body, 1<<20), &read))
+	err := dec.Decode(v)
+	r.Body = io.NopCloser(io.MultiReader(&read, r.Body))
+	return err
 }
 
 func (a *App) routes() http.Handler {
@@ -325,6 +329,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"GET /api/remotes", deviceAdmin(a.apiRemotes)},
 		{"POST /api/remotes", deviceAdmin(a.apiAddRemote)},
 		{"POST /api/remotes/shares", deviceAdmin(a.apiRemoteShares)},
+		{"GET " + aiChangePath, a.apiAIChange},
+		{"POST " + aiChangePath, a.apiAIChange},
 		{"/api/ai", a.aiForDevices("GET", (*aiServer).apiState)},
 		{"/api/ai/shares", a.aiForDevices("GET", (*aiServer).apiShares)},
 		{"/api/ai/requests", a.aiForDevices("GET", (*aiServer).apiRequests)},
@@ -853,7 +859,17 @@ func (a *App) apiLs(w http.ResponseWriter, r *http.Request) {
 		canWrite = userOf(r).can(p, permWrite) && mountWritable(abs)
 	}
 	_, _, remote := a.remoteOf(p)
-	writeJSON(w, map[string]any{"path": p, "entries": es, "can_share": p != "" && !remote && userOf(r).can(p, permShare), "can_write": canWrite})
+	out := map[string]any{"path": p, "entries": es, "can_share": p != "" && !remote && userOf(r).can(p, permShare), "can_write": canWrite}
+	if p == "" { // nothing can be written at the top, but in some of what is there
+		in := []string{}
+		for _, e := range es {
+			if _, _, ok := a.remoteOf(e.Path); userOf(r).can(e.Path, permWrite) && (ok || mountWritable(a.idx.abs(e.Path))) {
+				in = append(in, e.Path)
+			}
+		}
+		out["writable"] = in
+	}
+	writeJSON(w, out)
 }
 
 func (a *App) apiSearch(w http.ResponseWriter, r *http.Request) {
@@ -1160,7 +1176,11 @@ func (a *App) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	turnsOn := func(v *bool, f *atomic.Bool) bool { return v != nil && *v && !f.Load() }
-	if (turnsOn(in.PublicUI, &a.publicUI) || turnsOn(in.PublicMCP, &a.publicMCP)) && !a.sure(w, r) {
+	if turnsOn(in.PublicUI, &a.publicUI) {
+		if !a.sure(w, r, "Open this app under every address?", "The sign-in page can then be reached from wherever those addresses lead.") {
+			return
+		}
+	} else if turnsOn(in.PublicMCP, &a.publicMCP) && !a.okay(w, r, "Let AI keys in from outside?", "Whoever has a key can use it at every address of this server.") {
 		return
 	}
 	if in.PublicURL != nil {
@@ -1230,7 +1250,7 @@ func (a *App) apiPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.pwHash == "" && a.with != nil { // their first one
 		a.limiter.refund(key)
-		if !a.passwordAgain(w, r, "") {
+		if !a.sure(w, r, "Set a password?", "") {
 			return
 		}
 	} else if _, ok := a.checkPassword(u.Name, in.Current); !ok {

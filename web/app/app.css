@@ -177,6 +177,18 @@ main { --in: 24px; min-height: calc(100dvh - 68px - var(--gap)); padding: 22px v
 .address { display: flex; align-items: center; gap: 6px; margin: 8px 0; } .address .join-code { flex: 1; min-width: 0; } .ais details.more { margin-top: 8px; }
 .said + h2 { margin-top: 20px !important; } .said { white-space: pre-wrap; overflow-wrap: anywhere; } .question { flex-wrap: wrap; } .question > .row-text { min-width: 220px; } .question > .actions { margin: 0; }
 
+/* what an AI may do: its two abilities, and a tree of folders with a column for each kind of access */
+.can { margin-bottom: 16px; color: var(--ink-2); font-size: var(--t-s); text-wrap: pretty; min-height: 1.45em; } .ability + .ability { border-top: 1px solid var(--rule); } .access { margin-top: 12px; } .files-in { padding-bottom: 12px; }
+.tree-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; margin-top: 8px; background: var(--surface); font-size: var(--t-s); font-weight: 650; color: var(--ink-2); } .tree-head span { width: 56px; padding: 6px 0; text-align: center; }
+.tree ul { list-style: none; } .leafrow { display: flex; align-items: center; min-height: 44px; border-radius: var(--r-fill); }
+.fold-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; align-self: stretch; padding: 4px 0 4px calc(var(--depth, 0) * 18px); border-radius: var(--r-fill); cursor: default; } .fold-line[aria-expanded] { cursor: pointer; }
+.fold-line .lead { width: 22px; height: 22px; margin: 0; } .fold-line .go { transition: transform var(--fast); } .fold-line[aria-expanded=true] .go { transform: rotate(90deg); } .fold-line .go.none { visibility: hidden; }
+.fold-line .note:empty { display: none; } .fold-line .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fold-line .note.whole { white-space: normal; }
+.may { flex: none; width: 56px; align-self: stretch; display: grid; place-items: center; cursor: pointer; } .may:not(:has(input:not(:disabled))) { cursor: default; } .may .check:disabled { opacity: .55; }
+.tree li.none { text-align: left; padding: 8px 0 8px calc(26px + var(--depth, 0) * 18px); color: var(--ink-2); font-size: var(--t-s); } .tree li.none .btn { margin-left: -8px; }
+@media (hover: hover) { .leafrow:has(.fold-line[aria-expanded]):hover { background: var(--fill); } }
+.steps { margin: 18px 0 0; padding: 0 0 0 20px; display: grid; gap: 10px; } .facts { margin-top: 24px; } .actions.foot > :is(.can, .err) { flex: 1 1 100%; margin: 0; }
+
 /* what is running, and what was just said: a place of its own, over nothing */
 #status { flex: none; display: grid; gap: 8px; }
 
@@ -201,7 +213,7 @@ main { --in: 24px; min-height: calc(100dvh - 68px - var(--gap)); padding: 22px v
 .value { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--ink-2); text-align: right; min-width: 0; }
 .row.danger { color: var(--bad); } .row.danger .lead { color: inherit; }
 .row.quiet .row-label { color: var(--ink-2); }
-.row.wrap { flex-wrap: wrap; } .row.wrap > .row-text { min-width: max-content; } .row.wrap > .row-text:has(.note) { min-width: min(100%, 240px); }
+.row.wrap { flex-wrap: wrap; } .row.choice select { width: auto; max-width: 55%; min-height: 40px; font-size: var(--t-m); } .row.wrap > .row-text { min-width: max-content; } .row.wrap > .row-text:has(.note) { min-width: min(100%, 240px); }
 @media (hover: hover) { a.row:not([aria-current]):hover, button.row:hover { background: var(--fill); } }
 a.row:hover::before, button.row:hover::before, a.row:hover + .row::before { opacity: 0; }
 a.row[aria-current] { background: var(--fill-2); }
@@ -454,6 +466,7 @@ main.gate { border-radius: 0; } .gate { min-height: 100dvh; display: grid; place
 .gate-in .err { justify-content: center; margin: 0; } .gate-in > .err { color: var(--bad); text-align: left; } .gate-in > .actions { margin-top: 0; } .gate .big { width: auto; min-width: 200px; } .gate .join .big { width: 100%; }
 .asks:empty { display: none; } .asks { display: grid; gap: 8px; text-align: left; } .asks .notice { margin: 0; } .asks .note { display: block; } .s-device .asks .btn { min-height: 48px; padding: 0 24px; }
 .s-folders, .s-device, .s-code { width: min(560px, 100%); }
+.others { display: grid; justify-items: start; margin: 8px 0 0 -16px; } .others:empty { display: none; }
 .brands { display: grid; gap: 12px; margin-top: 16px; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; border-radius: 99px; font-weight: 650; font-size: var(--t-l); position: relative; }
 .brand .mark { width: 20px; height: 20px; } .google { background: var(--google); color: var(--google-ink); border: 1px solid var(--google-line); } .apple { background: var(--apple); color: var(--apple-ink); }

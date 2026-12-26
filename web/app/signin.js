@@ -155,18 +155,55 @@ async function setUp(box, site, done, key = '') {
 
 // ---- once more, for what outlasts a session ----
 
-// confirmAgain asks who sits at the browser, because they signed in a while ago. need says
-// what someone without a password shows instead. util.js calls it and repeats the request.
-export function againForm(close, { error, data }) {
-  const err = errorLine(), need = data.need || '';
-  if (need === 'google' || need === 'apple') {
-    const name = need === 'google' ? 'Google' : 'Apple';
-    return h('div', {}, h('p', {}, error), h('div', { class: 'brands' }, brandButton(need, () => start(need, { for: 'confirm' }, err), `Continue with ${name}`)), err);
-  }
-  const f = need === 'code' ? codeField() : h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  f.autofocus = true;
-  const go = h('button', { class: 'btn primary', type: 'submit' }, h('span', {}, 'Continue'));
-  return h('form', { onsubmit: e => { e.preventDefault(); busy(go, async () => { put(err); try { await ask('/api/app/confirm', { password: f.value }); close(true); } catch (x) { fail(err, x); f.select(); } }); } },
-    field(need === 'code' ? 'Code from your authenticator app' : 'Password', f), err, h('div', { class: 'actions' }, btn('Cancel', () => close(false)), go));
+// againForm asks who sits at the browser, in the way they chose under Signing in or another
+// one that counts here. util.js then repeats the request.
+const PROOF = { pin: ['PIN', 'Use your PIN', 'pin'], code: ['Code from your authenticator app', 'Use the authenticator app', 'code'], password: ['Password', 'Use your password', 'password'] };
+export function againForm(close, data) {
+  const box = h('div', {});
+  let ways = data.ways || [data.need || 'password'], way = ways[0];
+  const show = says => {
+    const err = errorLine(), brand = { google: 'Google', apple: 'Apple' }, name = brand[way];
+    if (says) fail(err, new Error(says));
+    // the others, as quiet buttons under the one that is asked for
+    const others = h('div', { class: 'others' }, ways.filter(x => x !== way).map(x => btn(brand[x] ? `Use ${brand[x]}` : PROOF[x][1], () => { way = x; show(); }, { cls: 'plain' })));
+    const text = data.text && h('p', {}, data.text), cancel = btn('Cancel', () => close(false));
+    if (!way) { put(box, text, err, h('div', { class: 'actions' }, cancel)); return; }
+    if (name) {
+      const b = brandButton(way, () => busy(b, () => elsewhere(way, err, box, close)), `Confirm with ${name}`);
+      put(box, text, h('div', { class: 'brands' }, b), err, others, h('div', { class: 'actions' }, cancel));
+      b.focus();
+      return;
+    }
+    const f = way === 'code' ? codeField() : h('input', { type: 'password', required: true, ...(way === 'pin' ? { inputmode: 'numeric', autocomplete: 'off', maxlength: 8 } : { autocomplete: 'current-password' }) });
+    const go = h('button', { class: 'btn primary', type: 'submit' }, h('span', {}, 'Continue'));
+    put(box, h('form', { onsubmit: e => { e.preventDefault(); busy(go, async () => {
+      put(err);
+      try { await ask('/api/app/confirm', { [PROOF[way][2]]: f.value }); close(true); } catch (x) {
+        const left = x.d?.ways;
+        if (left && !left.includes(way)) { ways = left; way = left[0]; show(x.message); return; } // the PIN was wrong too often
+        fail(err, x); f.select();
+      }
+    }); } }, text, field(PROOF[way][0], f), err, others, h('div', { class: 'actions' }, cancel, go)));
+    f.focus();
+  };
+  show(ways.length ? '' : data.error);
+  return box;
+}
+
+// elsewhere confirms with Google or Apple in a window of its own, so that what is typed on
+// this page stays. Without one the browser goes there itself.
+async function elsewhere(provider, err, box, close) {
+  put(err);
+  const win = open('', 'confirm', 'popup,width=520,height=680');
+  if (!win) return start(provider, { for: 'confirm' }, err);
+  try { win.location = (await ask('/api/signin/start', { provider, for: 'confirm', popup: true })).url; } catch (x) { win.close(); fail(err, x); return; }
+  // that page can't reach this one, so this one asks the server
+  const till = Date.now() + 10 * 60e3;
+  (async () => {
+    while (box.isConnected && Date.now() < till) {
+      await new Promise(ok => setTimeout(ok, 1000));
+      if (await ask('/api/app/confirm', {}).then(() => true, () => false)) { win.close(); if (box.isConnected) close(true); return; }
+    }
+  })();
 }
 export { ask, start };

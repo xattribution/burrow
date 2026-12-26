@@ -590,52 +590,71 @@ await test('a browser is no nearer to a device than the server it comes through'
 await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai' }, async ({ p, w, btn }) => {
   await p.getByText('Read a file').first().waitFor();
   await btn('Make a key').click();
-  await p.getByLabel('Which AI is it for').fill('Desk helper');
+  await p.locator('.panel').getByLabel('Name', { exact: true }).fill('Desk helper');
   await btn('Make key').click();
-  await p.getByText('Pick at least one folder').waitFor();
-  await p.getByLabel('Documents').check();
+  await p.getByText('Tick a folder.').waitFor();
+  assert.equal(await p.getByRole('switch', { name: 'Drop-off' }).count(), 0, 'a computer has none');
+  await p.locator('.panel').getByLabel('Read Documents', { exact: true }).check();
+  await p.getByText('Desk helper can read the folder Documents on Studio PC.').waitFor();
   await btn('Make key').click();
   await p.getByText('isn\u2019t shown again').waitFor();
   const k = w.tokens[0];
-  assert.deepEqual(k.scope.folders, ['Documents']);
+  assert.deepEqual([k.scope.folders, k.scope.change], [['Documents'], []]);
   assert.ok(k.expires > w.t);
-  for (const t of ['write_text_file', 'delete_item', 'move_item', 'create_share_link', 'create_file_drop']) assert.ok(!(t in k.scope.tools), t + ' is off');
+  for (const t of ['write_text_file', 'delete_item', 'move_item', 'create_share_link']) assert.equal(k.scope.tools[t], 'off');
+  assert.ok(!('create_file_drop' in k.scope.tools));
   assert.equal(k.scope.tools.read_text_file, 'on');
   await btn('Done').click();
   await p.getByRole('link', { name: /Desk helper/ }).click();
-  await btn('Turn off').click(); await p.locator('dialog').getByRole('button', { name: 'Turn off' }).click();
-  await until(() => !w.tokens.includes(k), 'it is off');
+  await btn('Remove').click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click();
+  await until(() => !w.tokens.includes(k), 'it is gone');
 });
 await test('AI: one key for folders on other devices only', { hash: '#/ai' }, async ({ p, w, btn }) => {
   await btn('Make a key').click();
-  const on = n => p.getByRole('group', { name: `Folders on ${n}`, exact: true });
-  await p.getByLabel('Which AI is it for').fill('Reader');
-  await p.getByText(/^Offline since .* can be picked when it can be reached/).waitFor();
-  assert.equal(await on('Kitchen laptop').getByRole('checkbox').count(), 0);
-  assert.equal(await on('Pixel 10 Pro Fold').count(), 0, 'phones have no files to read');
-  const change = p.getByRole('switch', { name: 'It may change files on Studio PC' });
-  assert.equal(await change.isDisabled(), true, 'nothing here to change yet');
-  await p.getByLabel('Documents').check(); await change.check(); await p.getByLabel('Documents').uncheck();
-  assert.equal(await change.isChecked(), false);
-  await on('Attic NAS').getByLabel('Films').check();
+  const f = p.locator('.panel'), dev = n => f.locator('.fold-line', { hasText: n }).first();
+  await f.getByLabel('Name', { exact: true }).fill('Reader');
+  await dev('Kitchen laptop').click(); await f.getByText(/^Offline since .* can be ticked when it can be reached/).waitFor();
+  assert.equal(await dev('Pixel 10 Pro Fold').count(), 0, 'phones have no files to read');
+  const links = f.getByRole('switch', { name: 'Make links' }); assert.equal(await links.isDisabled(), true, 'nothing here to link to yet');
+  await dev('Attic NAS').click(); await f.getByLabel('Read Films').check(); await dev('Attic NAS').click(); await dev('Attic NAS').getByText('Films', { exact: true }).waitFor(); await dev('Attic NAS').click(); await dev('Attic NAS').getByText('Only reading, until changes are allowed').waitFor();
+  assert.equal(await f.getByLabel('Change Films').count(), 0, 'that device lets no AI change files'); assert.equal(await links.isDisabled(), true);
   await btn('Make key').click();
   await p.getByText('Keep Studio PC on.').waitFor();
   const s = w.tokens[0].scope;
-  assert.deepEqual([s.folders, s.none_here, s.devices], [[], true, { 'd-nas': ['Films'] }]);
-  assert.ok(!('delete_item' in s.tools));
+  assert.deepEqual([s.folders, s.none_here, s.devices, s.device_change], [[], true, { 'd-nas': ['Films'] }, undefined]);
+  assert.equal(s.tools.delete_item, 'off');
   await btn('Done').click();
   await p.getByRole('link', { name: /Reader/ }).click();
-  await p.locator('.split-detail').getByText('Attic NAS').waitFor();
-  assert.equal(await p.locator('.split-detail').getByText('Every folder').count(), 0);
+  await p.locator('.split-detail').getByText('Reader can read the folder Films on Attic NAS.').waitFor();
 });
-await test('AI: a key across devices, and what it did where', { hash: '#/ai' }, async ({ p, w, btn }) => {
-  for (const x of ['Films, Music', 'Recipes', 'On Attic NAS: Films', 'On every device: budget', 'Looked at which devices it can read']) await p.getByText(x, { exact: true }).waitFor();
+await test('AI: folders in folders: a parent covers what is in it, and one level more can be given below', { hash: '#/ai', before: w => { w.ds.find(d => d.id === 'd-nas').aiChange = true; } }, async ({ p, w, btn }) => {
   await btn('Make a key').click();
-  await p.getByLabel('Which AI is it for').fill('Both'); await p.getByLabel('Documents').check(); await p.getByLabel('Music').check();
-  await p.getByRole('switch', { name: 'It may change files on Studio PC' }).check();
+  const f = p.locator('.panel'), read = n => f.getByLabel('Read ' + n, { exact: true }), change = n => f.getByLabel('Change ' + n, { exact: true });
+  await f.getByLabel('Name', { exact: true }).fill('Both');
+  await f.locator('.fold-line', { hasText: 'Projects' }).click(); await read('Lamp').check();
+  assert.ok(await read('Projects').evaluate(e => e.indeterminate && !e.checked), 'the parent shows that something in it is ticked'); await f.locator('.leafrow', { hasText: 'Projects' }).first().getByText('Lamp').waitFor();
+  await change('Lamp').check(); await read('Projects').check();
+  assert.ok(await read('Lamp').isDisabled() && await change('Lamp').isChecked() && !await change('Projects').isChecked());
+  await f.locator('.fold-line', { hasText: 'Attic NAS' }).click(); await change('Music').check();
   await btn('Make key').click(); await p.locator('.made').waitFor();
-  const s = w.tokens[0].scope;
-  assert.deepEqual([s.folders, s.none_here, s.devices, s.tools.delete_item], [['Documents'], undefined, { 'd-nas': ['Music'] }, 'ask']);
+  let s = w.tokens[0].scope;
+  assert.deepEqual([s.folders.sort(), s.change, s.devices, s.device_change, s.tools.delete_item], [['Projects', 'Projects/Lamp'], ['Projects/Lamp'], { 'd-nas': ['Music'] }, { 'd-nas': ['Music'] }, 'ask']);
+  await btn('Done').click(); await p.getByRole('link', { name: /^Both/ }).click();
+  await p.locator('.split-detail .fold-line', { hasText: 'Studio PC' }).click(); await p.locator('.split-detail').getByLabel('Change Projects', { exact: true }).check(); await btn('Save').click();
+  await until(() => w.tokens[0].scope.change === null, 'all it reads here'); s = w.tokens[0].scope; assert.deepEqual(s.folders, ['Projects'], 'what is covered isn\u2019t kept twice');
+});
+await test('AI: the tree by keyboard, and thousands of folders', { hash: '#/ai', before: w => { for (let i = 0; i < 3000; i++) w.ds[0].tree.set(`Projects/n${String(i).padStart(4, '0')}`, { dir: true, size: 0, mtime: w.t }); } }, async ({ p, btn }) => {
+  await btn('Make a key').click(); const f = p.locator('.panel'), key = k => p.keyboard.press(k), at = () => p.evaluate(() => document.activeElement.getAttribute('aria-label') || document.activeElement.textContent);
+  await f.getByLabel('Read Documents', { exact: true }).waitFor(); await f.getByLabel('Find a folder').focus(); await key('Tab'); assert.match(await at(), /^Studio PC/);
+  await key('ArrowDown'); assert.equal(await at(), 'Documents'); await key('Tab'); await key('Space'); assert.ok(await f.getByLabel('Read Documents', { exact: true }).isChecked());
+  await key('ArrowDown'); assert.equal(await at(), 'Read Photos'); await key('ArrowDown'); const t = Date.now(); await key('ArrowRight'); await btn('Show 200 more').waitFor(); assert.ok(Date.now() - t < 2500, `took ${Date.now() - t} ms`);
+  await key('ArrowDown'); assert.equal(await at(), 'Read Lamp'); await key('ArrowLeft'); assert.equal(await at(), 'Read Projects'); await key('ArrowLeft'); await btn('Show 200 more').waitFor({ state: 'hidden' });
+  await f.getByLabel('Find a folder').fill('n2999'); await f.getByLabel('Read n2999').check(); await f.getByLabel('Find a folder').fill(''); await f.locator('.leafrow', { hasText: 'Projects' }).first().getByText('n2999').waitFor();
+});
+await test('AI: what a key did where, and whether AIs on other devices may change files here', { hash: '#/ai' }, async ({ p, w }) => {
+  for (const x of ['On Attic NAS: Films', 'On every device: budget', 'Looked at which devices it can read']) await p.getByText(x, { exact: true }).waitFor();
+  await p.locator('main').getByText('Can read 2 folders on Studio PC, read 2 folders on Attic NAS and read the folder Recipes on Kitchen laptop').waitFor();
+  await p.getByRole('switch', { name: 'AIs added on your other devices may change files here' }).check(); await until(() => w.ds[0].aiChange, 'allowed');
 });
 await test('signed out before the server could be told: said until it was', { scene: 'welcome', before: w => { w.leaving = true; } }, async ({ p, w, poke }) => {
   const said = p.getByText('Keep Netspline open here until it\u2019s online again', { exact: false });
@@ -646,11 +665,11 @@ await test('signed out before the server could be told: said until it was', { sc
   await p.getByRole('button', { name: 'Continue with Google' }).waitFor();
 });
 await test('AI: a key is changed, tool by tool', { hash: '#/ai', size: [1440, 900] }, async ({ p, w, btn }) => {
-  await btn('Change').click(); const f = p.locator('.panel');
-  await f.getByLabel('Name').fill('Claude at home'); await f.getByRole('button', { name: 'Take Projects off' }).click(); await f.getByText('Choose each tool').click();
-  await f.getByRole('radiogroup', { name: 'Create folder' }).getByRole('radio', { name: 'Ask' }).check({ force: true }); await f.getByLabel('Scripts can use it too').check(); await btn('Save').click();
-  await until(() => w.tokens[0].name === 'Claude at home', 'saved');
-  assert.deepEqual([w.tokens[0].scope.folders, w.tokens[0].scope.tools.create_folder, w.tokens[0].scope.api, w.tokens[0].scope.devices['d-nas']], [['Documents'], 'ask', true, ['Films', 'Music']]);
+  const f = p.locator('.split-detail');
+  await f.getByLabel('Name', { exact: true }).fill('Claude at home'); await f.locator('.fold-line', { hasText: 'Studio PC' }).click(); await f.getByLabel('Read Projects', { exact: true }).uncheck(); await f.getByLabel('Change Documents', { exact: true }).check(); await f.getByText('Choose each tool').click();
+  await f.getByRole('radiogroup', { name: 'Create folder' }).getByRole('radio', { name: 'On' }).check({ force: true }); await f.getByLabel('Scripts can use it too').check(); await btn('Save').click();
+  await until(() => w.tokens[0].name === 'Claude at home', 'saved'); const s = w.tokens[0].scope;
+  assert.deepEqual([s.folders, s.tools.create_folder, s.tools.delete_item, s.api, s.devices['d-nas'], s.devices['d-lap']], [['Documents'], 'on', 'ask', true, ['Films', 'Music'], ['Recipes']]);
 });
 await test('settings: drive, folders, appearance, recovery code, sign out', { hash: '#/settings', before: w => { w.shell = true; } }, async ({ p, w, btn }) => {
   await p.getByRole('switch', { name: 'Netspline drive' }).click();
@@ -925,6 +944,11 @@ await test('no info icons, no explaining bubbles, nothing on hover', {}, async (
 
 // ---- a server that shows the app in the browser ----
 
+await test('server: a folder of another NAS is added under Folders, and nothing there speaks of Burrow', { scene: 'nas', size: [1440, 900], hash: '#/settings/nas' }, async ({ p, w, btn }) => {
+  await p.getByRole('heading', { name: 'From another NAS' }).waitFor(); await p.getByText('192.168.1.20, Media').waitFor(); await p.getByRole('heading', { name: 'On this server' }).waitFor();
+  await btn('Add a folder').click(); const q = p.locator('.panel'); await q.getByLabel('Name', { exact: true }).fill('Attic'); await q.getByLabel('Address').fill('192.168.1.30'); await q.getByLabel('Shared folder').fill('Films');
+  assert.ok(!/burrow/i.test(await p.locator('body').innerText())); await q.getByRole('button', { name: 'Add', exact: true }).click(); await until(() => w.remotes.some(r => r.name === 'Attic' && r.config.kind === 'smb' && r.config.host === '192.168.1.30'), 'it is added');
+});
 await test('server: signing in with a password, wrong first, and Google beside it', { scene: 'nas', size: [1440, 900], before: w => { w.out = true; } }, async ({ p, btn }) => {
   await btn('Continue with Google').waitFor();
   await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill('wrong'); await btn('Sign in').click();
@@ -978,15 +1002,47 @@ await test('server: Tailscale is connected, copied, turned off and on, signed in
   const index = p.locator('.set-index'), page = p.locator('.set-page');
   await p.getByLabel('Search settings').fill('vpn'); await index.getByText('Tailscale', { exact: true }).click(); await page.getByText('Not connected').waitFor();
   assert.equal(await btn('Remove from Tailscale').count(), 0);
-  await btn('Connect').click(); await p.locator('dialog').getByLabel('Password').fill('correct horse');
+  await btn('Connect').click(); await p.getByRole('heading', { name: 'Connect to Tailscale?' }).waitFor(); await p.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByText('Nothing was changed').waitFor(); assert.ok(w.settings.tailscale.state === 'off' && w.oks === 0);
+  await btn('Connect').click();
   const opened = p.context().waitForEvent('page');
-  await p.locator('dialog').getByRole('button', { name: 'Continue' }).click(); assert.match((await opened).url(), /tailscale$|about:blank/);
+  await p.locator('dialog').getByRole('button', { name: 'OK' }).click(); assert.match((await opened).url(), /tailscale$|about:blank/);
   await page.getByText('Waiting for you to sign in to Tailscale').waitFor(); assert.match(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), /tailscale$/);
   w.tailscaleNext = { state: 'cert', joined: true }; await page.getByText('Getting a certificate').waitFor();
-  w.tailscaleNext = 'on'; await page.getByText('netspline.tail1234.ts.net').waitFor(); await page.getByText('Signed in until').waitFor();
+  w.tailscaleNext = 'on'; await page.getByText('netspline.tail1234.ts.net').waitFor(); await page.getByText('Tailscale signs this server out on June 24, 2027').waitFor(); await page.getByText('After that it opens at netspline.example.com').waitFor(); assert.match(await p.getByRole('link', { name: 'Open in Tailscale' }).getAttribute('href'), /machines\/100\.101\.102\.103$/);
   await btn('Copy the address').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.tail1234.ts.net');
-  await btn('Turn off').click(); await btn('Turn on').click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
+  await btn('Turn off').click(); await btn('Turn on').click(); await p.locator('dialog').getByRole('button', { name: 'OK' }).click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
   await btn('Remove from Tailscale').click(); await page.getByText('Not connected').waitFor();
+});
+await test('server: a PIN instead of the password, wrong too often, then another way', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn, go }) => {
+  const d = p.locator('dialog'), pick = p.getByLabel('Confirm with', { exact: true });
+  await pick.selectOption('pin'); await p.getByLabel('4 to 8 digits').fill('2580'); await btn('Save').click(); await btn('Change PIN').waitFor(); assert.equal(w.pin, '2580');
+  w.old = true; await go('#/settings/people/2'); await p.getByLabel('What Films is open for').selectOption('write');
+  await d.getByRole('heading', { name: 'Change what lena can open?' }).waitFor();
+  for (let i = 0; i < 4; i++) { await d.getByLabel('PIN').fill(`111${i}`); await d.getByRole('button', { name: 'Continue' }).click(); await until(() => w.pinTries === i + 1, 'a try'); await d.getByText('That PIN is wrong').waitFor(); }
+  await d.getByLabel('PIN').fill('9999'); await d.getByRole('button', { name: 'Continue' }).click(); await d.getByText('wrong too often').waitFor(); assert.equal(await d.getByRole('button', { name: 'Use your PIN' }).count(), 0);
+  await d.getByLabel('Password').fill('correct horse'); await d.getByRole('button', { name: 'Continue' }).click();
+  await until(() => w.users[1].grants.find(g => g.path === 'Films').write, 'what was asked for is done');
+});
+await test('server: Google confirms in a window of its own, and what was typed stays', { scene: 'nas', size: [1440, 900], hash: '#/settings/people', before: w => { w.asking.way = 'provider'; } }, async ({ p, w, btn }) => {
+  await btn('Add person').click(); await p.getByLabel('Username').fill('nils'); w.old = true;
+  await p.locator('.panel').getByRole('button', { name: 'Add person' }).click();
+  const win = p.context().waitForEvent('page');
+  await p.locator('dialog').getByRole('button', { name: 'Confirm with Google' }).click(); await win;
+  await until(() => w.users.some(u => u.username === 'nils'), 'nils is added'); assert.ok(w.started.popup && w.started.for === 'confirm');
+});
+await test('server: only OK, and one question for what the page asks itself', { scene: 'nas', size: [1440, 900], hash: '#/settings/people/2', before: w => { w.asking.way = 'ok'; w.old = true; } }, async ({ p, w, btn, go }) => {
+  await p.getByLabel('What Films is open for').selectOption('write'); await p.locator('dialog').getByRole('button', { name: 'OK' }).click();
+  await until(() => w.oks === 1 && w.users[1].grants.find(g => g.path === 'Films').write, 'done with OK');
+  await btn('Remove lena').click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click();
+  await until(() => w.oks === 2 && !w.users.some(u => u.username === 'lena'), 'removed'); assert.equal(await p.locator('dialog').count(), 0);
+  await go('#/settings/sign-in'); await p.getByText('can lock you out').waitFor();
+});
+await test('server: the end of Tailscale is said until it is put away, and again when it is nearer', { scene: 'nas', size: [1440, 900], before: w => { w.host.tailscale_ends = { until: 1813795200, level: 30, machine: 'https://login.tailscale.com/admin/machines/100.101.102.103', ways: ['netspline.example.com'] }; } }, async ({ p, w, poke, btn }) => {
+  const box = p.locator('#notices'); await box.getByText('Tailscale signs this server out on June 24, 2027.').waitFor(); await box.getByText('After that it opens at netspline.example.com.').waitFor();
+  await box.getByRole('button', { name: 'Close' }).click(); await until(async () => await box.getByText('Tailscale').count() === 0, 'put away');
+  w.host.tailscale_ends.level = 7; poke(); await box.getByText('Tailscale signs').waitFor();
+  w.host.tailscale_ends = { until: 1813795200, level: 0, ways: [] }; poke(); await box.getByText('Tailscale signed this server out').waitFor(); await box.getByText('No other address leads to it.').waitFor(); await box.getByRole('link', { name: 'Show' }).click(); await p.getByText('Not connected').waitFor();
 });
 await test('server: Tailscale says what it needs, and that it is gone', { scene: 'nas', size: [1440, 900], hash: '#/settings/tailscale', before: w => { w.settings.tailscale = { state: 'https', joined: true, page: 'https://login.tailscale.com/admin/dns' }; } }, async ({ p, w, btn }) => {
   await p.getByText('turn on MagicDNS and HTTPS Certificates').waitFor(); assert.equal(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), 'https://login.tailscale.com/admin/dns');
@@ -1027,7 +1083,7 @@ await test('server: a person comes in with Google, by a link', { scene: 'nas', s
 await test('server: signing in is linked, the second step set up, and Google\u2019s keys kept', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.settings.two_factor = false; } }, async ({ p, w, btn }) => {
   await btn('Remove mara.lindqvist@example.com').click(); await btn('Remove mara.lindqvist@example.com').waitFor({ state: 'detached' }); await btn('Add a Google account').click(); await until(() => w.started?.for === 'link', 'Google is asked'); await p.waitForURL(/#\/files/);
   await p.goto(p.url().split('#')[0] + '#/settings/sign-in');
-  await btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill('123456'); await p.locator('.panel').getByLabel('Password').fill('correct horse'); await btn('Turn on').click();
+  await btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill('123456'); await btn('Turn on').click();
   await p.getByText('aaaaa-bbbbb').waitFor(); await btn('I saved them').click(); await btn('Turn off the authenticator app').waitFor();
   await p.locator('.set-page').getByRole('button', { name: /^Apple sign-in/ }).click(); await p.getByLabel('Services ID').fill('com.example.x'); await btn('Save').click(); await until(() => w.google[1].client_id === 'com.example.x', 'kept');
 });
@@ -1136,29 +1192,45 @@ await test('server: no to more time, and a new agent is allowed', { scene: 'nas'
   await q('Claude Code on Studio PC wants to connect').getByRole('button', { name: 'Allow', exact: true }).click(); await until(() => w.ai.agents[1].state === 'on', 'allowed');
   await q('For jonas').getByRole('button', { name: 'Don\u2019t allow' }).click(); await until(() => w.ai.others[0].state === 'off', 'not allowed'); await q('jonas').waitFor({ state: 'detached' });
 });
-await test('server: the AIs: switched on, addresses copied, an agent renamed, turned off with what it shared, removed', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.ai.servers.share.on = w.ai.settings.share_on = false; } }, async ({ p, w, btn }) => {
-  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.getByRole('switch', { name: 'Netspline Share' }).check(); await until(() => w.ai.settings.share_on, 'it is on');
-  await btn('Copy the address of Netspline Share').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.example.com/share/mcp');
-  await p.locator('main').getByRole('link', { name: /^Claude Code on Studio PC/ }).click(); const s = p.locator('.side');
+await test('server: an AI is added: what kind, the address, the command', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.ai.servers.share.on = w.ai.settings.share_on = w.ai.servers.files.on = w.ai.settings.files_on = false; } }, async ({ p, w, btn }) => {
+  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await btn('Add an AI').click(); await p.getByRole('button', { name: /^Claude, ChatGPT/ }).click();
+  await btn('Turn on').click(); await until(() => w.ai.settings.share_on && w.ai.settings.files_on, 'both are on');
+  await btn('Copy').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.example.com/mcp'); await p.getByRole('button', { name: 'Back', exact: true }).click();
+  await p.getByRole('button', { name: /^Claude Code/ }).click(); await p.locator('.panel').getByText('claude mcp add --transport http netspline https://netspline.example.com/mcp').waitFor();
+  await btn('Done').click(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click(); await p.getByRole('switch', { name: 'Drop-off' }).uncheck(); await until(() => !w.ai.settings.share_on, 'one of them off again');
+});
+await test('server: one key for both, and one for several AIs', { scene: 'nas', size: [1440, 900], hash: '#/ai' }, async ({ p, w, btn }) => {
+  await btn('Add an AI').click(); await p.getByRole('button', { name: /^Several AIs/ }).click(); const f = p.locator('.panel').last();
+  await f.getByLabel('Name', { exact: true }).fill('Relay'); await f.getByRole('switch', { name: 'Files' }).uncheck(); await f.getByText('Relay can use the drop-off.').waitFor();
+  await f.getByRole('switch', { name: 'Drop-off' }).uncheck(); await btn('Make key').click(); await f.getByText('Turn on Files or Drop-off.').waitFor(); await f.getByRole('switch', { name: 'Drop-off' }).check();
+  await btn('Make key').click(); await p.getByText('Netspline-Agent').waitFor(); await btn('Turn on').click(); await until(() => w.settings.public_mcp, 'keys work at the address that is shown'); await p.getByText('Keys don\u2019t work at this address yet').waitFor({ state: 'detached' }); const s = w.tokens[0].scope;
+  assert.deepEqual([s.hub, s.dropoff, s.none_here, s.folders, s.tools.search_files, w.tokens[0].expires], [true, true, true, [], 'off', 0]);
+  await btn('Done').click(); await p.locator('main').getByRole('link', { name: /^Relay.*Can use the drop-off/ }).waitFor();
+  await p.locator('main').getByRole('link', { name: /^Crew/ }).click(); await p.locator('.side').getByText('Reviewer: Read a file').waitFor(); await p.locator('.side').getByRole('link', { name: /^Reviewer \(Crew\)/ }).click(); await p.locator('.side').getByRole('heading', { name: 'Reviewer (Crew)' }).waitFor();
+  await p.locator('.side').getByRole('switch', { name: 'Drop-off' }).uncheck(); await until(() => w.ai.agents.find(a => a.id === 'reviewer-6v2x9b').state === 'off', 'one of them is off');
+});
+await test('server: an agent of the drop-off alone: renamed, turned off with what it left, removed', { scene: 'nas', size: [1440, 900], hash: '#/ai' }, async ({ p, w, btn }) => {
+  await p.locator('main').getByRole('link', { name: /^Claude Code on Studio PC/ }).click(); const s = p.locator('.side'), n = w.ai.agents.length;
   await s.getByLabel('Name').fill('Workbench'); await s.getByLabel('Name').press('Tab'); await until(() => w.ai.agents[1].name === 'Workbench', 'renamed');
-  await s.getByRole('switch', { name: 'On' }).click(); await btn('Cancel').click(); await until(() => s.getByRole('switch', { name: 'On' }).isChecked(), 'still on'); assert.equal(w.ai.agents[1].state, 'on');
-  await s.getByRole('switch', { name: 'On' }).click(); await btn('Turn off and end them').click(); await until(() => w.ai.agents[1].state === 'off' && w.ended && w.lent[0].state === 'ended', 'off, and what it shared ended');
-  await s.getByRole('button', { name: 'Remove' }).click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click(); await until(() => w.ai.agents.length === 2, 'removed'); await s.waitFor({ state: 'hidden' });
+  await s.getByRole('switch', { name: 'Drop-off' }).click(); await btn('Cancel').click(); await until(() => s.getByRole('switch', { name: 'Drop-off' }).isChecked(), 'still on'); assert.equal(w.ai.agents[1].state, 'on');
+  await s.getByRole('switch', { name: 'Drop-off' }).click(); await btn('Turn off and end them').click(); await until(() => w.ai.agents[1].state === 'off' && w.ended && w.lent[0].state === 'ended', 'off, and what it left ended');
+  await s.getByRole('button', { name: 'Remove' }).click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click(); await until(() => w.ai.agents.length === n - 1, 'removed'); await s.waitFor({ state: 'hidden' });
 });
 await test('server: what is on its way between agents, its files, more time, ended', { scene: 'nas', size: [1440, 900], hash: '#/ai' }, async ({ p, w, btn }) => {
   await p.locator('main').getByRole('link', { name: /^Site photos/ }).click(); await p.getByText('91.6 MB of 202 MB so far').waitFor();
   const was = w.lent[2].ends; await p.locator('.side').getByRole('button', { name: 'Allow 24 more hours' }).click(); await until(() => w.lent[2].ends === was + 86400, 'longer');
   await btn('End now').click(); await p.locator('dialog').getByRole('button', { name: 'End now' }).click(); await until(() => w.lent[2].state === 'ended', 'ended'); await p.locator('main').getByText('Site photos').waitFor({ state: 'detached' });
 });
-await test('server: an AI that opens files: folders, tools, disconnected; limits and groups', { scene: 'nas', size: [1440, 900], hash: '#/ai/files/31' }, async ({ p, w, btn }) => {
-  await btn('Change').click(); await btn('Take Lamp off').click(); await btn('Add folder').click(); await p.locator('.pick-list').getByText('Studio PC').click(); await p.locator('.pick-list').getByText('Pictures').click(); await btn('Add Pictures').click();
-  await p.getByRole('switch', { name: 'Change files' }).uncheck(); await btn('Save').click();
-  await until(() => w.ai.connections[0].scope.devices['d-desk'].join() === 'Documents,Pictures', 'saved'); const sc = w.ai.connections[0].scope;
-  assert.deepEqual([sc.folders, sc.tools.create_folder, sc.tools.read_text_file], [['Documents'], 'off', 'on']);
-  await btn('Disconnect').click(); await p.locator('dialog').getByRole('button', { name: 'Disconnect' }).click(); await until(() => w.ai.connections.length === 2, 'signed out');
-  await p.locator('main').getByRole('link', { name: /^Limits/ }).click(); const f = p.getByLabel('Longest time, in hours');
-  await f.fill('30'); await f.press('Tab'); await p.getByText('The longest time is 1 to 24 hours', { exact: false }).waitFor(); await f.fill('12'); await f.press('Tab'); await until(() => w.ai.settings.max_hours === 12, 'shorter');
-  await btn('New group').click(); await p.getByLabel('Name', { exact: true }).fill('Night shift'); await p.locator('.panel').getByLabel('Claude', { exact: true }).check(); await btn('Make group').click(); await until(() => w.ai.groups.some(g => g.name === 'night-shift' && g.agents.length === 1), 'made');
+await test('server: what an AI may do is changed in place; limits and groups', { scene: 'nas', size: [1440, 900], hash: '#/ai/files/31' }, async ({ p, w, btn }) => {
+  const f = p.locator('.side'); await f.getByText('Claude can read the folder Documents and change the folder Claude projects on Atlas, read the folder Documents on Studio PC and use the drop-off.').waitFor(); assert.equal(await btn('Save').count(), 0, 'nothing to save yet');
+  await f.locator('.fold-line', { hasText: 'Atlas' }).click(); await f.getByRole('button', { name: /^Projects/ }).click(); await f.getByLabel('Change Claude projects', { exact: true }).uncheck(); await f.locator('.fold-line', { hasText: 'Studio PC' }).click(); await f.getByText('Only reading, until changes are allowed').waitFor(); await f.getByLabel('Read Pictures', { exact: true }).check();
+  await btn('Save').click(); await until(() => w.ai.connections[0].scope.devices['d-desk'].join() === 'Documents,Pictures', 'saved'); const sc = w.ai.connections[0].scope;
+  assert.deepEqual([sc.folders.sort(), sc.change, sc.tools.create_folder, sc.tools.read_text_file, sc.dropoff], [['Documents', 'Projects/Claude projects'], [], 'off', 'on', true]);
+  await f.getByRole('switch', { name: 'Drop-off' }).uncheck(); await btn('Save').click(); await btn('Turn off, leave it').click(); await until(() => !w.ai.connections[0].scope.dropoff, 'files alone'); assert.ok(!w.ended);
+  await btn('Remove').click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click(); await until(() => !w.ai.connections.some(c => c.id === 31), 'gone');
+  await p.locator('main').getByRole('link', { name: /^Limits/ }).click(); const l = p.getByLabel('Longest time, in hours');
+  await l.fill('30'); await l.press('Tab'); await p.getByText('The longest time is 1 to 24 hours', { exact: false }).waitFor(); await l.fill('12'); await l.press('Tab'); await until(() => w.ai.settings.max_hours === 12, 'shorter');
+  await btn('New group').click(); await p.getByLabel('Name', { exact: true }).fill('Night shift'); await p.locator('.panel').getByLabel('ChatGPT', { exact: true }).check(); await btn('Make group').click(); await until(() => w.ai.groups.some(g => g.name === 'night-shift' && g.agents.length === 1), 'made');
 });
 await test('server: what arrived is moved, and gets a link', { scene: 'nas', size: [1440, 900], hash: '#/transfers' }, async ({ p, w, btn }) => {
   const more = async what => { await p.locator('.over', { hasText: 'From Mom' }).hover(); await btn('Actions for Old cars, Sunday.jpg and 1 more').click(); await p.getByRole('menuitem', { name: what }).click(); };
@@ -1169,7 +1241,7 @@ await test('server: what arrived is moved, and gets a link', { scene: 'nas', siz
 // the server tells someone who isn't an admin less, and leaves out how much the whole index holds
 await test('server: settings of someone who isn\u2019t an admin', { scene: 'nas', size: [1440, 900], hash: '#/settings', before: w => { w.host.admin = w.settings.admin = false; w.stats.status = { scanning: false, scanned_dirs: 0, last_end: w.stats.status.last_end }; } }, async ({ p }) => {
   await p.locator('.set-index').getByText('Storage and index').waitFor(); assert.equal(await p.locator('.set-index').getByText('People', { exact: true }).count(), 0);
-  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.locator('.set-page').getByRole('heading', { name: 'AIs', exact: true }).waitFor(); await p.getByText('Netspline Files').waitFor(); assert.equal(await p.getByRole('switch').count(), 0);
+  await p.locator('.set-index').getByText('AIs', { exact: true }).click(); await p.locator('.set-page').getByRole('heading', { name: 'AIs', exact: true }).waitFor(); await p.getByRole('link', { name: /^Crew/ }).waitFor(); assert.equal(await p.getByRole('switch', { name: 'Drop-off' }).count(), 0);
 });
 await test('server: on a phone, news goes by itself and Transfers keeps its number', { scene: 'nas', size: [412, 915], hash: '#/files' }, async ({ p }) => {
   await p.locator('.toast.news').waitFor(); await p.locator('.nav [data-view=transfers] .badge').waitFor(); await p.locator('.toast.news').waitFor({ state: 'detached', timeout: 12000 }); assert.ok(await p.locator('.nav [data-view=transfers] .badge').isVisible());
@@ -1183,8 +1255,9 @@ await test('server: a shared folder is deleted with what was sent to it, when th
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'email', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/key/7', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'email', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
+      await p.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)), new Promise(ok => setTimeout(ok, 2000))])); // colors on their way aren't the page's
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };
         if (document.documentElement.scrollWidth > w || innerWidth > w) out.push(`page is ${Math.max(document.documentElement.scrollWidth, innerWidth)} wide`);

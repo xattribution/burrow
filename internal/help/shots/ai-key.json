@@ -14,7 +14,7 @@
    ]
   },
   {
-   "click": ".panel >> text=\"Documents\""
+   "click": "role=checkbox[name=\"Read Documents\"]"
   },
   {
    "click": "role=button[name=\"Make key\"]"

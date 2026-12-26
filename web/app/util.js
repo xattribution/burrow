@@ -169,8 +169,8 @@ export let away = `${APP} isn\u2019t running on this device. Start it, then try 
 export const setAway = t => { away = t; };
 
 export async function api(path, opts = {}) {
-  const { method = 'GET', body, signal } = opts;
-  const o = { method, signal, headers: { 'X-Burrow': '1' } };
+  const { method = 'GET', body, signal, ok } = opts;
+  const o = { method, signal, headers: { 'X-Burrow': '1', ...(ok && { 'X-Burrow-OK': ok }) } };
   if (body !== undefined) { o.body = JSON.stringify(body); o.headers['Content-Type'] = 'application/json'; }
   let r;
   try { r = await fetch(path, o); } catch (e) {
@@ -181,8 +181,12 @@ export async function api(path, opts = {}) {
   let data = null;
   try { data = await r.json(); } catch { /* an empty answer */ }
   if (r.status === 401 && !opts.guess) dispatchEvent(new Event('burrow-locked')); // guess: a wrong password is no lost session
-  // what outlasts a session asks once more who sits here, then goes on
-  if (r.status === 403 && data?.code === 'password' && !opts.sure && again) { if (await again(new ApiError(sentence(data.error), 403, data))) return api(path, { ...opts, sure: true }); throw new ApiError('Nothing was changed.', 403, {}); }
+  // what outlasts a session asks once more: for an OK to this very call, or who sits here.
+  // asked: the page has just asked the same thing itself
+  if (r.status === 403 && (data?.code === 'password' || data?.code === 'ok') && !opts.sure && again) {
+    if (data.code === 'ok' && opts.asked || await again(data)) return api(path, { ...opts, sure: true, ok: data.ok });
+    throw new ApiError('Nothing was changed.', 403, {});
+  }
   // a NAS behind Cloudflare can't keep a request open for minutes, so it says when to ask again
   if (r.status === 503 && data?.code === 'saving') { await new Promise(ok => setTimeout(ok, 1000)); return api(path, opts); }
   if (!r.ok) throw new ApiError(sentence(data?.error || `That didn\u2019t work (error ${r.status})`), r.status, data);

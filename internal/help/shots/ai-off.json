@@ -19,13 +19,13 @@
  "css": "main { visibility: hidden }",
  "marks": [
   {
-   "target": ".side .section >> nth=1",
-   "label": "What it can read",
+   "target": ".side .can",
+   "label": "What it can do",
    "side": "left"
   },
   {
-   "target": ".side .section >> nth=2",
-   "label": "What it did",
+   "target": ".side .ability >> nth=0",
+   "label": "Where you change it",
    "side": "left"
   }
  ],
@@ -39,8 +39,8 @@
   "pad": 0,
   "marks": [
    {
-    "target": "role=button[name=\"Turn off\"]",
-    "label": "Stops it for good"
+    "target": ".side .can",
+    "label": "What it can do"
    }
   ]
  }

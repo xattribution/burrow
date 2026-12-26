@@ -648,7 +648,7 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND owner_id=? AND created<=ts)`
 			args = append(args, u.ID)
 		}
-		if fc, fargs := u.lim.foldersCond("path"); fc != "" {
+		if fc, fargs := u.lim.foldersCond("path", permRead); fc != "" {
 			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND mode='link' AND ` + fc + `)`
 			args = append(args, fargs...)
 		}

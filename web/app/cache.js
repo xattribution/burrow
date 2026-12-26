@@ -21,7 +21,7 @@ export function load(dev, path) {
   const k = key(dev, path);
   if (waiting.has(k)) return waiting.get(k);
   const p = api(peerURL(dev, 'ls', { path })).then(d => {
-    const v = { entries: d.entries || [], canWrite: !!d.can_write, canShare: !!d.can_share, at: Date.now() / 1000 };
+    const v = { entries: d.entries || [], canWrite: !!d.can_write, canShare: !!d.can_share, writable: d.writable, at: Date.now() / 1000 };
     lists.delete(k);
     lists.set(k, v);
     if (lists.size > MAX) lists.delete(lists.keys().next().value);

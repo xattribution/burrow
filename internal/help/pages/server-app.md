@@ -71,7 +71,7 @@ In **Activity** you can choose the time and the kind of change. **Nothing happen
 - **Google and Apple:** add as many accounts as you like, and remove them again. [Ways to sign in](server-signin) has this, the **Recovery email** and signing in without a password.
 - **Second step:** choose **Set up**, scan the picture with an **Authenticator app** and type the code it shows. Then **Copy codes** and choose **I saved them**. Each code signs you in once if the phone is lost.
 
-When you do something that lasts, such as adding a device, it asks you to **Confirm** with your password first.
+When you do something that lasts, such as adding a device, it says what will happen and waits for **OK**. Changes to sign-in, people and email are [confirmed](server-signin#confirming-changes) with Google, a PIN or whatever else you choose.
 
 ## People
 
@@ -91,11 +91,11 @@ All of this is under **Settings**, for admins.
 
 ### Folders
 
-**Shown to people and devices** has a switch for each folder in the container's data folder. A folder that's off can't be opened, searched or shared by anyone. **Folders** also takes names to leave out everywhere, one on each line, such as `*.tmp`.
+**On this server** has a switch for each folder in the container's data folder. A folder that's off can't be opened, searched or shared by anyone. **Folders** also takes names to leave out everywhere, one on each line, such as `*.tmp`.
 
-### Another NAS
+### Folders from another NAS
 
-Under **Connected NAS**, choose **Connect a NAS** to open the folders of another one here. Type its address and a username there. **Find shared folders** lists what it shares. Under **More** are the port and the folder to start in.
+A NAS or computer without {app} can show its shared folders here too. Under **From another NAS**, choose **Add a folder**. In **Add a folder from another NAS**, type its address and a username there. **Find shared folders** lists what it shares. Under **More** are the port and the folder to start in. One with {app} on it needs none of this: sign in there, and it is one of your devices.
 
 ### Storage and index
 
@@ -135,7 +135,7 @@ If a line on top of Settings says that a proxy isn't named, everyone who comes t
 
 ## Scripts
 
-A key made in **AI access** works for scripts as well if you turn on **Scripts can use it too** under **Change key**. The [API page](api) has the calls.
+A key made under **AIs** works for scripts as well if you choose it there and turn on **Scripts can use it too**. The [API page](api) has the calls.
 
 ## Phones with the older app
 

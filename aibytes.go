@@ -1,6 +1,6 @@
 package main
 
-// The bytes of Netspline Share, under /x/ on the Connect name. Agents get addresses that
+// The bytes of the drop-off, under /x/ on the Connect name. Agents get addresses that
 // are signed, short-lived and good for one file; whoever they were given to needs nothing
 // but curl. Links are for everyone else and open with a secret, which never stands in an
 // address. Nothing here is ever shown on this name, where the owner is signed in too: it
@@ -49,7 +49,12 @@ func (s *aiServer) punch(way, ticket string) (f *aiFile, sh *aiShare, c *aiConn)
 	if until <= now() {
 		return nil, nil, nil
 	}
-	if c = s.connByID(conn); c == nil || c.agent == nil || c.agent.State != "on" {
+	if conn < 0 {
+		c = s.connOfKey(-conn)
+	} else {
+		c = s.connByID(conn)
+	}
+	if c == nil || c.agent == nil || c.agent.State != "on" {
 		return nil, nil, nil
 	}
 	if f = s.file(p[0]); f == nil {
@@ -130,7 +135,7 @@ func (s *aiServer) serveBytes(w http.ResponseWriter, r *http.Request) {
 		}
 		f, sh, c := s.punch("dl", p[1])
 		if f == nil {
-			http.Error(w, "This address has ended. Call get_share for a new one.", http.StatusGone)
+			http.Error(w, "This address has ended. Ask for the file again to get a new one.", http.StatusGone)
 			return
 		}
 		sent := s.send(w, r, f, &aiRun{share: sh.ID, agent: c.agent.ID, user: sh.User, conn: c.id, file: f.ID})
@@ -186,10 +191,10 @@ func (s *aiServer) serveUp(w http.ResponseWriter, r *http.Request, ticket string
 		fmt.Fprintln(w, f.Off)
 		return
 	case f.Size < 0:
-		http.Error(w, "This file comes in calls of add_to_share.", http.StatusConflict)
+		http.Error(w, "This file comes in calls, not to this address.", http.StatusConflict)
 		return
 	case r.ContentLength > aiPart:
-		http.Error(w, "One request carries 64 MiB at most. Call add_to_share with this share and file for the command that sends it in parts.", http.StatusRequestEntityTooLarge)
+		http.Error(w, "One request carries 64 MiB at most. Ask for the upload command of this file again: it sends it in parts.", http.StatusRequestEntityTooLarge)
 		return
 	case r.ContentLength > f.Size-at:
 		http.Error(w, fmt.Sprintf("This is more than the %d bytes given for this file.", f.Size), http.StatusRequestEntityTooLarge)
