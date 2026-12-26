@@ -392,8 +392,8 @@ func (s *aiServer) apiAsk(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiAnswerAsk is Connect or Cancel. Connecting is an everyday
-// thing (asking.go), and this page asks for it.
+// apiAnswerAsk is Connect or Cancel. Connecting is an everyday thing (asking.go), and this
+// page asks for it.
 func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 	u, id := userOf(r), r.PathValue("id")
 	var in struct {
@@ -484,6 +484,11 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 		}
 		sc.API, sc.Hub = false, false
 		c.scope = sc
+		goesOn := c.agent != "" || slices.ContainsFunc(before, func(b aiBefore) bool { return b.ID != 0 && b.ID == in.Conn && b.Agent != "" })
+		if sc.DropOff && !goesOn && len(s.agents(u.ID)) >= aiMaxAgents {
+			httpErr(w, 400, fmt.Sprintf("You have %d agents, which is the limit. Remove one first.", aiMaxAgents))
+			return
+		}
 	}
 	if conns >= aiMaxConns && c.agent == "" && c.conn == 0 {
 		httpErr(w, 400, fmt.Sprintf("You have %d connections, which is the limit. Remove one first.", aiMaxConns))
@@ -675,15 +680,17 @@ func (s *aiServer) connect(u *User, c *aiCode, ip string) (int64, error) {
 }
 
 // connectFiles gives a connection at /mcp its row among the tokens, so folder limits, tools
-// and activity work as for any other. For the drop-off it is an agent as well. Its hash is one no key has, here or under an older
-// version.
+// and activity work as for any other. For the drop-off it is an agent as well. Its hash is one
+// no key has, here or under an older version.
 func (s *aiServer) connectFiles(u *User, c *aiCode, ip string) (int64, error) {
 	fail := errors.New("couldn't connect; try again")
 	var tok int64
 	if c.conn != 0 {
-		if s.a.st.db.QueryRow(`SELECT token_id,agent_id FROM ai_conns WHERE id=? AND user_id=?`, c.conn, u.ID).Scan(&tok, &c.agent) != nil {
+		var was string
+		if s.a.st.db.QueryRow(`SELECT c.token_id,c.agent_id,t.scope FROM ai_conns c JOIN tokens t ON t.id=c.token_id WHERE c.id=? AND c.user_id=?`, c.conn, u.ID).Scan(&tok, &c.agent, &was) != nil {
 			return 0, errors.New("that connection was removed")
 		}
+		c.scope.leaves(was)
 		if _, err := s.a.st.exec(`UPDATE tokens SET name=?, scope=? WHERE id=? AND user_id=?`, c.name, c.scope.stored(), tok, u.ID); err != nil {
 			return 0, fail
 		}
@@ -708,13 +715,18 @@ func (s *aiServer) connectFiles(u *User, c *aiCode, ip string) (int64, error) {
 	if err != nil {
 		return 0, fail
 	}
-	if err := s.dropSwitch(u, tok, c.name, c.scope.DropOff, ip); err != nil {
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fail
+	}
+	if err := s.dropSwitch(u, tok, c.name, c.scope.DropOff, ip); err != nil { // others came first; nobody has its tokens yet
+		s.endConn(id)
 		return 0, err
 	}
 	s.rename(0, s.agentOf(tok), c.name)
 	s.log(u.ID, fmt.Sprintf("files:%d", tok), "connected", "", c.name, 0, ip)
 	s.changed(u.ID)
-	return res.LastInsertId()
+	return id, nil
 }
 
 // refresh finds the connection of a refresh token. A pair is retired when the next one is

@@ -31,7 +31,7 @@ function picksOf(sc) {
 const split = k => { const i = k.indexOf(SEP); return [k.slice(0, i), k.slice(i + 1)]; };
 
 // canWords says what is ticked: "Can read 2 folders on Atlas and use the drop-off"
-function say(picks, drop) {
+function say(picks, drop, copies) {
   const by = new Map();
   for (const [k, v] of picks) { const [dev, path] = split(k), o = by.get(dev) || by.set(dev, { r: 0, c: 0, all: 0 }).get(dev); if (!path) o.all = v; else if (v === CHANGE) o.c++; else o.r++; }
   const n = x => plural(x, 'folder'), parts = [];
@@ -42,9 +42,12 @@ function say(picks, drop) {
     else parts.push(`${o.c ? 'read and change' : 'read'} ${n(o.r || o.c)}${at}`);
   }
   if (drop) parts.push('use the drop-off');
+  else if (copies && picks.size) parts.push('leave copies in the drop-off');
   return parts.length < 2 ? parts[0] || '' : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
-export const canWords = sc => { const s = say(picksOf(sc), sc.dropoff); return s ? 'Can ' + s : 'Can\u2019t do anything'; };
+// from before the two were one: a key that only puts copies of its files there
+const copies = sc => !!sc && !sc.dropoff && !sc.none_here && on(sc.tools?.[COPY]);
+export const canWords = sc => { const s = say(picksOf(sc), sc.dropoff, copies(sc)); return s ? 'Can ' + s : 'Can\u2019t do anything'; };
 
 export const dropWords = d => `Files AIs leave for each other or for you, deleted after ${d.hours === 1 ? 'an hour' : `${d.hours} hours`} at most. Nothing in your folders. Up to ${size(d.space).replace('.0 ', ' ')}.`;
 
@@ -77,7 +80,7 @@ export function access({ scope, drop, files = true, all = false, only = false, n
     const mine = [...picks.keys()].some(k => split(k)[0] === here().id);
     linkBox.disabled = !mine; linkBox.checked = links && mine;
     askBox.disabled = !(linkBox.checked || [...picks.values()].includes(CHANGE)); askBox.checked = ask && !askBox.disabled;
-    const s = say(useFiles ? picks : new Map(), useDrop);
+    const s = say(useFiles ? picks : new Map(), useDrop, copies(old));
     put(line, s ? `${name() || 'It'} can ${s}.` : '');
   }
 

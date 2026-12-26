@@ -41,7 +41,7 @@ export function aisPage(box) {
   function all() {
     const agentOf = id => v.agents.find(g => g.id === id);
     const l = [...v.connections.filter(c => c.server === 'files').map(c => ({ ...c, to: ['files', String(c.id)], conn: c.id, id: c.token, expires: 0, from: c.host || c.client, agent: c.agent, g: agentOf(c.agent) })),
-      ...keys.map(k => ({ ...k, to: ['key', String(k.id)], g: agentOf(k.agent), named: v.agents.filter(g => g.token === k.id && g.named) }))].map(x => ({ ...x, scope: { ...x.scope, dropoff: x.scope.dropoff && x.g?.state !== 'off' }, last_used: Math.max(x.last_used, x.g?.last_used || 0) }));
+      ...keys.map(k => ({ ...k, to: ['key', String(k.id)], g: agentOf(k.agent), named: v.agents.filter(g => g.token === k.id && g.named) }))].map(x => ({ ...x, scope: x.scope.dropoff && x.g?.state === 'off' ? { ...x.scope, dropoff: false, tools: { ...x.scope.tools, share_with_agents: 'off' } } : x.scope, last_used: Math.max(x.last_used, x.g?.last_used || 0) }));
     const has = new Set(l.map(x => x.g?.id));
     return [...l, ...v.agents.filter(g => !has.has(g.id) && !g.token).map(g => ({ to: ['agent', g.id], name: g.name, g, only: true, last_used: g.last_used, created: g.created }))].sort((a, b) => (b.last_used || b.created) - (a.last_used || a.created));
   }

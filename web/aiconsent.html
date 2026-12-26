@@ -15,7 +15,6 @@ main { max-width: 560px; min-height: 0; margin: 24px auto; padding: 28px 28px 0;
 main > * + * { margin-top: 12px; } main:has(.wait) { min-height: 480px; display: grid; place-items: center; }
 form { margin-top: 24px; } .new { margin-bottom: 20px; } .new label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; } .new input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
 .actions.foot { margin: 0 -28px; padding: 12px 28px 24px; border-radius: 0 0 24px 24px; justify-content: flex-start; } .actions.foot .btn { min-height: 44px; } .actions.foot .primary { flex: 1; }
-.again:not([hidden]) { margin-top: 16px; }
 .actions.foot { bottom: 0; }
 @media (max-width: 700px) { :root { --bottom: 0px; } .actions.foot { bottom: 0; } }
 @media (max-width: 600px) { html, body { background: var(--surface); } main { margin: 0; padding: 20px 16px 0; border-radius: 0; } .actions.foot { margin: 0 -16px; padding: 12px 16px 16px; border-radius: 0; } }
@@ -47,7 +46,7 @@ async function start() {
 
   const name = input({ value: c.name, name: 'name', maxlength: 60, required: true, oninput: () => what.paint() });
   const drop = { hours: ask.max_hours, space: ask.space, off: !ask.dropoff }, place = h('div', {}), can = h('div', { class: 'can' });
-  const err = errorLine(), again = h('div', { class: 'again', hidden: true });
+  const err = errorLine();
   let what = null, old = null;
   // what this connection had before, or nothing
   const draw = x => {
@@ -82,26 +81,8 @@ async function start() {
     }
     go.disabled = true;
     try {
-      const pw = again.querySelector('input');
-      if (allow && pw?.value) await api('/api/app/confirm', { method: 'POST', body: { password: pw.value } });
       location.assign((await api('/api/ai/asks/' + id, { method: 'POST', body })).redirect);
-    } catch (x) {
-      go.disabled = false;
-      if (x.code !== 'password') { fail(err, x); return; }
-      const first = again.hidden, need = x.data.need;
-      again.hidden = false;
-      if (need === 'google' || need === 'apple') { // someone without a password
-        fail(err, x);
-        put(again, btn('Continue with ' + (need === 'google' ? 'Google' : 'Apple'), async () => {
-          try { location.assign((await api('/api/signin/start', { method: 'POST', body: { provider: need, for: 'confirm', next: here } })).url); } catch (y) { fail(err, y); }
-        }));
-        return;
-      }
-      const code = need === 'code';
-      put(again, field(code ? 'Authenticator code' : 'Password for ' + ask.user, h('input', { type: code ? 'text' : 'password', autocomplete: code ? 'one-time-code' : 'current-password', required: true })));
-      again.querySelector('input').focus();
-      fail(err, first ? 'You signed in a while ago, and this lasts longer than your sign-in.' : x);
-    }
+    } catch (x) { go.disabled = false; fail(err, x); }
   };
   put(page,
     h('h1', {}, `Connect ${c.name} to ${ask.server_name}?`),
@@ -109,7 +90,7 @@ async function start() {
     h('p', { class: 'note' }, 'Signed in as ', b(ask.user), '. ', h('a', { href: '/?again=1&next=' + encodeURIComponent(here) }, 'Use another username')),
     h('form', { onsubmit: e => { e.preventDefault(); answer(true); } }, before, field('Name', name), place,
       ask.waits && h('p', { class: 'note' }, 'An admin has to allow it before it can use the drop-off.'),
-      both && ask.files && h('p', { class: 'fine' }, 'What an AI reads is sent to the company that runs it.'), again,
+      both && ask.files && h('p', { class: 'fine' }, 'What an AI reads is sent to the company that runs it.'),
       h('div', { class: 'actions foot' }, can, err, btn('Cancel', () => answer(false)), go)));
 }
 start().catch(x => over('This can’t go on', x));

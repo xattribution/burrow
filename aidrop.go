@@ -168,12 +168,13 @@ func (a *App) about(r *http.Request) string {
 		return "This is a person's own server. You aren't allowed to do anything here. Tell the person that they can change it in " + a.aiPlace() + "."
 	}
 	if has["Files"] || has["Links"] {
+		where := a.changeable(u, sc)
 		s := "FILES: the person's own files, in the folders they chose for you. Find and read them here. Paths are library paths like 'Documents/Taxes/2024.pdf'. Search first, then use file_info or read_text_file."
 		switch {
-		case !has[groupEdit]:
+		case !has[groupEdit] || where == "":
 			s += " You can't change them."
 		case sc.Change != nil || len(sc.DeviceChange) > 0:
-			s += " You can also change files, in these folders only: " + a.changeable(u, sc) + ". What you write there stays."
+			s += " You can also change files, in these folders only: " + where + ". What you write there stays."
 		default:
 			s += " You can also change them. What you write there stays."
 		}

@@ -125,6 +125,9 @@ func (sc TokenScope) mode(u *User, t mcpTool) string {
 	if t.group == groupAdmin && !u.Admin {
 		return toolOff
 	}
+	if sc.NoneHere && !deviceArgTools[t.Name] && !(editTools[t.Name] && len(sc.DeviceChange) > 0) {
+		return toolOff // about this device alone, where it has nothing
+	}
 	if m := sc.Tools[t.Name]; m == toolAsk || m == toolOn {
 		return m
 	}
@@ -240,6 +243,9 @@ func (a *App) narrow(u *User, sc TokenScope) *User {
 // shareInScope: may a folder-limited token see and manage link s? Only when
 // everything the link opens lies inside the token's folders.
 func (a *App) shareInScope(u *User, s Share) bool {
+	if u.lim != nil && !u.lim.read { // no folder here at all
+		return false
+	}
 	if u.lim == nil || len(u.lim.folders) == 0 {
 		return true
 	}
@@ -340,6 +346,14 @@ func (a *App) cleanScope(u *User, in TokenScope) (TokenScope, error) {
 		out.Tools[aiFilesTool.Name] = toolOn
 	}
 	return out, nil
+}
+
+// leaves takes copies from the files along when the drop-off is turned off: they go there
+// too. A key that has them as a tool by itself, from before the two were one, keeps them.
+func (sc TokenScope) leaves(was string) {
+	if was != "" && parseScope(was).DropOff && !sc.DropOff {
+		delete(sc.Tools, aiFilesTool.Name)
+	}
 }
 
 // ---- token API (browser sessions only: a token can't change tokens) ----
@@ -461,7 +475,8 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	var signedIn bool // an AI that connected itself (aioauth.go)
-	if err := a.st.db.QueryRow(`SELECT id,hash LIKE 'oauth:%' FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), u.ID).Scan(&id, &signedIn); err != nil {
+	var was string
+	if err := a.st.db.QueryRow(`SELECT id,hash LIKE 'oauth:%',scope FROM tokens WHERE id=? AND user_id=?`, r.PathValue("id"), u.ID).Scan(&id, &signedIn, &was); err != nil {
 		httpErr(w, 404, "no such token")
 		return
 	}
@@ -472,6 +487,7 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, err.Error())
 			return
 		}
+		sc.leaves(was)
 		if signedIn {
 			if sc.API, sc.Hub = false, false; len(sc.Folders) == 0 && !sc.NoneHere { // which would mean all of them
 				httpErr(w, 400, sentence(errNoFolder)+".")
@@ -533,14 +549,16 @@ func (a *App) dropTokenFolder(name string) {
 	for id, sc := range scopes {
 		gone := func(f string) bool { return inFolders([]string{name}, f) }
 		keep := slices.DeleteFunc(slices.Clone(sc.Folders), gone)
+		changes := len(sc.Change)
 		if sc.Change != nil {
 			sc.Change = slices.DeleteFunc(append([]string{}, sc.Change...), gone)
 		}
-		if len(keep) == len(sc.Folders) {
+		if len(keep) == len(sc.Folders) && len(sc.Change) == changes {
 			continue
 		}
+		had := len(sc.Folders)
 		sc.Folders = keep
-		if len(keep) == 0 {
+		if had > 0 && len(keep) == 0 {
 			if len(sc.Devices) == 0 && !sc.DropOff {
 				_, _ = a.st.exec(`DELETE FROM tokens WHERE id=?`, id)
 				continue
