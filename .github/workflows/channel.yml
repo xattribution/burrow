@@ -26,7 +26,7 @@ jobs:
       - run: |
           want=$(grep -E '^sha256:[0-9a-f]{64}$' deploy/netspline-image)
           for to in ghcr.io/xattribution/netspline:latest ghcr.io/xattribution/burrow:netspline; do
-            docker buildx imagetools create -t "$to" "ghcr.io/xattribution/burrow@$want"
+            docker buildx imagetools create -t "$to" "ghcr.io/xattribution/netspline@$want"
             got=$(docker buildx imagetools inspect "$to" --format '{{json .Manifest.Digest}}' | tr -d '"')
             echo "$to $got"
             [ "$got" = "$want" ]
