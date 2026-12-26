@@ -40,7 +40,8 @@ func quickExpiry(at int64, hours float64) int64 {
 }
 
 // quickTarget resolves an upload into a quick link. ok is false when dir isn't one.
-// Only the link's owner may add files, and only while the link works.
+// Only the link's owner may add files, and only while the link works; an AI with a key of
+// theirs only where it sees the link.
 func (a *App) quickTarget(u *User, dir string) (abs string, ok bool, err error) {
 	to, found := strings.CutPrefix(dir, quickPrefix)
 	if !found {
@@ -48,7 +49,7 @@ func (a *App) quickTarget(u *User, dir string) (abs string, ok bool, err error) 
 	}
 	id, _, deeper := strings.Cut(to, "/")
 	s, err := a.getShare(id)
-	if err != nil || !s.Quick && !s.Pushed || s.Quick && deeper || s.OwnerID != u.ID {
+	if err != nil || !s.Quick && !s.Pushed || s.Quick && deeper || s.OwnerID != u.ID || !a.shareInScope(u, s) {
 		return "", true, errNotAllowed
 	}
 	if a.shareState(&s) != "active" {
