@@ -417,15 +417,21 @@ func (a *App) apiMail(w http.ResponseWriter, r *http.Request) {
 	c := m.conf
 	out := mailView{m.set, c.Host, c.Port, c.Security, c.User, c.From, c.Password != "", m.err, ""}
 	m.mu.Unlock()
-	u := userOf(r)
-	if out.To = a.recoveryOf(u); out.To == "" {
-		for _, l := range a.linksOf(u) {
-			if out.To == "" {
-				out.To = l.Email
-			}
+	out.To = a.mailOf(userOf(r))
+	writeJSON(w, out)
+}
+
+// mailOf is where mail reaches u, "" when nothing is known.
+func (a *App) mailOf(u *User) string {
+	if to := a.recoveryOf(u); to != "" {
+		return to
+	}
+	for _, l := range a.linksOf(u) {
+		if l.Email != "" {
+			return l.Email
 		}
 	}
-	writeJSON(w, out)
+	return ""
 }
 
 // apiSetMail signs in to the mail server before it keeps anything, so what is saved works.

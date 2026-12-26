@@ -632,6 +632,91 @@ func TestTailnetTrouble(t *testing.T) {
 	}
 }
 
+// Tailscale signs a machine out after a while: it is said right away, again as it comes
+// near, and never once that is turned off there.
+func TestTailnetEnds(t *testing.T) {
+	tailMailAgain = 0
+	t.Cleanup(func() { tailMailAgain = time.Hour })
+	w := newTailWorld(t)
+	h := newHostEnv(t, "Music")
+	ann := h.user("ann", true)
+	h.user("ben", false, "Music")
+	b := w.joined(h)
+	n, page := w.node("netspline"), tailMachines+"/"+h.a.tail.ip.String()
+	_, _ = h.a.st.exec(`INSERT INTO recovery_emails VALUES(?,'ann@x.test',?,1)`, ann.ID, sha(ann.pwHash))
+	mails := newMailServer(t, "tls", "PLAIN")
+	b.want(200, "PUT", homeURL+"/api/mail", mails.conf())
+
+	type notice struct {
+		Host struct {
+			Ends *tailEnds `json:"tailscale_ends"`
+		}
+	}
+	until := func(at time.Time, near bool, level int) (v tailView) {
+		t.Helper()
+		at = at.Truncate(time.Second)
+		w.expire(n, at)
+		want := int64(0)
+		if !at.IsZero() {
+			want = at.Unix()
+		}
+		if err := soon(func() error {
+			if v = b.tailUntil("on"); v.Until != want {
+				return fmt.Errorf("until %d, want %d", v.Until, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var s notice
+		b.want(200, "GET", homeURL+"/api/app/state", nil).into(t, &s)
+		if e := s.Host.Ends; (e != nil) != near || near && (e.Level != level || e.Until != want || e.Machine != page || !slices.Contains(e.Ways, "nas.test")) {
+			t.Fatalf("%v: %+v", at, e)
+		}
+		return v
+	}
+	day := 24 * time.Hour
+	if v := until(time.Now().Add(180*day), false, 0); v.Machine != page || !strings.HasPrefix(v.Opens, "After that it opens at nas.test") || strings.Contains(v.Opens, "ts.net") {
+		t.Fatalf("%+v", v)
+	}
+	if v := until(time.Time{}, false, 0); v.Machine != "" || v.Opens != "" {
+		t.Fatalf("turned off, and still %+v", v)
+	}
+	until(time.Now().Add(29*day), true, 30)
+	if m := mails.next(1); m.to != "<ann@x.test>" || !strings.Contains(m.head.Get("Subject"), tailName) || !strings.Contains(m.body, page) || !strings.Contains(m.body, "nas.test") {
+		t.Fatalf("%+v", m)
+	}
+	until(time.Now().Add(6*day), true, 7)
+	mails.next(2)
+	until(time.Now().Add(5*day), true, 7)
+	mails.next(3) // another date
+	var s notice
+	h.browser("192.168.5.8").login(homeURL, "ben").want(200, "GET", homeURL+"/api/app/state", nil).into(t, &s)
+	if s.Host.Ends != nil {
+		t.Fatal("someone who can do nothing about it is told")
+	}
+	for range 5 { // looks again
+		w.c.SetExpireAllNodes(false)
+		time.Sleep(100 * time.Millisecond)
+	}
+	if mails.count() != 3 { // once for each
+		t.Fatal(mails.count(), "mails")
+	}
+
+	w.expire(n, time.Now().Add(-time.Minute))
+	if v := b.tailUntil("lost"); v.Ended == 0 || !strings.HasPrefix(v.Opens, "It still opens at nas.test") || v.Machine != "" {
+		t.Fatalf("%+v", v)
+	}
+	if m := mails.next(4); !strings.Contains(m.head.Get("Subject"), "signed "+tailName+" out") || !strings.Contains(m.body, "still opens at nas.test") {
+		t.Fatalf("%+v", m)
+	}
+	var e notice
+	b.want(200, "GET", homeURL+"/api/app/state", nil).into(t, &e)
+	if e.Host.Ends == nil || e.Host.Ends.Level != 0 {
+		t.Fatalf("%+v", e.Host.Ends)
+	}
+}
+
 func TestTailnetSwitches(t *testing.T) {
 	w := newTailWorld(t)
 	w.c.DNSConfig = &tailcfg.DNSConfig{} // no names, so no certificates

@@ -682,6 +682,9 @@ func (a *App) deleteUser(w http.ResponseWriter, r *http.Request) *User {
 		httpErr(w, 400, "keep at least one active admin")
 		return nil
 	}
+	if !a.sure(w, r, "Remove "+u.Name+"?", "Their links stop working and their devices leave this server. No file is deleted.") {
+		return nil
+	}
 	a.st.wmu.Lock()
 	defer a.st.wmu.Unlock()
 	tx, err := a.st.db.Begin()
