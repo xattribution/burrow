@@ -525,4 +525,4 @@ The desktop app and its installers are in [`desktop/`](desktop); the `connect` w
 
 ## License
 
-[AGPL-3.0](LICENSE). Use it, change it, share it. Whoever offers a changed version to others, also over a network, shares the changes under the same license.
+Netspline is licensed under the [AGPL-3.0](LICENSE).
