@@ -277,6 +277,7 @@ func (s *aiServer) call(ctx context.Context, c *aiConn, h aiHas, name string, ar
 	}
 	var out any
 	var more []any
+	var meta map[string]any
 	var err error
 	switch name {
 	case "agents":
@@ -285,9 +286,13 @@ func (s *aiServer) call(ctx context.Context, c *aiConn, h aiHas, name string, ar
 	case "share":
 		if out, err = s.toolShare(c, args); err == nil {
 			c.hintSent(out)
+			meta = s.hubLeft(c, out.(map[string]any))
 		}
 	case "add_to_share":
-		out, err = s.toolAdd(c, args)
+		was := s.share(aiShareID(args))
+		if out, err = s.toolAdd(c, args); err == nil && was != nil && was.Ready == 0 {
+			meta = s.hubLeft(c, out.(map[string]any))
+		}
 	case "list_shares":
 		if out, err = s.toolList(c, argS(args, "box")); err == nil {
 			c.hint(out)
@@ -316,7 +321,11 @@ func (s *aiServer) call(ctx context.Context, c *aiConn, h aiHas, name string, ar
 	if err != nil {
 		return fail(err)
 	}
-	return map[string]any{"content": append([]any{aiBlock(spell(jsonString(out), both))}, more...), "isError": false}
+	res := map[string]any{"content": append([]any{aiBlock(spell(jsonString(out), both))}, more...), "isError": false}
+	if meta != nil {
+		res["_meta"] = meta
+	}
+	return res
 }
 
 // nameless: several AIs share this key, and this call doesn't say which one it comes from.
@@ -345,12 +354,12 @@ func (c *aiConn) hintSent(out any) {
 // here under another one, and what was left for that one isn't found under this.
 func (s *aiServer) hintNew(c *aiConn, out map[string]any) {
 	token, named := keyOf(c.agent.Client)
-	if !named || now()-c.agent.Created > 600 {
+	if !named || hubID(c.agent.Client) != "" || now()-c.agent.Created > 600 {
 		return
 	}
 	var others []string
 	for _, g := range s.keyAgents(token) {
-		if _, n := keyOf(g.Client); n && g.ID != c.agent.ID {
+		if _, n := keyOf(g.Client); n && g.gone == 0 && g.ID != c.agent.ID {
 			others = append(others, "'"+strings.TrimSuffix(g.Name, hubMark(s.keyAgent(token).Name))+"'")
 		}
 	}
@@ -449,7 +458,7 @@ func (s *aiServer) toolShare(c *aiConn, args map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := s.answer(sh, secret)
+	out := s.answer(c, sh, secret)
 	files, up := []map[string]any{}, false
 	for i, f := range sh.Files {
 		o := s.fileState(f)
@@ -490,7 +499,7 @@ func (s *aiServer) fileState(f aiFile) map[string]any {
 }
 
 // answer is what every way to share says.
-func (s *aiServer) answer(sh *aiShare, secret string) map[string]any {
+func (s *aiServer) answer(c *aiConn, sh *aiShare, secret string) map[string]any {
 	out := map[string]any{"id": sh.ID, "state": sh.state(), "ends": aiTime(sh.Ends)}
 	var next []string
 	if len(sh.To) > 0 {
@@ -499,7 +508,7 @@ func (s *aiServer) answer(sh *aiShare, secret string) map[string]any {
 			ids = append(ids, t.Agent)
 		}
 		out["to"], out["end_when_received"] = ids, sh.Once
-		next = append(next, fmt.Sprintf("Nobody is notified. Tell the receiver: \"I left '%s' for you in the "+product.Name+" drop-off: %s. It is there until %s.\"", sh.Title, sh.ID, aiMinute(sh.Ends)))
+		next = append(next, s.hubTells(c, sh, fmt.Sprintf("\"I left '%s' for you in the "+product.Name+" drop-off: %s. It is there until %s.\"", sh.Title, sh.ID, aiMinute(sh.Ends))))
 		if sh.Once {
 			next = append(next, "It ends early, five minutes after everyone it is for has all of it.")
 		}
@@ -897,7 +906,7 @@ func (a *App) shareFromLibrary(r *http.Request, u *User, args map[string]any) (a
 	if sh = s.share(sh.ID); sh == nil {
 		return nil, errAIGone
 	}
-	out := s.answer(sh, secret)
+	out := s.answer(authOf(r).drop, sh, secret)
 	files := []map[string]any{}
 	for _, f := range sh.Files {
 		files = append(files, s.fileState(f))
