@@ -128,7 +128,7 @@ Before a download the page asks `info`, so that a device that is off gives a sen
 
 ## Tokens — as is
 
-`POST` and `PATCH /api/tokens` carry `scope.devices` (`{"<device id>": ["Folder"]}`) and `scope.none_here`.
+`POST` and `PATCH /api/tokens` carry `scope.devices` (`{"<device id>": ["Folder"]}`) and `scope.none_here`. The answer to `POST` has `closed: true` when `mcp_url` takes no keys until `public_mcp` is on.
 With hosting off or not started they are sent back as they were, if the token had them.
 
 ## Files
@@ -236,7 +236,7 @@ PATCH  /api/ai/agents/{id}       {"name"?, "state"?: "on"|"off", "end_shares"?: 
 DELETE /api/ai/agents/{id}       with its sign-in, its folders and everything it left. One with a key: DELETE /api/tokens/{token}
 DELETE /api/ai/connections/{id}  ends the sign-in; an agent stays with what it shared, ?end_shares=1 ends that too (ask).
                                  one at /mcp is gone with its folders, and what it shared from them ends; its agent stays
-PATCH  /api/tokens/{token}       name, folders and tools of a connection to Files, as for a token (password; not without folders)
+PATCH  /api/tokens/{token}       name, folders and tools of a connection to Files, as for a token (OK; not without folders or the drop-off)
 GET    /api/tokens/tools         has share_with_agents while Share is on
 GET    /api/tokens/{token}/activity   what a connection to Files did
 PUT    /api/ai/groups/{name}     {"agents": ["<id>"]}, at least one; answers with all groups. Names: a-z 0-9 -, 30 at most
