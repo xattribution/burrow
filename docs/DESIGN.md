@@ -571,3 +571,29 @@ The QR code carries the home address (`lan_url`, or the address the browser used
 - **Run the tests:** `go test ./...`. For a manual run: `BURROW_DATA=./testdata BURROW_STATE=./state BURROW_DROP=./drop go run .`, then open `https://localhost:47823`. For the phone app, see `android/` and the README.
 - **Conventions:** errors go through `httpErr`, JSON through `readJSON` and `writeJSON`, and handlers get the user with `userOf(r)`. A new library-facing endpoint needs a grant check (`resolveFor`, `canReach` or `scope`) and a test in `users_test.go`.
 - **Keep it pointer-based:** links and shared folders must never copy library files or create folders before they're needed.
+
+## 19. The name, and what goes with it
+
+One name in each codebase:
+
+| Where | What |
+|---|---|
+| `internal/product/product.go` | `Name` and `ID` (the link address and the names of files) |
+| `web/app/index.html` | `<title>` |
+| `desktop/main.go` | `appName`, `appID`, `scheme`. The packages, installers and the `connect` workflow read these |
+| `android/app/build.gradle.kts` | the `netspline` line of `editions` (application ID, name, link scheme) and the default server above it; the flavor's own name also appears in `release.yml`, `android/ci/device-tests.sh` and the tests |
+| `desktop/build/icons.mjs` | the icon: shape and colors. Running it redraws every file, for all apps and the site |
+
+`go test ./internal/product` fails when the first three don't agree. A server can be given another name without a build, with `BURROW_CONNECT_NAME`.
+
+Also by hand: the tests that expect `Netspline` on screen (`web/app/test/_test.mjs`) or `netspline://` (`internal/broker`), the comment at the top of `internal/drive/drive.go`, `docs/CONNECT.md`, the README and `deploy/connect/`.
+
+IDs that can't change after the first release without people losing something:
+
+| ID | Value |
+|---|---|
+| Links that open the app | `netspline://`. The server also accepts `burrow://signin`, which older versions of the phone app use |
+| Mac bundle, Windows and Linux app | `com.netspline.desktop` |
+| Android | `com.netspline.app` |
+| Settings and keys on a computer | the `Netspline` folder in `%LocalAppData%`, `~/Library/Application Support` or `~/.config` |
+| The drive | the `Netspline` folder in the home folder |

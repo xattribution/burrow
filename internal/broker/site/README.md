@@ -76,7 +76,7 @@ Things that are easy to get wrong:
 
 | Field | Default | Status |
 |---|---|---|
-| `Name` | `Netspline`, from `internal/product` | may change, see `docs/PRODUCT.md`. `BURROW_CONNECT_NAME` sets another one for a server |
+| `Name` | `Netspline`, from `internal/product` | may change, see `docs/DESIGN.md`, section 19. `BURROW_CONNECT_NAME` sets another one for a server |
 | `Price` | $4.99 a month, $39 a year, 30-day trial | **proposed**, not decided. The amounts shown must match Stripe |
 | `Price.RelayGB`, `RelaySlowMbit` | 0, 0: nothing is said about a limit | fill these from the limits the server really enforces |
 | `Downloads` | every platform, none available | set `Version` and `URL` when a build is published. An entry without a URL reads "Not available yet" |

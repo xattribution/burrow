@@ -31,5 +31,4 @@ You need these long documents only if you want to change the code.
 |---|---|
 | [CONNECT.md](CONNECT.md) | How devices find and trust each other, with accounts, the protocol, links and AIs |
 | [DESIGN.md](DESIGN.md) | How the server works inside, with the index, links, users, the security review and measurements |
-| [PRODUCT.md](PRODUCT.md) | A brief from December 2026 about a hosted service, which doesn't exist today |
 | [CI.md](CI.md) | What GitHub Actions run, and on which machines |
