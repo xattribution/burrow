@@ -250,3 +250,25 @@ func TestAILinksOfOthers(t *testing.T) {
 		t.Error(l)
 	}
 }
+
+func TestAIHubNames(t *testing.T) {
+	e := newAIEnv(t)
+	desk := e.agent("Desk")
+	h, _ := e.key("Crew", M{"folders": []string{"Music"}, "tools": readScope, "dropoff": true, "hub": true})
+	if s := h.ok("dropoff_list", M{hubArg: "Reviewer"})["hint"]; s != nil {
+		t.Error("the first one is told of others:", s)
+	}
+	if s := fmt.Sprint(h.ok("dropoff_list", M{hubArg: "Reviewr"})["hint"]); !strings.Contains(s, "'Reviewer'") || strings.Contains(s, "Crew") || strings.Contains(s, "Desk") {
+		t.Error(s)
+	}
+	send := M{"title": "x", "files": textFile("a", "b"), "to": []string{desk.id}}
+	copies := M{"title": "x", "paths": []string{"Music/in Music.txt"}, "to": []string{desk.id}}
+	for tool, args := range map[string]M{"dropoff_send": send, "dropoff_send_from_files": copies} {
+		if s := fmt.Sprint(h.ok(tool, args)["hint"]); !strings.Contains(s, "won't reach you") {
+			t.Error(tool, s)
+		}
+		if s := h.ok(tool, with(args, M{hubArg: "Reviewer"}))["hint"]; s != nil {
+			t.Error(tool, s)
+		}
+	}
+}

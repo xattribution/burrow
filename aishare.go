@@ -590,7 +590,7 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 		}
 	}
 	if hours < aiMinHours || hours > set.MaxHours {
-		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it", aiMinHours, set.MaxHours, set.MaxHours)
+		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it"+when("create_share_link", ". A person can have a file from their folders for longer: use create_share_link"), aiMinHours, set.MaxHours, set.MaxHours)
 	}
 	once := one && !in.link
 	if in.once != nil {
@@ -895,7 +895,7 @@ func (s *aiServer) ask(sh *aiShare, agent string, hours float64, why, ip string)
 		hours = set.MaxHours
 	}
 	if hours < aiMinHours || hours > set.MaxHours {
-		return fmt.Errorf("the owner extends by %s at most each time. Leave out hours for that", aiHours(set.MaxHours))
+		return fmt.Errorf("the owner extends by %s at most each time. Leave out hours for that"+when("create_share_link", ". A person can have a file from their folders for longer: use create_share_link"), aiHours(set.MaxHours))
 	}
 	if why = aiText(why, 300, false); why == "" {
 		return errors.New("say why in one sentence. The owner reads it")

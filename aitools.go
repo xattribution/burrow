@@ -244,13 +244,16 @@ func aiBlock(text string) map[string]any { return map[string]any{"type": "text",
 
 // call runs one tool. What goes wrong is an answer too, with what to do about it: an error
 // of the protocol would only stop the model.
-func (s *aiServer) call(ctx context.Context, c *aiConn, name string, args map[string]any) map[string]any {
+func (s *aiServer) call(ctx context.Context, c *aiConn, h aiHas, name string, args map[string]any) map[string]any {
 	both := c.server == aiFiles
 	fail := func(err error) map[string]any {
 		if errors.Is(err, errNoShare) && c.nameless() {
 			err = fmt.Errorf("%w. %s", err, aiNameless)
 		}
-		return map[string]any{"content": []any{aiBlock(spell(sentence(err)+".", both))}, "isError": true}
+		if id := argS(args, "id"); errors.Is(err, errNoShare) && !strings.HasPrefix(strings.ToLower(id), "sh-") {
+			err = fmt.Errorf("%w. IDs in the drop-off begin with sh-"+when("list_share_links", ". A link with /s/ in it is a web link to the person's files, and the ID after /s/ is for the tools whose title begins with Links: see list_share_links"), err)
+		}
+		return map[string]any{"content": []any{aiBlock(h.words(sentence(err) + "."))}, "isError": true}
 	}
 	called := name
 	if both {
@@ -280,7 +283,9 @@ func (s *aiServer) call(ctx context.Context, c *aiConn, name string, args map[st
 		out = s.toolAgents(c)
 		c.hint(out)
 	case "share":
-		out, err = s.toolShare(c, args)
+		if out, err = s.toolShare(c, args); err == nil {
+			c.hintSent(out)
+		}
 	case "add_to_share":
 		out, err = s.toolAdd(c, args)
 	case "list_shares":
@@ -326,6 +331,31 @@ const aiNameless = "You gave no name, so this is only about the connection itsel
 func (c *aiConn) hint(out any) {
 	if m, ok := out.(map[string]any); ok && c.nameless() {
 		m["hint"] = aiNameless + "."
+	}
+}
+
+// hintSent says it where something was left: the receiver sees the connection as its sender.
+func (c *aiConn) hintSent(out any) {
+	if m, ok := out.(map[string]any); ok && c.nameless() {
+		m["hint"] = "You gave no name, so this comes from the connection itself, and an answer to it won't reach you by your name. Give your name in `" + hubArg + "` next time."
+	}
+}
+
+// hintNew tells an AI whose name is new on this key which names there are: it may have been
+// here under another one, and what was left for that one isn't found under this.
+func (s *aiServer) hintNew(c *aiConn, out map[string]any) {
+	token, named := keyOf(c.agent.Client)
+	if !named || now()-c.agent.Created > 600 {
+		return
+	}
+	var others []string
+	for _, g := range s.keyAgents(token) {
+		if _, n := keyOf(g.Client); n && g.ID != c.agent.ID {
+			others = append(others, "'"+strings.TrimSuffix(g.Name, hubMark(s.keyAgent(token).Name))+"'")
+		}
+	}
+	if len(others) > 0 {
+		out["hint"] = "Your name is new on this connection. If you were here before under another one, call again with that: " + aiSome(others) + ". Don't use the name of another AI."
 	}
 }
 
@@ -386,7 +416,7 @@ func (s *aiServer) toolShare(c *aiConn, args map[string]any) (any, error) {
 		}
 		switch sized := argHas(m, "bytes"); {
 		case data == nil && !sized:
-			return nil, fmt.Errorf("%s: give its content in text or base64, or its exact size in bytes to upload it", aiName(f.name))
+			return nil, fmt.Errorf("%s: give its content in text or base64, or its exact size in bytes to upload it"+when("share_with_agents", ". If the file is in the person's folders here, use "+callName("share_with_agents")+" with its path"), aiName(f.name))
 		case data != nil && sized:
 			return nil, fmt.Errorf("%s: give bytes only for a file you upload, without text or base64", aiName(f.name))
 		case sized:
@@ -590,7 +620,11 @@ func (s *aiServer) toolList(c *aiConn, box string) (any, error) {
 			s.askState(o, sh, me)
 			list = append(list, o)
 		}
-		return map[string]any{"box": "received", "warning": aiWarning, "shares": list}, nil
+		out := map[string]any{"box": "received", "warning": aiWarning, "shares": list}
+		if len(list) == 0 {
+			s.hintNew(c, out)
+		}
+		return out, nil
 	case "sent":
 		sent, err := s.shares(`from_agent=? AND (ended=0 OR ended>?) ORDER BY created DESC, id LIMIT 50`, me, now()-aiDay)
 		if err != nil {
@@ -869,6 +903,9 @@ func (a *App) shareFromLibrary(r *http.Request, u *User, args map[string]any) (a
 		files = append(files, s.fileState(f))
 	}
 	out["files"] = files
+	if c := authOf(r).drop; c != nil {
+		c.hintSent(out)
+	}
 	if sh.Ready == 0 {
 		out["next"] = "The files are still being copied. It opens for the receiver by itself. " + out["next"].(string)
 	}

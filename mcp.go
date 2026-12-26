@@ -297,7 +297,7 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 			case drop.token != 0 && drop.id < 0 && !a.limiter.take(fmt.Sprintf("ai-key:%d", drop.token), 600, time.Minute):
 				no(errors.New("600 calls a minute at most with this key; wait a minute"))
 			default:
-				resp.Result = a.ai.call(r.Context(), drop, p.Name, p.Arguments)
+				resp.Result = a.ai.call(r.Context(), drop, a.aiHas(r), p.Name, p.Arguments)
 			}
 			break
 		} else if ok {

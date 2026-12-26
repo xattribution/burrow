@@ -187,7 +187,7 @@ func (s *aiServer) serveMCP(w http.ResponseWriter, r *http.Request, server strin
 				answer(200, q.ID, nil, &mcpErr{Code: -32602, Message: "unknown tool: " + aiText(p.Name, 60, false)})
 				return
 			}
-			out = s.call(r.Context(), c, p.Name, p.Arguments)
+			out = s.call(r.Context(), c, old, p.Name, p.Arguments)
 		}
 		if modern && q.Method == "tools/list" {
 			out["ttlMs"], out["cacheScope"] = 300000, "private"
