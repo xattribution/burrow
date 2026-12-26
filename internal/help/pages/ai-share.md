@@ -114,7 +114,7 @@ A phone or computer on your account reads the AIs at `/api/ai` and what they han
 | Only its owner can do that. | It belongs to another person on this server |
 | Give the agent a name. | The name was empty |
 | A group's name has small letters, digits and dashes, 30 at most. | Choose such a name |
-| Choose at least one agent. | A group needs one |
+| Choose at least one agent, and 50 at most. | A group has 1 to 50 AIs |
 | One of these agents isn't there any more. | Load the page again |
 | 50 groups at most. | Delete one |
 | The longest time is 1 to … hours. You can extend a share yourself. | Choose less |

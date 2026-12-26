@@ -89,7 +89,7 @@ You may see these in your AI app.
 | you aren't allowed to use `delete_item`. The person can allow it in …. Tell them, and don't look for another way | You didn't allow this action. Change it for this AI if you want it |
 | you have no drop-off here. The person can allow it in …. Tell them, and don't look for another way | **Drop-off** is off for this AI |
 | the drop-off is turned off | It's off for the whole server |
-| on other devices this key can only search, list and read | You allowed changes on no other device |
+| on other devices you can only read | You allowed changes on no other device |
 | you can only read on … | The same for this device |
 | you can't change that folder on …. list_devices shows the ones you can | **Change** isn't ticked for this folder |
 | … doesn't let AIs change files. The person can allow it on that device, on its page about AIs | Turn on **AIs added on your other devices may change files here** there |
@@ -97,7 +97,7 @@ You may see these in your AI app.
 | AIs may not change files on this device. The person can allow it on the device itself | The same switch is off |
 | …. Look whether it was done before you try again | The other device didn't answer in time |
 | this key can't read a device called "Attic"; list_devices shows the ones it can | The name is wrong, or you didn't pick a folder there |
-| binary file; not readable as text | It's a picture, a PDF or something else that isn't plain text |
+| binary file; not readable as text. What is in pictures, PDFs and other such files can't be read with these tools: say so | It's a picture, a PDF or something else that isn't plain text |
 | that is a folder | It tried to read a folder as a file |
 | modified_after must be YYYY-MM-DD | The AI wrote the date in another way. It usually corrects that by itself |
 | no share with that id | The link doesn't exist, or this key may not see it. An ID that begins with `sh-` is from the drop-off |

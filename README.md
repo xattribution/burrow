@@ -362,7 +362,7 @@ codex mcp login netspline
 
 Other programs that take a remote MCP server with OAuth need only the address. On each further computer, choose **A new AI** on Netspline's page; going on as an earlier one signs that one out.
 
-**A hub that connects many AIs** gets one key under **Several AIs through one program**, and can name the AI in each call, so they are told apart. The wiki page "Several AIs through one program" says how.
+**A hub that connects many AIs** gets one key under **Several AIs through one program**, and can say which AIs it has and which one calls, so they are told apart and hear what was left for them. The wiki page "Several AIs through one program" says how.
 
 **Try it.** Tell one AI "Leave plan.md for ChatGPT in the Netspline drop-off", and give the other the sentence it answers with. Nobody is notified, so the receiver has to be told. For someone who isn't connected, ask for a link.
 
