@@ -243,11 +243,11 @@ func (a *App) narrow(u *User, sc TokenScope) *User {
 // shareInScope: may a folder-limited token see and manage link s? Only when
 // everything the link opens lies inside the token's folders.
 func (a *App) shareInScope(u *User, s Share) bool {
-	if u.lim != nil && !u.lim.read { // no folder here at all
-		return false
-	}
-	if u.lim == nil || len(u.lim.folders) == 0 {
+	if u.lim == nil {
 		return true
+	}
+	if len(u.lim.folders) == 0 {
+		return u.lim.read // all folders, or with NoneHere none at all
 	}
 	switch s.Mode {
 	case "link", "receive":
