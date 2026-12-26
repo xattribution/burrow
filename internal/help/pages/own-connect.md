@@ -46,7 +46,7 @@ Then:
 2. Get the files:
 
    ```
-   git clone https://github.com/xattribution/burrow.git
+   git clone https://github.com/xattribution/netspline.git
    cd burrow/deploy/connect
    cp .env.example .env && chmod 600 .env && mkdir -p secrets
    ```

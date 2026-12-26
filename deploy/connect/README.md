@@ -17,7 +17,7 @@ Signing in needs nothing else: you make a username and password when you first o
 ## Quick start
 
 ```bash
-git clone https://github.com/xattribution/burrow.git
+git clone https://github.com/xattribution/netspline.git
 cd burrow/deploy/connect
 cp .env.example .env && chmod 600 .env && mkdir -p secrets
 ```
@@ -61,8 +61,8 @@ Everything is in the volume `data`. TrueNAS keeps it when you update or stop the
 
 If your devices can't open the address while they are at home, your router doesn't lead its own public address back in. Give the name the NAS's local address in your home DNS; this only works if port 443 answers there too, so it is easiest with the proxy.
 
-- **Update:** pull the image in **System → Shell** (`sudo docker pull ghcr.io/xattribution/burrow:connect-preview`), then **Stop** and **Start** the app.
-- **Your own image:** `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/burrow.git"`, then use that name in the file with `pull_policy: never` under it.
+- **Update:** pull the image in **System → Shell** (`sudo docker pull ghcr.io/xattribution/netspline:connect-preview`), then **Stop** and **Start** the app.
+- **Your own image:** `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/netspline.git"`, then use that name in the file with `pull_policy: never` under it.
 - **Commands** go through **System → Shell**. For another person's login: `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect invite`
 - **Back up while it runs:** `umask 077; sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup - > connect-$(date +%F).db`
 
@@ -268,7 +268,7 @@ Follow the steps in order. Don't go on until a step's check passes. Ask the pers
 
 1. **ASK** for the server's domain (`CONNECT`), the separate links domain (`LINKS`, may be empty), and whether a username and password is fine for signing in. It needs nothing else, so suggest it. Google or Apple are for people who want them. Never ask for a password or have a secret pasted into the chat. Tell them which file or page to put it in.
 2. Check the machine: `docker compose version` works, and nothing uses port 443 (`sudo ss -ltnp 'sport = :443'` prints no listener). If something does, stop and tell the person. Don't stop their web server.
-3. Get the code: `git clone https://github.com/xattribution/burrow.git && cd burrow/deploy/connect && cp .env.example .env && chmod 600 .env && mkdir -p secrets`.
+3. Get the code: `git clone https://github.com/xattribution/netspline.git && cd burrow/deploy/connect && cp .env.example .env && chmod 600 .env && mkdir -p secrets`.
 4. Find the public address: `curl -4 https://api.ipify.org`. Have the DNS records for `CONNECT` and `*.LINKS` made, pointing to it. Check: `dig +short CONNECT` and `dig +short test.LINKS` both print that address. New records can take a few minutes.
 5. Set `BURROW_CONNECT_URL=https://CONNECT` and, if there is one, `BURROW_CONNECT_LINKS_DOMAIN=LINKS` in `.env`.
 6. Skip this for a username and password. Otherwise **ASK** the person to do the [Google](#google) or [Apple](#apple) steps, since those need their account. Give them the exact redirect address: `https://CONNECT/signin/google/callback` or `https://CONNECT/signin/apple/callback`. They write the values into `.env` themselves.

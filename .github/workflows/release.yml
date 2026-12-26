@@ -108,9 +108,12 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/xattribution/burrow
+          images: |
+            ghcr.io/xattribution/netspline
+            ghcr.io/xattribution/burrow
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=main,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=sha,format=short
       - uses: docker/build-push-action@v6
@@ -119,7 +122,10 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          # latest under the new name is the released one (channel.yml); under the old name it goes on as it was
+          tags: |
+            ${{ steps.meta.outputs.tags }}
+            ${{ github.ref == 'refs/heads/main' && 'ghcr.io/xattribution/burrow:latest' || '' }}
           build-args: VERSION=${{ github.ref_name }}-${{ github.sha }}
 
   # The phone app: shared-core tests against the real server, UI tests at phone,

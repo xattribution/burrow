@@ -1240,7 +1240,7 @@ function tokenCreated(t) {
     h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: ev => copy(t.token, ev.currentTarget) }, 'Copy token')),
     h('h3', {}, 'Claude Code'),
     h('p', {}, 'Install the Burrow plugin, then paste the MCP endpoint and this token when it asks:'),
-    h('pre', { class: 'code' }, '/plugin install burrow --marketplace xattribution/burrow'),
+    h('pre', { class: 'code' }, '/plugin install burrow --marketplace xattribution/netspline'),
     h('dl', { class: 'facts' }, h('dt', {}, 'MCP endpoint'), h('dd', { class: 'mono' }, t.mcp_url)),
     h('h3', {}, 'Other MCP clients'),
     h('pre', { class: 'code' }, cfg),

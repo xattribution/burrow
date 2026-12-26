@@ -233,7 +233,7 @@ jobs:
       - run: docker build -f deploy/connect/Dockerfile -t burrow-connect .
       - name: The TrueNAS app starts as it is written
         run: |
-          docker tag burrow-connect ghcr.io/xattribution/burrow:connect-preview # this commit's, not the published one
+          docker tag burrow-connect ghcr.io/xattribution/netspline:connect-preview # this commit's, not the published one
           app="docker compose -f deploy/connect/truenas-app.yaml"
           $app up -d --wait --wait-timeout 90 || { $app logs; exit 1; }
           curl -fsS http://127.0.0.1:47834/v1/config | grep -F '"providers":["password"]'
@@ -263,7 +263,9 @@ jobs:
           file: deploy/connect/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/xattribution/burrow:connect-preview
+          tags: |
+            ghcr.io/xattribution/netspline:connect-preview
+            ghcr.io/xattribution/burrow:connect-preview
           build-args: VERSION=preview-${{ github.event.pull_request.head.sha }}
       # the whole Burrow with its own Connect server, to try before it is released
       - uses: docker/build-push-action@v6

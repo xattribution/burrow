@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")/.."
 D=$(mktemp -d)
-NAME=ghcr.io/xattribution/burrow:latest
+NAME=ghcr.io/xattribution/netspline:latest
 app="docker compose -p burrow-test -f $D/app.yaml -f $D/proxy.yaml"
 end() {
   code=$?

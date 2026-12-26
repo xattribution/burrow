@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Burrow installer for any Docker host.
-#   curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh | sudo bash -s -- install /path/to/library
+#   curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- install /path/to/library
 # Commands: install <library-path> | update [version] | uninstall | backup | restore <file> | status
 set -euo pipefail
 
-REPO_RAW="${BURROW_REPO_RAW:-https://raw.githubusercontent.com/xattribution/burrow/main}"
+REPO_RAW="${BURROW_REPO_RAW:-https://raw.githubusercontent.com/xattribution/netspline/main}"
 OWNER="${SUDO_USER:-$(id -un)}"
 HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6)"
 DIR="${BURROW_DIR:-$HOME_DIR/burrow}"

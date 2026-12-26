@@ -4,7 +4,7 @@ package product
 // replaces them. A new release changes this file and nothing else.
 const (
 	Version  = "0.1.1"
-	releases = "https://github.com/xattribution/burrow/releases/download/" + ID + "-v" + Version + "/"
+	releases = "https://github.com/xattribution/netspline/releases/download/" + ID + "-v" + Version + "/"
 )
 
 type App struct{ Platform, URL, Size, SHA256 string }

@@ -155,7 +155,7 @@ type Account struct {
 func Default() Site {
 	return Site{
 		Name:      product.Name,
-		Image:     "ghcr.io/xattribution/burrow:latest",
+		Image:     "ghcr.io/xattribution/netspline:latest",
 		Price:     Price{Monthly: "$4.99", Yearly: "$39", TrialDays: 30},
 		Downloads: downloads(),
 	}

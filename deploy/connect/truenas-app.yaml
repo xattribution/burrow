@@ -4,7 +4,7 @@
 # key: that is in the app's log. README.md next to this file has the proxy's settings.
 services:
   connect:
-    image: ghcr.io/xattribution/burrow:connect-preview
+    image: ghcr.io/xattribution/netspline:connect-preview
     restart: unless-stopped
     ports:
       - "47834:47834"
