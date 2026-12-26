@@ -1,0 +1,20 @@
+# Netspline on a computer or NAS with Docker. install.sh puts this file in its folder, with a
+# .env next to it, and replaces it on `update`. Your own changes go into compose.override.yaml
+# beside it: Docker Compose merges that in, and updates never touch it.
+services:
+  netspline:
+    image: ghcr.io/xattribution/netspline:${BURROW_TAG:-latest}   # install.sh update <version> pins one
+    container_name: netspline
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${PORT:-47823}:47823"                 # the app at home
+      - "${PUBLIC_PORT:-47824}:47824"          # for a reverse proxy or a tunnel
+    environment:
+      TZ: ${TZ:-UTC}
+      BURROW_SERVE_CONNECT: ${ADDRESS:-}           # the address outside; install.sh address <https://...> sets it
+      BURROW_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}   # the reverse proxy's address, if there is one
+    volumes:
+      - ${LIBRARY:?set LIBRARY in .env}:/data:${LIBRARY_MODE:-rw}   # your files; LIBRARY_MODE=ro makes them read-only
+      - ${DROP:-./drop}:/drop                      # what people upload into a shared folder
+      - ./state:/state                             # settings, users, links, thumbnails
