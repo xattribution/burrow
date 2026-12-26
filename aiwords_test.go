@@ -251,6 +251,88 @@ func TestAILinksOfOthers(t *testing.T) {
 	}
 }
 
+// said is the text of an answer, a mistake or not.
+func said(o toolOut) (s string) {
+	for _, c := range o.Result.Content {
+		s += c.Text
+	}
+	return s
+}
+
+// What an AI hears when it goes wrong says what to do next, and an empty answer isn't taken
+// for "there is nothing" when the question was wrong.
+func TestAIIsLedOn(t *testing.T) {
+	e := newAIEnv(t)
+	e.write("Work/a.pdf", "%PDF\x00\x01")
+	all := with(with(with(readScope, linkScope), editScope), M{"recent_changes": "on", "remove_from_shared_folder": "on"})
+	a, _ := e.key("Claude", M{"folders": []string{"Music", "Work"}, "change": []string{"Work"}, "tools": all, "dropoff": true})
+	reads, _ := e.key("Reads", M{"folders": []string{"Music"}, "tools": readScope})
+	drop, _ := e.key("Drop", M{"folders": []string{}, "none_here": true, "tools": M{}, "dropoff": true})
+
+	// a folder that isn't there under this name, or isn't for it: one hint, and none for one that is
+	for _, x := range []struct{ tool, arg string }{{"search_files", "folder"}, {"recent_changes", "folder"}, {"list_share_links", "path"}} {
+		for _, p := range []string{"work", "Nowhere"} {
+			if s, _ := a.ok(x.tool, M{x.arg: p, "query": "zebra"})["hint"].(string); s != "About '"+p+"': "+aiNotThere+": list_directory shows them." {
+				t.Error(x.tool, p, s)
+			}
+		}
+		for _, args := range []M{{x.arg: "Work", "query": "zebra"}, {"query": "zebra"}} {
+			if h := a.ok(x.tool, args)["hint"]; h != nil {
+				t.Error(x.tool, args, h)
+			}
+		}
+	}
+	if x, y := reads.ok("search_files", M{"folder": "Work"}), reads.ok("search_files", M{"folder": "Wxrk"}); strings.ReplaceAll(fmt.Sprint(x), "Work", "") != strings.ReplaceAll(fmt.Sprint(y), "Wxrk", "") {
+		t.Error("it tells that a folder is there:", x, y)
+	}
+
+	// where it may only read
+	a.no("write_text_file", M{"path": "Music/x.txt", "text": "x"}, "in these folders only: 'Work'. The person can allow more in Netspline, under AIs")
+	a.no("write_text_file", M{"path": "Work/new/x.txt", "text": "x"}, "with create_folder")
+	a.no("create_folder", M{"path": "Work/a/b"}, "parents: true")
+	a.no("read_text_file", M{"path": "Work/a.pdf"}, "can't be read with these tools")
+
+	// the ID, or the whole address, of a web link
+	l := a.ok("create_share_link", M{"path": "Work"})
+	for _, id := range []any{l["id"], l["url"]} {
+		for tool, args := range map[string]M{"dropoff_get": {}, "dropoff_end": {}, "dropoff_ask_for_time": {"reason": "x"}} {
+			a.no(tool, with(args, M{"id": id}), "see list_share_links")
+			s := said(drop.call(tool, with(args, M{"id": id})))
+			says(t, tool, s, true, "begin with sh-")
+			says(t, tool, s, false, "list_share_links", "Links")
+		}
+	}
+	if s := said(a.call("dropoff_get", M{"id": "sh-aaaaaaaa"})); strings.Contains(s, "begin with") {
+		t.Error(s)
+	}
+	a.no("revoke_share_link", M{"id": "nothing"}, "list_share_links shows them")
+	a.no("add_to_shared_folder", M{"id": "sh-aaaaaaaa", "paths": []string{"Work"}}, "list_share_links shows them")
+	if got := a.ok("revoke_share_link", M{"id": l["url"]}); got["revoked"] != l["id"] {
+		t.Error(got)
+	}
+
+	// longer than the drop-off can
+	send := M{"title": "x", "files": textFile("a", "b"), "link": true}
+	id := a.ok("dropoff_send", send)["id"]
+	a.no("dropoff_send", with(send, M{"hours": 720}), "for longer: use create_share_link")
+	a.no("dropoff_ask_for_time", M{"id": id, "reason": "x", "hours": 720}, "for longer: use create_share_link")
+	says(t, "Drop", said(drop.call("dropoff_send", with(send, M{"hours": 720}))), false, "create_share_link")
+	a.no("dropoff_send", M{"title": "x", "files": []any{M{"name": "Work/a.pdf"}}, "link": true}, "use dropoff_send_from_files")
+	says(t, "Drop", said(drop.call("dropoff_send", M{"title": "x", "files": []any{M{"name": "a.pdf"}}, "link": true})), false, "from_files")
+	drop.no("dropoff_send_from_files", M{"title": "x", "paths": []string{"Work/a.pdf"}}, "allowed to use dropoff_send_from_files")
+
+	// another device, which it doesn't have: never this one's file in its place
+	a.no("read_text_file", M{"path": "Work/in Work.txt", "device": "Desktop"}, "only this device")
+	a.no("delete_item", M{"path": "Work/in Work.txt", "device": "Desktop"}, "only this device")
+	a.ok("read_text_file", M{"path": "Work/in Work.txt", "device": "this device"})
+
+	says(t, "Claude", a.instructions(), true, "reach them here, also on their phone, as a link with a secret")
+	says(t, "Reads", reads.tools()["read_text_file"].Description, true, "PDFs")
+	k, _ := e.key("Lists", M{"folders": []string{"Music"}, "tools": M{"list_share_links": "on"}})
+	says(t, "Lists", k.tools()["list_share_links"].Description, true, "can't change how long a link lasts. The person can")
+	says(t, "Claude", a.tools()["list_share_links"].Description, false, "can't change how long")
+}
+
 func TestAIHubNames(t *testing.T) {
 	e := newAIEnv(t)
 	desk := e.agent("Desk")

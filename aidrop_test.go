@@ -509,4 +509,23 @@ func TestAIChangesElsewhere(t *testing.T) {
 	if s, ok := call("write_text_file", M{"device": "Attic", "path": "Docs/mine/b.txt", "text": "x"}); ok {
 		t.Error("taken back, and still writes:", s)
 	}
+
+	// a key for folders here and there: what is on the other device isn't said to be nowhere
+	pc.do("POST", "/api/tokens", M{"name": "Both", "scope": M{"tools": with(tools, M{"recent_changes": "on", "create_share_link": "on"}), "folders": []string{"Notes"}, "devices": M{far: []string{"Docs"}}, "device_change": M{far: []string{"Docs/mine"}}}}, 200, &key)
+	for _, c := range []struct {
+		tool string
+		args M
+		ok   bool
+		says string
+	}{{"read_text_file", M{"path": "Docs/theirs/b.txt"}, false, "give its name in `device`"}, {"search_files", M{"query": "b.txt"}, true, "device: 'all'"}, {"recent_changes", M{"folder": "Docs"}, true, "recent_changes is only for this device"},
+		{"recent_changes", M{"device": "Attic"}, false, "use search_files with `device`"}, {"create_share_link", M{"path": "Docs/theirs/b.txt"}, false, "create_share_link is only for this device"}, {"create_share_link", M{"path": "Docs", "device": "Attic"}, false, "create_share_link is only for this device"},
+		{"read_text_file", M{"device": "Attic", "path": "Docs/theirs/none.txt"}, false, "capitals too"}, {"read_text_file", M{"device": "pc", "path": "Notes/todo.txt"}, true, "buy milk"}, {"read_text_file", M{"device": "this device", "path": "Notes/todo.txt"}, true, "buy milk"},
+		{"write_text_file", M{"path": "Notes", "text": "x", "device": "Desktop"}, false, "list_devices shows"}} {
+		if s, ok := call(c.tool, c.args); ok != c.ok || !strings.Contains(s, c.says) {
+			t.Error(c.tool, c.args, ok, s)
+		}
+	}
+	if s, ok := call("search_files", M{"query": "b.txt", "device": "all"}); !ok || !strings.Contains(s, "Docs/theirs/b.txt") || strings.Contains(s, "hint") {
+		t.Error(s)
+	}
 }

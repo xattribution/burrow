@@ -144,14 +144,74 @@ func (a *App) aiProduct() string {
 	return "Burrow"
 }
 
-// aiPathError is err in words for an AI. That a path isn't there and that it isn't for this
-// AI is one answer, so it says what can be done about either.
-func aiPathError(err error, h aiHas) string {
-	s := noPath(err).Error()
-	if errors.Is(err, errNotAllowed) || errors.Is(err, fs.ErrNotExist) || s == "not found" || strings.HasSuffix(s, errNotAllowed.Error()) { // the last two from another device
-		s += ". Nothing is there, or it isn't for you. Paths have to be exact, capitals too" + h.words(when("list_directory", ": list_directory shows them"))
+var errAIBinary = errors.New("binary file; not readable as text. What is in pictures, PDFs and other such files can't be read with these tools: say so")
+
+// aiNotThere is one answer to a path that isn't there and to one that isn't for this AI, with
+// what can be done about either.
+const aiNotThere = "Nothing is there, or it isn't for you. Paths have to be exact, capitals too"
+
+// aiShows is where the AI that called tool finds the right path.
+func aiShows(tool string, args map[string]any, sc *TokenScope) string {
+	s := when("list_directory", ": list_directory shows them")
+	switch {
+	case argS(args, "device") != "" || len(sc.Devices) == 0:
+	case deviceArgTools[tool] || editTools[tool] && len(sc.DeviceChange) > 0:
+		s += ". If it is on another device, give its name in `device`: list_devices shows them"
+	default:
+		s += ". " + tool + " is only for this device, not for the others in list_devices"
 	}
 	return s
+}
+
+// aiError is err in words for the AI that called a tool with args.
+func (a *App) aiError(r *http.Request, tool string, args map[string]any, err error) string {
+	s := noPath(err).Error()
+	switch {
+	case errors.Is(err, errNotAllowed) || errors.Is(err, fs.ErrNotExist) || s == "not found" || strings.HasSuffix(s, errNotAllowed.Error()): // the last two from another device
+		s += ". " + aiNotThere + aiShows(tool, args, authOf(r).scope)
+		if tool == "write_text_file" || tool == "move_item" {
+			s += when("create_folder", ". A folder that is missing has to be made first, with create_folder")
+		}
+	case errors.Is(err, errNoWrite):
+		s += ". " + sentence(errors.New(a.aiMayChange(r))) + ". The person can allow more in " + a.aiPlace()
+	case tool == "create_folder" && strings.HasSuffix(s, "doesn't exist"):
+		s += ". With parents: true it is made too"
+	}
+	return a.aiHas(r).words(s)
+}
+
+// aiMayChange says where r's sender can change files.
+func (a *App) aiMayChange(r *http.Request) string {
+	where := a.aiChange(userOf(r), authOf(r).scope)
+	if len(where) == 0 {
+		return "you can only read here"
+	}
+	return "you can change files in these folders only: " + aiSome(where)
+}
+
+// aiChange are the folders in which r's sender can change files, those on other devices too.
+func (a *App) aiChange(u *User, sc *TokenScope) []string {
+	_, change := a.aiFolders(u, sc)
+	where := aiQuoted(change, "")
+	for _, d := range a.devicesOf(u, sc) {
+		where = append(where, aiQuoted(d.change, " on "+d.name)...)
+	}
+	return where
+}
+
+// hintEmpty adds to an answer with nothing in it why that may be: a folder that isn't there
+// under this name, or that only this device was asked.
+func (a *App) hintEmpty(r *http.Request, tool, folder string, found int, out map[string]any) map[string]any {
+	if found > 0 {
+		return out
+	}
+	h := a.aiHas(r)
+	if _, _, err := a.resolveFor(userOf(r), folder, permRead); folder != "" && err != nil {
+		out["hint"] = h.words("About '" + aiText(folder, 200, false) + "': " + aiNotThere + aiShows(tool, nil, authOf(r).scope) + ".")
+	} else if h.it[devicesTool.Name] && tool != "list_share_links" {
+		out["hint"] = h.words("This is only about this device" + when("search_files", ". To look on the others, use search_files with device: 'all'") + ".")
+	}
+	return out
 }
 
 // ---- the instructions ----
@@ -205,6 +265,20 @@ func aiAnd(l []string) string {
 	return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
 }
 
+// aiHere is what u's devices call this one, or "".
+func (a *App) aiHere(u *User) string {
+	c := a.acctOf(u.ID)
+	if c == nil {
+		return ""
+	}
+	if _, _, ok := c.ready(); !ok {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return aiText(c.s.Name, 60, false)
+}
+
 // about is what a model reads before anything else: what there is, what each part is for
 // and isn't for, and what to do about a no.
 func (a *App) about(r *http.Request) string {
@@ -219,15 +293,8 @@ func (a *App) about(r *http.Request) string {
 	p := []string{}
 	say := func(s string) { p = append(p, h.words(s)) }
 
-	first, own := "This is "+a.aiProduct()+", on a person's own computer or server.", ""
-	if c := a.acctOf(u.ID); files && c != nil {
-		if _, _, ok := c.ready(); ok {
-			c.mu.Lock()
-			own = aiText(c.s.Name, 60, false)
-			c.mu.Unlock()
-		}
-	}
-	if own != "" {
+	first := "This is " + a.aiProduct() + ", on a person's own computer or server."
+	if own := a.aiHere(u); files && own != "" {
 		first = "This is " + a.aiProduct() + " on '" + own + "', a person's own computer or server."
 	}
 	var name string
@@ -265,7 +332,7 @@ func (a *App) about(r *http.Request) string {
 			s += " You can read no folder on this device."
 		}
 		s += when("list_devices", " list_devices shows those on the person's other devices.") + when("!list_devices", " You see only this device, not the person's other ones.")
-		s += when("list_directory", " To see what is in a folder, use list_directory.") + when("search_files", " To find something by name, use search_files.") + when("read_text_file", " To read it, use read_text_file.")
+		s += when("list_directory", " To see what is in a folder, use list_directory.") + when("search_files", " To find something by name, use search_files.") + when("read_text_file", " To read it, if it is text, use read_text_file.")
 		s += " Write paths exactly as the tools show them, capitals too, like 'Documents/Taxes/2024.pdf'."
 
 		var can []string
@@ -275,10 +342,7 @@ func (a *App) about(r *http.Request) string {
 			}
 		}
 		rest := len(sc.Devices) > 0 || slices.ContainsFunc(read, func(f string) bool { return !inFolders(change, f) })
-		where := aiQuoted(change, "")
-		for _, d := range a.devicesOf(u, sc) {
-			where = append(where, aiQuoted(d.change, " on "+d.name)...)
-		}
+		where := a.aiChange(u, sc)
 		if changes = len(can) > 0 && len(where) > 0; !changes {
 			s += " You can't change them."
 		} else {
@@ -306,12 +370,16 @@ func (a *App) about(r *http.Request) string {
 		s := "DROP-OFF, the tools that begin with dropoff_: a place to hand something over. Leave files or text for another AI" + when("links", ", or for a person with a link and a secret") + ", and fetch what was left for you. Everything in it is deleted after " + slot("mosth") + " at most" + when("longer", ", and what you leave for an AI after "+slot("usualh")+" unless you give more `hours`") + ". It isn't part of the person's files: don't use it to save or keep anything, and don't look there for the person's own files."
 		if !saves {
 			s += when("links", " If the person wants something for themselves, make them a link with a secret.")
+		} else {
+			s += when("links", " A picture, a PDF or another file that you can't save for the person can reach them here, also on their phone, as a link with a secret.")
 		}
 		say(s + " Call " + callName("agents") + " first to learn your own ID and the IDs of the others. Nobody is notified: tell the receiver yourself, or ask the person to. When someone says that something was left for you, call " + callName("list_shares") + ", then " + callName("get_share") + ".")
 	} else if h.it[aiFilesTool.Name] {
 		say("DROP-OFF: a place where AIs hand files to one another, for " + slot("mosth") + " at most. You can only leave copies of the person's files there, with share_with_agents, and can't fetch anything.")
 	} else if a.ai != nil {
 		say("You have no drop-off here, the place where AIs hand files to one another.")
+	} else {
+		say("There is nothing here to hand files to another AI with, and nothing the person could turn on for it.")
 	}
 
 	s := "If there is no tool for what you were asked, or a call says that it isn't allowed, say so, and that the person can change it in " + a.aiPlace() + ". Don't look for a way around it."

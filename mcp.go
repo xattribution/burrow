@@ -87,10 +87,10 @@ var mcpTools = []mcpTool{
 		Description: "Details for one file or folder, including any share links that point at it.",
 		InputSchema: obj(map[string]any{"path": str("Library path")}, "path")},
 	{Name: "read_text_file", group: groupRead, Annotations: readOnly,
-		Description: "Read the start of a text file (code, notes, csv, logs). Binary files are refused.",
+		Description: "Read the start of a text file (code, notes, csv, logs). Pictures, PDFs and other binary files are refused.",
 		InputSchema: obj(map[string]any{"path": str("Library path"), "max_kb": num("How much to read in KB (default 64, max 512)")}, "path")},
 	{Name: "recent_changes", group: groupRead, Annotations: readOnly,
-		Description: "Files added, modified or deleted in the folders you can read, newest first.",
+		Description: "Files added, modified or deleted in the folders you can read, newest first." + when("list_devices", " Only for this device."),
 		InputSchema: obj(map[string]any{
 			"hours":  num("Look back this many hours (default 24)"),
 			"folder": str("Only changes inside this library path"),
@@ -98,7 +98,7 @@ var mcpTools = []mcpTool{
 			"limit":  num("Max results (default 100)"),
 		})},
 	{Name: "create_share_link", group: groupShare,
-		Description: "Create a public share link for one file or folder, for a person who is to get it. It opens the original. Returns the URL, a QR code URL and `expires`: tell the person when it ends. How long an existing link lasts can't be changed here. The person can do that in " + slot("app") + when("revoke_share_link", ", or you make a new link and turn off the old one with revoke_share_link") + ". Ask the user before sharing anything sensitive.",
+		Description: "Create a public share link for one file or folder, for a person who is to get it. It opens the original." + when("list_devices", " Only for what is on this device.") + " Returns the URL, a QR code URL and `expires`: tell the person when it ends. How long an existing link lasts can't be changed here. The person can do that in " + slot("app") + when("revoke_share_link", ", or you make a new link and turn off the old one with revoke_share_link") + ". Ask the user before sharing anything sensitive.",
 		InputSchema: obj(map[string]any{
 			"path":          str("Library path to share"),
 			"expires_hours": aiExpiresIn,
@@ -116,7 +116,7 @@ var mcpTools = []mcpTool{
 			"note":          str("Optional note shown on the upload page"),
 		}, "label")},
 	{Name: "create_shared_folder", group: groupShare,
-		Description: "Make one web link to several files or folders from different places" + when("add_to_shared_folder", ". You can add to it later with add_to_shared_folder; the link and password stay the same") + ". It makes no folder on the disk." + when("create_share_link", " For a single file or folder use create_share_link."),
+		Description: "Make one web link to several files or folders from different places" + when("add_to_shared_folder", ". You can add to it later with add_to_shared_folder; the link and password stay the same") + ". It makes no folder on the disk." + when("list_devices", " Only for what is on this device.") + when("create_share_link", " For a single file or folder use create_share_link."),
 		InputSchema: obj(map[string]any{
 			"label":         str("Name shown to the recipient"),
 			"paths":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Library paths to include"},
@@ -132,7 +132,7 @@ var mcpTools = []mcpTool{
 		Description: "Remove a library path from a shared folder. Nothing on disk is deleted.",
 		InputSchema: obj(map[string]any{"id": str("Shared folder id"), "path": str("Library path to remove")}, "id", "path")},
 	{Name: "list_share_links", group: groupRead, Annotations: readOnly,
-		Description: "List web links to the person's files with their state (active, expired, revoked, used-up, missing), when they end and download counts. Only the people in `only_for` can open a link; without it, anyone who has the link can." + when("admin", " Links of other users are listed too: see `owner`.") + when("dropoff", " What is in the drop-off isn't here."),
+		Description: "List web links to the person's files with their state (active, expired, revoked, used-up, missing), when they end and download counts. Only the people in `only_for` can open a link; without it, anyone who has the link can." + when("!create_share_link", " You can't change how long a link lasts. The person can, in "+slot("app")+".") + when("admin", " Links of other users are listed too: see `owner`.") + when("dropoff", " What is in the drop-off isn't here."),
 		InputSchema: obj(map[string]any{"active_only": map[string]any{"type": "boolean"}, "path": str("Only links for this library path")})},
 	{Name: "revoke_share_link", group: groupShare,
 		Description: "Turn off a web link to the person's files immediately." + when("end_share", " For something in the drop-off, whose ID begins with sh-, use "+callName("end_share")+"."),
@@ -151,7 +151,7 @@ var mcpTools = []mcpTool{
 			"overwrite": map[string]any{"type": "boolean", "description": "Replace the file if it exists"},
 		}, "path", "text")},
 	{Name: "move_item", group: groupEdit,
-		Description: "Move or rename a file or folder. Never replaces anything at the destination. Links, favorites and folder access follow it.",
+		Description: "Move or rename a file or folder. Never replaces anything at the destination." + when("list_devices", " Both paths are on the same device.") + " Links, favorites and folder access follow it.",
 		InputSchema: obj(map[string]any{"from": str("Library path to move"), "to": str("New library path, including the name")}, "from", "to")},
 	{Name: "delete_item", group: groupEdit, Annotations: destructive,
 		Description: "Move one file, or a folder with everything in it, to Recently deleted, where the person can restore it for 30 days, in " + slot("app") + ". If you chose yourself what to delete, such as 'the old ones', show the person the list first.",
@@ -267,7 +267,7 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 			break
 		}
 		no := func(err error) {
-			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + spell(aiPathError(err, a.aiHas(r)), true)}}, "isError": true}
+			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + a.aiError(r, p.Name, p.Arguments, err)}}, "isError": true}
 		}
 		who, drop := "", authOf(r).drop
 		if authOf(r).scope.Hub {
@@ -400,7 +400,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 	case tool.group == groupAdmin && !u.Admin:
 		return nil, errAdminsOnly
 	case authOf(r).scope.mode(u, *tool) == toolOff:
-		return nil, fmt.Errorf("you aren't allowed to use %s. The person can allow it in %s. Tell them, and don't look for another way", name, a.aiPlace())
+		return nil, fmt.Errorf("you aren't allowed to use %s. The person can allow it in %s. Tell them, and don't look for another way", callName(name), a.aiPlace())
 	}
 	if name == aiFilesTool.Name {
 		return a.shareFromLibrary(r, u, args)
@@ -431,7 +431,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"total_matches": res.Total, "returned": len(res.Entries), "results": toMCP(res.Entries)}, nil
+		return a.hintEmpty(r, name, sq.Root, len(res.Entries), map[string]any{"total_matches": res.Total, "returned": len(res.Entries), "results": toMCP(res.Entries)}), nil
 
 	case "list_directory":
 		es, err := a.listDir(u, argS(args, "path"))
@@ -492,7 +492,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		n, _ := io.ReadFull(f, buf)
 		buf = buf[:n]
 		if strings.ContainsRune(string(buf[:min(n, 8000)]), 0) {
-			return nil, fmt.Errorf("binary file; not readable as text")
+			return nil, errAIBinary
 		}
 		return map[string]any{"size": st.Size(), "truncated": int64(n) < st.Size(), "text": asText(buf, int64(n) < st.Size())}, nil
 
@@ -520,7 +520,7 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 			}
 			out = append(out, c{time.Unix(x.TS, 0).Format("2006-01-02 15:04"), x.Kind, x.Path, s})
 		}
-		return map[string]any{"changes": out}, nil
+		return a.hintEmpty(r, name, argS(args, "folder"), len(out), map[string]any{"changes": out}), nil
 
 	case "create_share_link":
 		in := ShareInput{Path: argS(args, "path"), Mode: "link", Password: argS(args, "password"), Note: argS(args, "note"), Label: argS(args, "label"), ExpiresHours: argF(args, "expires_hours"), MaxDownloads: int64(argF(args, "max_downloads")), People: argPeople(args)}
@@ -548,9 +548,9 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		return shareSummary(s), nil
 
 	case "add_to_shared_folder", "remove_from_shared_folder":
-		s, err := a.ownedShare(u, argS(args, "id"))
+		s, err := a.ownedShare(u, linkID(args))
 		if err != nil || s.Mode != "collection" {
-			return nil, fmt.Errorf("no shared folder with that id")
+			return nil, errors.New("no shared folder with that id" + when("list_share_links", ". list_share_links shows them, with mode collection"))
 		}
 		if name == "add_to_shared_folder" {
 			owner := a.shareOwner(s)
@@ -576,17 +576,17 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		for _, s := range ss {
 			out = append(out, shareSummary(s))
 		}
-		return map[string]any{"links": out}, nil
+		return a.hintEmpty(r, name, argS(args, "path"), len(out), map[string]any{"links": out}), nil
 
 	case "revoke_share_link":
 		t := true
-		if err := a.patchShare(u, argS(args, "id"), SharePatch{Revoked: &t}); err != nil {
+		if err := a.patchShare(u, linkID(args), SharePatch{Revoked: &t}); err != nil {
 			if a.aiHas(r).it["end_share"] && strings.HasPrefix(argS(args, "id"), "sh-") {
 				return nil, errors.New("no share with that id. IDs that begin with sh- are for " + callName("end_share"))
 			}
-			return nil, fmt.Errorf("no share with that id")
+			return nil, errors.New("no share with that id" + when("list_share_links", ". list_share_links shows them"))
 		}
-		return map[string]any{"revoked": argS(args, "id")}, nil
+		return map[string]any{"revoked": linkID(args)}, nil
 
 	case "create_folder":
 		parents, _ := args["parents"].(bool)
@@ -623,6 +623,15 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 		return map[string]any{"files": s.Files, "folders": s.Dirs, "total_size": humanSize(s.Bytes), "scanning": s.Scanning, "last_scan": time.Unix(s.LastEnd, 0).Format(time.RFC3339), "live_updates": s.Watching, "note": s.WatchNote}, nil
 	}
 	return nil, fmt.Errorf("unknown tool %q", name)
+}
+
+// linkID is the ID of a link to files, also from its whole address.
+func linkID(args map[string]any) string {
+	id := argS(args, "id")
+	if _, after, ok := strings.Cut(id, "/s/"); ok {
+		id, _, _ = strings.Cut(after, "/")
+	}
+	return id
 }
 
 func argList(m map[string]any, k string) []string {
