@@ -86,7 +86,11 @@ func (e *farEnv) off(d *device, b *browser, id string, on bool) {
 
 func TestLinkToAnotherDevice(t *testing.T) {
 	e := newFarEnv(t)
-	e.pc.write("Docs/Trip/day/a b #&?.txt", "one")
+	odd := "a b #&?.txt"
+	if runtime.GOOS == "windows" { // it has no ? in names
+		odd = "a b #&%3F.txt"
+	}
+	e.pc.write("Docs/Trip/day/"+odd, "one")
 	film := bigFile(t, filepath.Join(e.pc.dir, "Docs", "Trip", "film.mp4"), 3<<20)
 	var pic bytes.Buffer
 	_ = png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 900, 600)))
@@ -130,7 +134,7 @@ func TestLinkToAnotherDevice(t *testing.T) {
 	if g := e.v.want(200, "HEAD", at+"/dl?p=film.mp4", nil); g.body != "" || g.h.Get("Content-Length") != fmt.Sprint(len(film)) {
 		t.Error("head:", g.h)
 	}
-	if g := e.v.want(200, "GET", at+"/raw?p="+url.QueryEscape("day/a b #&?.txt"), nil); g.body != "one" {
+	if g := e.v.want(200, "GET", at+"/raw?p="+url.QueryEscape("day/"+odd), nil); g.body != "one" {
 		t.Error(g.body)
 	}
 	if g := e.v.want(200, "GET", at+"/thumb?p=pic.png", nil); g.h.Get("Content-Type") != "image/jpeg" || len(g.body) < 100 {
@@ -301,8 +305,12 @@ func TestLinkToAnotherDeviceOpensNothingElse(t *testing.T) {
 	}
 
 	// a page can't be made of what a device says
-	e.pc.write(`Docs/Trip/<img src=x>.html`, "<script>alert(1)</script>")
-	if g := e.v.want(200, "GET", at+"/raw?p="+url.QueryEscape("<img src=x>.html"), nil); !strings.HasPrefix(g.h.Get("Content-Type"), "text/plain") || !strings.Contains(g.h.Get("Content-Security-Policy"), "sandbox") {
+	page := "<img src=x>.html"
+	if runtime.GOOS == "windows" { // it has no < in names
+		page = "&lt;img src=x&gt;.html"
+	}
+	e.pc.write("Docs/Trip/"+page, "<script>alert(1)</script>")
+	if g := e.v.want(200, "GET", at+"/raw?p="+url.QueryEscape(page), nil); !strings.HasPrefix(g.h.Get("Content-Type"), "text/plain") || !strings.Contains(g.h.Get("Content-Security-Policy"), "sandbox") {
 		t.Error(g.h)
 	}
 
