@@ -170,6 +170,29 @@ func TestAIOneInsteadOfTwo(t *testing.T) {
 	}
 }
 
+// A device's own word on AIs is asked for through the server, given only on the device, and
+// nobody but an AI's own call changes files this way.
+func TestAIChangeSwitch(t *testing.T) {
+	e := newAIEnv(t)
+	at := netURL + "/api/peer/this" + aiChangePath
+	says := func() string { return e.b.want(200, "GET", at, nil).body }
+	if s := says(); !strings.Contains(s, "false") {
+		t.Error(s)
+	}
+	e.b.want(404, "POST", at, M{"tool": "delete_item", "args": M{"path": "Music/in Music.txt"}, "folders": []string{"Music"}})
+	e.b.old()
+	e.b.want(403, "PUT", netURL+"/api/app/ai-change", M{"allowed": true}) // it lasts longer than an old session
+	e.b.want(200, "POST", netURL+"/api/app/confirm", M{"password": goodPass})
+	e.b.want(200, "PUT", netURL+"/api/app/ai-change", M{"allowed": true})
+	if s := says(); !strings.Contains(s, "true") {
+		t.Error(s)
+	}
+	k, _ := e.key("script", M{"folders": []string{"Music"}, "tools": readScope, "api": true})
+	if g := k.from.send("PUT", netURL+"/api/app/ai-change", M{"allowed": true}, "Authorization", "Bearer "+k.access); g.code < 400 {
+		t.Error("a key turned it on:", g.code)
+	}
+}
+
 func TestAIFoldersToChange(t *testing.T) {
 	e := newAIEnv(t)
 	e.write("Work/mine/a.txt", "a")

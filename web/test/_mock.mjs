@@ -95,7 +95,8 @@ export function serve(w, port = 0) {
     const ok = () => send(200, { ok: true }), no = (code, error, more) => send(code, { error, ...more });
     const file = (name, type, extra) => { try { const b = fs.readFileSync(path.join(WEB, name)); res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...extra }); res.end(b); } catch { res.writeHead(404); res.end('404 page not found'); } };
     let p = u.pathname;
-    if (p === '/' && u.searchParams.has('connect')) return file('aiconsent.html', 'text/html; charset=utf-8');
+    if (p === '/' && u.searchParams.has('connect')) return file('aiconsent.html', 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; connect-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self' 'nonce-NONCE'; script-src 'nonce-NONCE'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'" });
+    if (p.startsWith('/app/')) return file(p.slice(1), TYPE[p.split('.').pop()] || 'application/octet-stream');
     if (p === '/back') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('back at the program'); }
     if (p === '/') return file('index.html', TYPE.html, { 'Content-Security-Policy': CSP });
     if (p === '/favicon.svg') return file('favicon.svg', TYPE.svg);
@@ -189,11 +190,11 @@ export function serve(w, port = 0) {
       if ((x = is('DELETE', /^\/api\/app\/copy\/([^/]+)$/))) { const j = w.copies.find(y => y.id === x[1]); if (!j) return no(404, 'That copy isn’t there any more.'); if (j.ended) w.copies = w.copies.filter(y => y !== j); else { j.state = 'canceled'; j.ended = now(); } return ok(); }
       if ((x = p.match(/^\/api\/peer\/([^/]+)(\/api\/.*)$/))) {
         const d = w.devices.find(y => y.id === x[1]);
-        if (!d || d.this) return no(404, 'That device isn’t on your account any more');
-        if (!/^\/api\/(ls|search|info|raw|thumb|zip|uploads|fs|trash|jobs)(\/|$)/.test(x[2])) return no(404, 'not found');
+        if (!d) return no(404, 'That device isn’t on your account any more');
+        if (!/^\/api\/(ls|search|info|raw|thumb|zip|uploads|fs|trash|jobs|ai-change)(\/|$)/.test(x[2])) return no(404, 'not found');
         if (!d.online) return no(503, 'That device is off or out of reach');
         if (w.slow[d.id]) await new Promise(r => setTimeout(r, w.slow[d.id]));
-        return files(w.trees[d.id], x[2], true);
+        return files(w.trees[d.this ? '' : d.id], x[2], true);
       }
       return no(404, 'not found');
     }
@@ -259,7 +260,7 @@ export function serve(w, port = 0) {
       if (p === '/api/tokens/tools') return send(200, TOOLS);
       if (p.startsWith('/api/ai/asks/')) {
         if (!w.ask) return no(410, 'This request is over. Start again in the program that asked.');
-        if (m === 'GET') return send(200, { server_name: w.ask.server === 'files' ? 'Netspline Files' : 'Netspline Share', user: w.user, before: [], waits: false, share_on: true, ...w.ask });
+        if (m === 'GET') return send(200, { server_name: w.ask.server === 'files' ? 'Netspline' : 'Netspline drop-off', user: w.user, before: [], waits: false, share_on: true, files: w.ask.server === 'files', dropoff: true, max_hours: 24, space: 20 * 2 ** 30, ...w.ask });
         if (body.allow && w.stale) return no(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
         w.answered = body;
         return send(200, { redirect: '/back?' + (body.allow ? 'code=x' : 'error=access_denied') });

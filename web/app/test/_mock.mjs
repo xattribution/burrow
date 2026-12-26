@@ -205,6 +205,7 @@ export function serve(w, port = 0) {
       if (a === 'retry') Object.assign(x, { retried: true, phase: 'sending', ended: 0, error: '', speed: 20e6, tick: 0 });
       return send(200, x);
     }
+    if (app === 'ai-change') { if (m === 'PUT') w.ds[0].aiChange = body.allowed; return send(200, { allowed: !!w.ds[0].aiChange }); }
     if (app === 'search') {
       const ws = u.searchParams.get('q').toLowerCase().split(/\s+/), out = [], missing = [];
       for (const d of w.ds) { if (!d.this && d.link === 'offline') { missing.push(d.id); continue; } let n = 0; for (const k of d.tree.keys()) if (n < 100 && ws.every(x => (w.host ? k.split('/').pop() : k).toLowerCase().includes(x))) { out.push({ device: d.id, ...entry(d, k) }); n++; } }
@@ -216,10 +217,10 @@ export function serve(w, port = 0) {
       // the node's own rules, so a scope that would mean too much fails here as well
       const sc = body.scope, far = Object.entries(sc.devices || {}), knows = (d, f) => d.tree.get(f)?.dir;
       if (far.some(([id, fs]) => { const d = w.ds.find(x => x.id === id); return !d || d.this || ['android', 'ios', 'web'].includes(d.kind) || !fs.length || !fs.every(f => knows(d, f)); })) return err(400, 'choose the folders on each device');
-      if (!sc.folders.every(f => knows(w.ds[0], f)) || (sc.none_here && (sc.folders.length || !far.length))) return err(400, 'choose at least one folder');
-      const k = { id: w.tokens.length + 5, name: body.name, created: now(), last_used: 0, last_ip: '', scope: body.scope, act: [] }; k.expires = body.expires_hours > 0 ? now() + body.expires_hours * 3600 : 0; w.tokens.unshift(k); return send(200, { token: 'brw_q8Lr2vXzT6mNp4KsYd1cWbEa9HfJg3Uo', name: k.name, mcp_url: 'http://127.0.0.1:47825/mcp', scope: k.scope, expires: k.expires });
+      if (!sc.folders.every(f => knows(w.ds[0], f)) || (sc.none_here && (sc.folders.length || !far.length && !sc.dropoff))) return err(400, 'choose at least one folder');
+      const k = { id: w.tokens.length + 5, name: body.name, created: now(), last_used: 0, last_ip: '', scope: body.scope, act: [] }; k.expires = body.expires_hours > 0 ? now() + body.expires_hours * 3600 : 0; w.tokens.unshift(k); if (w.ai && body.scope.dropoff) { k.agent = 'key-' + k.id; w.ai.agents.push({ id: k.agent, name: k.name, state: 'on', created: now(), last_used: 0, last_ip: '', sent: 0, got: 0, held: 0, connected: false, token: k.id }); } return send(200, { token: 'brw_q8Lr2vXzT6mNp4KsYd1cWbEa9HfJg3Uo', name: k.name, mcp_url: 'http://127.0.0.1:47825/mcp', scope: k.scope, expires: k.expires });
     }
-    if (p.startsWith('/api/tokens/')) { const [id, what] = p.slice(12).split('/'), k = w.tokens.find(x => String(x.id) === id); if (!k) return err(404, 'no such token'); if (what === 'activity') return send(200, k.act); if (m === 'PATCH') { Object.assign(k, body); return send(200, { ok: true }); } w.tokens = w.tokens.filter(x => x !== k); return send(200, { ok: true }); }
+    if (p.startsWith('/api/tokens/')) { const [id, what] = p.slice(12).split('/'), k = w.tokens.find(x => String(x.id) === id); if (!k) return err(404, 'no such token'); if (what === 'activity') return send(200, k.act); if (m === 'PATCH') { Object.assign(k, body); w.patched = body; return send(200, { ok: true }); } w.tokens = w.tokens.filter(x => x !== k); return send(200, { ok: true }); }
 
     const pm = p.match(/^\/api\/peer\/([^/]+)\/api\/(.*)$/);
     if (!pm) return err(404, 'not found');
@@ -227,7 +228,8 @@ export function serve(w, port = 0) {
     if (!d) return err(404, 'That device isn\u2019t on this account');
     if (!d.this && (d.link === 'offline' || d.mute)) return err(503, `${d.name} isn\u2019t reachable right now`);
     if (d.slow) await new Promise(ok => setTimeout(ok, d.slow));
-    if (c === 'ls') { if (at && !d.tree.get(at)?.dir) return err(404, 'can\u2019t open this folder'); return send(200, { path: at, entries: kids(d, at), can_share: !!at, can_write: !!at && at !== w.readOnly }); }
+    if (c === 'ls') { if (at && !d.tree.get(at)?.dir) return err(404, 'can\u2019t open this folder'); return send(200, { path: at, entries: kids(d, at), can_share: !!at, can_write: !!at && at !== w.readOnly, ...(!at && { writable: kids(d, at).filter(e => e.path !== w.readOnly).map(e => e.path) }) }); }
+    if (c === 'ai-change') return send(200, { allowed: !!d.aiChange });
     if (c === 'info') { const e = d.tree.has(at) && entry(d, at); if (!e) return err(404, 'not found'); const all = [...d.tree].filter(([k]) => inside(k, at)); return send(200, { entry: e, shares: d.shares.filter(s => s.path === at).map(shareOut), items: all.length, total_size: all.reduce((n, [, f]) => n + f.size, 0) }); }
     if (c === 'raw' || c === 'thumb') {
       const f = d.tree.get(at); if (!f || at.includes('Broken')) return err(404, 'not found');

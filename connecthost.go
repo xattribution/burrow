@@ -901,7 +901,8 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 	on("GET /api/app/copy", (*appServer).copies)
 	on("DELETE /api/app/copy/{id}", (*appServer).endCopy)
 	on("/api/peer/{device}/api/{rest...}", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		if !peerFileCall(r.PathValue("rest")) {
+		// also whether that device lets AIs change files; to change them this way is for AIs alone
+		if rest := r.PathValue("rest"); !peerFileCall(rest) && !(r.Method == http.MethodGet && "/api/"+rest == aiChangePath) {
 			httpErr(w, 404, "There is nothing here.")
 			return
 		}

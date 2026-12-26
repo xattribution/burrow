@@ -855,7 +855,17 @@ func (a *App) apiLs(w http.ResponseWriter, r *http.Request) {
 		canWrite = userOf(r).can(p, permWrite) && mountWritable(abs)
 	}
 	_, _, remote := a.remoteOf(p)
-	writeJSON(w, map[string]any{"path": p, "entries": es, "can_share": p != "" && !remote && userOf(r).can(p, permShare), "can_write": canWrite})
+	out := map[string]any{"path": p, "entries": es, "can_share": p != "" && !remote && userOf(r).can(p, permShare), "can_write": canWrite}
+	if p == "" { // nothing can be written at the top, but in some of what is there
+		in := []string{}
+		for _, e := range es {
+			if _, _, ok := a.remoteOf(e.Path); userOf(r).can(e.Path, permWrite) && (ok || mountWritable(a.idx.abs(e.Path))) {
+				in = append(in, e.Path)
+			}
+		}
+		out["writable"] = in
+	}
+	writeJSON(w, out)
 }
 
 func (a *App) apiSearch(w http.ResponseWriter, r *http.Request) {
