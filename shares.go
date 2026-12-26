@@ -58,7 +58,7 @@ type Share struct {
 	Limited    bool     `json:"limited,omitempty"` // only for People, see sharepeople.go
 	People     []string `json:"people,omitempty"`
 	// a link to something on another device, see carry.go
-	Device    string `json:"on_device,omitempty"` // its id in the owner's account; Path is there
+	Device    string `json:"on_device,omitempty"`  // its id in the owner's account; Path is there
 	Keep      bool   `json:"keep,omitempty"`       // with a copy here
 	Pushed    bool   `json:"pushed,omitempty"`     // which that device sends by itself
 	Copy      string `json:"copy,omitempty"`       // copying | waiting | failed, "" once it is whole
