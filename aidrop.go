@@ -500,7 +500,7 @@ func hubName(r *http.Request, meta map[string]json.RawMessage, args map[string]a
 	delete(args, hubArg)
 	tidy := func(n string) string { return strings.Join(strings.Fields(aiText(n, 40, false)), " ") }
 	if by, in = tidy(by), tidy(in); by != "" && in != "" && !strings.EqualFold(by, in) {
-		return "", fmt.Errorf("the program says that you are %q, so you can't go by %q. Leave `%s` out", by, in, hubArg)
+		return "", fmt.Errorf("the program says that you are %q, so you can't go by %q. Leave %q out", by, in, hubArg)
 	}
 	if by == "" {
 		by = in

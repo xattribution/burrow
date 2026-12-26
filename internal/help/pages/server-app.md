@@ -135,7 +135,7 @@ If a line on top of Settings says that a proxy isn't named, everyone who comes t
 
 ## Scripts
 
-A key made in **AI access** works for scripts as well if you turn on **Scripts can use it too** under **Change key**. The [API page](api) has the calls.
+A key made under **AIs** works for scripts as well if you choose it there and turn on **Scripts can use it too**. The [API page](api) has the calls.
 
 ## Phones with the older app
 

@@ -42,6 +42,7 @@ ai-access
 ai-tools
 ai-agents
 ai-share
+ai-hub
 
 # On your phone
 phone-app

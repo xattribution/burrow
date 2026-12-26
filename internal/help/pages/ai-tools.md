@@ -3,12 +3,14 @@ title: What an AI can do with a key
 about: Every action an AI app can take through {app}, which switch allows it, and what it answers when something isn't allowed.
 for: computer, server
 words: mcp tools, tool list, permissions, scopes, api token, what can claude do, function calling, search_files, read_text_file, automation
-related: ai-access, ai-agents, api
+related: ai-access, ai-share, ai-hub, api
 ---
 
 AI apps call these actions tools. The names are the ones an AI app shows when it asks you. [Let an AI read your files](ai-access) explains how to make a key.
 
-## With every key
+In the AI app each name stands behind the group it belongs to: **Files**, **Links** or **Drop-off**.
+
+## Files, to read
 
 | Tool | What it does |
 |---|---|
@@ -17,11 +19,10 @@ AI apps call these actions tools. The names are the ones an AI app shows when it
 | `file_info` | Show the size, the date and the links of a file |
 | `read_text_file` | Read the start of a text file, 64 KB unless it asks for more, 512 KB at most |
 | `recent_changes` | List what was added, changed or deleted lately |
-| `list_share_links` | List links and how often they were used |
 | `index_status` | Say how many files are known, and whether a folder is still being read |
-| `list_devices` | List the devices it may read, if you picked folders on others |
+| `list_devices` | List the devices it may read, if you ticked folders on others |
 
-## With Change files
+## Files, where Change is ticked
 
 | Tool | What it does |
 |---|---|
@@ -30,7 +31,7 @@ AI apps call these actions tools. The names are the ones an AI app shows when it
 | `move_item` | Move or rename. It never replaces anything |
 | `delete_item` | Put something in **Recently deleted** |
 
-## With Make links
+## Links, with Make links
 
 | Tool | What it does |
 |---|---|
@@ -39,20 +40,38 @@ AI apps call these actions tools. The names are the ones an AI app shows when it
 | `create_shared_folder` | Make one link for things from several folders |
 | `add_to_shared_folder` | Add something to such a link |
 | `remove_from_shared_folder` | Take something out of it. Nothing on the disk is deleted |
+| `list_share_links` | List links and how often they were used. This one comes with reading |
 
-Changes and links are marked so that AI apps which support it ask you each time.
+With **Ask before each change or link**, these are marked so that AI apps which support it ask you each time.
 
-On a self-hosted server, an admin can also allow `create_file_drop`, a link through which someone can send files without seeing any.
+On a self-hosted server, an admin can also allow `create_file_drop`, a link through which a person can send files without seeing any. It has nothing to do with the drop-off.
+
+## Drop-off
+
+[The drop-off](ai-share) is on servers only.
+
+| Tool | What it does |
+|---|---|
+| `dropoff_agents` | Say which ID the AI has, and which others there are |
+| `dropoff_send` | Leave files or text for others, or for a person with a link and a secret |
+| `dropoff_send_from_files` | Leave a copy of a file from its folders |
+| `dropoff_continue` | Send the next part of a large file |
+| `dropoff_list` | List what was left for it, and what it left |
+| `dropoff_get` | Fetch something |
+| `dropoff_ask_for_time` | Ask you to keep something longer |
+| `dropoff_end` | Take back what it left |
+
+An AI connected to the older address `/share/mcp` has the same tools under their first names: `agents`, `share`, `add_to_share`, `list_shares`, `get_share`, `ask_to_extend` and `end_share`. At the other address `dropoff_send_from_files` can also be called `share_with_agents`.
 
 ## See what it did
 
-Choose a key under **AI access**. **Activity** lists each action with the time, the device and the file. What it tried and wasn't allowed says **refused**.
+Choose an AI. **Activity**, or **What it did with files** on a server, lists each action with the time, the device and the file. What it tried and wasn't allowed says **refused**.
 
 ![The activity of a key, with one action that wasn't allowed](ai-act)
 
 ## On other devices
 
-On other devices an AI can only search, list and read. It names the device in its request, or "all" to search everywhere. This computer passes the request on, and the other device answers only for the folders you picked.
+On other devices an AI can search, list and read, and change files where you ticked **Change**. It names the device in its request, or "all" to search everywhere. This computer checks the folder and passes the request on. The other device does the work itself, and changes something only while **AIs added on your other devices may change files here** is on there.
 
 ## What it answers when something isn't allowed
 
@@ -61,8 +80,16 @@ You may see these in your AI app.
 | What it says | What it means |
 |---|---|
 | API token required (create one in Settings) | The key is missing, wrong, or has ended. Make a new one under **AI access** |
-| this token doesn't offer `delete_item` (Settings > MCP and API tokens) | The key doesn't allow this action. Make a key that does |
-| on other devices this key can only search, list and read | Changing files works only on the device where the key was made |
+| this token doesn't offer `delete_item`. The person can allow it in …. Tell them, and don't look for another way | You didn't allow this action. Change it for this AI if you want it |
+| you have no drop-off here. The person can allow it in …. Tell them, and don't look for another way | **Drop-off** is off for this AI |
+| the drop-off is turned off | It's off for the whole server |
+| on other devices this key can only search, list and read | You allowed changes on no other device |
+| you can only read on … | The same for this device |
+| you can't change that folder on …. list_devices shows the ones you can | **Change** isn't ticked for this folder |
+| … doesn't let AIs change files. The person can allow it on that device, on its page about AIs | Turn on **AIs added on your other devices may change files here** there |
+| … has an older version that doesn't let AIs change files. The person can update it | Update {app} on that device |
+| AIs may not change files on this device. The person can allow it on the device itself | The same switch is off |
+| …. Look whether it was done before you try again | The other device didn't answer in time |
 | this key can't read a device called "Attic"; list_devices shows the ones it can | The name is wrong, or you didn't pick a folder there |
 | binary file; not readable as text | It's a picture, a PDF or something else that isn't plain text |
 | that is a folder | It tried to read a folder as a file |
@@ -80,6 +107,7 @@ You may see these in your AI app.
 | choose the folders on each device, 100 at most | Pick fewer folders |
 | 100 folders at most | The same |
 | "Films" isn't a folder you can see | It isn't shared any more |
+| it can't change "Films" without reading it | A folder to change has to be one it can read |
 | one of those devices isn't on the account any more | Start again without it |
 | this device isn't on an account | Sign in first, to use folders on other devices |
 
