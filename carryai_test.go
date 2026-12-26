@@ -4,9 +4,13 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // withKey gives ben an AI that may do everything there is, in every folder here, also on
@@ -125,4 +129,59 @@ func TestLinkToAPhoneTakesNothingFromAIs(t *testing.T) {
 		t.Error("the link shows it:", g.body)
 	}
 	e.pc.do("POST", "/api/peer/"+e.nas()+"/api/fs/mkdir", map[string]any{"path": dir + "/day"}, 200, nil)
+}
+
+// A file here that stands in for one of a link's copy is only that until something else is in
+// its place, also with the same size and date.
+func TestLinksCopyIsNotWhatReplacedIt(t *testing.T) {
+	for how, put := range map[string]func(e *farEnv, k *ai, rest func(string, string, any) got, upload func(dir, name, conflict string)){
+		"overwritten": func(_ *farEnv, _ *ai, _ func(string, string, any) got, upload func(string, string, string)) {
+			upload("Music", "song.txt", "overwrite")
+		},
+		"deleted": func(_ *farEnv, k *ai, _ func(string, string, any) got, upload func(string, string, string)) {
+			k.call("delete_item", M{"path": "Music/song.txt"})
+			upload("Music", "song.txt", "fail")
+		},
+		"moved": func(_ *farEnv, k *ai, _ func(string, string, any) got, upload func(string, string, string)) {
+			upload("Music", "other.txt", "fail")
+			k.ok("move_item", M{"from": "Music/song.txt", "to": "Music/gone.txt"})
+			k.ok("move_item", M{"from": "Music/other.txt", "to": "Music/song.txt"})
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			e := newFarEnv(t)
+			k, rest := e.withKey()
+			at := time.UnixMilli(1700000000000)
+			e.pc.write("Docs/song.txt", "the song")
+			e.write("Music/song.txt", "the song")
+			if err := os.Chtimes(filepath.Join(e.cfg.DataDir, "Music/song.txt"), at, at); err != nil {
+				t.Fatal(err)
+			}
+			e.a.idx.fullScan()
+			s := e.b.link(200, map[string]any{"device": e.id, "path": "Docs/song.txt", "keep": true})
+			e.whole(e.b, s.ID)
+			if n := len(e.a.strs(`SELECT lib FROM kept WHERE share_id=?`, s.ID)); n != 1 {
+				t.Fatal("it isn't used from the library:", n)
+			}
+			put(e, k, rest, func(dir, name, conflict string) {
+				t.Helper()
+				var up struct{ ID string }
+				g := rest("POST", "/api/uploads", M{"dir": dir, "name": name, "size": 8, "mtime": at.UnixMilli(), "conflict": conflict})
+				g.into(t, &up)
+				if up.ID == "" {
+					t.Fatal(g.code, g.body)
+				}
+				rest("PUT", "/api/uploads/"+up.ID+"?offset=0", []byte("NOT THAT"))
+				if g := rest("POST", "/api/uploads/"+up.ID+"/finish", M{}); g.code != http.StatusOK {
+					t.Fatal(g.code, g.body)
+				}
+			})
+			if b, _ := os.ReadFile(filepath.Join(e.cfg.DataDir, "Music/song.txt")); string(b) != "NOT THAT" {
+				t.Fatalf("not replaced: %s", b)
+			}
+			if g := e.v.want(200, "GET", shareURL+"/s/"+s.ID+"/raw", nil); g.body != "the song" {
+				t.Errorf("a visitor gets %q", g.body)
+			}
+		})
+	}
 }

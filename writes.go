@@ -236,7 +236,21 @@ func (a *App) movePaths(from, to string) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec(noStandIn, from, len([]rune(from))+1, from+"/"); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// noStandIn: a file that is gone or replaced stands in for no link's copy any more
+// (carrykeep.go). What comes in its place can have the same size and date.
+const noStandIn = `DELETE FROM kept WHERE lib=? OR substr(lib,1,?)=?`
+
+// leftPlace forgets what was known of the file or folder that was at rel.
+func (a *App) leftPlace(rel string) {
+	n, in := len([]rune(rel))+1, rel+"/"
+	_, _ = a.st.exec(noStandIn, rel, n, in)
+	_, _ = a.st.exec(`DELETE FROM file_hashes WHERE path=? OR substr(path,1,?)=?`, rel, n, in)
 }
 
 // ---- new folder, move, delete ----
@@ -432,6 +446,7 @@ func (a *App) toTrash(u *User, abs, rel string, fi os.FileInfo) (string, error) 
 		_ = os.Remove(slot)
 		return "", errors.New("could not record the deletion")
 	}
+	a.leftPlace(rel)
 	return id, nil
 }
 
@@ -1362,6 +1377,7 @@ func (a *App) toTrashCopy(u *User, abs, rel string, fi os.FileInfo) (string, err
 		_ = os.RemoveAll(slot)
 		return "", errors.New("could not record the old version")
 	}
+	a.leftPlace(rel)
 	return id, nil
 }
 
