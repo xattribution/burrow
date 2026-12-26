@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,23 +35,51 @@ type piecesOf struct {
 	mark, tag string
 }
 
+// plainRange reads "bytes=5-" as 5, -1 and "bytes=5-9" as 5, 9. Anything else isn't ok.
+func plainRange(s string) (from, to int64, ok bool) {
+	span, isBytes := strings.CutPrefix(s, "bytes=")
+	a, b, cut := strings.Cut(span, "-")
+	from, err := strconv.ParseInt(a, 10, 64)
+	if !isBytes || !cut || err != nil || from < 0 || from > math.MaxInt64-firstPiece {
+		return 0, -1, false
+	}
+	if b == "" {
+		return from, -1, true
+	}
+	to, err = strconv.ParseInt(b, 10, 64)
+	return from, min(to, math.MaxInt64-1), err == nil && to >= from
+}
+
 // getPieces is get for a visitor's request. The answer is the one to that request, also
 // where the device was only asked for the first part of it.
 func (p *peer) getPieces(ctx context.Context, uri string, hdr map[string]string) (*peerResp, error) {
+	h := maps.Clone(hdr)
 	from, to, ranged := int64(0), int64(-1), hdr["Range"] != ""
+	ok := true
 	if ranged {
-		a, b, ok := strings.Cut(strings.TrimPrefix(hdr["Range"], "bytes="), "-")
-		var err error
-		if from, err = strconv.ParseInt(a, 10, 64); !ok || err != nil || from < 0 { // the last so many bytes, or nonsense
-			return p.get(ctx, uri, hdr)
+		from, to, ok = plainRange(hdr["Range"])
+	}
+	if !ranged {
+		delete(h, "If-Range")
+	} else if !ok || hdr["If-Range"] != "" { // which part that is, or whether it's all of it, the device says first
+		resp, err := p.do(ctx, http.MethodHead, uri, hdr, nil, 0)
+		if err != nil {
+			return nil, err
 		}
-		if b != "" {
-			if to, err = strconv.ParseInt(b, 10, 64); err != nil || to < from {
+		_ = resp.Body.Close()
+		switch resp.Status {
+		case http.StatusPartialContent:
+			if from, to, _, err = spanOf(resp.Header["Content-Range"]); err != nil || from < 0 || to <= from { // of an empty file, for one
 				return p.get(ctx, uri, hdr)
 			}
+			to--
+		case http.StatusOK:
+			from, to, ranged = 0, -1, false
+		default: // short, with nothing of the file in it
+			return p.get(ctx, uri, hdr)
 		}
+		delete(h, "If-Range")
 	}
-	h := maps.Clone(hdr)
 	last := from + firstPiece - 1
 	if to >= 0 {
 		last = min(last, to)

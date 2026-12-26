@@ -6,6 +6,7 @@ package main
 // what it shares right now, with the code of its own links.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,9 +48,11 @@ const (
 var (
 	visitAsk   = 15 * time.Second // for the start of an answer
 	visitStall = 2 * time.Minute  // a visitor who takes nothing for this long is let go
+	visitCheck = 5 * time.Second  // how often a link is looked at while something is on its way
 
 	errOldDevice = errors.New("that device has an older version. Update it first")
 	errNoCarry   = errors.New("links to other devices need a server of your own")
+	errWrongKind = errors.New("that is a folder where a file was asked for, or the other way round")
 	errNotShared = errors.New("it isn't in a folder that device shares, or can't be shared by you")
 )
 
@@ -58,6 +62,7 @@ type visitors struct {
 	files map[string]int
 	pages map[string]chan struct{}
 	seen  map[string]time.Time // when a link's copy was last compared
+	keeps sync.Map             // links whose copy is being begun
 }
 
 // take counts one more, as n where it costs more than others: a zip can't come in pieces.
@@ -100,7 +105,7 @@ func (v *visitors) turn(ctx context.Context, dev string) (func(), bool) {
 	v.mu.Unlock()
 	select {
 	case ch <- struct{}{}:
-		return func() { <-ch }, true
+		return sync.OnceFunc(func() { <-ch }), true
 	case <-ctx.Done():
 		return nil, false
 	}
@@ -172,6 +177,10 @@ func (a *App) apiLink(w http.ResponseWriter, r *http.Request) {
 		a.serveThumb(w, r, abs, info)
 	case what == "zip" && info.IsDir():
 		a.streamZipMany(w, info.Name(), []zipSource{{Abs: abs, Name: info.Name(), Lib: rel}}, zipAllow(u, permShare))
+	case what == "raw" || what == "zip":
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = jsonEncode(w, map[string]string{"error": sentence(errWrongKind) + ".", "code": "kind"})
 	default:
 		http.NotFound(w, r)
 	}
@@ -272,11 +281,13 @@ func (c *acct) askLink(ctx context.Context, dev, root, sub string) (pg linkPage,
 func farNo(resp *peerResp) error {
 	b, _ := readAllLimited(resp.Body, 4096)
 	var e struct{ Code string }
-	if resp.Status == http.StatusNotFound {
-		if _ = json.Unmarshal(b, &e); e.Code == "gone" {
-			return errNotShared
-		}
+	switch _ = json.Unmarshal(b, &e); {
+	case resp.Status == http.StatusNotFound && e.Code == "gone":
+		return errNotShared
+	case resp.Status == http.StatusNotFound:
 		return errOldDevice
+	case e.Code == "kind":
+		return errWrongKind
 	}
 	return errPeerOffline
 }
@@ -333,6 +344,10 @@ func (a *App) handleFar(w http.ResponseWriter, r *http.Request, s Share, owner *
 		return
 	}
 	sub := cleanRel(r.URL.Query().Get("p"))
+	if s.whole && !s.gone && !a.stillShared(r.Context(), s, sub) {
+		a.renderShare(w, http.StatusNotFound, sharePage{S: s, Title: s.Label, State: "missing"})
+		return
+	}
 	if action == "" {
 		a.lookAgain(s)
 	}
@@ -349,7 +364,9 @@ func (a *App) handleFar(w http.ResponseWriter, r *http.Request, s Share, owner *
 	case err == nil || r.Context().Err() != nil:
 	case errors.Is(err, errNotShared):
 		a.renderShare(w, http.StatusNotFound, sharePage{S: s, Title: s.Label, State: "missing"})
-	case !s.gone && !s.whole && s.Keep && a.serveKept(w, r, s, action, sub): // half a copy is better than none
+	case errors.Is(err, errWrongKind):
+		httpErr(w, 400, "use zip for folders, and only for them")
+	case action != "zip" && !s.gone && !s.whole && s.Keep && a.serveKept(w, r, s, action, sub): // half a copy is better than none
 	case action == "thumb":
 		http.Error(w, "not available right now", http.StatusServiceUnavailable)
 	default: // the reason is for the owner, not for visitors
@@ -374,17 +391,17 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 		}
 		return err
 	}
-	n, broke := 0, false
+	n, broke, done := 0, false, func() {}
 	if action == "" || action == "thumb" {
 		tctx, cancel := context.WithTimeout(r.Context(), visitAsk)
 		defer cancel()
-		done, ok := a.visits.turn(tctx, s.Device)
-		if !ok {
+		var ok bool
+		if done, ok = a.visits.turn(tctx, s.Device); !ok {
 			return errPeerOffline
 		}
-		defer done()
 		if action == "" {
 			pg, err := c.askLink(tctx, s.Device, s.Path, sub)
+			done() // whoever reads slowly takes no one else's turn
 			if what(err) != nil {
 				return err
 			}
@@ -394,20 +411,21 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 			a.renderShare(w, http.StatusOK, a.pageOf(*s, sub, pg))
 			return nil
 		}
+		defer done()
 	} else {
 		n = 1
 		if action == "zip" {
 			n = 4
 		}
-		done, ok := a.visits.take(s.Device, limitIP(a.clientIP(r)), n)
+		free, ok := a.visits.take(s.Device, limitIP(a.clientIP(r)), n)
 		if !ok {
 			return errPeerOffline
 		}
 		defer func() {
 			if broke && n > 1 { // it leaves up to 4 MB here for as long as the tunnel keeps a closed stream
-				time.AfterFunc(30*time.Second, done)
+				time.AfterFunc(30*time.Second, free)
 			} else {
-				done()
+				free()
 			}
 		}()
 	}
@@ -442,6 +460,14 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 	case http.StatusOK, http.StatusPartialContent, http.StatusNotModified, http.StatusRequestedRangeNotSatisfiable:
 	default:
 		return what(farNo(resp))
+	}
+	if action == "thumb" && r.Method != http.MethodHead && resp.Status == http.StatusOK {
+		b, err := readAllLimited(resp.Body, 4<<20)
+		if err != nil {
+			return errPeerOffline
+		}
+		done()
+		resp.Header["Content-Length"], resp.Body = strconv.Itoa(len(b)), io.NopCloser(bytes.NewReader(b))
 	}
 	if what(nil); !late.Stop() {
 		return errPeerOffline
@@ -480,29 +506,46 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 	if r.Method == http.MethodHead || resp.Status == http.StatusNotModified {
 		return nil
 	}
-	if err := pour(w, resp.Body, cancel); err != nil {
+	if err := pour(w, resp.Body, cancel, func() bool { return a.stillOpen(s.ID) }); err != nil {
 		broke = true
 		panic(http.ErrAbortHandler) // cut off, so that the browser doesn't take a part for the whole
 	}
 	return nil
 }
 
+// stillOpen: what is on its way for a link may go on. That it ran out or reached its limit
+// since doesn't matter, as with any link; that it was turned off or its device removed does.
+func (a *App) stillOpen(id string) bool {
+	s, err := a.getShare(id)
+	if err != nil {
+		return false
+	}
+	st := a.shareState(&s)
+	return st != "revoked" && st != "unavailable"
+}
+
 var pourBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
 
 // pour copies body to a visitor as fast as they take it. Neither side holds the other up for
 // good: stop is called when nothing comes for a minute, and the connection of a visitor who
-// takes nothing ends after visitStall.
-func pour(w http.ResponseWriter, body io.Reader, stop func()) error {
+// takes nothing ends after visitStall. All of it ends when the link isn't open any more.
+func pour(w http.ResponseWriter, body io.Reader, stop func(), open func() bool) error {
 	rc := http.NewResponseController(w)
 	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	bp := pourBufs.Get().(*[]byte)
 	defer pourBufs.Put(bp)
 	watch := time.AfterFunc(copyStall, stop)
 	defer watch.Stop()
+	looked := time.Now()
 	for {
 		n, err := body.Read(*bp)
 		watch.Stop()
 		if n > 0 {
+			if time.Since(looked) > visitCheck {
+				if looked = time.Now(); !open() {
+					return errLinkEnded
+				}
+			}
 			_ = rc.SetWriteDeadline(time.Now().Add(visitStall))
 			if _, werr := w.Write((*bp)[:n]); werr != nil {
 				return werr

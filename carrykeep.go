@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS kept (
 
 var lookEvery = time.Minute // how often a visit may have a copy compared with the device
 
+const copyAsk = 4 * time.Second // for a device's word on what there is a copy of
+
 func (a *App) keptRoot() string {
 	d, _ := filepath.Abs(filepath.Join(a.cfg.StateDir, "kept"))
 	return d
@@ -310,6 +312,10 @@ func (a *App) keep(s Share) error {
 	if c == nil {
 		return errPeerGone
 	}
+	if _, busy := a.visits.keeps.LoadOrStore(s.ID, true); busy {
+		return nil
+	}
+	defer a.visits.keeps.Delete(s.ID)
 	if c.keeping(s.ID) != nil {
 		return nil
 	}
@@ -391,7 +397,8 @@ func (a *App) dropKept(s Share) {
 		_ = os.RemoveAll(dir)
 	}
 	_, _ = a.st.exec(`DELETE FROM kept WHERE share_id=?`, s.ID)
-	_, _ = a.st.exec(`DELETE FROM uploads WHERE dir=? OR dir LIKE ?`, quickPrefix+s.ID, quickPrefix+s.ID+"/%")
+	in := quickPrefix + s.ID + "/"
+	_, _ = a.st.exec(`DELETE FROM uploads WHERE dir=? OR substr(dir,1,?)=?`, quickPrefix+s.ID, len(in), in) // not LIKE: a name can have _ in it
 }
 
 // sweepKept deletes the copies of links that ended or were turned off. When such a link is
@@ -429,25 +436,62 @@ func (a *App) stillFar(s Share) bool {
 // lookAgain compares a link's copy with the device, or asks whether what was gone is back,
 // a while after the last time.
 func (a *App) lookAgain(s Share) {
-	if s.Pushed || !s.Keep && !s.gone {
+	if s.Pushed || !s.Keep && !s.gone || !a.lookDue(s.ID) {
 		return
 	}
+	a.compare(s)
+}
+
+// stillShared asks the device, a while after the last time, whether the link may still show
+// what is at sub, before the copy here does. While it is off its last answer counts.
+func (a *App) stillShared(ctx context.Context, s Share, sub string) bool {
+	if s.Pushed || !a.lookDue(s.ID) {
+		return true
+	}
+	c := a.acctOf(s.OwnerID)
+	p, err := c.peer(s.Device)
+	if err != nil || !p.isOn() {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, copyAsk)
+	defer cancel()
+	_, err = c.askLink(ctx, s.Device, s.Path, sub)
+	no := errors.Is(err, errNotShared)
+	if no && sub != "" { // whoever asks next doesn't get it either: all of it is gone, or this is
+		if _, err = c.askLink(ctx, s.Device, s.Path, ""); !errors.Is(err, errNotShared) {
+			_ = (&keptSide{a: a, s: s}).remove(farTop(s) + "/" + sub)
+		}
+	}
+	if errors.Is(err, errNotShared) {
+		a.setGone(&s, true)
+	}
+	a.compare(s)
+	return !no
+}
+
+// lookDue says whether it is time to look at a link's device again, and that it is done now.
+func (a *App) lookDue(id string) bool {
 	a.visits.mu.Lock()
+	defer a.visits.mu.Unlock()
 	if a.visits.seen == nil {
 		a.visits.seen = map[string]time.Time{}
 	}
-	soon := time.Since(a.visits.seen[s.ID]) < lookEvery
-	if !soon {
-		for id, at := range a.visits.seen {
-			if time.Since(at) > lookEvery {
-				delete(a.visits.seen, id)
-			}
-		}
-		a.visits.seen[s.ID] = time.Now()
+	if time.Since(a.visits.seen[id]) < lookEvery {
+		return false
 	}
-	a.visits.mu.Unlock()
+	for id, at := range a.visits.seen {
+		if time.Since(at) > lookEvery {
+			delete(a.visits.seen, id)
+		}
+	}
+	a.visits.seen[id] = time.Now()
+	return true
+}
+
+// compare brings a link's copy up to what the device has now, in the background.
+func (a *App) compare(s Share) {
 	c := a.acctOf(s.OwnerID)
-	if soon || c == nil {
+	if c == nil {
 		return
 	}
 	c.work.Add(1)

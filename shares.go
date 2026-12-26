@@ -406,7 +406,8 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 			return Share{}, errors.New("custom link name: 6-64 letters, digits, - or _")
 		}
 		var n int
-		_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE id=?`, s).Scan(&n)
+		// a copy lies in a folder with the link's name, and some disks don't tell A from a
+		_ = a.st.db.QueryRow(`SELECT count(*) FROM shares WHERE id=? OR ? AND id=? COLLATE NOCASE AND substr(path,1,1)=?`, s, in.Device != "", s, farMark).Scan(&n)
 		if n > 0 {
 			return Share{}, errors.New("that link name is taken")
 		}
@@ -461,6 +462,9 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 		keep = 2
 	case in.Keep:
 		keep = 1
+	}
+	if in.Device != "" { // what is left of an earlier link with this name isn't this one's
+		a.dropKept(Share{ID: id, OwnerID: u.ID})
 	}
 	err := a.tx(func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO shares(id,path,is_dir,mode,label,note,created,expires,pw_hash,max_dl,allow_upload,owner_id,quick,in_library,sort,max_bytes,keep,pushed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

@@ -634,6 +634,9 @@ func shareSummary(s Share) map[string]any {
 	if s.Limited {
 		m["only_for"] = s.People
 	}
+	if s.Device != "" { // else its path would pass for one of this server
+		m["on_device"] = s.Device
+	}
 	if s.Mode == "receive" { // its picture is only the owner's to show
 		delete(m, "qr_png")
 	}

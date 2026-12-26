@@ -339,6 +339,9 @@ func TestLinkWaitsForItsDevice(t *testing.T) {
 	if l := e.b.links()[s.ID]; !l.Waiting || l.State != "active" {
 		t.Errorf("%+v", l)
 	}
+	if got, _ := e.a.getShare(s.ID); shareSummary(got)["on_device"] != e.id {
+		t.Error("an AI takes the path for one of this server")
+	}
 	e.b.link(503, map[string]any{"device": e.id, "path": "Docs"})
 	e.b.want(200, "PATCH", netURL+"/api/shares/"+s.ID, map[string]any{"label": "Plans"}) // that needs no device
 	e.off(e.pc, e.b, e.id, true)
