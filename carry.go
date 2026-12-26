@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"burrow/internal/account"
 )
 
 // A link to another device has "@<device>/" before its path. No folder here is called that,
@@ -37,6 +40,9 @@ func farOf(p string) (dev, rel string) {
 	}
 	return "", p
 }
+
+// farSQL is the same question about a row of shares.
+var farSQL = fmt.Sprintf(`(substr(path,1,1)='%s' AND instr(path,'/')=%d)`, farMark, 2*account.IDLen+2)
 
 const (
 	visitAll     = 128 // files on their way to visitors at once

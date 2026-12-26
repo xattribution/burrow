@@ -709,6 +709,9 @@ func (a *App) shareEvents(u *User, id string, limit int) ([]ShareEvent, error) {
 			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND mode='link' AND ` + fc + `)`
 			args = append(args, fargs...)
 		}
+		if u.lim != nil { // an AI: nothing of links to other devices, which it can't see, or of deleted ones, which could have been that
+			q += ` AND EXISTS (SELECT 1 FROM shares WHERE id=share_id AND created<=ts AND NOT ` + farSQL + `)`
+		}
 		q += ` ORDER BY id DESC LIMIT ?`
 	}
 	args = append(args, limit)

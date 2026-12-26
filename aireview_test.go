@@ -34,7 +34,7 @@ func TestAINoneHereSeesNoLinks(t *testing.T) {
 	k.no("revoke_share_link", M{"id": link.ID}, "")
 	k.no("add_to_shared_folder", M{"id": link.ID, "paths": []string{"Music"}}, "")
 	k.no("list_directory", M{"path": "Work"}, "")
-	if g := k.from.send("GET", netURL+"/api/shares", nil, "Authorization", "Bearer "+k.access); strings.Contains(g.body, link.ID) {
+	if g := e.browser("192.168.5.9").send("GET", homeURL+"/api/shares", nil, "Authorization", "Bearer "+k.access); strings.Contains(g.body, link.ID) {
 		t.Error("the API lists the person's links:", g.body)
 	}
 }
@@ -107,15 +107,16 @@ func TestAIStaysInItsFolder(t *testing.T) {
 			t.Error(tool, s)
 		}
 	}
-	// the API with the same key
+	// the API with the same key, at home: from outside no key counts there
+	home := e.browser("192.168.5.9")
 	for _, p := range []string{"Work/theirs/b.txt", "Work/mine/../theirs/b.txt", `Work\theirs\b.txt`, "Work/mine/link/b.txt"} {
-		if g := k.from.send("GET", netURL+"/api/raw?path="+strings.ReplaceAll(p, " ", "%20"), nil, "Authorization", "Bearer "+k.access); g.code == 200 || strings.Contains(g.body, "TOP") {
+		if g := home.send("GET", homeURL+"/api/raw?path="+strings.ReplaceAll(p, " ", "%20"), nil, "Authorization", "Bearer "+k.access); g.code == 200 || strings.Contains(g.body, "TOP") {
 			t.Error(p, g.code)
 		}
 	}
 	// its own rights, and what only a person answers
 	for _, c := range [][2]string{{"GET", "/api/tokens"}, {"POST", "/api/tokens"}, {"PATCH", "/api/tokens/1"}, {"PATCH", "/api/ai/settings"}, {"GET", "/api/ai"}, {"PUT", "/api/signin/asking"}, {"POST", "/api/app/confirm"}, {"PUT", "/api/app/ai-change"}, {"PUT", "/api/settings"}} {
-		if g := k.from.send(c[0], netURL+c[1], M{"name": "x"}, "Authorization", "Bearer "+k.access); g.code < 400 {
+		if g := home.send(c[0], homeURL+c[1], M{"name": "x"}, "Authorization", "Bearer "+k.access); g.code < 400 {
 			t.Error(c, g.code, g.body)
 		}
 	}
