@@ -1,8 +1,9 @@
 package main
 
-// Signing an AI in: OAuth 2.1 as the MCP specification of 2026-07-28 asks for it, for two
-// servers on the Connect name, Files (/mcp) and Share (/share/mcp). A token is for one of
-// them and worth nothing at the other, nor at the API. People sign in on Netspline's own
+// Signing an AI in: OAuth 2.1 as the MCP specification of 2026-07-28 asks for it. /mcp has
+// all an AI can be given, the files and the drop-off. /share/mcp has the drop-off alone and
+// stays for who was connected there. A token is for one address and worth nothing at the
+// other, nor at the API. People sign in on Netspline's own
 // page; then the consent page (web/aiconsent.html) shows who asks and for what.
 
 import (
@@ -38,7 +39,7 @@ var aiBodyIn = time.Minute // a request's body, except an upload; tests shorten 
 var aiPaths = map[string]string{aiFiles: "/mcp", aiShares: "/share/mcp"}
 
 func (c aiSettings) on(server string) bool {
-	return server == aiFiles && c.FilesOn || server == aiShares && c.ShareOn
+	return server == aiFiles && (c.FilesOn || c.ShareOn) || server == aiShares && c.ShareOn
 }
 
 // serves says whether a request on the Connect name is for this part. The answer to what is
@@ -49,7 +50,7 @@ func (s *aiServer) serves(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	if p == aiPaths[aiFiles] {
-		return s.settings().FilesOn && !strings.HasPrefix(bearer(r), "brw_")
+		return s.settings().on(aiFiles) && !strings.HasPrefix(bearer(r), "brw_")
 	}
 	return p == aiPaths[aiShares] || strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/x/") || strings.HasPrefix(p, "/.well-known/oauth-") ||
 		p == "/" && r.URL.Query().Has("connect")
@@ -84,11 +85,11 @@ func (s *aiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/" && either:
 		s.consentPage(w, r)
-	case p == aiPaths[aiFiles] && set.FilesOn:
+	case p == aiPaths[aiFiles] && either:
 		s.serveMCP(w, r, aiFiles)
 	case p == aiPaths[aiShares] && set.ShareOn:
 		s.serveMCP(w, r, aiShares)
-	case p == "/.well-known/oauth-protected-resource"+aiPaths[aiFiles] && set.FilesOn && r.Method == http.MethodGet:
+	case p == "/.well-known/oauth-protected-resource"+aiPaths[aiFiles] && either && r.Method == http.MethodGet:
 		s.resourceMeta(w, r, aiFiles)
 	case p == "/.well-known/oauth-protected-resource"+aiPaths[aiShares] && set.ShareOn && r.Method == http.MethodGet:
 		s.resourceMeta(w, r, aiShares)
@@ -145,7 +146,10 @@ func (s *aiServer) resourceMeta(w http.ResponseWriter, r *http.Request, server s
 }
 
 func aiTitle(server string) string {
-	return product.Name + " " + strings.ToUpper(server[:1]) + server[1:]
+	if server == aiShares {
+		return product.Name + " drop-off"
+	}
+	return product.Name
 }
 
 func oauthErr(w http.ResponseWriter, code int, kind, msg string) {
@@ -289,12 +293,14 @@ func (s *aiServer) check(r *http.Request, k *aiAsk) (to string, err error) {
 	server := s.audience(k.q.Get("resource"))
 	if k.q.Get("resource") == "" {
 		scopes := strings.Fields(k.q.Get("scope"))
-		if f, sh := slices.Contains(scopes, aiFiles), slices.Contains(scopes, aiShares); f != sh {
-			server = map[bool]string{true: aiFiles, false: aiShares}[f]
+		if slices.Contains(scopes, aiFiles) {
+			server = aiFiles
+		} else if slices.Contains(scopes, aiShares) {
+			server = aiShares
 		}
 	}
 	if server == "" || !s.settings().on(server) {
-		return bad("invalid_target", "resource has to be the address of one of the two servers here")
+		return bad("invalid_target", "resource has to be an address of this server for AIs")
 	}
 	s.mu.Lock()
 	k.server = server
@@ -318,7 +324,7 @@ func (s *aiServer) audience(resource string) string {
 }
 
 type aiBefore struct {
-	ID       int64       `json:"id"` // of the connection, for Files
+	ID       int64       `json:"id"` // of the connection at /mcp
 	Agent    string      `json:"agent,omitempty"`
 	Name     string      `json:"name"`
 	State    string      `json:"state,omitempty"`
@@ -337,18 +343,25 @@ func (s *aiServer) before(uid int64, server, key string) []aiBefore {
 		}
 		return out
 	}
-	rows, err := s.a.st.db.Query(`SELECT c.id,t.name,t.last_used,t.scope FROM ai_conns c JOIN tokens t ON t.id=c.token_id WHERE c.user_id=? AND c.server='files' AND c.client=? ORDER BY max(t.last_used,c.created) DESC, c.id DESC`, uid, key)
+	mine := map[string]bool{}
+	rows, err := s.a.st.db.Query(`SELECT c.id,c.agent_id,t.name,t.last_used,t.scope FROM ai_conns c JOIN tokens t ON t.id=c.token_id WHERE c.user_id=? AND c.server='files' AND c.client=? ORDER BY max(t.last_used,c.created) DESC, c.id DESC`, uid, key)
 	if err != nil {
 		return out
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var b aiBefore
 		var sc string
-		if rows.Scan(&b.ID, &b.Name, &b.LastUsed, &sc) == nil {
+		if rows.Scan(&b.ID, &b.Agent, &b.Name, &b.LastUsed, &sc) == nil {
 			scope := parseScope(sc)
-			b.Scope = &scope
+			b.Scope, mine[b.Agent] = &scope, true
 			out = append(out, b)
+		}
+	}
+	rows.Close()
+	// agents of the drop-off alone, or whose connection ended, can go on here with their ID
+	for _, g := range s.agents(uid) {
+		if g.Client == key && !mine[g.ID] {
+			out = append(out, aiBefore{Agent: g.ID, Name: g.Name, State: g.State, LastUsed: g.LastUsed})
 		}
 	}
 	return out
@@ -368,12 +381,14 @@ func (s *aiServer) apiAsk(w http.ResponseWriter, r *http.Request) {
 		_ = jsonEncode(w, map[string]string{"error": sentence(err) + ".", "redirect": to})
 		return
 	}
+	set := s.settings()
 	writeJSON(w, map[string]any{
+		"files": k.server == aiFiles && set.FilesOn, "dropoff": set.ShareOn, "max_hours": set.MaxHours, "space": set.TotalMB << 20,
 		"server": k.server, "server_name": aiTitle(k.server), "user": u.Name,
 		"client":   map[string]any{"name": k.client.Name, "host": k.client.Host, "checked": k.client.Checked, "local": k.client.Local, "back_to": urlHost(k.q.Get("redirect_uri"))},
 		"before":   s.before(u.ID, k.server, k.client.key),
-		"waits":    k.server == aiShares && s.settings().Approve && !u.Admin,
-		"share_on": s.settings().ShareOn,
+		"waits":    set.ShareOn && set.Approve && !u.Admin,
+		"share_on": set.ShareOn,
 	})
 }
 
@@ -385,7 +400,7 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 		Allow    bool
 		Name     string
 		Continue string // an agent
-		Conn     int64  `json:"connection"` // or a connection to Files
+		Conn     int64  `json:"connection"` // or a connection at /mcp
 		Scope    *TokenScope
 	}
 	if readJSON(r, &in) != nil {
@@ -445,11 +460,21 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.conn = in.Conn
+		if in.Continue != "" && in.Conn == 0 {
+			if !slices.ContainsFunc(before, func(b aiBefore) bool { return b.ID == 0 && b.Agent == in.Continue }) {
+				httpErr(w, 400, "That agent isn't there any more.")
+				return
+			}
+			c.agent = in.Continue
+		}
 		if in.Scope == nil {
 			httpErr(w, 400, errNoFolder.Error())
 			return
 		}
 		sc, err := s.a.cleanScope(u, *in.Scope)
+		if set := s.settings(); err == nil && (sc.DropOff && !set.ShareOn || !set.FilesOn && !(sc.NoneHere && len(sc.Devices) == 0)) {
+			err = errors.New("that is turned off on this server. Load the page again")
+		}
 		if err == nil && len(sc.Folders) == 0 && !sc.NoneHere { // which would mean all of them
 			err = errNoFolder
 		}
@@ -457,7 +482,7 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, sentence(err)+".")
 			return
 		}
-		sc.API = false
+		sc.API, sc.Hub = false, false
 		c.scope = sc
 	}
 	if conns >= aiMaxConns && c.agent == "" && c.conn == 0 {
@@ -555,7 +580,19 @@ func (s *aiServer) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Pragma", "no-cache")
-	_ = s.metaJSON(w, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": aiAccess, "refresh_token": refresh, "scope": server})
+	_ = s.metaJSON(w, map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": aiAccess, "refresh_token": refresh, "scope": s.granted(conn, server)})
+}
+
+// granted is what a connection may use, in the words of OAuth.
+func (s *aiServer) granted(conn int64, server string) string {
+	c := s.connByID(conn)
+	if c == nil || server != aiFiles || !c.scope.DropOff {
+		return server
+	}
+	if c.scope.NoneHere && len(c.scope.Devices) == 0 {
+		return aiShares
+	}
+	return aiFiles + " " + aiShares
 }
 
 // redeem makes the connection a person agreed to.
@@ -620,36 +657,31 @@ func (s *aiServer) connect(u *User, c *aiCode, ip string) (int64, error) {
 		// an admin's no isn't undone by connecting again: that state is "waiting"
 		_, _ = s.a.st.exec(`UPDATE ai_agents SET name=?, state=CASE state WHEN 'off' THEN 'on' ELSE state END WHERE id=?`, c.name, c.agent)
 	} else {
-		word := aiWord.FindString(strings.ToLower(c.client.Name))
-		if word == "" || word == "an" {
-			word = "agent"
+		g, err := s.newAgent(u, c.name, c.client.Name, c.client.key, ip)
+		if err != nil {
+			return 0, err
 		}
-		c.agent = trunc(word, 12) + "-" + aiRand(6)
-		state := "on"
-		if s.settings().Approve && !u.Admin {
-			state, kind = "waiting", "waiting"
-		}
-		if _, err := s.a.st.exec(`INSERT INTO ai_agents(id,user_id,name,state,client,created) VALUES(?,?,?,?,?,?)`, c.agent, u.ID, c.name, state, c.client.key, t); err != nil {
-			return 0, errors.New("couldn't add the agent; try again")
-		}
+		c.agent, kind = g.ID, ""
 	}
 	res, err := s.a.st.exec(`INSERT INTO ai_conns(user_id,server,client,client_name,client_host,agent_id,created) VALUES(?,?,?,?,?,?,?)`, u.ID, c.server, c.client.key, c.client.Name, c.client.Host, c.agent, t)
 	if err != nil {
 		return 0, errors.New("couldn't connect; try again")
 	}
-	s.log(u.ID, c.agent, kind, "", c.name, 0, ip)
+	if kind != "" {
+		s.log(u.ID, c.agent, kind, "", c.name, 0, ip)
+	}
 	s.changed(u.ID)
 	return res.LastInsertId()
 }
 
-// connectFiles gives a connection to Files its row among the tokens, so folder limits, tools
-// and activity work as for any other. Its hash is one no key has, here or under an older
+// connectFiles gives a connection at /mcp its row among the tokens, so folder limits, tools
+// and activity work as for any other. For the drop-off it is an agent as well. Its hash is one no key has, here or under an older
 // version.
 func (s *aiServer) connectFiles(u *User, c *aiCode, ip string) (int64, error) {
 	fail := errors.New("couldn't connect; try again")
 	var tok int64
 	if c.conn != 0 {
-		if s.a.st.db.QueryRow(`SELECT token_id FROM ai_conns WHERE id=? AND user_id=?`, c.conn, u.ID).Scan(&tok) != nil {
+		if s.a.st.db.QueryRow(`SELECT token_id,agent_id FROM ai_conns WHERE id=? AND user_id=?`, c.conn, u.ID).Scan(&tok, &c.agent) != nil {
 			return 0, errors.New("that connection was removed")
 		}
 		if _, err := s.a.st.exec(`UPDATE tokens SET name=?, scope=? WHERE id=? AND user_id=?`, c.name, c.scope.stored(), tok, u.ID); err != nil {
@@ -658,16 +690,28 @@ func (s *aiServer) connectFiles(u *User, c *aiCode, ip string) (int64, error) {
 		_, _ = s.a.st.exec(`DELETE FROM ai_conns WHERE id=?`, c.conn) // not endConn: the row in tokens goes on
 		_, _ = s.a.st.exec(`DELETE FROM ai_pairs WHERE conn_id=?`, c.conn)
 	} else {
+		if c.agent != "" { // it goes on here with its ID, and its sign-in at the other address ends
+			if g := s.agent(c.agent); g == nil || g.user != u.ID {
+				return 0, errors.New("that agent was removed")
+			}
+			for _, old := range s.a.ids(`SELECT id FROM ai_conns WHERE agent_id=?`, c.agent) {
+				s.endConn(old)
+			}
+		}
 		res, err := s.a.st.exec(`INSERT INTO tokens(name,hash,created,user_id,scope,expires) VALUES(?,?,?,?,?,0)`, c.name, "oauth:"+randToken(24), now(), u.ID, c.scope.stored())
 		if err != nil {
 			return 0, fail
 		}
 		tok, _ = res.LastInsertId()
 	}
-	res, err := s.a.st.exec(`INSERT INTO ai_conns(user_id,server,client,client_name,client_host,token_id,created) VALUES(?,?,?,?,?,?,?)`, u.ID, c.server, c.client.key, c.client.Name, c.client.Host, tok, now())
+	res, err := s.a.st.exec(`INSERT INTO ai_conns(user_id,server,client,client_name,client_host,agent_id,token_id,created) VALUES(?,?,?,?,?,?,?,?)`, u.ID, c.server, c.client.key, c.client.Name, c.client.Host, c.agent, tok, now())
 	if err != nil {
 		return 0, fail
 	}
+	if err := s.dropSwitch(u, tok, c.name, c.scope.DropOff, ip); err != nil {
+		return 0, err
+	}
+	s.rename(0, s.agentOf(tok), c.name)
 	s.log(u.ID, fmt.Sprintf("files:%d", tok), "connected", "", c.name, 0, ip)
 	s.changed(u.ID)
 	return res.LastInsertId()
@@ -731,7 +775,7 @@ func (s *aiServer) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // endConn ends a sign-in. The agent stays with what it shared, and goes on if the same AI
-// connects again. A connection to Files is gone for good, and what it shared with it.
+// connects again. Its folders are gone for good, and what it shared from them.
 func (s *aiServer) endConn(id int64) {
 	var tok int64
 	_ = s.a.st.db.QueryRow(`SELECT token_id FROM ai_conns WHERE id=?`, id).Scan(&tok)
@@ -761,8 +805,8 @@ type aiConn struct {
 	id     int64
 	server string
 	user   *User
-	agent  *aiAgent // share
-	token  int64    // files
+	agent  *aiAgent // for the drop-off
+	token  int64    // the row in tokens, with the folders; not for one at /share/mcp
 	scope  TokenScope
 	ip     string
 }
@@ -787,9 +831,7 @@ func (s *aiServer) conn(r *http.Request, server string) *aiConn {
 	}
 	if now()-used >= 60 {
 		_, _ = s.a.st.exec(`UPDATE ai_pairs SET last_used=? WHERE id=?`, now(), pair)
-		if c.agent != nil {
-			_, _ = s.a.st.exec(`UPDATE ai_agents SET last_used=?, last_ip=? WHERE id=?`, now(), c.ip, c.agent.ID)
-		} else {
+		if s.seen(c); c.token != 0 {
 			_, _ = s.a.st.exec(`UPDATE tokens SET last_used=?, last_ip=? WHERE id=?`, now(), c.ip, c.token)
 		}
 	}
@@ -817,7 +859,11 @@ func (s *aiServer) connByID(id int64) *aiConn {
 	if s.a.st.db.QueryRow(`SELECT scope FROM tokens WHERE id=? AND user_id=?`, c.token, uid).Scan(&sc) != nil || sc == "" {
 		return nil
 	}
-	c.scope = parseScope(sc)
+	if c.scope = parseScope(sc); c.scope.DropOff && agent != "" {
+		if c.agent = s.agent(agent); c.agent != nil && c.agent.user != uid {
+			c.agent = nil
+		}
+	}
 	return c
 }
 

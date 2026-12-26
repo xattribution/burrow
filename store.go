@@ -127,6 +127,7 @@ func openStoreWith(path string, cacheKB int) (*Store, error) {
 		`ALTER TABLE shares ADD COLUMN max_bytes INTEGER NOT NULL DEFAULT 0`,  // of a file drop, all files together; codes have theirs in receives
 		`ALTER TABLE receive_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,   // where it arrived, once the link leads to another folder
 		`ALTER TABLE send_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE token_events ADD COLUMN who TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE copies ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`,
 	} {
 		_, _ = db.Exec(q) // "duplicate column" means already applied

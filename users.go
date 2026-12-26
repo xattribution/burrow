@@ -307,7 +307,7 @@ func (u *User) grantFor(rel string) (Grant, bool) {
 
 // can reports whether the user may do p on rel itself.
 func (u *User) can(rel string, p perm) bool {
-	if u == nil || u.Disabled || !u.lim.allows(p) || !u.lim.covers(rel) {
+	if u == nil || u.Disabled || !u.lim.allows(p) || !u.lim.covers(rel, p) {
 		return false
 	}
 	if u.Admin {
@@ -328,13 +328,13 @@ func (u *User) canReach(rel string, p perm) bool {
 	}
 	below := func(t string) bool { return rel == "" || strings.HasPrefix(t, rel+"/") }
 	// a token limited to some folders can walk down to each of them
-	for _, f := range u.lim.folderList() {
+	for _, f := range u.lim.folderList(p) {
 		if below(f) && u.canReach(f, p) {
 			return true
 		}
 	}
 	for _, g := range u.Grants {
-		if g.has(p) && below(g.Path) && u.lim.covers(g.Path) {
+		if g.has(p) && below(g.Path) && u.lim.covers(g.Path, p) {
 			return true
 		}
 	}
@@ -356,7 +356,7 @@ func (u *User) scope(col string, p perm) (string, []any) {
 	if !u.lim.allows(p) {
 		return "0", nil
 	}
-	if fc, fargs := u.lim.foldersCond(col); fc != "" {
+	if fc, fargs := u.lim.foldersCond(col, p); fc != "" {
 		return "(" + cond + " AND " + fc + ")", append(args, fargs...)
 	}
 	return cond, args
@@ -409,6 +409,7 @@ type authInfo struct {
 	tokenID  int64
 	deviceID string      // set for requests from a paired device
 	scope    *TokenScope // set for MCP requests: the token's scope
+	drop     *aiConn     // and what it has of the drop-off
 }
 
 func withAuth(r *http.Request, ai authInfo) *http.Request {

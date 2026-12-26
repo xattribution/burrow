@@ -1,6 +1,6 @@
 package main
 
-// What the owner's pages ask about both servers for AIs (web/test/_API.md has the shapes),
+// What the owner's pages ask about AIs (web/test/_API.md has the shapes),
 // and the consent page. All of it is for a person signed in to a browser. Phones and
 // computers of the account can also read and answer requests for more time; a token can't.
 
@@ -83,12 +83,15 @@ type aiAgentView struct {
 	Got       int64  `json:"got"`
 	Held      int64  `json:"held"` // what its shares take now
 	Connected bool   `json:"connected"`
+	Token     int64  `json:"token,omitempty"` // it has this key
+	Named     bool   `json:"named,omitempty"` // the program with the key says that this is one of its AIs
 }
 
 func (s *aiServer) view(g aiAgent) aiAgentView {
 	v := aiAgentView{aiAgent: g}
 	_ = s.a.st.db.QueryRow(`SELECT coalesce(sum(CASE WHEN kind='ready' THEN bytes END),0), coalesce(sum(CASE WHEN kind='got' THEN bytes END),0) FROM ai_events WHERE user_id=? AND agent_id=?`, g.user, g.ID).Scan(&v.Sent, &v.Got)
-	v.Held, _, _, _ = aiHolds(s.a.st.db, g.user, g.ID, 0)
+	v.Held, _, _, _ = aiHolds(s.a.st.db, g.user, `["`+g.ID+`"]`, 0)
+	v.Token, v.Named = keyOf(g.Client)
 	_ = s.a.st.db.QueryRow(`SELECT count(*)>0 FROM ai_conns WHERE agent_id=?`, g.ID).Scan(&v.Connected)
 	return v
 }
@@ -129,8 +132,9 @@ func (s *aiServer) apiState(w http.ResponseWriter, r *http.Request) {
 		conns = append(conns, c)
 	}
 	rows.Close()
-	_, _, used, _ := aiHolds(s.a.st.db, 0, "", -1)
+	_, _, used, _ := aiHolds(s.a.st.db, 0, "[]", -1)
 	out := map[string]any{
+		"address": s.url + aiPaths[aiFiles],
 		"servers": map[string]any{
 			aiFiles:  map[string]any{"on": set.FilesOn, "address": s.url + aiPaths[aiFiles]},
 			aiShares: map[string]any{"on": set.ShareOn, "address": s.url + aiPaths[aiShares], "problem": s.bad},
@@ -213,7 +217,14 @@ func (s *aiServer) apiPatchAgent(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, "Give the agent a name.")
 			return
 		}
-		_, _ = s.a.st.exec(`UPDATE ai_agents SET name=? WHERE id=?`, name, g.ID)
+		var token int64 // of the same AI
+		if tok, named := keyOf(g.Client); !named {
+			token = tok
+		}
+		if token == 0 {
+			_ = s.a.st.db.QueryRow(`SELECT token_id FROM ai_conns WHERE agent_id=?`, g.ID).Scan(&token)
+		}
+		s.rename(token, g, name)
 		s.log(g.user, g.ID, "renamed", "", name, 0, s.a.clientIP(r))
 	}
 	if in.State != nil && *in.State != g.State {
@@ -234,7 +245,7 @@ func (s *aiServer) apiPatchAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if *in.State == "off" {
-			s.cut(func(r *aiRun) bool { return r.agent == g.ID })
+			s.cutAgent(*g)
 			s.log(g.user, g.ID, "turned_off", "", g.Name, 0, "")
 		}
 		s.changed(g.user)

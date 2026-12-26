@@ -325,6 +325,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"GET /api/remotes", deviceAdmin(a.apiRemotes)},
 		{"POST /api/remotes", deviceAdmin(a.apiAddRemote)},
 		{"POST /api/remotes/shares", deviceAdmin(a.apiRemoteShares)},
+		{"GET " + aiChangePath, a.apiAIChange},
+		{"POST " + aiChangePath, a.apiAIChange},
 		{"/api/ai", a.aiForDevices("GET", (*aiServer).apiState)},
 		{"/api/ai/shares", a.aiForDevices("GET", (*aiServer).apiShares)},
 		{"/api/ai/requests", a.aiForDevices("GET", (*aiServer).apiRequests)},

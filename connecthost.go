@@ -891,6 +891,8 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 		s.reply(w, a.host.rename(in.Name))
 	})
 	m.HandleFunc("GET /app/{file...}", (&appServer{a: a}).asset)
+	m.HandleFunc("GET /api/app/ai-change", a.requireSession(a.apiAIChanges))
+	m.HandleFunc("PUT /api/app/ai-change", a.requireSession(a.apiAIChanges))
 	on("GET /api/app/search", (*appServer).search)
 	on("GET /api/app/receives", (*appServer).hostReceives)
 	m.HandleFunc("POST /api/app/stun", a.requireAdminSession(a.apiStunCheck))
