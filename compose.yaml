@@ -3,7 +3,7 @@
 # Docker Compose merges it in, and updates never touch it.
 services:
   burrow:
-    image: ghcr.io/xattribution/burrow:${BURROW_TAG:-latest}   # install.sh update <version> pins one
+    image: ghcr.io/xattribution/netspline:${BURROW_TAG:-latest}   # install.sh update <version> pins one
     container_name: burrow
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"

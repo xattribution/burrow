@@ -11,7 +11,7 @@
 # the README. To stay on one version, replace :latest with its tag, e.g. :1.0.0.
 services:
   burrow:
-    image: ghcr.io/xattribution/burrow:latest
+    image: ghcr.io/xattribution/netspline:latest
     restart: unless-stopped
     user: "1000:1000"
     ports:

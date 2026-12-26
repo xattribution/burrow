@@ -25,7 +25,7 @@ When the desktop is off, push and tag runs wait in the queue until it is back.
 1. In Windows, sign in the GitHub CLI: `gh auth login`.
 2. In PowerShell, from the repository folder, run:
    ```powershell
-   $env:RUNNER_TOKEN = gh api -X POST repos/xattribution/burrow/actions/runners/registration-token --jq .token
+   $env:RUNNER_TOKEN = gh api -X POST repos/xattribution/netspline/actions/runners/registration-token --jq .token
    $env:WSLENV = "RUNNER_TOKEN"
    wsl -u root bash ci/runner-setup.sh
    Remove-Item Env:RUNNER_TOKEN

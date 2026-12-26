@@ -7,8 +7,8 @@
     "name": "xattribution",
     "url": "https://github.com/xattribution"
   },
-  "homepage": "https://github.com/xattribution/burrow/tree/main/claude-plugin",
-  "repository": "https://github.com/xattribution/burrow",
+  "homepage": "https://github.com/xattribution/netspline/tree/main/claude-plugin",
+  "repository": "https://github.com/xattribution/netspline",
   "keywords": ["burrow", "nas", "files", "search", "share-links", "self-hosted", "mcp"],
   "userConfig": {
     "mcp_url": {

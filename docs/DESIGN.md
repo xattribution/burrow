@@ -27,7 +27,7 @@ It takes ideas from copyparty and FileBrowser Quantum, and keeps the footprint s
 
 ## 2. Repository layout
 
-`main` is the released version. CI builds and publishes `ghcr.io/xattribution/burrow:latest` on every push to it.
+`main` is the released version. CI builds and publishes `ghcr.io/xattribution/netspline:main` on every push to it. `:latest` is the image named in `deploy/netspline-image`.
 
 ```
 main.go          entry point, env config, CLI subcommands (version, healthcheck, backup, reset-password)
@@ -381,7 +381,7 @@ The rules, as numbered in the CSS comments:
 ## 14. Deployment
 
 - **Image:** `Dockerfile` builds a static binary (`CGO_ENABLED=0`, `-trimpath -s -w`, version via `-X main.version`) on `golang:1.26-alpine` and copies it into `alpine:3.22`. About 34 MB. The healthcheck is `burrow healthcheck`.
-- **CI:** `.github/workflows/release.yml` runs `go vet` and `go test` on pull requests and on pushes to `main` and `v*` tags. Pushes (not pull requests) then build `linux/amd64` and `linux/arm64` and push `ghcr.io/xattribution/burrow` with `latest` (default branch), semver tags and a short-sha tag.
+- **CI:** `.github/workflows/release.yml` runs `go vet` and `go test` on pull requests and on pushes to `main` and `v*` tags. Pushes (not pull requests) then build `linux/amd64` and `linux/arm64` and push `ghcr.io/xattribution/netspline` with `latest` (default branch), semver tags and a short-sha tag.
 - **TrueNAS** (`deploy/truenas-app.yaml`, Install via YAML). The app name must be lowercase letters, digits and dashes. Set `user:` to the uid:gid of the account that owns the files (`id <username>`), replace the three host paths with your own, and create the state and drop folders before installing. The image must be public, or TrueNAS must be logged in to GHCR.
 - **Other Docker hosts:** `install.sh` with `install <library>`, `update`, `uninstall`, `backup`, `restore <file>`, `status`. It installs into `~/burrow` and writes `.env` (LIBRARY, DROP, PORT, PUID, PGID, TZ) next to `compose.yaml`.
 - **Nginx Proxy Manager, Advanced tab:**

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up GitHub Actions runners for xattribution/burrow in a WSL Ubuntu on Windows.
+# Sets up GitHub Actions runners for xattribution/netspline in a WSL Ubuntu on Windows.
 # Run once, from PowerShell (docs/CI.md has the commands). Safe to run again: it skips
 # what is already there and re-registers the runners. The registration token comes from
 # the GitHub CLI signed in on Windows, handed to WSL in RUNNER_TOKEN.
@@ -8,7 +8,7 @@ U=ghrunner
 H=/home/$U
 N=3 # runners, so the Go tests, the app tests and the emulator tests run side by side
 GH="/mnt/c/Program Files/GitHub CLI/gh.exe"
-REPO=xattribution/burrow
+REPO=xattribution/netspline
 log() { printf '\n== %s\n' "$*"; }
 trap 'echo "FAILED at line $LINENO: $BASH_COMMAND"' ERR
 

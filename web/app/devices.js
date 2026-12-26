@@ -123,7 +123,7 @@ export function joinCode({ nas } = {}) {
 }
 const compose = code => `services:
   burrow:
-    image: ghcr.io/xattribution/burrow:latest
+    image: ghcr.io/xattribution/netspline:latest
     container_name: burrow
     hostname: nas
     restart: unless-stopped

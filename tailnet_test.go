@@ -69,7 +69,7 @@ func newTailWorld(t *testing.T) *tailWorld {
 	w := &tailWorld{t: t}
 	w.c = &testcontrol.Server{
 		RequireAuth: true, AllNodesSameUser: true, MagicDNSDomain: "tail1234.ts.net", Logf: logger.Discard, DNSConfig: &tailcfg.DNSConfig{Proxied: true},
-		DERPMap: &tailcfg.DERPMap{Regions: map[int]*tailcfg.DERPRegion{1: {RegionID: 1, RegionCode: "test", Nodes: []*tailcfg.DERPNode{{
+		DERPMap: &tailcfg.DERPMap{Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{1: {RegionID: 1, RegionCode: "test", Nodes: []*tailcfg.DERPNode{{
 			Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none", STUNPort: stun.Port, STUNTestIP: "127.0.0.1",
 			DERPPort: relay.Listener.Addr().(*net.TCPAddr).Port, InsecureForTests: true}}}}},
 	}

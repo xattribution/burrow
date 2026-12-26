@@ -1,16 +1,23 @@
-# Burrow
+# Netspline
 
-Burrow indexes a NAS for instant search and turns any file or folder into a share link. Links can have an expiry, a password, a download limit and a QR code. It also keeps a log of every file change and every link visit. One Go binary, one SQLite file, an MCP endpoint for LLM clients, and an Android app that browses, shares, backs up and syncs, at home and away, end-to-end encrypted.
+Every device's folders as one drive on all the others. Install an app, sign in, choose folders. Files go from device to device and are never stored on a server in between.
 
-> **On this branch: Netspline**, the consumer edition. Install an app, sign in, choose folders, and every device's folders show up as one drive on the others. Files go from device to device and are never stored on a server. The self-hosted Burrow below works as before and needs none of it.
->
-> | To | Read |
-> |---|---|
-> | Understand how it works and what it promises | [`docs/CONNECT.md`](docs/CONNECT.md) |
-> | See who it is for and what is still to decide | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
-> | Run your own Connect server | [`deploy/connect/README.md`](deploy/connect/README.md) |
-> | Help people use it, or write a help page | [`internal/help/README.md`](internal/help/README.md). The pages are at `/help` in every server; the apps link there |
-> | Try all of it on one computer | [Try Netspline](#try-netspline) |
+The server for your NAS adds instant search, share links with an expiry, a password or a list of people, files sent to you by link, and access for AIs that you limit to the folders you pick. It is one container.
+
+| Runs on | |
+|---|---|
+| NAS or any Docker host | [Quick start](#quick-start) |
+| Windows, Mac, Android | [Releases](https://github.com/xattribution/netspline/releases) |
+| Linux, iPhone, iPad | Built from this repository, not published yet |
+
+| To | Read |
+|---|---|
+| Understand how it works and what it promises | [`docs/CONNECT.md`](docs/CONNECT.md) |
+| Run your own server with sign-in for your devices | [`deploy/connect/README.md`](deploy/connect/README.md) |
+| Look something up | the wiki, at `/help` on every server. Its pages are in [`internal/help/pages`](internal/help/pages) |
+| Try all of it on one computer | [Try Netspline](#try-netspline) |
+
+The server's program began as **Burrow** and keeps that name inside: the command, the container, the `BURROW_…` settings and the state folder. The pages below still call it that.
 
 ## Quick start
 
@@ -19,17 +26,17 @@ Burrow indexes a NAS for instant search and turns any file or folder into a shar
 **Any Docker host:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh | sudo bash -s -- install /path/to/your/files
+curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- install /path/to/your/files
 ```
 
 Burrow only speaks HTTPS. Until you give it a certificate it makes its own, so the browser asks you to accept it once. On first launch the web UI asks for the setup key printed in the container log, an admin username and password, the public address (for example `https://share.example.com`) and which top-level folders to index. That's all the setup there is. Add more people later under **Users**.
 
 | Task | Command |
 |---|---|
-| Update | `curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh \| sudo bash -s -- update` (see [Updating](#updating)) |
-| Uninstall | `curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh \| sudo bash -s -- uninstall` |
-| Back up | `curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh \| sudo bash -s -- backup` |
-| Restore | `curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh \| sudo bash -s -- restore ~/burrow/backups/<file>.db` |
+| Update | `curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \| sudo bash -s -- update` (see [Updating](#updating)) |
+| Uninstall | `curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \| sudo bash -s -- uninstall` |
+| Back up | `curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \| sudo bash -s -- backup` |
+| Restore | `curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \| sudo bash -s -- restore ~/burrow/backups/<file>.db` |
 
 On TrueNAS, back up with:
 
@@ -43,7 +50,7 @@ The backup holds settings, users, links, link history, API tokens and the change
 
 Every update is in place. Only the container is replaced. Everything Burrow keeps stays in the state folder: the database (settings, users, links, link history, API tokens, the change log), the TLS certificate and the thumbnails. Your files are never touched. When the new version starts, it upgrades the database by itself. Browser sessions, paired phones, share links and API tokens all carry on, with nothing to set up again.
 
-Each build is also published under its own tag (`sha-<commit>`, and `1.2.3` for releases) at `ghcr.io/xattribution/burrow`, so you can always go back to the version you had. Older versions ignore what newer ones add to the database, so going back keeps your data too. To check which version runs, look at the bottom of **Settings**.
+Each build is also published under its own tag (`sha-<commit>`, and `1.2.3` for releases) at `ghcr.io/xattribution/netspline`, so you can always go back to the version you had. Older versions ignore what newer ones add to the database, so going back keeps your data too. To check which version runs, look at the bottom of **Settings**.
 
 ### TrueNAS
 
@@ -51,21 +58,21 @@ Each build is also published under its own tag (`sha-<commit>`, and `1.2.3` for 
 2. **Apps → Installed → burrow.** If TrueNAS offers an update for it, choose ⋮ → **Update**.
 3. If it doesn't (TrueNAS doesn't always notice a new image behind `:latest`), pull the image in **System → Shell**:
    ```bash
-   sudo docker pull ghcr.io/xattribution/burrow:latest
+   sudo docker pull ghcr.io/xattribution/netspline:latest
    ```
    Then on the Apps page, **Stop** the app and **Start** it again, so it starts from the new image. If **Settings** still shows the old version, open **Edit** and **Save** without changes, which redeploys the app.
 
-To go back: **Edit** the app and change the image line to the version you want, for example `ghcr.io/xattribution/burrow:sha-27c3c4b` or `:1.0.0`, then **Save**. Set it back to `:latest` to follow new versions again.
+To go back: **Edit** the app and change the image line to the version you want, for example `ghcr.io/xattribution/netspline:sha-<commit>`, then **Save**. Versions up to 1.3.3 are at `ghcr.io/xattribution/burrow`. Set it back to `:latest` to follow new versions again.
 
 ### Any Docker host (install.sh)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh | sudo bash -s -- update
+curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- update
 ```
 
 It backs up the database to `~/burrow/backups/` first, takes the new `compose.yaml`, pulls the new image, restarts Burrow and waits until it answers. Then it prints the old and new versions and the command to go back. Put your own changes to the compose file (a writable folder, other ports) in `compose.override.yaml` next to it. Docker Compose merges that file in, and updates never touch it. If you edited `compose.yaml` itself, the update keeps your file and leaves the new one beside it as `compose.yaml.new`.
 
-To go back or stay on one version, name it: `... | sudo bash -s -- update sha-27c3c4b`. `update latest` follows new versions again. To roll the data back too, restore the backup the update made: `... | sudo bash -s -- restore ~/burrow/backups/<file>-before-update.db`.
+To go back or stay on one version, name it: `... | sudo bash -s -- update sha-<commit>`. `update latest` follows new versions again. To roll the data back too, restore the backup the update made: `... | sudo bash -s -- restore ~/burrow/backups/<file>-before-update.db`.
 
 ### Your own Compose file
 
@@ -80,7 +87,7 @@ To go back, set `image:` to a version tag and run `docker compose up -d` again.
 
 ### docker run
 
-Back up, `docker pull ghcr.io/xattribution/burrow:latest`, then `docker stop burrow && docker rm burrow`, and start it again with the same `docker run` command. The state folder must be mounted at `/state` as before, so nothing is lost.
+Back up, `docker pull ghcr.io/xattribution/netspline:latest`, then `docker stop burrow && docker rm burrow`, and start it again with the same `docker run` command. The state folder must be mounted at `/state` as before, so nothing is lost.
 
 ### From source
 
@@ -88,7 +95,7 @@ Stop Burrow, run `git pull && go build -o burrow .`, and start it again with the
 
 ### Phones
 
-A server update needs nothing on the phones: paired phones keep working. When there is a new APK, the app offers to install it the next time it opens. You can also check in Settings. New APKs are on the [Releases](https://github.com/xattribution/burrow/releases/latest) page too, and install over the old one.
+A server update needs nothing on the phones: paired phones keep working. When there is a new APK, the app offers to install it the next time it opens. You can also check in Settings. New APKs are on the [Releases](https://github.com/xattribution/netspline/releases/latest) page too, and install over the old one.
 
 ### Updating to token settings
 
@@ -213,7 +220,7 @@ Computers need an app version that opens its tunnel as a WebSocket. Version 0.1.
 ### Check it from the outside
 
 ```bash
-docker run --rm ghcr.io/xattribution/burrow verify-public https://share.example.com https://share.example.com/s/<a link id>
+docker run --rm ghcr.io/xattribution/netspline verify-public https://share.example.com https://share.example.com/s/<a link id>
 ```
 
 It reports the certificate, the TLS version and key exchange, whether plain HTTP serves anything, whether the web UI, API or MCP can be reached, a set of path-traversal attempts, and a share page's security headers. It exits non-zero on any failure.
@@ -222,7 +229,7 @@ For the strictest setup, `BURROW_TLS_PQ_ONLY=true` refuses clients without post-
 
 ## Phone app
 
-The Android app reaches Burrow at home and away. Download the APK from [Releases](https://github.com/xattribution/burrow/releases/latest) on the phone and open it to install. After that, the app finds new versions by itself and asks before installing them. It checks the download against the release's SHA256SUMS, and Android only installs an update signed with the same key.
+The Android app reaches Burrow at home and away. Download the APK from [Releases](https://github.com/xattribution/netspline/releases/latest) on the phone and open it to install. After that, the app finds new versions by itself and asks before installing them. It checks the download against the release's SHA256SUMS, and Android only installs an update signed with the same key.
 
 **Pair it:** in Burrow's web UI open **Settings → Phones → Pair a phone**, then in the app tap **Scan the code**. The code works once and expires after 10 minutes. It carries two addresses: the public address (**Settings → Public address**) and the home address (**Settings → Home address for phones**, or the address your browser used). On Wi-Fi the app tries the home address first, and the public one everywhere else.
 
@@ -392,7 +399,7 @@ Delete the token in Settings to cut access. MCP is reachable on the LAN port, an
 For Claude Code, install the plugin instead of pasting the config:
 
 ```
-/plugin install burrow --marketplace xattribution/burrow
+/plugin install burrow --marketplace xattribution/netspline
 ```
 
 It asks for the MCP endpoint and a token, and keeps the token in your system's credential store rather than a settings file. It also adds a hook that asks you before every Burrow call, on top of the token's **Ask** settings. Besides the tools, it adds five commands:
@@ -507,7 +514,7 @@ This runs a Connect server that anyone on this computer can sign in to without a
 **A NAS or server** runs the Burrow image and joins with a code from **Devices > Add device** in the app, no browser needed. Every folder mounted under `/data` is shared with your other devices:
 
 ```bash
-docker run -d --name burrow --restart unless-stopped --network host --user "$(id -u):$(id -g)" -e BURROW_JOIN='BJ-...' -e BURROW_NAME='Attic NAS' -v burrow-state:/state -v /path/to/Photos:/data/Photos ghcr.io/xattribution/burrow:latest
+docker run -d --name burrow --restart unless-stopped --network host --user "$(id -u):$(id -g)" -e BURROW_JOIN='BJ-...' -e BURROW_NAME='Attic NAS' -v burrow-state:/state -v /path/to/Photos:/data/Photos ghcr.io/xattribution/netspline:latest
 ```
 
 `BURROW_LAN_URL=https://192.168.1.20:47823` tells other devices the address at home when the container doesn't use the host's network. Until this branch is released, build the image yourself with `docker build -t burrow .`.

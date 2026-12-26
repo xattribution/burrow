@@ -20,7 +20,7 @@ related: burrow-connect, burrow-web, burrow-settings, burrow-users
 **On any other machine with Docker:**
 
 ```
-curl -fsSL https://raw.githubusercontent.com/xattribution/burrow/main/install.sh | sudo bash -s -- install /path/to/your/files
+curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- install /path/to/your/files
 ```
 
 {server} only speaks HTTPS and makes its own certificate at first, so the browser warns you. At home you can accept it once.
@@ -68,7 +68,7 @@ In Nginx Proxy Manager:
 
 5. Set `BURROW_TRUSTED_PROXIES` to the proxy's address and start the container again. Without it, all visitors look like one, and the limits on wrong passwords count them together. **Settings** shows the address and the line under **Name your proxy** as soon as someone comes through a proxy that isn't named.
 
-To check it from outside, run `docker run --rm ghcr.io/xattribution/burrow verify-public https://share.example.com`. It says what can be reached and what shouldn't be.
+To check it from outside, run `docker run --rm ghcr.io/xattribution/netspline verify-public https://share.example.com`. It says what can be reached and what shouldn't be.
 
 Phones don't need any of this: see [Reach from anywhere](burrow-settings#reach-from-anywhere).
 
@@ -78,7 +78,7 @@ Everything {server} knows is in the state folder, so only the container is repla
 
 | How you installed it | What to do |
 |---|---|
-| TrueNAS | **Apps**, your app, **Update**. If there's no update shown, run `sudo docker pull ghcr.io/xattribution/burrow:latest` in the shell, then stop and start the app |
+| TrueNAS | **Apps**, your app, **Update**. If there's no update shown, run `sudo docker pull ghcr.io/xattribution/netspline:latest` in the shell, then stop and start the app |
 | Docker Compose | `docker compose pull && docker compose up -d` |
 | The install script | the same command as above with `update` in place of `install` and the path |
 

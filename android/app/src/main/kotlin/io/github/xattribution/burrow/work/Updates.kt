@@ -22,7 +22,7 @@ data class AppRelease(val version: String, val apkUrl: String, val apkName: Stri
  * Only for the edition those releases are of (BuildConfig.SELF_UPDATE).
  */
 object AppUpdates {
-    private const val LATEST = "https://api.github.com/repos/xattribution/burrow/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/xattribution/netspline/releases/latest"
     private const val PREFS = "updates"
 
     /** True when [candidate] ("v1.3.0") is a later release than [current] ("1.2.0"). */

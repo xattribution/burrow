@@ -7,13 +7,13 @@ Search, read, share and organize the files on your Burrow from Claude Code, appr
 1. In Burrow, open **Settings → MCP and API tokens → New token**, pick what it may do, and create it. To use the public address, also tick **Settings → Public port → Also serve MCP**.
 2. In Claude Code:
    ```
-   /plugin install burrow --marketplace xattribution/burrow
+   /plugin install burrow --marketplace xattribution/netspline
    ```
 3. Enter the MCP endpoint (for example `https://share.example.com/mcp`) and the token when asked. The token goes into your system's credential store, not a settings file.
 
 Change either one later with `/plugin configure burrow`. Uninstalling the plugin deletes the stored token. Deleting the token in Burrow cuts access at once.
 
-From a shell: `claude plugin install burrow --marketplace xattribution/burrow`, then `claude plugin configure burrow@burrow` to enter the values.
+From a shell: `claude plugin install burrow --marketplace xattribution/netspline`, then `claude plugin configure burrow@burrow` to enter the values.
 
 ## Commands
 
