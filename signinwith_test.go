@@ -230,10 +230,10 @@ func TestHostedGoogleForADevice(t *testing.T) {
 	if s := d.until("waiting", func(s appState) bool { return s.Approve.Waiting == waitDevice }); s.Account.Email != "ben" {
 		t.Fatalf("%+v", s.Account)
 	}
-	// Google's word alone doesn't let the device in: a borrowed browser is signed in there too
+	// that is one question more, for a session Google vouches for only as an old one
 	j := x.until(netURL, "a request", func(s webState) bool { return len(s.Joins) == 1 }).Joins[0]
-	if g := x.send("POST", netURL+"/api/app/joins/"+j.ID+"/approve", map[string]string{"code": "123456"}); g.code != 403 || !strings.Contains(g.body, `"code":"password"`) {
-		t.Fatal("no password asked:", g.code, g.body)
+	if g := x.send("POST", netURL+"/api/app/joins/"+j.ID+"/approve", map[string]string{"code": "123456"}); g.code != 403 || !strings.Contains(g.body, `"code":"ok"`) {
+		t.Fatal("nothing asked:", g.code, g.body)
 	}
 	// someone is signed in: nothing to ask Google, and "another username" does ask
 	if g := x.want(303, "GET", netURL+x.want(303, "GET", ask, nil).to(), nil); !strings.HasPrefix(g.to(), "/consent?") {
@@ -549,34 +549,30 @@ func TestHostedInvitation(t *testing.T) {
 	a.old()
 	needs := func(need string) {
 		t.Helper()
-		if g := a.send("POST", netURL+"/api/app/invites", map[string]any{"hours": 1, "password": "x"}); g.code != 403 || !strings.Contains(g.body, `"need":"`+need+`"`) {
+		if g := a.send("DELETE", netURL+"/api/signin/recovery", nil); g.code != 403 || !strings.Contains(g.body, `"need":"`+need+`"`) {
 			t.Fatal(g.code, g.body)
 		}
 	}
 	needs("google")
-	if u := a.url(a.begin("google", "confirm")); !strings.Contains(u, "max_age=0") || !strings.Contains(u, "auth_time") {
-		t.Fatal(u)
-	}
-	for what, claims := range map[string]map[string]any{"nothing": nil, "an hour ago": {"auth_time": time.Now().Add(-time.Hour).Unix()}, "the future": {"auth_time": time.Now().Add(time.Hour).Unix()}, "words": {"auth_time": "now"}} {
-		e.through(a, "google", "confirm", "anna-g", claims, "next", "/?view=devices")
-		if !strings.Contains(a.mine().Note, "didn't confirm") {
-			t.Fatalf("%s: %+v", what, a.mine())
+	for what, claims := range map[string]map[string]any{"nothing": nil, "an hour ago": {"auth_time": time.Now().Add(-time.Hour).Unix()}, "words": {"auth_time": "now"}} { // the click counts
+		if g := e.through(a, "google", "confirm", "anna-g", claims, "next", "/?view=devices"); g.to() != "/?view=devices" {
+			t.Fatal(what, g.to())
 		}
-		needs("google")
+		a.want(200, "DELETE", netURL+"/api/signin/recovery", nil)
+		a.old()
 	}
 	e.through(a, "google", "confirm", "someone-else", justNow())
 	needs("google")
-	if g := e.through(a, "google", "confirm", "anna-g", justNow(), "next", "/?view=devices"); g.to() != "/?view=devices" {
-		t.Fatal(g.to())
-	}
-	a.want(200, "POST", netURL+"/api/app/invites", map[string]any{"hours": 1})
 	if g := b.begin("google", "confirm"); g.code != 400 {
 		t.Fatal("instead of a password there is:", g.code)
 	}
 	// with an authenticator app, its code
 	a.old()
 	e.twoFactor(&anna.User)
-	needs("code")
+	needs("google")
+	if g := a.asksWith("code", ""); g.code != 403 {
+		t.Fatal(g.code, g.body)
+	}
 	a.want(200, "POST", netURL+"/api/app/confirm", map[string]string{"password": "aaaaa-bbbbb"})
 	a.want(200, "POST", netURL+"/api/2fa/disable", map[string]string{"code": "cccccddddd"})
 
@@ -625,8 +621,8 @@ func TestHostedInvitation(t *testing.T) {
 
 // An older version doesn't know the new tables. It can reset a password, delete a user and
 // change the authenticator, and none of that may leave a way in.
-// Someone who has only Google connects an AI, on the page that asks. Google stands in for
-// their password there, for them and nobody else, and the page's address survives the way.
+// Someone who has only Google confirms with it, for them and nobody else, and connects an AI
+// on the page that asks.
 func TestGoogleOnlyConnectsAnAI(t *testing.T) {
 	e := newWithEnv(t)
 	e.user("ben", true)
@@ -642,22 +638,17 @@ func TestGoogleOnlyConnectsAnAI(t *testing.T) {
 	ai := &aiEnv{hostEnv: e.hostEnv, t: t, docs: map[string]string{claudeDoc: `{"client_id":"` + claudeDoc + `","client_name":"Claude","redirect_uris":["` + claudeBack + `"],"token_endpoint_auth_method":"none"}`}, b: a}
 	ai.up()
 	id := ai.asks(a, ai.authorizeURL(aiShares, claudeDoc, claudeBack))
-	page, answer := "/?connect="+id, func(want int) got {
-		t.Helper()
-		return a.want(want, "POST", netURL+"/api/ai/asks/"+id, M{"allow": true})
-	}
+	page := "/?connect=" + id
 	a.old()
 	needs := func() {
 		t.Helper()
-		if g := answer(403); !strings.Contains(g.body, `"need":"google"`) {
-			t.Fatal(g.body)
+		if q := a.asked("password", "DELETE", "/api/signin/recovery", nil); q.Need != "google" {
+			t.Fatalf("%+v", q)
 		}
 		a.isIn("anna")
 	}
 	needs()
 	e.through(a, "google", "confirm", "ben-g", justNow(), "next", page) // someone else's, who has an account here
-	needs()
-	e.through(a, "google", "confirm", "anna-g", nil, "next", page) // only signed in to Google in this browser
 	needs()
 	// what Google said to ben's browser is nothing to anna's
 	x := e.browser("203.0.113.66")
@@ -667,7 +658,9 @@ func TestGoogleOnlyConnectsAnAI(t *testing.T) {
 	if g := e.through(a, "google", "confirm", "anna-g", justNow(), "next", page); g.to() != page {
 		t.Fatal(g.to())
 	}
-	if g := answer(200); !strings.Contains(g.body, claudeBack+"?code=") {
+	a.want(200, "DELETE", netURL+"/api/signin/recovery", nil)
+	a.old()
+	if g := a.want(200, "POST", netURL+"/api/ai/asks/"+id, M{"allow": true}); !strings.Contains(g.body, claudeBack+"?code=") {
 		t.Fatal(g.body)
 	}
 	if n := len(e.a.ai.agents(1)); n != 0 {

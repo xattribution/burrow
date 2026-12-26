@@ -301,7 +301,8 @@ func TestHostedResetWithoutKeys(t *testing.T) {
 	}
 }
 
-// What gives access for longer than a session lasts needs the password again.
+// What gives access for longer than a session lasts is asked for once more: everyday things
+// with an OK, the rest with the password.
 func TestHostedOldSessionAsks(t *testing.T) {
 	h := newHostEnv(t, "Music")
 	ben := h.user("ben", true)
@@ -313,19 +314,20 @@ func TestHostedOldSessionAsks(t *testing.T) {
 	calls := []struct {
 		method, path string
 		body         any
+		asks         string
 	}{
-		{"POST", "/api/users", map[string]any{"username": "eve", "password": goodPass, "admin": true}},
-		{"PATCH", fmt.Sprintf("/api/users/%d", anna.ID), map[string]any{"password": "attacker password"}},
-		{"PATCH", fmt.Sprintf("/api/users/%d", anna.ID), map[string]any{"admin": true}},
-		{"POST", "/api/tokens", map[string]any{"name": "x"}},
-		{"PATCH", fmt.Sprintf("/api/tokens/%d", tok.ID), map[string]any{"scope": map[string]any{"tools": map[string]string{"list_directory": "on"}}}},
-		{"POST", "/api/devices/pair", map[string]any{}},
-		{"PUT", "/api/settings", map[string]any{"public_mcp": true}},
-		{"PUT", "/api/settings", map[string]any{"public_ui": true}},
+		{"POST", "/api/users", map[string]any{"username": "eve", "password": goodPass, "admin": true}, "password"},
+		{"PATCH", fmt.Sprintf("/api/users/%d", anna.ID), map[string]any{"password": "attacker password"}, "password"},
+		{"PATCH", fmt.Sprintf("/api/users/%d", anna.ID), map[string]any{"admin": true}, "password"},
+		{"POST", "/api/tokens", map[string]any{"name": "x"}, "ok"},
+		{"PATCH", fmt.Sprintf("/api/tokens/%d", tok.ID), map[string]any{"scope": map[string]any{"tools": map[string]string{"list_directory": "on"}}}, "ok"},
+		{"POST", "/api/devices/pair", map[string]any{}, "ok"},
+		{"PUT", "/api/settings", map[string]any{"public_mcp": true}, "ok"},
+		{"PUT", "/api/settings", map[string]any{"public_ui": true}, "password"},
 	}
 	b.old()
 	for _, c := range calls {
-		if g := b.send(c.method, netURL+c.path, c.body); g.code != 403 || !strings.Contains(g.body, `"code":"password"`) {
+		if g := b.send(c.method, netURL+c.path, c.body); g.code != 403 || !strings.Contains(g.body, `"code":"`+c.asks+`"`) {
 			t.Errorf("%s %s: %d %s", c.method, c.path, g.code, g.body)
 		}
 	}

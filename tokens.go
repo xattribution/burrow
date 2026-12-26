@@ -338,7 +338,7 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !a.sure(w, r) { // it works on after the session has ended
+	if !a.okay(w, r, "Make this key?", "Whoever has it can do what you chose here, until it ends or you turn it off.") { // it works on after the session has ended
 		return
 	}
 	tok := "brw_" + randToken(24)
@@ -378,7 +378,7 @@ func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if !a.sure(w, r) {
+		if !a.okay(w, r, "Change what this AI can do?", "It counts from its next request.") {
 			return
 		}
 	}

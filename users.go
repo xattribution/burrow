@@ -511,7 +511,11 @@ func (a *App) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !a.sure(w, r) {
+	title := "Add " + strings.TrimSpace(trunc(in.Username, 64)) + "?"
+	if in.Admin {
+		title = "Add " + strings.TrimSpace(trunc(in.Username, 64)) + " as an admin?"
+	}
+	if !a.sure(w, r, title, "") {
 		return
 	}
 	var u *User
@@ -603,7 +607,7 @@ func (a *App) apiPatchUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, "Passwords are off on this server. Make a new invitation for them.")
 		return
 	}
-	if !a.sure(w, r) {
+	if !a.sure(w, r, changeOf(u.Name, in.Password != nil, in.Admin, in.Disabled, in.Reset2FA), "") {
 		return
 	}
 	if in.Password != nil {

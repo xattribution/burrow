@@ -254,8 +254,8 @@ func TestTailnet(t *testing.T) {
 	ben := h.browser("192.168.5.8").login(homeURL, "ben")
 	ben.want(403, "GET", homeURL+"/api/app/tailscale", nil)
 	ben.want(403, "POST", homeURL+"/api/app/tailscale", map[string]string{"do": "connect"})
-	b.old() // it is not for a browser someone left open
-	if g := b.want(403, "POST", homeURL+"/api/app/tailscale", map[string]string{"do": "connect"}); !strings.Contains(g.body, `"password"`) {
+	b.old() // it says first what will happen
+	if g := b.want(403, "POST", homeURL+"/api/app/tailscale", map[string]string{"do": "connect"}); !strings.Contains(g.body, `"code":"ok"`) {
 		t.Fatal(g.body)
 	}
 

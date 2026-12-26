@@ -432,7 +432,7 @@ func (a *App) apiMail(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiSetMail(w http.ResponseWriter, r *http.Request) {
 	m := a.mail
 	if r.Method == http.MethodDelete {
-		if !a.sure(w, r) {
+		if !a.sure(w, r, "Turn off email?", "Nobody can get back in by email then.") {
 			return
 		}
 		_, _ = a.st.exec(`DELETE FROM settings WHERE k=?`, mailKey)
@@ -475,7 +475,7 @@ func (a *App) apiSetMail(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "Type the password for the mail server.")
 		return
 	}
-	if !a.sure(w, r) {
+	if !a.sure(w, r, "Use this mail server?", "Links that let people back in are sent through it.") {
 		return
 	}
 	if err := mailSaid(in.talk(r.Context(), a.host.host, func(*smtp.Client) error { return nil })); err != nil {

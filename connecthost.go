@@ -860,21 +860,18 @@ func (a *App) connectRoutes(m *http.ServeMux) {
 		s.reply(w, s.c.deny(r.Context(), r.PathValue("id")))
 	})
 	on("POST /api/app/joins/{id}/approve", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		var in struct{ Code, Password string }
+		var in struct{ Code string }
 		if readJSON(r, &in) != nil {
 			httpErr(w, 400, "bad request")
-		} else if a.passwordAgain(w, r, in.Password) {
+		} else if a.okay(w, r, "Let this device in?", "It can open the files of your devices until you remove it.") {
 			s.reply(w, s.c.approve(r.Context(), r.PathValue("id"), in.Code))
 		}
 	})
 	on("POST /api/app/invites", func(s *appServer, w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Hours    int
-			Password string
-		}
+		var in struct{ Hours int }
 		if readJSON(r, &in) != nil {
 			httpErr(w, 400, "bad request")
-		} else if a.passwordAgain(w, r, in.Password) {
+		} else if a.okay(w, r, "Make a code for a new device?", "The device that uses it joins your account and can open the files of your devices.") {
 			s.newInvite(w, r, in.Hours)
 		}
 	})

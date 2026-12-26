@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"errors"
 	"log"
 	"maps"
 	"net"
@@ -204,7 +203,7 @@ func (a *App) newSessionMode(w http.ResponseWriter, r *http.Request, uid int64, 
 	a.newSessionFrom(w, r, uid, mode, now())
 }
 
-// newSessionFrom takes when the person last proved who they are, which passwordAgain asks.
+// newSessionFrom takes when the person last proved who they are, which sure and okay ask (asking.go).
 func (a *App) newSessionFrom(w http.ResponseWriter, r *http.Request, uid int64, mode http.SameSite, created int64) (id string) {
 	tok := randToken(32)
 	exp := time.Now().Add(sessionTTL)
@@ -356,90 +355,6 @@ const (
 	freshSession = 10 * time.Minute
 	errBusy      = "too many people are signing in right now; try again in a moment"
 )
-
-// passwordAgain guards what outlives a browser's session, like letting a device in: when
-// the person signed in a while ago, the request has to carry their password. It answers
-// for itself when it says no. Never 401, which the page takes as signed out.
-func (a *App) passwordAgain(w http.ResponseWriter, r *http.Request, pass string) bool {
-	u := userOf(r)
-	c, err := r.Cookie(loginCookie(r))
-	if err != nil {
-		httpErr(w, 403, "sign in again to do this")
-		return false
-	}
-	var created int64
-	_ = a.st.db.QueryRow(`SELECT created FROM sessions WHERE id=? AND user_id=?`, sha(c.Value), u.ID).Scan(&created)
-	if now()-created <= int64(freshSession/time.Second) {
-		return true
-	}
-	// Someone without a password shows the authenticator's code, or signs in again with Google
-	// or Apple.
-	need, ask, wrong := "", "Enter your password to go on. You signed in a while ago.", "That password is wrong."
-	if u.pwHash == "" && a.with != nil {
-		if u.TwoFA {
-			need, ask, wrong = "code", "Enter the code from your authenticator app to go on. You signed in a while ago.", "That code is wrong or was already used."
-		} else if ways := a.waysIn(u, ""); len(ways) > 0 {
-			need, pass = ways[0], ""
-			ask = "Sign in with " + providerName[need] + " again to go on. You signed in a while ago."
-		} else {
-			ask = "Sign out and in again to go on. You signed in a while ago."
-		}
-	}
-	refuse := func(msg string) bool {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusForbidden)
-		out := map[string]string{"error": msg, "code": "password"}
-		if need != "" {
-			out["need"] = need
-		}
-		_ = jsonEncode(w, out)
-		return false
-	}
-	if pass == "" {
-		return refuse(ask)
-	}
-	key := "pw:" + strconv.FormatInt(u.ID, 10) // the same tries as for changing the password
-	if !a.limiter.take(key, 8, 15*time.Minute) {
-		httpErr(w, 429, "Too many attempts. Wait 15 minutes.")
-		return false
-	}
-	ok := false
-	if need == "code" {
-		ok = a.checkSecondFactor(u, pass)
-	} else {
-		done := a.hashTurn(r, u.Name)
-		if done == nil {
-			a.limiter.refund(key)
-			httpErr(w, 503, sentence(errors.New(errBusy)))
-			return false
-		}
-		_, ok = a.checkPassword(u.Name, pass)
-		done()
-	}
-	if !ok {
-		return refuse(wrong)
-	}
-	a.limiter.refund(key)
-	_, _ = a.st.exec(`UPDATE sessions SET created=? WHERE id=?`, now(), sha(c.Value)) // the next one doesn't ask
-	return true
-}
-
-// sure is passwordAgain for calls that have no place for a password. The page asks for it,
-// sends it to /api/app/confirm and then makes the call again. Without a Connect server
-// there is nothing to ask.
-func (a *App) sure(w http.ResponseWriter, r *http.Request) bool {
-	return a.hosted == nil || a.passwordAgain(w, r, "")
-}
-
-func (a *App) apiConfirm(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Password string }
-	if readJSON(r, &in) != nil {
-		httpErr(w, 400, "bad request")
-	} else if a.passwordAgain(w, r, in.Password) {
-		writeJSON(w, map[string]bool{"ok": true})
-	}
-}
 
 // tokenAuth is a bearer token that checked out.
 type tokenAuth struct {
