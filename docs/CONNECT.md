@@ -392,7 +392,7 @@ They run the same code as a link on the device itself (`shareTarget`), so the tw
 
 **What each side checks.**
 
-- Making one: the server looks the device up in the account of whoever asks, and asks the device whether that person may share the path. A key for an AI with a limit on folders can't make one.
+- Making one: the server looks the device up in the account of whoever asks, and asks the device whether that person may share the path. No AI and no key can make one, see it in a list, in the log of visits or in a number, change or end it, or put a file into its copy.
 - Each visit, the server: the link's own rules; the owner may still use the server; the device is still on the owner's list. A removed device never comes back under the same id, so its links end.
 - Each request, the device: the folder is shared right now, the link's owner may share it, `p` stays inside `path`, nothing excluded, no symlink. The device has the last word, and the server never answers from memory.
 - The answer is content, not part of a page: the server takes length, range and date from it, and sets type, name and policy itself.
@@ -404,7 +404,7 @@ They run the same code as a link on the device itself (`shareTarget`), so the tw
 
 **A copy on the server** (`keep`). It is made by a copy as in section 8 (`peerside.go`), with `link` in the place of the device it goes to. So it waits for a device that went away, goes on after a restart, and shows under Transfers. It lies in `kept/<link>` in the state folder.
 
-- Before a file is sent, the server looks for one of the same size that it has already and that the owner may share. If the SHA-256 is the same too, the link uses that one, and nothing is sent. The table `kept` says which. When that file is changed or deleted, it is fetched again.
+- Before a file is sent, the server looks for one of the same size that it has already and that the owner may share. If the SHA-256 is the same too, the link uses that one, and nothing is sent. The table `kept` says which. When that file is changed, replaced, moved or deleted, it is fetched again, also when another one with its size and date takes its place.
 - Once the copy is whole, visitors get the copy. At a visit, at most once a minute, the server asks the device first whether the link may still show what is asked for (it has four seconds), and then compares the two: what is new comes, what is gone goes. While it isn't whole, a visitor gets the files that are there when the device is off, but no zip. If the device says that it doesn't share this any more, the link stops, copy or not. While the device is off, its last answer counts.
 - Deleting the link or its end deletes the copy, and never a file the library had. Turning a link off deletes it within the hour; turned on again, it is copied anew.
 - The copy's folder has the link's name. So a link to another device can't have a name that differs from another one's only by case, and what is left of an earlier link with the same name is deleted before the new one begins.
