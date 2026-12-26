@@ -144,13 +144,15 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if a.enrolling(r) != nil && !a.enrollPassword(r, u) { // they showed who they are a moment ago
-	} else if a.with != nil && in.Password == "" {
+	byPass := func() bool { _, ok := a.checkPassword(u.Name, in.Password); return ok }
+	switch door := a.enrolling(r) != nil; {
+	case door && !a.enrollPassword(r, u): // they showed who they are a moment ago
+	case !door && a.with != nil && in.Password == "":
 		if !a.sure(w, r, "Turn on the authenticator app?", "") {
 			a.limiter.refund(key)
 			return
 		}
-	} else if _, ok := a.checkPassword(u.Name, in.Password); !ok {
+	case !byPass():
 		httpErr(w, 401, "password is wrong")
 		return
 	}
@@ -204,6 +206,10 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		_, ok = a.checkPassword(u.Name, in.Password)
 	}
 	if !ok || !a.checkSecondFactor(u, in.Code) {
+		if a.with != nil && in.Password == "" {
+			httpErr(w, 401, "that code is wrong or was already used")
+			return
+		}
 		httpErr(w, 401, "password or code is wrong")
 		return
 	}

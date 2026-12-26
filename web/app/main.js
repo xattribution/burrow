@@ -37,7 +37,7 @@ function oldAddress() {
 oldAddress();
 // who sits here is asked once for all calls that wait for it, an OK for each one
 let asking = null, oks = Promise.resolve();
-askAgainWith(x => (x.code === 'ok' ? oks = oks.then(() => confirm({ title: x.title, text: x.text, action: 'OK', danger: false }))
+askAgainWith(x => (x.code === 'ok' ? oks = oks.then(() => confirm({ ...x, action: 'OK', danger: false }))
   : asking ||= dialog(x.title || 'Confirm', close => againForm(close, x), { cls: 'narrow' }).finally(() => { asking = null; })));
 
 let leaving = false;

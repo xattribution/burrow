@@ -987,7 +987,7 @@ await test('server: Tailscale is connected, copied, turned off and on, signed in
   w.tailscaleNext = { state: 'cert', joined: true }; await page.getByText('Getting a certificate').waitFor();
   w.tailscaleNext = 'on'; await page.getByText('netspline.tail1234.ts.net').waitFor(); await page.getByText('Tailscale signs this server out on June 24, 2027').waitFor(); await page.getByText('After that it opens at netspline.example.com').waitFor(); assert.match(await p.getByRole('link', { name: 'Open in Tailscale' }).getAttribute('href'), /machines\/100\.101\.102\.103$/);
   await btn('Copy the address').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.tail1234.ts.net');
-  await btn('Turn off').click(); await btn('Turn on').click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
+  await btn('Turn off').click(); await btn('Turn on').click(); await p.locator('dialog').getByRole('button', { name: 'OK' }).click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
   await btn('Remove from Tailscale').click(); await page.getByText('Not connected').waitFor();
 });
 await test('server: a PIN instead of the password, wrong too often, then another way', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn, go }) => {

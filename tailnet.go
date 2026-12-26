@@ -782,7 +782,11 @@ func (a *App) apiTail(w http.ResponseWriter, r *http.Request) {
 	t := a.tail
 	switch in.Do {
 	case "connect":
-		if !a.okay(w, r, "Connect to Tailscale?", "This server joins your Tailscale network. Everyone in that network can reach its sign-in page.") { // it puts this server into someone's network
+		title, text := "Connect to Tailscale?", "This server joins your Tailscale network. Everyone in that network can reach its sign-in page."
+		if t.view(nil).Joined {
+			title, text = "Turn on Tailscale?", "Everyone in your Tailscale network can reach this server's sign-in page."
+		}
+		if !a.okay(w, r, title, text) {
 			return
 		}
 		if err := t.connect(r.Context()); err != nil {

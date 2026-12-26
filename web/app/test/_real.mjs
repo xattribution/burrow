@@ -362,7 +362,7 @@ await test('an upload link for certain people goes on after they sign in again',
 await test('an authenticator app for everyone: the next one to sign in sets it up at the door', async () => {
   await p.at('/#/settings/sign-in'); const all = p.getByRole('radiogroup', { name: 'Authenticator app for everyone' });
   await all.getByLabel('Required').check({ force: true }); await p.getByText('Set up your own authenticator app first.').waitFor();
-  await p.btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill(codeFor(await p.locator('.panel .join-code').innerText())); await p.locator('.panel').getByLabel('Password').fill(PASS); await p.btn('Turn on').click(); await p.btn('I saved them').click();
+  await p.btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill(codeFor(await p.locator('.panel .join-code').innerText())); await p.btn('Turn on').click(); await p.btn('I saved them').click();
   await all.getByLabel('Required').check({ force: true }); await until(async () => (await p.api('/api/signin')).rules.required, 'it is on');
   const { id } = (await p.api('/api/users')).find(u => u.username === 'lena'); await p.api('/api/users/' + id, { method: 'PATCH', body: '{"disabled":false}' });
   const l = await person([412, 900], { hasTouch: true, isMobile: true });
@@ -371,8 +371,19 @@ await test('an authenticator app for everyone: the next one to sign in sets it u
   await l.getByLabel('Code from the app').fill(codeFor(await l.locator('.join-code').innerText())); await l.btn('Turn on').click(); await l.btn('I saved them').click(); await l.locator('main').getByRole('link', { name: 'Photos' }).waitFor(); await l.context().close();
   await all.getByLabel('Optional').check({ force: true }); await until(async () => !(await p.api('/api/signin')).rules.required, 'and off'); await p.btn('Turn off the authenticator app').waitFor();
   await p.btn('Turn off the authenticator app').click();
-  await p.locator('.panel').getByLabel('Password').fill(PASS); const f = p.getByLabel('Code from the app, or a recovery code'); await f.fill('000000'); await p.locator('.panel').getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Password or code is wrong').waitFor(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
+  const f = p.getByLabel('Code from the app, or a recovery code'); await f.fill('000000'); await p.locator('.panel').getByRole('button', { name: 'Turn off' }).click(); await p.getByText('That code is wrong').waitFor(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
   smtp.close();
+});
+await test('a session from a while ago is asked: an OK for everyday things, a PIN for the rest', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), old = () => { const db = new DatabaseSync(at('state/burrow.db')); db.exec('PRAGMA busy_timeout=5000; UPDATE sessions SET created=1'); db.close(); };
+  const d = p.locator('dialog'), on = async k => (await p.api('/api/settings'))[k], sw = n => p.getByRole('switch', { name: n, exact: true });
+  old(); await p.at('/#/settings/address'); await sw('AI keys').click(); await d.getByRole('heading', { name: 'Let AI keys in from outside?' }).waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ask-ok.png') });
+  await d.getByRole('button', { name: 'Cancel' }).click(); await until(async () => !await sw('AI keys').isChecked(), 'it goes back'); assert.equal(await on('public_mcp'), false);
+  await sw('AI keys').click(); await d.getByRole('button', { name: 'OK' }).click(); await until(() => on('public_mcp'), 'on with an OK'); await sw('AI keys').click(); await until(async () => !await on('public_mcp'), 'off without a question');
+  await p.at('/#/settings/sign-in'); await p.getByLabel('Confirm with', { exact: true }).selectOption('pin'); await p.getByLabel('4 to 8 digits').fill('2580'); await p.btn('Save').click();
+  await d.getByLabel('Password').fill(PASS); await d.getByRole('button', { name: 'Continue' }).click(); await p.btn('Change PIN').waitFor();
+  old(); await p.at('/#/settings/address'); await sw('This app under every address').click(); await d.getByLabel('PIN').fill('1111'); await d.getByRole('button', { name: 'Continue' }).click(); await d.getByText('That PIN is wrong').waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ask-pin.png') });
+  await d.getByLabel('PIN').fill('2580'); await d.getByRole('button', { name: 'Continue' }).click(); await until(() => on('public_ui'), 'on with the PIN'); await sw('This app under every address').click(); await until(async () => !await on('public_ui'), 'off again');
 });
 await test('a computer that is off says so, and can be removed', async () => {
   await stopped(running.pc); await p.at(`/#/files/${tower}`);
