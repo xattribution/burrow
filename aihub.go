@@ -217,7 +217,7 @@ func (s *aiServer) named(c *aiConn, by hubAI) (*aiConn, error) {
 		s.changed(c.user.ID)
 	}
 	n := *c
-	n.agent, n.id = g, -g.row
+	n.agent, n.id, n.hears = g, -g.row, by.id != ""
 	return s.seen(&n), nil
 }
 
@@ -333,6 +333,7 @@ type hubWaiting struct {
 	Title string `json:"title"`
 	From  string `json:"from"`
 	Until string `json:"until"`
+	Tool  string `json:"tool"` // that gets it, called with the id
 }
 
 // hubWaiting is what the AIs of a key haven't fetched yet, all of it or of one share. What
@@ -352,6 +353,7 @@ func (s *aiServer) hubWaiting(token int64, share string) []hubWaiting {
 		var ends int64
 		if rows.Scan(&client, &w.ID, &w.Title, &w.From, &ends) == nil {
 			w.To, w.Title, w.From, w.Until = hubID(client), aiText(w.Title, 100, false), aiText(w.From, 100, false), aiTime(ends)
+			w.Tool = dropNames["get_share"] // a key is for /mcp, where the tools are called this
 			out = append(out, w)
 		}
 	}
@@ -371,12 +373,9 @@ func (s *aiServer) hubLeft(c *aiConn, out map[string]any) map[string]any {
 	return nil
 }
 
-// hubTells says whom the sender of sh has to tell about it: not those whose hub does.
-func (s *aiServer) hubTells(sh *aiShare, words string) string {
-	var from int64
-	if g := s.agent(sh.Agent); g != nil {
-		from, _ = keyOf(g.Client)
-	}
+// hubTells says whom the sender of sh, c, has to tell about it: not those whose hub does. A
+// call that says only a name comes from a program that hears nothing of it.
+func (s *aiServer) hubTells(c *aiConn, sh *aiShare, words string) string {
 	told := 0
 	var rest []string
 	for _, t := range sh.To {
@@ -384,7 +383,7 @@ func (s *aiServer) hubTells(sh *aiShare, words string) string {
 		if g == nil || t.Agent == sh.Agent {
 			continue
 		}
-		if tok, _ := keyOf(g.Client); from != 0 && tok == from && hubID(g.Client) != "" {
+		if tok, _ := keyOf(g.Client); c != nil && c.hears && tok == c.token && hubID(g.Client) != "" {
 			told++
 		} else {
 			rest = append(rest, g.Name)

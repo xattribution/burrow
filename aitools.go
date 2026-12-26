@@ -458,7 +458,7 @@ func (s *aiServer) toolShare(c *aiConn, args map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := s.answer(sh, secret)
+	out := s.answer(c, sh, secret)
 	files, up := []map[string]any{}, false
 	for i, f := range sh.Files {
 		o := s.fileState(f)
@@ -499,7 +499,7 @@ func (s *aiServer) fileState(f aiFile) map[string]any {
 }
 
 // answer is what every way to share says.
-func (s *aiServer) answer(sh *aiShare, secret string) map[string]any {
+func (s *aiServer) answer(c *aiConn, sh *aiShare, secret string) map[string]any {
 	out := map[string]any{"id": sh.ID, "state": sh.state(), "ends": aiTime(sh.Ends)}
 	var next []string
 	if len(sh.To) > 0 {
@@ -508,7 +508,7 @@ func (s *aiServer) answer(sh *aiShare, secret string) map[string]any {
 			ids = append(ids, t.Agent)
 		}
 		out["to"], out["end_when_received"] = ids, sh.Once
-		next = append(next, s.hubTells(sh, fmt.Sprintf("\"I left '%s' for you in the "+product.Name+" drop-off: %s. It is there until %s.\"", sh.Title, sh.ID, aiMinute(sh.Ends))))
+		next = append(next, s.hubTells(c, sh, fmt.Sprintf("\"I left '%s' for you in the "+product.Name+" drop-off: %s. It is there until %s.\"", sh.Title, sh.ID, aiMinute(sh.Ends))))
 		if sh.Once {
 			next = append(next, "It ends early, five minutes after everyone it is for has all of it.")
 		}
@@ -906,7 +906,7 @@ func (a *App) shareFromLibrary(r *http.Request, u *User, args map[string]any) (a
 	if sh = s.share(sh.ID); sh == nil {
 		return nil, errAIGone
 	}
-	out := s.answer(sh, secret)
+	out := s.answer(authOf(r).drop, sh, secret)
 	files := []map[string]any{}
 	for _, f := range sh.Files {
 		files = append(files, s.fileState(f))

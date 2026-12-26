@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-type hubWait struct{ To, ID, Title, From, Until string }
+type hubWait struct{ To, ID, Title, From, Until, Tool string }
 
 // crew is the hub's side: one key, and its AIs by the hub's own IDs.
 type crew struct {
@@ -143,7 +143,7 @@ func TestAIHubWhoIsThere(t *testing.T) {
 	// left for one that never called: it hears of it in the hub, and finds it
 	sh := desk.ok("share", M{"title": "Plan", "files": textFile("a.txt", "secret"), "to": []string{l["Reviewer (Crew)"]}})
 	out := c.has("a1", "Reviewer", "a2", "Builder")
-	if len(out.Result.Waiting) != 1 || out.Result.Waiting[0] != (hubWait{"a1", sh["id"].(string), "Plan", "Desk", sh["ends"].(string)}) {
+	if len(out.Result.Waiting) != 1 || out.Result.Waiting[0] != (hubWait{"a1", sh["id"].(string), "Plan", "Desk", sh["ends"].(string), "dropoff_get"}) {
 		t.Fatal(out)
 	}
 	if id, name := c.you("a1", "Reviewer"); id != l["Reviewer (Crew)"] || name != "Reviewer (Crew)" {
@@ -347,7 +347,7 @@ func TestAIHubHearsWhatIsLeft(t *testing.T) {
 	tos := []string{}
 	for _, w := range out.Result.Meta.Waiting {
 		tos = append(tos, w.To)
-		if w.Title != "Plan" || w.From != "Reviewer (Crew)" || w.Until == "" || !strings.HasPrefix(w.ID, "sh-") {
+		if w.Title != "Plan" || w.From != "Reviewer (Crew)" || w.Until == "" || w.Tool != "dropoff_get" || !strings.HasPrefix(w.ID, "sh-") {
 			t.Error(w)
 		}
 	}
@@ -362,6 +362,10 @@ func TestAIHubHearsWhatIsLeft(t *testing.T) {
 		t.Error(s)
 	}
 	if s := send(desk.id).text(); !strings.Contains(s, "Nobody is notified") {
+		t.Error(s)
+	}
+	// a program that has the key and says only a name doesn't know what is left, so it can't tell
+	if s := jsonString(c.ok("dropoff_send", M{hubArg: "Reviewer", "title": "Plan", "files": textFile("a", "b"), "to": []string{bld}})); !strings.Contains(s, "Nobody is notified") {
 		t.Error(s)
 	}
 	if out := send(desk.id); out.Result.Meta.Waiting != nil {

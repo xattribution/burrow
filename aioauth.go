@@ -821,6 +821,7 @@ type aiConn struct {
 	token  int64    // the row in tokens, with the folders; not for one at /share/mcp
 	scope  TokenScope
 	ip     string
+	hears  bool // its hub tells its AIs what is left for them (aihub.go)
 }
 
 // conn is who a request comes from, or nil for a 401.
