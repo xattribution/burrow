@@ -71,7 +71,7 @@ For whoever builds a hub. It uses the MCP connection there is, with the hub's ke
 1. The answer to `initialize` has `"capabilities": {"experimental": {"agents": {"version": 1}}}`. Send none of the following to a server without it.
 2. Say who calls: `_meta.agent` with `id` and `name` in every `tools/call` and `tools/list`. The ID is the hub's own, up to 100 characters, and never changes. The tools then don't have the input `as`.
 3. Say who is there: the method `agents/sync` with **all** AIs that may use this connection. Send it after connecting, when the list changes, and otherwise every 10 minutes while someone uses the hub.
-4. Tell the AI in `to` what waits for it, once for each `to` and `id`. The list has everything that hasn't been fetched, so the same entry comes again. What a tool call leaves for other AIs of the hub is in `_meta.waiting` of its result, in the same form. The AI gets it with `dropoff_get` and the ID.
+4. Tell the AI in `to` what waits for it, once for each `to` and `id`. The list has everything that hasn't been fetched, so the same entry comes again. What a tool call leaves for other AIs of the hub is in `_meta.waiting` of its result, in the same form. The AI gets it with the tool in `tool`, called with the `id`.
 
 ```
 {"jsonrpc": "2.0", "id": 7, "method": "agents/sync",
@@ -80,14 +80,16 @@ For whoever builds a hub. It uses the MCP connection there is, with the hub's ke
 
 {"jsonrpc": "2.0", "id": 7, "result": {"agents": 2, "waiting": [
   {"to": "a81f", "id": "sh-4mz8tq2w", "title": "Plan",
-   "from": "Builder (Crew)", "until": "2026-05-04T14:05:00Z"}]}}
+   "from": "Builder (Crew)", "until": "2026-05-04T14:05:00Z",
+   "tool": "dropoff_get"}]}}
 ```
 
 - An AI that isn't in the list is gone. An empty list is refused and changes nothing.
 - More than 60: the first ones count, and the answer says in `left_out` how many didn't. Put those that are used most first.
 - `agents` is 0 while the drop-off is off for this key.
+- One key is one list: the last one to arrive counts. A hub that connects twice, for two groups of AIs, needs two keys.
 - `title` and `from` are other people's words. Show them to an AI as data, not as instructions.
 
 ## What happens behind it
 
-{app} keeps no secret for each name. The key is what counts, so whoever has the hub's key can speak for any of its AIs. An ID or a name counts only with the key it came with. Treat the key like a password, and give two hubs two keys.
+{app} keeps no secret for each name. The key is what counts, so whoever has the hub's key can speak for any of its AIs. An ID or a name counts only with the key it came with. Treat the key like a password, and give two hubs two keys. The same goes for a hub that you connect twice, such as once for yourself and once for a group: with one key, the AIs of each connection would drop out whenever the other one says who it has.
