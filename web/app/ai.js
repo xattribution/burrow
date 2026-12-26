@@ -91,7 +91,8 @@ export function keyDetail(k, { again, gone, close, drop, files, facts, more, his
       if (wrong) { fail(err, wrong); what.focus(); return; }
       const scope = what.scope({ api: script, ...(hub && { hub }), tools: extra }), stop = await before?.(scope);
       if (stop === null) return;
-      try { await api('/api/tokens/' + k.id, { method: 'PATCH', body: { name: name.value.trim(), scope } }); await saved?.(stop); dirty = false; toast('Saved'); again(); } catch (x) { fail(err, x); }
+      dirty = false; foot.hidden = true; // what is chosen from here on is a change of its own
+      try { await api('/api/tokens/' + k.id, { method: 'PATCH', body: { name: name.value.trim(), scope } }); await saved?.(stop); toast('Saved'); again(); } catch (x) { dirty = true; foot.hidden = false; fail(err, x); }
     }); } }, field('Name', name), what.el, each,
     !k.conn && h('div', { class: 'section' }, drop && row('Several AIs use this key', toggle(hub, v => { hub = v; touch(); }, { 'aria-label': 'Several AIs use this key' })), row('Scripts can use it too', toggle(script, v => { script = v; touch(); }, { 'aria-label': 'Scripts can use it too' }))),
     foot),
