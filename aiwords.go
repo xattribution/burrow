@@ -6,7 +6,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"slices"
@@ -140,6 +142,16 @@ func (a *App) aiProduct() string {
 		return product.Name
 	}
 	return "Burrow"
+}
+
+// aiPathError is err in words for an AI. That a path isn't there and that it isn't for this
+// AI is one answer, so it says what can be done about either.
+func aiPathError(err error, h aiHas) string {
+	s := noPath(err).Error()
+	if errors.Is(err, errNotAllowed) || errors.Is(err, fs.ErrNotExist) || s == "not found" || strings.HasSuffix(s, errNotAllowed.Error()) { // the last two from another device
+		s += ". Nothing is there, or it isn't for you. Paths have to be exact, capitals too" + h.words(when("list_directory", ": list_directory shows them"))
+	}
+	return s
 }
 
 // ---- the instructions ----

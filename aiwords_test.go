@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -207,4 +208,25 @@ func TestAIGettingIsNoLooking(t *testing.T) {
 	if ends() >= before {
 		t.Error("getting it no longer ends it, so the words are wrong")
 	}
+}
+
+func TestAIIsToldWhatWentWrong(t *testing.T) {
+	e := newAIEnv(t)
+	a, _ := e.key("Claude", M{"folders": []string{"Work"}, "tools": with(with(readScope, linkScope), M{"file_info": "on"}), "dropoff": true})
+	b, _ := e.key("Reader", M{"folders": []string{"Work"}, "tools": M{"read_text_file": "on"}})
+	// the wrong capitals, nothing at all, and what isn't for it: one answer
+	said := map[string]bool{}
+	for _, p := range []string{"work/in Work.txt", "Work/nothing", "Music/in Music.txt", "Nowhere"} {
+		out := a.call("read_text_file", M{"path": p})
+		said[fmt.Sprint(out)] = true
+		says(t, p, fmt.Sprint(out), true, "capitals too: list_directory shows them")
+	}
+	if len(said) != 1 {
+		t.Error("the answers tell them apart:", slices.Collect(maps.Keys(said)))
+	}
+	a.no("create_share_link", M{"path": "work"}, "capitals too")
+	says(t, "Reader", fmt.Sprint(b.call("read_text_file", M{"path": "work"})), false, "list_directory")
+	// the ID of the other kind
+	a.no("revoke_share_link", M{"id": "sh-4mz8tq2w"}, "dropoff_end")
+	a.no("revoke_share_link", M{"id": "4mz8tq2w"}, "no share with that id")
 }

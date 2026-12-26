@@ -267,7 +267,7 @@ func (a *App) mcpDispatch(r *http.Request, q rpcReq) (rpcResp, bool) {
 			break
 		}
 		no := func(err error) {
-			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + spell(noPath(err).Error(), true)}}, "isError": true}
+			resp.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + spell(aiPathError(err, a.aiHas(r)), true)}}, "isError": true}
 		}
 		who, drop := "", authOf(r).drop
 		if authOf(r).scope.Hub {
@@ -581,6 +581,9 @@ func (a *App) mcpCall(r *http.Request, name string, args map[string]any) (any, e
 	case "revoke_share_link":
 		t := true
 		if err := a.patchShare(u, argS(args, "id"), SharePatch{Revoked: &t}); err != nil {
+			if a.aiHas(r).it["end_share"] && strings.HasPrefix(argS(args, "id"), "sh-") {
+				return nil, errors.New("no share with that id. IDs that begin with sh- are for " + callName("end_share"))
+			}
 			return nil, fmt.Errorf("no share with that id")
 		}
 		return map[string]any{"revoked": argS(args, "id")}, nil
