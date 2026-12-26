@@ -522,3 +522,7 @@ docker run -d --name burrow --restart unless-stopped --network host --user "$(id
 `BURROW_LAN_URL=https://192.168.1.20:47823` tells other devices the address at home when the container doesn't use the host's network. Until this branch is released, build the image yourself with `docker build -t burrow .`.
 
 The desktop app and its installers are in [`desktop/`](desktop); the `connect` workflow builds them for Windows, macOS and Linux on every pull request. They aren't signed yet, so Windows and macOS warn before opening them.
+
+## License
+
+[AGPL-3.0](LICENSE). Use it, change it, share it. Whoever offers a changed version to others, also over a network, shares the changes under the same license.
