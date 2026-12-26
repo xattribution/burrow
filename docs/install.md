@@ -1,12 +1,12 @@
 # Installing and updating
 
-[TrueNAS](#truenas) · [Install script](#install-script) · [Portainer, Dockge, Synology](#pasting-a-compose-file) · [Apps](#apps) · [Update](#update) · [Back up](#back-up) · [Something doesn't work](#something-doesnt-work)
+[TrueNAS](#truenas) · [Install script](#install-script) · [Synology](#synology) · [Portainer, Dockge](#portainer-dockge-and-other-compose-tools) · [Apps](#apps) · [Update](#update) · [Back up](#back-up) · [Remove](#remove) · [Something doesn't work](#something-doesnt-work)
 
 You need a 64-bit Intel, AMD or ARM machine with Docker that stays on. The image takes about 130 MB. Netspline shows the folders inside the one you name. A file that lies beside those folders doesn't show up.
 
 ## TrueNAS
 
-The steps are on the [front page](../README.md#on-truenas). A few details:
+The steps are on the [front page](../README.md#truenas). A few details:
 
 - **Who owns the files.** Netspline reads and writes as the user in `user:`. If that user can't read a folder, neither can Netspline. Change the number, not the files.
 - **Read-only.** Add `:ro` after `/data` and nothing on the NAS can be changed through Netspline.
@@ -17,7 +17,8 @@ The steps are on the [front page](../README.md#on-truenas). A few details:
 For Debian, Ubuntu, Raspberry Pi OS, Unraid and other Linux systems with Docker and its Compose plugin:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- install /path/to/your/files
+curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \
+  | sudo bash -s -- install /path/to/your/files
 ```
 
 It makes a folder `netspline` in your home folder (on Unraid in `/mnt/user/appdata`), starts the server as your user and prints the address and the setup key. Put another word in place of `install` for the rest:
@@ -34,15 +35,27 @@ It makes a folder `netspline` in your home folder (on Unraid in `/mnt/user/appda
 
 The ports and the folder are in `.env`. For anything else, write a `compose.override.yaml` next to it. Updates leave both alone.
 
-## Pasting a Compose file
+## Synology
 
-Portainer, Dockge and Container Manager on a Synology take [`deploy/truenas-app.yaml`](../deploy/truenas-app.yaml) as it is. Change the two lines marked `CHANGE`. The setup key is in the container's log.
+Needs DSM 7.2 with **Container Manager** from the Package Center. These steps haven't been tried on a real Synology yet. If one is wrong, please [say so](https://github.com/xattribution/netspline/issues/new/choose).
+
+1. In **Control Panel**, **Terminal & SNMP**, turn on SSH for a moment. From a computer, run `ssh yourname@192.168.1.20` with the name and address you use for the NAS, then `stat -c '%u:%g' /volume1/files` with your own folder. Note the two numbers and turn SSH off again.
+2. In **File Station**, make a folder `netspline` inside the shared folder `docker`.
+3. In **Container Manager**, open **Project**, **Create**. Type `netspline` as the name, choose that folder, and choose **Create docker-compose.yml**.
+4. Paste the text of [this file](../deploy/truenas-app.yaml). Change the two lines marked `CHANGE`: the numbers from step 1, and your folder. Go through the rest without changes.
+5. Open the new container's log and copy the **setup key**. Go on with [the first visit](../README.md#the-first-visit).
+
+Netspline shows the folders inside the one you name. `/volume1` itself would show every shared folder of the NAS.
+
+## Portainer, Dockge and other Compose tools
+
+Paste [the same file](../deploy/truenas-app.yaml) as a new stack and change the two lines marked `CHANGE`. The setup key is in the container's log.
 
 ## The first visit
 
 The address is `https://<address of the server>:47823`. It is always `https`. The browser warns because the certificate was made by the server itself. Accept it once.
 
-Setup asks for the key from the log, so that nobody else on your network can finish it before you. A new key is made at each start until setup is done.
+Setup asks for the key from the log, so that nobody else on your network can finish it before you. Each start makes a new key until setup is done.
 
 The first scan takes seconds for a few thousand files. 250,000 files took 27 seconds on our test machine.
 
@@ -89,6 +102,12 @@ sudo docker exec $(sudo docker ps -qf name=netspline) burrow backup /state/backu
 It writes `backup.db` and, once your devices sign in here, `backup.connect.db`. Copy both out with `docker cp`. The install script's `backup` does this for you. Two things are only in the state folder: the server's own keys (`connect/users`) and its place in your Tailscale network. Keep backups private. They hold password hashes.
 
 To restore by hand, stop the container, put the file in place of the database in the state folder, delete the `-wal` and `-shm` files next to it, and start again. After that, look through **Devices**: one that you removed since the backup may be listed again.
+
+## Remove
+
+On TrueNAS, delete the app. With the install script, run its command with `uninstall`. With a Compose file, run `docker compose down` in its folder, and `docker compose down -v` to delete Netspline's settings too.
+
+Your files stay as they are. Each disk may keep a hidden folder `.burrow-trash` with what was deleted in the last 30 days. Take out what you need, then delete it.
 
 ## Something doesn't work
 

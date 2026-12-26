@@ -9,9 +9,19 @@
 | Let an AI use some of your folders | [AIs](ai.md) |
 | Build it, test it, change it | [Building it](build.md) |
 
-**How to use it** is in the manual, at `/help` on your server. Its pages are also [here on GitHub](../internal/help/pages). Good ones to begin with: [the app in the browser](../internal/help/pages/server-app.md), [on a computer](../internal/help/pages/start-computer.md), [on Android](../internal/help/pages/start-android.md), [the drive](../internal/help/pages/drive.md), [links](../internal/help/pages/make-link.md), [receiving files](../internal/help/pages/transfers.md), [photo backup](../internal/help/pages/phone-sync.md).
+## Manual
 
-**A server without files.** If you have no NAS, a small rented server can connect your computers and phones without storing anything: [Run your own Connect server](../deploy/connect/README.md).
+It's at `/help` on your server, with pictures and a search. Its pages are also here on GitHub as plain text, where `{app}` stands for Netspline and `{server}` for the server:
+
+- [The app in the browser](../internal/help/pages/server-app.md), [on a computer](../internal/help/pages/start-computer.md), [on Android](../internal/help/pages/start-android.md)
+- [Folders in Explorer and Finder](../internal/help/pages/drive.md)
+- [Send a link](../internal/help/pages/make-link.md), [receive files](../internal/help/pages/transfers.md)
+- [Back up the phone's photos](../internal/help/pages/phone-sync.md)
+- [Questions](../internal/help/pages/questions.md), and [all pages](../internal/help/pages)
+
+## A server without files
+
+If you have no NAS, a small rented server can connect your computers and phones without storing anything: [Run your own Connect server](../deploy/connect/README.md).
 
 ## Notes for developers
 

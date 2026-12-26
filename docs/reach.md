@@ -29,7 +29,8 @@ Both speak HTTPS only, TLS 1.3. Under any other name, port 47824 has only links 
    - **TrueNAS or a pasted file:** edit the app, take the `# ` away in front of `BURROW_SERVE_CONNECT`, put the address there and save.
    - **Install script:**
      ```bash
-     curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- address https://netspline.tail1234.ts.net
+     curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \
+       | sudo bash -s -- address https://netspline.tail1234.ts.net
      ```
 4. Open Netspline at its address at home. Choose **Settings**, **Tailscale**, **Connect**, and allow the machine on Tailscale's page.
 5. The page shows the address. Open it on any device with Tailscale.
