@@ -70,18 +70,19 @@ POST   /api/app/invites               {"hours": 1, "password"?: "…"}
                                       200 {"code": "BJ-…@acct#host", "expires": unix, "qr": "data:image/png;base64,…"}
 ```
 
-When the session is too old: **403** `{"error": "…", "code": "password"}`. The page then shows a password
-field and sends the same call again with `password`. A wrong password is 403 with the same `code`
-and an error that says so. **Never 401:** the page takes that as signed out. Too many tries: 429.
-Check the password before the digits. A right password should make the session count as fresh, so
-that the next approval doesn't ask again.
-The `state` event may come before the answer to approve; the page waits for the answer.
+When the session is too old, a call that outlasts it is answered with **403** and a question. **Never
+401:** the page takes that as signed out. `docs/CONNECT.md`, section 8, has which call is in which group.
 
-The same 403 also answers the calls that give access for longer than the session lasts: `POST` and
-`PATCH /api/users`, `POST /api/tokens`, `PATCH /api/tokens/{id}` with a scope, `POST /api/devices/pair`,
-and `PUT /api/settings` when it turns on `public_ui` or `public_mcp`. They have no place for a password
-(in `/api/users` it is the new one), so the page asks in a dialog, sends
-`POST /api/app/confirm {"password": "…"}` and makes the call again.
+- `{"code": "ok", "ok": "…", "title", "text", "error"}`: show title and text with OK and Cancel, then make
+  the very same call again with the header `X-Burrow-OK: …`. It counts once and for that call only.
+- `{"code": "password", "ways": ["google", "password"], "need"?, "title", "text", "error"}`: the person shows
+  who they are in one of the ways, the first one being theirs. `POST /api/app/confirm` takes `{"password"}`,
+  `{"code"}` or `{"pin"}`; for `google` and `apple` start with `for: "confirm"` and `popup: true` in a window
+  of its own, and ask `POST /api/app/confirm {}` until it says yes. Then make the call again; the next ones
+  don't ask for a while. Wrong: 403 with the same `code`, `wrong: true` and the ways that are left. Too many
+  tries: 429. `need` is the first way, left out for a password. No ways: only `error`.
+
+The `state` event may come before the answer to approve; the page waits for the answer.
 `PATCH /api/users/{id}` with `password` or `reset_2fa` for oneself is 400; Settings has both.
 
 ## Devices
@@ -97,11 +98,12 @@ PATCH  /api/app/device                {"name": "…"}   admins only: the NAS's n
 /api/state: "connect": {…, "no_password"?: true,          signed in without a password: leave out the fields for it
   "signin"?: {"providers": [{"id": "google", "name": "Google"}], "note"?: "A sentence.", "code_for"?: "ben"}}
              only under the Connect name. note: how the last try ended. code_for: ask for the authenticator code
-POST   /api/signin/start      {"provider", "for": "login"|"link"|"confirm"|"invite", "next"?, "invite"?}  {"url"}: go there
+POST   /api/signin/start      {"provider", "for": "login"|"link"|"confirm"|"invite", "next"?, "invite"?, "popup"?}  {"url"}: go there
 POST   /api/signin/code       {"code"}   {"next"}: go there. 401 wrong, 410 begin again
 POST   /api/signin/invited    {"invite"} {"username"}, or 410. The link is /#invite=…
 GET    /api/signin            {"providers", "linked": [{"id", "name", "email", "created", "used", "trusted", "on"}],
                                "password", "two_factor", "here", "url", "note"}   here: false at home, where linking can't work
+PUT    /api/signin/asking     {"way": "provider"|"password"|"code"|"pin"|"ok", "pin"?}: how changes are confirmed; "asking": {"way", "ways"} in /api/signin
 PATCH  /api/signin/linked/{id}      {"trusted", "code"}: that provider is enough without the code
 DELETE /api/signin/linked/{id}      409 when it is the last way in
 GET    /api/signin/providers        admins: [{"id", "name", "on", "from": "env"|"settings"|"", "redirect", "client_id", "team_id"?, "key_id"?, "has_secret", "error"?}]
@@ -111,9 +113,6 @@ POST   /api/users             {…, "invite": true} instead of a password: the u
 POST   /api/users/{id}/invite {"url", "expires"}: a new link, the earlier one ends
 GET    /api/users             also "ways": ["password", "google"] and "invited": true
 ```
-
-`403 {"code": "password"}` may carry `need`: `code` (send the authenticator code as `password`), or `google` / `apple`
-(start with `for: "confirm"`). They are for people without a password.
 
 ## /api/peer/{device}/api/…
 

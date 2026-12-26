@@ -62,8 +62,8 @@ server-signin#for-everyone-on-this-server | New invitation for …?
 server-app | New password for …
 lost-devices | No other device?
 transfers | Receive files
-tailscale | Remove from Tailscale?
 server-signin | Recovery email
+tailscale | Remove from Tailscale?
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
@@ -125,6 +125,8 @@ ai-share | Can open your files
 server-app | Can sign in
 ai-access | Change files
 server-app | Changes made by other programs
+server-signin#confirming-changes | Confirm with
+server-signin#confirming-changes | Confirming changes to sign-in, people and email
 tailscale | Connecting
 account-page | Delete account
 drive | Drive
@@ -163,6 +165,8 @@ tailscale | Off
 ai-share | On
 tailscale | On for your devices
 ai-share | On its way between agents
+server-signin | Others confirm with
+server-signin#confirming-changes | PIN
 make-link | Password
 plan | Plan
 server-app | Reached from outside
@@ -177,8 +181,8 @@ server-app | Shown to people and devices
 sign-out | Sign out
 settings | Signed in
 ai-share | Signed in from
-tailscale | Signed in until …
 start-computer | Start with the computer
+tailscale | Tailscale signed this server out on …
 settings | This app
 plan | Through {connect} this month
 ai-share | To
@@ -295,6 +299,7 @@ server-signin | Use another username
 own-connect | Use my own server
 approve-device | Use recovery code
 own-connect | Use {app}
+server-signin#confirming-changes | Use …
 ai-share | … and end …
 ai-share | …, leave …
 
@@ -335,6 +340,7 @@ recently-deleted | Nothing here
 server-app | Nothing is on its way
 server-app | Notifications are blocked for this page in the browser's own settings.
 server-signin | Open … to change this.
+server-signin#confirming-changes | PIN saved
 server-app | Password changed
 server-app | Password set
 server-app | Path copied
@@ -724,6 +730,7 @@ trouble-signin | %LocalAppData% isn't set
 ai-tools | 100 folders at most
 never: programs tell each other this, people see something else | 120 calls a minute at most; wait a minute
 ai-share | 50 groups at most.
+server-signin | A PIN has 4 to 8 digits.
 never: programs tell each other this, people see something else | A device can only send changes it signed itself.
 ai-share | A group's name has small letters, digits and dashes, 30 at most.
 password#if-something-goes-wrong | A username has 2 to 64 letters, digits or . _ - @ + and no spaces.
@@ -751,9 +758,9 @@ burrow-users | Change your own password and two-factor sign-in under Settings.
 ai-share | Choose at least one agent.
 transfers | Choose files or folders to send
 server-signin | Choose how the connection is encrypted.
+server-signin | Confirm this another way.
 burrow-connect | Connect didn't start. Look under Settings on the home address.
 account-page | Delete the account on the website, or from a device that is on it.
-burrow-connect | Enter your password instead.
 server-signin | Everyone on this server needs an authenticator app.
 never: only an AI gets to see it, with what to do next | GET this address
 ai-share | Give the agent a name.
@@ -897,6 +904,7 @@ server-signin | Type the mail server's name and its port, such as smtp.example.c
 server-signin | Type the password for the mail server.
 trouble-drive | Windows didn't take the drive: …
 server-signin | With another team ID … couldn't sign in any more. Set a password for them first.
+server-signin | You can't choose that here.
 account-page | You don't have a … account yet. Install the app and sign in there first.
 ai-share | You have … agents, which is the limit. Remove one first.
 ai-share | You have … connections, which is the limit. Remove one first.
@@ -1143,7 +1151,6 @@ burrow-links | share not found
 burrow-links | shared folder not found
 never: only an AI gets to see it, with what to do next | sharing doesn't work right now: the server has no place for the files. The owner sees why in {app}
 link-people | sign in again
-burrow-devices | sign in again to do this
 trouble-signin | sign in first
 recovery-code | sign in first, then use the recovery code
 burrow-web | sign in required
@@ -1357,6 +1364,7 @@ trouble-files | this folder is a separate mount; it can't be moved or deleted fr
 trouble-drive | this folder is mounted read-only
 trouble-drive | this folder is read-only
 never: the page sends them one at a time then | this folder takes files one at a time
+burrow-devices | this has to be done on a page of this server
 trouble-drive | this is a file, not a folder
 trouble-drive | this is a folder, not a file
 ai-tools | this key can't read a device called …; list_devices shows the ones it can
