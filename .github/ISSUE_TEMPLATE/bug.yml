@@ -1,18 +1,18 @@
 name: Something doesn't work
-description: An error, a wrong result, or a step in the docs that fails
+description: Report an error, a wrong result or a step in the docs that fails
 labels: [bug]
 body:
   - type: textarea
     id: what
     attributes:
       label: What happened
-      description: What you did, what you saw, and what you expected. The exact words of an error help most.
+      description: Tell us what you did, what you saw and what you expected. If there was an error message, copy its exact words.
     validations: { required: true }
   - type: input
     id: version
     attributes:
       label: Version
-      placeholder: From the end of Settings
+      description: You can find it at the end of Settings.
     validations: { required: true }
   - type: dropdown
     id: where
@@ -25,10 +25,10 @@ body:
     id: setup
     attributes:
       label: Server
-      placeholder: TrueNAS, reached over Tailscale
+      description: Tell us what the server runs on and how you reach it, for example TrueNAS over Tailscale.
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: "The last lines of `sudo docker logs netspline`. Take out names and addresses that nobody should see: issues are public."
+      description: "Paste the last lines of `sudo docker logs netspline`. Issues are public, so take out names and addresses that other people shouldn't see."
       render: text

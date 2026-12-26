@@ -2,20 +2,20 @@
 
 | Folder | What it is |
 |---|---|
-| the root | The server, in Go. The same program does the work inside the apps |
-| `web/app` | The app in the browser and on the desktop |
+| the root | The server, in Go, which also runs inside the apps |
+| `web/app` | The screens of the app in the browser and on the desktop |
 | `android` | The Android app, in Kotlin |
-| `apple` | The app for iPhone, iPad and Mac, in Swift: [its README](../apple/README.md) |
+| `apple` | The app for iPhone, iPad and Mac, in Swift ([README](../apple/README.md)) |
 | `desktop` | The window and the installers for Windows and Linux |
-| `cmd/burrow-connect` | A server that connects devices and has no files: [its README](../deploy/connect/README.md) |
+| `cmd/burrow-connect` | A server that connects devices and has no files ([README](../deploy/connect/README.md)) |
 | `tether` | A helper in Rust that reaches phones without an open port |
-| `internal/help` | The manual: [for writers](../internal/help/README.md) |
+| `internal/help` | The manual ([how to write for it](../internal/help/README.md)) |
 
-The program was first called Burrow. Commands and settings in the code still have that name in places.
+Netspline was first called Burrow, and some commands and settings in the code still have that name.
 
 ## The server
 
-Needs the Go version in `go.mod`. There is no build step for the pages.
+You need the Go version in `go.mod`. The web pages have no build step of their own.
 
 ```bash
 go test ./...
@@ -23,25 +23,25 @@ mkdir -p testdata state drop
 BURROW_DATA=./testdata BURROW_STATE=./state BURROW_DROP=./drop go run .
 ```
 
-It opens at `https://localhost:47823`, and the setup key is in the output. The image: `docker build -t netspline .`
+Open `https://localhost:47823` and use the setup key from the output. To build the image, run `docker build -t netspline .`
 
-The pages have tests that run in a real browser. They need Node and Playwright: `node web/app/test/_test.mjs`, and `node web/app/test/_real.mjs` with the real program behind it.
+The tests of the web pages run in a real browser and need Node and Playwright. Run `node web/app/test/_test.mjs` for the pages alone, or `node web/app/test/_real.mjs` to test them with the real program behind them.
 
 ## Everything on one computer
 
-A server that lets anyone on this computer sign in without a password, for trying things out:
+You can try out several devices on one computer. First start a Connect server that lets anyone on this computer sign in without a password:
 
 ```bash
 BURROW_CONNECT_DEV=1 BURROW_CONNECT_DATA=./connect-data go run ./cmd/burrow-connect
 ```
 
-In a second terminal, the app. It opens in your browser:
+In a second terminal, start the app, which opens in your browser:
 
 ```bash
 BURROW_CONNECT_URL=http://127.0.0.1:47834 go run . app --open
 ```
 
-And a second "device" with keys of its own:
+In a third terminal, you can start a second device with its own keys:
 
 ```bash
 BURROW_CONNECT_URL=http://127.0.0.1:47834 BURROW_STATE=/tmp/netspline-two BURROW_ADDR=:47923 go run . app --open
@@ -49,7 +49,7 @@ BURROW_CONNECT_URL=http://127.0.0.1:47834 BURROW_STATE=/tmp/netspline-two BURROW
 
 ## The Android app
 
-Needs the Android SDK. The tests start the Go server and talk to it, and draw every screen.
+You need the Android SDK. The tests start the Go server, connect to it and draw every screen.
 
 ```bash
 cd android
@@ -59,7 +59,7 @@ cd android
 
 ## The desktop app
 
-For Linux, with `fuse3`, `libgtk-4-dev` and `libwebkitgtk-6.0-dev` installed. It makes a `.deb`:
+On Linux, install `fuse3`, `libgtk-4-dev` and `libwebkitgtk-6.0-dev`. These commands then make a `.deb`:
 
 ```bash
 mkdir -p dist/linux
@@ -68,11 +68,11 @@ CGO_ENABLED=0 go build -tags nowiki -o dist/linux/netspline-node .
 desktop/package/linux.sh 0.1.4 dist/linux
 ```
 
-`desktop/package/windows.sh` and `mac.sh` make the others. The `connect` workflow shows each step.
+For Windows and Mac, use `windows.sh` and `mac.sh` in `desktop/package`. The `connect` workflow shows each step.
 
 ## The helper for phones
 
-Needs Rust. Tests that use it are skipped without it.
+You need Rust for this. The tests that use the helper are skipped if it isn't built.
 
 ```bash
 (cd tether && cargo build --release)
@@ -82,8 +82,8 @@ ANDROID_NDK_HOME=/path/to/ndk android/tether/build.sh   # the library in the And
 
 ## The pictures on the front page
 
-`docs/pictures/make.mjs` takes them from the example household in the tests. The two drawings are plain SVG.
+`docs/pictures/make.mjs` takes the screenshots, using the example household from the tests. The drawing is an SVG file you can edit by hand, in a light and a dark version.
 
 ## Releases
 
-[CI.md](CI.md) says what runs where. The image people get is the one named in `deploy/netspline-image`.
+The image that people install is the one named in `deploy/netspline-image`. [CI.md](CI.md) describes what runs on GitHub and on which machines.

@@ -1,13 +1,13 @@
 # Contributing
 
-**Something doesn't work?** Open an [issue](https://github.com/xattribution/netspline/issues/new/choose) with the version, what you did and what you saw. For security problems, see [SECURITY.md](SECURITY.md).
+If something doesn't work, open an [issue](https://github.com/xattribution/netspline/issues/new/choose) with the version, what you did and what you saw. For a security problem, follow [SECURITY.md](SECURITY.md) instead.
 
-**Want to change something?** For anything larger than a small fix, open an issue first, so nobody works on it twice.
+If you want to change something larger than a small fix, please open an issue first, so that two people don't work on the same thing. [docs/build.md](../docs/build.md) explains how to build Netspline and run the tests.
 
-1. [docs/build.md](../docs/build.md) says how to build it and run the tests.
-2. Keep a pull request to one thing. Add a test that fails without it.
-3. Screens and texts: plain words, short sentences, the names of buttons exactly as they are. Look at a changed screen at phone and desktop size, light and dark.
-4. If people see a difference, change the page in [internal/help](../internal/help/README.md) too. A test compares the two.
-5. No real names, addresses, file names or keys in code, tests and pictures.
+Keep each pull request to one change, and add a test that fails without it. If you change a screen, look at it at phone and desktop size, in light and dark. Write texts in plain, complete sentences and name buttons exactly as they appear.
 
-The repository has no license yet. Until it has one, ask in an issue before you build on the code or send a larger change.
+If people will see a difference, also change the page in the manual, which is in [internal/help](../internal/help/README.md). A test compares the manual with the app.
+
+Please don't use real names, addresses, file names or keys in code, tests and pictures.
+
+The code is licensed under the [AGPL-3.0](../LICENSE), and the changes you send are under the same license.

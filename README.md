@@ -2,38 +2,31 @@
 
 <h1 align="center">Netspline</h1>
 
-<p align="center">
-Open the files on your NAS and computers from any of your devices, wherever you are.<br>
-They stay on your own disks. Nothing is uploaded to a cloud.
-</p>
+Netspline lets you open the files on your NAS and your computers from your phone, your laptop or any browser, at home and away. You run it yourself on a NAS or a computer that stays on, and your files stay on the disks they are on now. It is at an early stage and few people have tried it so far, so keep a backup of your files.
 
 <p align="center">
-<a href="#get-started">Get started</a> · <a href="https://github.com/xattribution/netspline/releases">Download the apps</a> · <a href="#questions">Questions</a> · <a href="docs/README.md">Docs</a>
+<a href="#get-started">Get started</a> · <a href="https://github.com/xattribution/netspline/releases">Download the apps</a> · <a href="docs/README.md">Docs</a>
 </p>
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/files-dark.webp">
-    <img src="docs/pictures/files-light.webp" alt="Netspline in the browser: the newest photos and documents, and below them the folders of a NAS and a laptop">
+    <img src="docs/pictures/files-light.webp" alt="Netspline in a browser, with the newest photos and documents at the top and the folders of a NAS and a laptop below them">
   </picture>
 </p>
 
-**It's early.** Few people have tried it so far. Keep a backup of your files, as you should anyway.
-
 ## What you can do with it
 
-- **See everything in one place.** The folders of your NAS and computers are side by side, and one search covers them all.
-- **Work with files as usual.** On Windows and Mac you can have those folders in Explorer and Finder too.
-- **Send a link** to a file or folder. It can end after a week, ask for a password, or open only for certain people.
-- **Receive files** of any size. The other person needs no account.
-- **Back up your phone's photos** to your NAS or a computer.
-- **Give family members a login** and choose which folders each of them sees.
-- **Let an AI assistant use a folder,** if you want that. It's off until you turn it on.
+The folders of your NAS and computers appear next to each other, and one search covers all of them. On Windows and Mac you can also open them in Explorer and Finder. The Android app can back up your phone's photos to the NAS or to a computer.
+
+To share a file or folder, you make a link to it and choose when the link ends. Anyone who has the link can open it, unless you add a password or name the people it is for. Other people can also send you files of any size without having an account.
+
+You can give family members their own login and choose which folders each of them sees. An AI assistant can use some of your folders too, if you turn that on.
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/link-dark.webp">
-    <img src="docs/pictures/link-light.webp" alt="A photo folder with a finished share link beside it: who can open it, when it ends, password, download limit, and a QR code">
+    <img src="docs/pictures/link-light.webp" alt="A folder of photos next to the settings of a share link, which say who can open it and when it ends, with a QR code below">
   </picture>
 </p>
 
@@ -42,95 +35,89 @@ They stay on your own disks. Nothing is uploaded to a cloud.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.svg">
-    <img src="docs/pictures/how-light.svg" width="640" alt="Drawing: the files stay on the NAS and the computer at home. A phone, a laptop and other people with a link reach them from anywhere, encrypted">
+    <img src="docs/pictures/how-light.svg" width="640" alt="A drawing of a NAS and computers at home, connected to a phone, a laptop and other people with a link, who can be anywhere">
   </picture>
 </p>
 
-- **The server** runs on your NAS, or on a computer that is always on. With it alone, you can open your folders in any browser at home.
-- **The app** goes on your phone and your other computers. It opens the same folders, and you can add folders of those computers.
-- When you open a file, it comes from the device it's on. No company keeps a copy in between.
+The server is a program that runs on your NAS or on a computer that is always on. Once it is running, you can open your folders in any browser at home. The app for your phone and your other computers opens the same folders, and on a computer you can add folders from that computer as well.
+
+When you open a file, it comes from the device it is stored on, so that device has to be on. If only the server is off, your phone and computers still find each other at home, but not from outside.
+
+What the apps send between your devices is encrypted, so nobody on the way can read it. The [security page](docs/security.md) explains what is protected and what isn't.
 
 ## Get started
 
-You need a NAS or a computer that stays on, with **Docker**. That's a common way to run programs on a server. TrueNAS has it built in, and Synology calls it Container Manager. Count on about ten minutes.
+You need a NAS or a computer that stays on and has Docker, which is a common way to run programs on a server. TrueNAS has it built in, and Synology calls it Container Manager. The setup takes about ten minutes.
 
-First, find **the folder that has your folders in it**, such as the one with *Photos* and *Documents*. In the steps it's called `/mnt/tank/files`. Yours has another name.
+First find the path of the folder that contains the folders you want to see, such as *Photos* and *Documents*. The steps use `/mnt/tank/files` as an example, so put your own path in its place.
 
 ### TrueNAS
 
-1. Open **System**, **Shell**. Type this with your folder and note the two numbers it prints, such as `1000:1000`. They say who owns the files.
+1. Open **System**, **Shell** and run this with your folder. Note the two numbers it prints, such as `1000:1000`, which say who owns the files.
    ```bash
    stat -c '%u:%g' /mnt/tank/files
    ```
-2. Open [this file](deploy/truenas-app.yaml) and copy all of it, with the copy button above it.
-3. Open **Apps**, **Discover Apps**, the three dots next to **Custom App**, **Install via YAML**. Type `netspline` as the name and paste.
-4. Change the two lines marked `CHANGE`: your two numbers, and your folder. Save.
+2. Open [this file](deploy/truenas-app.yaml) and copy all of it with the copy button above it.
+3. Open **Apps**, **Discover Apps**, the three dots next to **Custom App**, **Install via YAML**. Type `netspline` as the name and paste the file.
+4. In the two lines marked `CHANGE`, put in your two numbers and your folder, and save.
 5. On the **Apps** page, choose **netspline**. Under **Workloads**, open the log and copy the **setup key**.
 
 ### Linux with Docker
 
-1. In a terminal, run this with your folder at the end:
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \
-     | sudo bash -s -- install /mnt/tank/files
-   ```
-2. It prints an address and a **setup key**.
+Run this in a terminal, with your folder at the end. It prints an address and a **setup key**.
 
-Something else? There are steps for [Synology](docs/install.md#synology), and for [Portainer and Dockge](docs/install.md#portainer-dockge-and-other-compose-tools).
+```bash
+curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \
+  | sudo bash -s -- install /mnt/tank/files
+```
+
+There are also steps for [Synology](docs/install.md#synology) and for [Portainer and Dockge](docs/install.md#portainer-dockge-and-other-compose-tools).
 
 ### The first visit
 
-1. In a browser at home, open `https://192.168.1.20:47823`, with your server's own address in place of `192.168.1.20`. It's the one you open your NAS with.
-2. The browser warns that this isn't private, because your server made its own certificate. Choose **Advanced** (in Safari, **Show Details**) and go on.
+1. In a browser at home, open `https://192.168.1.20:47823`, but replace `192.168.1.20` with the address you use to open your NAS.
+2. The browser warns that the connection isn't private, because your server made its own certificate. Choose **Advanced** (in Safari, **Show Details**) and continue.
 3. Type the setup key.
 4. Choose a username, a password with at least 10 characters, and the folders to show.
 
-Now you see your files. At home, this address works in every browser, on your phone too.
+At home, the same address also works in the browser on your phone and other computers.
 
 ### Your phone, and away from home
 
-The apps, and everything outside your home, need an address that works from anywhere. Choose one way:
+To use the apps, or to open your files away from home, your server needs an address that works from anywhere. There are two ways to get one:
 
-- **Tailscale** is the easy one. It's a free service that connects your own devices as if they were all at home. Only they can open your files and your links. [Set it up in six steps](docs/reach.md#tailscale)
-- **A domain of your own,** such as `netspline.example.com`, if other people should open your links. This takes some experience with networks. [With your own proxy](docs/reach.md#own-domain-and-reverse-proxy) or [with Cloudflare](docs/reach.md#cloudflare-tunnel)
+- [Tailscale](docs/reach.md#tailscale) is the easier way. It is a free service that connects your own devices as if they were all at home, and only those devices can then open your files and links.
+- With a domain of your own, such as `netspline.example.com`, other people can open your links too. It costs a few dollars a year and takes some experience with networks to set up, either with [your own proxy](docs/reach.md#own-domain-and-reverse-proxy) or with [Cloudflare](docs/reach.md#cloudflare-tunnel).
 
-Then, on each phone and computer:
+Once you have the address, do this on each phone and computer:
 
-1. Install the app from the [releases page](https://github.com/xattribution/netspline/releases). It needs **Windows 10**, **macOS 26** or **Android 10**, or later. On an iPhone, open the address in the browser instead.
-2. Open it, choose **Use my own server** and type the address.
+1. Install the app from the [releases page](https://github.com/xattribution/netspline/releases). It needs Windows 10, macOS 26 or Android 10, or later. On an iPhone, open the address in the browser instead.
+2. Open the app, choose **Use my own server** and type the address.
 3. Sign in and choose **Add this device**.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-dark.webp">
-    <img src="docs/pictures/phone-light.webp" width="760" alt="The Android app: a folder of photos on the NAS, one photo with the button Share link, and a search across all devices">
+    <img src="docs/pictures/phone-light.webp" width="760" alt="Three screens of the Android app, showing a folder of photos on the NAS, a single photo, and a search across all devices">
   </picture>
 </p>
 
-## Questions
+## What happens to your files
 
-**Where are my files?** Where they were. Netspline shows them and doesn't move them.
+Netspline shows your files where they are, and it doesn't move them or back them up. It changes a file only when you do that yourself, or when a person or program you let in does. Deleted files stay in **Recently deleted** for 30 days. You can also set Netspline up so that it can [only read your files](docs/settings.md#what-it-may-change).
 
-**Can it damage my files?** It changes a file only when you, or someone or something you let in, does that. Deleted files wait 30 days in **Recently deleted**. You can also let it [only read](docs/settings.md#what-it-may-change).
+## What is missing
 
-**Is it a backup?** No. A file is only as safe as the disk it's on.
+There is no app for iPhone and iPad yet, and no download for Linux desktops. You can't open the files on a phone from your other devices, and Netspline can't keep a folder in sync between two computers.
 
-**What if a device is off?** Then its files can't be opened. If only the server is off, your phone and computers still find each other at home, but not from outside.
+## Updates and help
 
-**Is it private?** What the apps send between your devices can't be read by anyone on the way. A link works for whoever has it, unless you add a password or name the people. [What is protected, and what isn't](docs/security.md)
+You can [update](docs/install.md#update) Netspline with one command, or with a click on TrueNAS. If you [remove](docs/install.md#remove) it, your files stay where they are.
 
-**What does it cost?** Nothing. A domain, if you want one, costs a few dollars a year.
+The [manual](docs/README.md#manual) explains every feature step by step, and your own server has it with pictures at `/help`. If something doesn't work, look at the [common problems](docs/install.md#something-doesnt-work) or [open an issue](https://github.com/xattribution/netspline/issues/new/choose). Please report security problems [in private](.github/SECURITY.md).
 
-**What doesn't work yet?** There is no app for iPhone and iPad, and none to download for Linux desktops. A phone's own files can't be opened from your other devices. Two computers can't keep a folder in sync.
+If you want to work on the code, read how to [build it](docs/build.md) and how to [contribute](.github/CONTRIBUTING.md).
 
-**How do I update or remove it?** [Update](docs/install.md#update) with one command or one click. [Remove](docs/install.md#remove) it like any other app. Your files stay either way.
+## License
 
-**Something doesn't work.** Look at [what to do](docs/install.md#something-doesnt-work), then [ask here](https://github.com/xattribution/netspline/issues/new/choose).
-
-## Read more
-
-- [Manual](docs/README.md#manual): every feature, step by step. Your server also has it, with pictures, at `/help`.
-- [Docs](docs/README.md): installing, reaching it from outside, settings, security, AIs
-- For developers: [build it](docs/build.md), [contribute](.github/CONTRIBUTING.md), [report a security problem](.github/SECURITY.md)
-
-The source is public, but no license has been chosen yet.
+Netspline is free and open source under the [AGPL-3.0](LICENSE).

@@ -1,12 +1,12 @@
 name: Idea
-description: Something Netspline should do
+description: Suggest something Netspline should do
 labels: [enhancement]
 body:
   - type: textarea
     id: need
     attributes:
       label: What you want to do
-      description: The situation you are in, more than the feature.
+      description: Describe the situation in which you would use it.
     validations: { required: true }
   - type: textarea
     id: now
