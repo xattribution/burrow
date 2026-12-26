@@ -3,15 +3,23 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -140,6 +148,45 @@ func TestLinkToAnotherDevice(t *testing.T) {
 	e.b.want(200, "GET", netURL+"/api/shares/"+s.ID+"/events", nil).into(t, &ev)
 	if len(ev) != 4 {
 		t.Errorf("visits: %+v", ev)
+	}
+
+	// in pieces, whatever the size and the part that is asked for
+	pe, err := e.a.acctOf(1).peer(e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{0, 1, firstPiece - 1, firstPiece, firstPiece + 1, 3*firstPiece + 5} {
+		data := film[:size]
+		e.pc.write("Docs/Trip/sized.bin", string(data))
+		for _, rng := range []string{"", "bytes=0-", "bytes=0-0", "bytes=5-", fmt.Sprintf("bytes=%d-%d", firstPiece-1, 2*firstPiece), "bytes=-7", fmt.Sprintf("bytes=1-%d", 10*firstPiece), "bytes=x"} {
+			g := e.v.send("GET", at+"/raw?p=sized.bin", nil, "Range", rng)
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("GET", "/", nil)
+			r.Header.Set("Range", rng)
+			fi, _ := os.Stat(filepath.Join(e.pc.dir, "Docs/Trip/sized.bin"))
+			http.ServeContent(w, r, "sized.bin", fi.ModTime(), bytes.NewReader(data))
+			if g.code != w.Code || g.code < 300 && g.body != w.Body.String() || g.h.Get("Content-Range") != w.Header().Get("Content-Range") {
+				t.Errorf("%d bytes, %q: %d %q %d bytes, not %d %q %d", size, rng, g.code, g.h.Get("Content-Range"), len(g.body), w.Code, w.Header().Get("Content-Range"), w.Body.Len())
+			}
+		}
+	}
+	lm := e.v.want(200, "HEAD", at+"/raw?p=sized.bin", nil).h.Get("Last-Modified")
+	if g := e.v.send("GET", at+"/raw?p=sized.bin", nil, "If-Modified-Since", lm); g.code != 304 || g.body != "" {
+		t.Error("not modified:", g.code)
+	}
+	if g := e.v.send("GET", at+"/raw?p=sized.bin", nil, "Range", "bytes=9-", "If-Range", "Sat, 01 Jan 2000 00:00:00 GMT"); g.code != 200 || len(g.body) != 3*firstPiece+5 {
+		t.Error("another version:", g.code, len(g.body))
+	}
+	// one that changes on the way breaks off instead of ending as a mix
+	resp, err := pe.getPieces(context.Background(), linkURI("raw", "Docs/Trip", "film.mp4"), map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.pc.write("Docs/Trip/film.mp4", string(film[1:])+"x")
+	later := time.Now().Add(time.Hour)
+	_ = os.Chtimes(filepath.Join(e.pc.dir, "Docs/Trip/film.mp4"), later, later)
+	if b, err := io.ReadAll(resp.Body); err == nil || len(b) >= len(film) {
+		t.Error("a mix of two versions", len(b), err)
 	}
 
 	// one file
@@ -550,16 +597,16 @@ func TestVisitorsHaveLimits(t *testing.T) {
 	var v visitors
 	var done []func()
 	for i := range visitDevice {
-		f, ok := v.take("d", fmt.Sprint(i/visitAddress))
+		f, ok := v.take("d", fmt.Sprint(i/visitAddress), 1)
 		if !ok {
 			t.Fatal(i)
 		}
 		done = append(done, f)
 	}
-	if _, ok := v.take("d", "x"); ok {
+	if _, ok := v.take("d", "x", 1); ok {
 		t.Error("more than one device's share")
 	}
-	if _, ok := v.take("e", "0"); ok {
+	if _, ok := v.take("e", "0", 1); ok {
 		t.Error("more than one visitor's share")
 	}
 	for _, f := range done {
@@ -567,5 +614,107 @@ func TestVisitorsHaveLimits(t *testing.T) {
 	}
 	if len(v.files) != 0 {
 		t.Error(v.files)
+	}
+}
+
+// How a link to another device compares with one to the server's own file, and what 50
+// visitors who hardly take anything cost. Both ends run in this process, so the memory is
+// that of the visitors, the server and the device together.
+func TestLinkToAnotherDeviceSpeed(t *testing.T) {
+	if os.Getenv("BURROW_SPEED") == "" {
+		t.Skip("set BURROW_SPEED=1")
+	}
+	e := newFarEnv(t)
+	near := e.hostEnv.pc("Near", true)
+	nearID := e.b.addByCode(netURL, near)
+	e.b.reaches(nearID)
+	const size = 256 << 20
+	data := bytes.Repeat([]byte("0123456789abcdef"), size/16)
+	e.write("Music/big.bin", string(data))
+	for _, d := range []*device{e.pc, near} {
+		d.write("Docs/big.bin", string(data))
+	}
+	get := func(u, ip, rng string) *http.Response {
+		r, _ := http.NewRequest("GET", u, nil)
+		r.Header.Set("X-Forwarded-For", ip)
+		if rng != "" {
+			r.Header.Set("Range", rng)
+		}
+		res, err := e.v.c.Do(r)
+		if err != nil || res.StatusCode > 299 {
+			t.Fatal(err, res)
+		}
+		return res
+	}
+	mem := func() float64 {
+		runtime.GC()
+		debug.FreeOSMemory()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return float64(m.HeapInuse+m.StackInuse) / (1 << 20)
+	}
+	{
+		at := shareURL + "/s/" + e.b.link(200, map[string]any{"device": e.id, "path": "Docs/big.bin"}).ID + "/raw"
+		tr := e.now.Load().Clone()
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, n, a string) (net.Conn, error) {
+			c, err := dial(ctx, n, a)
+			if err == nil {
+				_ = c.(*net.TCPConn).SetReadBuffer(8 << 10) // else the loopback takes megabytes for them
+			}
+			return c, err
+		}
+		tr.DisableKeepAlives = true
+		before, lines := mem(), runtime.NumGoroutine()
+		ctx, leave := context.WithCancel(context.Background())
+		var took atomic.Int64
+		for i := range 50 {
+			r, _ := http.NewRequestWithContext(ctx, "GET", at, nil)
+			r.Header.Set("X-Forwarded-For", fmt.Sprintf("203.0.113.%d", 100+i))
+			res, err := tr.RoundTrip(r)
+			if err != nil || res.StatusCode != 200 {
+				t.Fatal(i, err)
+			}
+			go func() { // 200 KB a second
+				defer res.Body.Close()
+				for b := make([]byte, 20<<10); ; time.Sleep(100 * time.Millisecond) {
+					n, err := io.ReadFull(res.Body, b)
+					if took.Add(int64(n)); err != nil {
+						return
+					}
+				}
+			}()
+		}
+		time.Sleep(20 * time.Second)
+		during := mem()
+		t.Logf("50 slow visitors, %d KB/s each: %.1f MB more, %d goroutines more", took.Load()/50/20/1000, during-before, runtime.NumGoroutine()-lines)
+		leave()
+		time.Sleep(3 * time.Second)
+		t.Logf("after they left: %.1f MB more, %d goroutines more; counted %v", mem()-before, runtime.NumGoroutine()-lines, e.a.visits.files)
+	}
+	for _, x := range []struct {
+		what string
+		in   map[string]any
+	}{{"the server's own file", map[string]any{"path": "Music/big.bin"}}, {"on a device at home", map[string]any{"device": nearID, "path": "Docs/big.bin"}}, {"on a device through the relay", map[string]any{"device": e.id, "path": "Docs/big.bin"}}} {
+		at := shareURL + "/s/" + e.b.link(200, x.in).ID + "/raw"
+		var first, all time.Duration
+		for range 20 {
+			start := time.Now()
+			res := get(at, "203.0.113.50", "bytes=100000-100099")
+			_, _ = res.Body.Read(make([]byte, 1))
+			first += time.Since(start)
+			res.Body.Close()
+		}
+		for range 3 {
+			start := time.Now()
+			res := get(at, "203.0.113.50", "")
+			n, err := io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+			if n != size || err != nil {
+				t.Fatal(n, err)
+			}
+			all += time.Since(start)
+		}
+		t.Logf("%-30s first byte %6.2f ms, %5.0f MB/s", x.what, float64(first.Microseconds())/20e3, 3*float64(size)/1e6/all.Seconds())
 	}
 }

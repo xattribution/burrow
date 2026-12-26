@@ -1285,7 +1285,7 @@ func (s *appServer) copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.From.Device == forLink || in.To.Device == forLink { // that is the link's own business
-		httpErr(w, 404, "That device isn't on this account.")
+		s.reply(w, errPeerGone)
 		return
 	}
 	id, err := s.c.startCopy(r.Context(), in.From, in.To, in.More)

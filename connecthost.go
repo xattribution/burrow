@@ -110,7 +110,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 		Hosts: h.former,
 		URL:   srvURL, DBPath: filepath.Join(h.dir(), "connect.db"), Version: version,
 		People: h, LoginPage: "/", ApproveAt: srvURL + "/?view=devices", Ways: func() []string { return a.with.on() }, Site: site.Default(),
-		CarriesLinks: true,
+		CarriesLinks: true, Limits: broker.Limits{APIStreams: 2 * visitDevice}, // half of them for its owner
 	}
 	for _, n := range a.proxyNets {
 		ip, _ := netip.AddrFromSlice(n.IP)

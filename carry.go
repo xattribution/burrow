@@ -38,7 +38,7 @@ func farOf(p string) (dev, rel string) {
 
 const (
 	visitAll     = 128 // files on their way to visitors at once
-	visitDevice  = 48  // of one device: the rest of what the server lets through to it is its owner's
+	visitDevice  = 64  // of one device: as many again are left for its owner
 	visitAddress = 12  // to one address
 	visitPages   = 16  // pages and thumbnails asked of one device at once; more wait
 )
@@ -50,7 +50,6 @@ var (
 	errOldDevice = errors.New("that device has an older version. Update it first")
 	errNoCarry   = errors.New("links to other devices need a server of your own")
 	errNotShared = errors.New("it isn't in a folder that device shares, or can't be shared by you")
-	errVisitLate = errors.New("nothing came")
 )
 
 // visitors counts what is under way for them.
@@ -61,25 +60,26 @@ type visitors struct {
 	seen  map[string]time.Time // when a link's copy was last compared
 }
 
-func (v *visitors) take(dev, addr string) (func(), bool) {
+// take counts one more, as n where it costs more than others: a zip can't come in pieces.
+func (v *visitors) take(dev, addr string, n int) (func(), bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.files == nil {
 		v.files = map[string]int{}
 	}
 	addr = "from " + addr
-	if v.files[""] >= visitAll || v.files[dev] >= visitDevice || v.files[addr] >= visitAddress {
+	if v.files[""]+n > visitAll || v.files[dev]+n > visitDevice || v.files[addr]+n > visitAddress {
 		return nil, false
 	}
 	keys := []string{"", dev, addr}
 	for _, k := range keys {
-		v.files[k]++
+		v.files[k] += n
 	}
 	return func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		for _, k := range keys {
-			if v.files[k]--; v.files[k] <= 0 {
+			if v.files[k] -= n; v.files[k] <= 0 {
 				delete(v.files, k)
 			}
 		}
@@ -283,6 +283,9 @@ func farNo(resp *peerResp) error {
 
 // isOn: the device is reached, or the server says that it could be.
 func (p *peer) isOn() bool {
+	if rs, _, ok := p.c.ready(); !ok || rs.Devices[p.id].Kind == "android" || rs.Devices[p.id].Kind == "ios" { // online, and answers nobody
+		return false
+	}
 	_, online, _ := p.heard()
 	return online || p.near()
 }
@@ -371,12 +374,13 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 		}
 		return err
 	}
+	n, broke := 0, false
 	if action == "" || action == "thumb" {
 		tctx, cancel := context.WithTimeout(r.Context(), visitAsk)
 		defer cancel()
 		done, ok := a.visits.turn(tctx, s.Device)
 		if !ok {
-			return errVisitLate
+			return errPeerOffline
 		}
 		defer done()
 		if action == "" {
@@ -391,11 +395,21 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 			return nil
 		}
 	} else {
-		done, ok := a.visits.take(s.Device, limitIP(a.clientIP(r)))
-		if !ok {
-			return errVisitLate
+		n = 1
+		if action == "zip" {
+			n = 4
 		}
-		defer done()
+		done, ok := a.visits.take(s.Device, limitIP(a.clientIP(r)), n)
+		if !ok {
+			return errPeerOffline
+		}
+		defer func() {
+			if broke && n > 1 { // it leaves up to 4 MB here for as long as the tunnel keeps a closed stream
+				time.AfterFunc(30*time.Second, done)
+			} else {
+				done()
+			}
+		}()
 	}
 
 	ctx, cancel := context.WithCancel(r.Context())
@@ -415,6 +429,8 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 	var resp *peerResp
 	if r.Method == http.MethodHead {
 		resp, err = p.do(ctx, http.MethodHead, linkURI(from, s.Path, sub), hdr, nil, 0)
+	} else if from == "raw" {
+		resp, err = p.getPieces(ctx, linkURI(from, s.Path, sub), hdr)
 	} else {
 		resp, err = p.get(ctx, linkURI(from, s.Path, sub), hdr)
 	}
@@ -428,7 +444,7 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 		return what(farNo(resp))
 	}
 	if what(nil); !late.Stop() {
-		return errVisitLate
+		return errPeerOffline
 	}
 	h, name := w.Header(), path.Base(s.Path)
 	if sub != "" {
@@ -465,6 +481,7 @@ func (a *App) passOn(w http.ResponseWriter, r *http.Request, s *Share, action, s
 		return nil
 	}
 	if err := pour(w, resp.Body, cancel); err != nil {
+		broke = true
 		panic(http.ErrAbortHandler) // cut off, so that the browser doesn't take a part for the whole
 	}
 	return nil

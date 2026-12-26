@@ -204,7 +204,7 @@ class OneContainerTest {
     /** A folder on the phone, at the server's address: the phone sends it, except what is there already. */
     @Test
     fun aFolderOnThePhoneAsALink() = world().use { nas ->
-        shadowOf(s.app.getSystemService(android.app.AppOpsManager::class.java)).setMode("android:manage_external_storage", android.os.Process.myUid(), s.app.packageName, android.app.AppOpsManager.MODE_ALLOWED)
+        s.app.allFiles = true
         val lake = File(android.os.Environment.getExternalStorageDirectory(), "Pictures/Lake").apply { mkdirs() }
         File(lake, "day").mkdirs()
         File(lake, "menu.txt").writeText("Soup")
@@ -222,12 +222,13 @@ class OneContainerTest {
         s.shots("link-made-phone")
         worker()
         val id = Regex("\"id\":\"([^\"]+)\"[^}]*\"pushed\":true").find(nas.web("GET", "/api/shares"))!!.groupValues[1]
-        val kept = nas.data.parentFile!!.walk().first { it.path.endsWith("kept/$id/Lake") }
+        g.db.transferQueries.recent(9).executeAsList().let { assertEquals(it.toString(), listOf("done"), it.map { t -> t.state }) }
+        val kept = File(nas.data.parentFile, "state/kept/$id/Lake")
         assertEquals("a boat", File(kept, "day/boat.txt").readText())
         assertFalse("Menu.txt has it, so it wasn't sent", File(kept, "menu.txt").exists())
         // one on another device says where it is and whether that is on
         nas.db("INSERT INTO shares(id,path,is_dir,label,created) VALUES('else12345','@${g.account.state.value.devices.first { it.isThis }.id}/Pictures/Lake',1,'Else',1)")
-        s.more("Links")
+        s.tab("Links")
         s.waitFor("Waits for this phone")
         s.shots("links-phone")
     }

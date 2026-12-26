@@ -29,7 +29,7 @@ Right after a device makes its first link, it can take a minute until the link o
 | What you see | What to do |
 |---|---|
 | **Check your links.** | A device you removed had made links to files on this one, and they still work. Choose **Show links** and turn off the ones you don't want. Then choose **Done** |
-| Studio PC didn't answer. Links are made on the device that has the file. | Wake that device, then try again |
+| Atlas didn't answer. Links are made there. | Start your server, or connect to the internet, then try again |
 | This link only opens on your own network. | See above |
 | This link only opens on Studio PC itself. It has no address other people can reach right now. | See above |
 | **The visits couldn't be read.** | The device didn't answer. The link itself may work |
