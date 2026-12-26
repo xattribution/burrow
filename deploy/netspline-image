@@ -1,4 +1,5 @@
-# The image people get as ghcr.io/xattribution/burrow:netspline, by its digest. Change it only
-# to one whose checks have passed: whoever has that name in their container's settings with
+# The image people get as ghcr.io/xattribution/netspline:latest, and under its older name
+# ghcr.io/xattribution/burrow:netspline, by its digest (channel.yml). Change it only to one
+# whose checks have passed: whoever has that name in their container's settings with
 # pull_policy: always gets it at the next start. Going back is putting the earlier one here.
 sha256:5d33ac0fa477e47c5e1e3021544db741ad655fdf8278a12fec274830da8edb33
