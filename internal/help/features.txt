@@ -487,6 +487,8 @@ devices | Devices
 phone-app | Direction
 never: a filled-in value or an everyday word | Discard
 drive | Discard …?
+phone-app | Disconnect
+phone-app | Disconnect from …?
 phone-app | Does …
 never: a filled-in value or an everyday word | Domain
 phone-app | Don't allow
@@ -602,7 +604,6 @@ never: a filled-in value or an everyday word | Refresh
 never: a filled-in value or an everyday word | Remove
 phone-app | Remove from account
 phone-pair | Remove this phone from Burrow
-phone-app | Remove this phone from it
 phone-pair | Remove this phone?
 devices | Remove …?
 never: a filled-in value or an everyday word | Rename

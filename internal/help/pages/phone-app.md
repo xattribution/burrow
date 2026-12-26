@@ -89,7 +89,7 @@ You can change all of it later: open the backup. **Last run** says when it last 
 - **Name of this phone:** what your other devices show. **Rename this phone** changes it.
 - **Notifications:** **On** or **Off**. Android asks once.
 - **Add connection:** a shared folder in your network (**SMB share**) or a folder of another app. **Connect** tries it. **Add it to My server too** makes a NAS open to your other devices. A server you connected with its code stays here, and **Remove** ends it.
-- For a server you connected with its code, **Address to use** says whether the phone takes the one at home or the one outside. **Remove this phone from it** disconnects it.
+- For a server you connected with its code, **Address to use** says whether the phone takes the one at home or the one outside. **Disconnect** ends it. **Disconnect from …?** asks first.
 - **All settings of …:** opens the server's own settings in the browser.
 - **About:** the **Version** and this help.
 

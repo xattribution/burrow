@@ -269,12 +269,12 @@ class PairedPane : Pane(HOME_NAME) {
             Column(Modifier.padding(top = 18.dp)) { Label("Address to use"); Segments(listOf(RoutePreference.AUTO to "Automatic", RoutePreference.HOME to "Home", RoutePreference.AWAY to "Away"), p.preference, { g.device.setPreference(it) }) }
             Column(Modifier.padding(top = 16.dp).outsetLines()) {
                 Line("Rename this phone", lead = { LeadIcon(Ic.edit) }, min = 52.dp) { naming = true }
-                Line("Remove this phone from it", lead = { LeadIcon(Ic.trash, look.bad) }, danger = true, min = 52.dp) { removing = true }
+                Line("Disconnect", lead = { LeadIcon(Ic.trash, look.bad) }, danger = true, min = 52.dp) { removing = true }
             }
             Trouble(run.error, Modifier.padding(top = 10.dp))
         }
         if (naming) NameAsk("Name of this phone", "Rename", p.info.deviceName, { naming = false }) { n -> try { g.connection.use { api -> g.device.updateInfo(api.updateMe(name = n)) }; null } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; said(e, HOME_NAME) } }
-        if (removing) Confirm("Remove this phone?", "It can’t reach that server any more, and its backups there stop. No file is deleted.", "Remove", { removing = false }) {
+        if (removing) Confirm("Disconnect from ${HOME_NAME}?", "This phone can’t reach it any more, and its backups there stop. No file is deleted.", "Disconnect", { removing = false }) {
             g.scope.launchQuiet {
                 g.db.pairQueries.all().executeAsList().filter { it.place == Place.HOME }.forEach { g.scheduler.cancel(it.id); g.db.pairQueries.remove(it.id) }
                 g.scheduler.reschedule()

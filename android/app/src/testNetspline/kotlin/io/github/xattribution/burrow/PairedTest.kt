@@ -114,8 +114,9 @@ class PairedTest {
         s.shots("server")
         fun phones() = Regex("\"id\":").findAll(server.web("GET", "/api/devices")).count()
         val before = phones()
-        s.press("Remove this phone from it")
-        s.press("Remove")
+        s.press("Disconnect")
+        s.waitFor("Disconnect from My server?")
+        s.press("Disconnect", nth = 1)
         s.waitFor("Use my own server")
         s.until { phones() == before - 1 }
     }
