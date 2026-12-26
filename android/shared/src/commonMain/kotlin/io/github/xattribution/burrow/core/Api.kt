@@ -94,7 +94,7 @@ data class Share(
     val reach: String = "",
     // of a link on the server to something on another device of the account
     /** The device that has it; [path] is there. */
-    val device: String = "",
+    @SerialName("on_device") val device: String = "",
     val keep: Boolean = false,
     /** That device, a phone, sent the copy itself. */
     val pushed: Boolean = false,

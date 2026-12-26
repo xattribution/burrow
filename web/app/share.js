@@ -98,7 +98,7 @@ export async function shareSheet(dev, e) {
       try {
         at = await linkAt(dev);
         const [mine, theirs] = await Promise.all([dev, ...(at !== dev ? [at] : [])].map(d => api(peerURL(d, 'shares', { active: 1, path: e.path, ...(d !== dev && { device: dev }) })).catch(() => [])));
-        live = [...(theirs || []).filter(s => !s.pushed).map(s => [at, s]), ...mine.filter(s => s.mode === 'link' && !s.device).map(s => [dev, s])];
+        live = [...(theirs || []).filter(s => !s.pushed).map(s => [at, s]), ...mine.filter(s => s.mode === 'link' && !s.on_device).map(s => [dev, s])];
       } catch { /* the form says what's wrong when it is used */ }
       can = await limits(at);
       if (live.length) put(box, what(), linkView(...live[0], { another: () => put(box, form()), onoff: () => { made = true; put(box, form()); } })); else put(box, form());
@@ -158,14 +158,14 @@ export function options(init, save) {
 }
 
 // away: why a link to another device doesn't open everywhere yet, or its copy isn't whole
-export const away = s => (s.waiting ? `waits for ${nameOf(s.device)}` : s.copy === 'failed' ? `the copy didn\u2019t work: ${s.copy_error || 'try again'}` : s.copy === 'copying' && 'being copied');
+export const away = s => (s.waiting ? `waits for ${nameOf(s.on_device)}` : s.copy === 'failed' ? `the copy didn\u2019t work: ${s.copy_error || 'try again'}` : s.copy === 'copying' && 'being copied');
 
 // linkView shows one working link: the address, its limits, the QR code, off. s.typed is the
 // password as it was just made; later nobody can read it again.
 export function linkView(dev, s, { another, onoff, changed: tell }) {
   const recv = s.mode === 'receive' || s.mode === 'drop';
   const state = h('p', { class: 'note', role: 'status' });
-  const on = s.device || dev;
+  const on = s.on_device || dev;
   const facts = x => put(state, [x.expires && ends(x), away(x), !(x.keep && (!x.copy || x.copy === 'copying')) && !x.waiting && device(on)?.kind !== 'nas' && `${recv ? 'takes files' : 'opens'} while ${nameOf(on)} is on`, x.has_password && 'password needed', x.limited && (x.people?.length ? `for ${plural(x.people.length, 'person', 'people')}` : 'nobody can open it yet'), x.max_downloads && `${plural(Math.max(0, x.max_downloads - x.downloads), 'download')} left`].filter(Boolean).join(', '));
   facts(s);
   const err = errorLine();
@@ -180,7 +180,7 @@ export function linkView(dev, s, { another, onoff, changed: tell }) {
   };
   const left = s.expires ? (s.expires - s.created) / 3600 : -1;
   const near = ENDS.find(([v]) => v === Math.round(left))?.[0];
-  const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, typed: s.typed, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection', can: known.get(dev)?.v, limited: s.limited, people: s.people, keep: s.device && !s.pushed && { on: s.keep, at: dev } }, save);
+  const o = options({ ends: near ?? 'date', until: s.expires, pw: s.has_password, typed: s.typed, max: s.max_downloads, bytes: s.max_bytes, note: s.note, receive: recv, code: s.mode === 'receive', plain: s.mode === 'collection', can: known.get(dev)?.v, limited: s.limited, people: s.people, keep: s.on_device && !s.pushed && { on: s.keep, at: dev } }, save);
   const named = s.mode !== 'link' && h('input', { type: 'text', value: s.label, autocomplete: 'off', maxlength: 100, onchange: () => named.value.trim() && save({ label: named.value.trim() }) });
   const c = btn('Copy link', () => copy(s.url, c), { ic: 'copy', cls: 'primary copy' });
   const warn = recv && REACH[s.reach]?.(dev) || reach(s.url, dev) || s.tailnet && 'Opens only in your Tailscale network.';

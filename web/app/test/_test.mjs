@@ -518,7 +518,7 @@ await test('links: to what is on a computer or a phone, at the server\u2019s add
   await p.getByText('Who can open it').waitFor();
   await btn('Make link').click(); await btn('Copy link').waitFor();
   const s = w.ds[0].shares[0];
-  assert.deepEqual([s.device, s.path, s.keep, w.ds[1].shares.length], ['d-desk', 'Documents/Project budget.xlsx', false, 0]);
+  assert.deepEqual([s.on_device, s.path, s.keep, w.ds[1].shares.length], ['d-desk', 'Documents/Project budget.xlsx', false, 0]);
   await p.getByText('opens while Studio PC is on').waitFor();
   await keep.check({ force: true }); await until(() => s.keep, 'a copy is wanted');
   await p.getByRole('button', { name: 'Close' }).first().click(); await act('Project budget.xlsx', 'Share link');
@@ -531,7 +531,7 @@ await test('links: to what is on a computer or a phone, at the server\u2019s add
 });
 await test('links: a server too old for other devices leaves them where they were', { scene: 'nas', hash: '#/files/d-desk/Documents', before: w => { delete w.people.devices; } }, async ({ p, w, btn, act }) => {
   await act('Project budget.xlsx', 'Share link'); await btn('Make link').click(); await btn('Copy link').waitFor();
-  assert.equal(w.ds[1].shares[0].path, 'Documents/Project budget.xlsx'); assert.equal(w.ds[1].shares[0].device, undefined);
+  assert.equal(w.ds[1].shares[0].path, 'Documents/Project budget.xlsx'); assert.equal(w.ds[1].shares[0].on_device, undefined);
   assert.equal(await p.getByRole('switch', { name: /Keep a copy/ }).count(), 0);
 });
 await test('links: make one with a tap, change it, turn it off, undo', { hash: '#/files/d-desk/Documents' }, async ({ p, w, btn, act }) => {

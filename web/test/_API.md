@@ -166,6 +166,14 @@ Then it runs on the server, page or no page:
 These aren't in `/api/jobs`, which API tokens and paired phones can read. A `state` event is sent when a
 copy starts and ends; in between the page asks. The list is empty after a restart of the server.
 
+## Links to other devices (docs/CONNECT.md section 11)
+
+GET    /api/shares/people     {"providers", "mail", "devices": true}: links made here can lead to other devices
+POST   /api/shares            {"device": "<id>", "path", "keep"?: true, …}   503 while the device is off
+GET    /api/shares            also ?device=<id>&path=; such a link has "on_device", "keep", "pushed" (a phone sent the copy),
+                              "waiting" (it opens when the device is back), "copy": "copying"|"waiting"|"failed", "copy_error"
+PATCH  /api/shares/{id}       {"keep": true|false}
+
 ## AIs: Netspline Files and Netspline Share (`aiadmin.go`, `aioauth.go`)
 
 `/api/state` has `"connect": {…, "ai": {"files": bool, "share": bool, "requests": 2}}` for whoever is

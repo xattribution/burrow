@@ -37,7 +37,7 @@ export function nas(w, dev, put, t, receive) {
   share('Kit5tY7uW1Ze', 'House/Kitchen plan v3.pdf', { downloads: 1, expires: t + 26 * DAY, created: t - 4 * DAY, ev: [ev('view', 5, '51.174.2.8')] });
   share('Col4aS9dG2Hj', 'Photos/Birthdays', { mode: 'collection', label: 'Lena turns six', items: 1, created: t - 9 * DAY, expires: t + 21 * DAY, ev: [ev('view', 30, '84.210.14.9'), ev('view', 60, '51.174.2.8')] });
   // to what is on her computers: one waits, one has a copy here
-  atlas.shares.push({ id: 'Lap8wE4rT6yU', device: 'd-lap', path: 'Notes', dir: true, mode: 'link', label: 'Notes', note: '', created: t - 3 * DAY, expires: t + 4 * DAY, has_password: false, max_downloads: 0, downloads: 0, revoked: false, waiting: true, last_access: 0, ev: [] });
+  atlas.shares.push({ id: 'Lap8wE4rT6yU', on_device: 'd-lap', path: 'Notes', dir: true, mode: 'link', label: 'Notes', note: '', created: t - 3 * DAY, expires: t + 4 * DAY, has_password: false, max_downloads: 0, downloads: 0, revoked: false, waiting: true, last_access: 0, ev: [] });
   share('oLd5fG9hJ2sD', 'Documents/Rental agreement 2026.pdf', { created: t - 40 * DAY, expires: t - 10 * DAY });
 
   w.host = { user: 'mara', admin: true, tailscale: true, way: 'relay', cloudflare: true };

@@ -49,7 +49,7 @@ export function linksScreen(main) {
     const { opened, downloads } = visits(r.ev);
     return opened || downloads ? [h('span', {}, plural(opened, 'visit')), downloads > 0 && [', ', h('span', {}, plural(downloads, 'download'))]] : 'Not opened yet';
   };
-  const on = r => r.s.device || r.dev; // where the file is
+  const on = r => r.s.on_device || r.dev; // where the file is
   const pic = r => (recv(r) ? h('span', { class: 'pic' }, icon('inbox')) : r.s.mode === 'collection' ? h('span', { class: 'pic k-folder' }, icon('folder')) : thumb(on(r), { path: r.s.path, name: base(r.s.path), dir: r.s.dir, ext: r.s.dir ? '' : base(r.s.path).split('.').pop().toLowerCase(), kind: r.s.kind || 'doc', mtime: r.s.created }));
   const item = r => h('a', { class: 'row link-row', href: href('links', [r.dev, r.s.id]), 'data-id': r.s.id, 'aria-current': sel === r.s.id ? 'true' : null }, pic(r),
     h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, r.s.label || base(r.s.path)), h('span', { class: 'note' }, r.s.waiting ? `Waits for ${nameOf(on(r))}` : r.s.mode === 'collection' ? `${plural(r.s.items || 0, 'item')} on ${nameOf(r.dev)}` : `${recv(r) ? 'Into' : 'From'} ${recv(r) ? base(r.s.path) : base(parent(r.s.path)) || base(r.s.path)} on ${nameOf(on(r))}${r.s.owner && S.state.host && r.s.owner !== S.state.host.user ? `, by ${r.s.owner}` : ''}`)),
