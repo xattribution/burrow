@@ -36,6 +36,7 @@ import io.github.xattribution.burrow.core.ApiException
 import io.github.xattribution.burrow.core.DeviceAsleepException
 import io.github.xattribution.burrow.core.NotPairedException
 import io.github.xattribution.burrow.core.UnreachableException
+import io.github.xattribution.burrow.ui.SERVER
 import java.util.Locale
 
 /** A value that is loading, loaded, or failed to load. */
@@ -47,10 +48,10 @@ sealed interface Load<out T> {
 
 fun friendly(e: Throwable): String = when (e) {
     is DeviceAsleepException, is AccountException -> e.message.orEmpty()
-    is UnreachableException -> "Can't reach Burrow. Check your connection."
-    is NotPairedException -> "This phone was removed from Burrow."
-    is AccountDisabledException -> e.message ?: "Your Burrow account is turned off."
-    is ApiException -> e.message ?: "Burrow said no (${e.status})."
+    is UnreachableException -> "Can't reach $SERVER. Check your connection."
+    is NotPairedException -> "This phone was removed from $SERVER."
+    is AccountDisabledException -> e.message ?: "Your account there is turned off."
+    is ApiException -> e.message ?: "${SERVER.replaceFirstChar(Char::uppercase)} said no (${e.status})."
     else -> e.message ?: "Something went wrong."
 }
 

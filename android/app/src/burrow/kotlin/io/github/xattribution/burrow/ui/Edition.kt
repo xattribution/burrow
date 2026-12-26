@@ -42,3 +42,7 @@ fun EditionFolderPicker(title: String, action: String, onCancel: () -> Unit, onP
     BurrowFolderPicker(title = title, needWrite = true, confirm = action, onCancel = onCancel, onPick = onPick)
 
 fun editionStarted(g: AppGraph) {}
+
+/** The paired server: its place among the others, and what sentences call it. */
+const val HOME_NAME = "Burrow"
+const val SERVER = "Burrow"

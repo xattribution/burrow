@@ -372,7 +372,7 @@ class ShareActivity : ComponentActivity() {
             else -> "text"
         }
         EditionFolderPicker(
-            title = if (graph.places.onlyHome) "Save $what to Burrow" else "Save $what", action = "Save here",
+            title = if (graph.places.onlyHome) "Save $what to $SERVER" else "Save $what", action = "Save here",
             onCancel = onCancel,
             onPick = { place, dir ->
                 staging = true

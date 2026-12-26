@@ -49,6 +49,10 @@ fun EditionTheme(content: @Composable () -> Unit) = NetTheme(content)
 /** Where a file is shown that is only on this phone still, as a message says it. */
 const val KEPT_IN = "Transfers"
 
+/** The paired server: its place among the others, and what sentences call it. */
+const val HOME_NAME = "My server"
+const val SERVER = "your server"
+
 /** Not on an account and not paired: the first screen. Otherwise the app. */
 @Composable
 fun EditionUi(link: String?, onLinkUsed: () -> Unit, ask: String?, onAsked: () -> Unit) {

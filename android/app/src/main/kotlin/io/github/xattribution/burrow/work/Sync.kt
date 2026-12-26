@@ -27,6 +27,7 @@ import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.data.localTreeFor
 import io.github.xattribution.burrow.data.sameBurrow
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.ui.SERVER
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -167,7 +168,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
             }
         } catch (e: NotPairedException) {
-            g.notifications.alert(Notifications.ID_REMOVED, "This phone was removed from Burrow", "Pair it again to keep syncing.")
+            g.notifications.alert(Notifications.ID_REMOVED, "This phone was removed from $SERVER", "Pair it again to keep syncing.")
             return Result.failure()
         } catch (e: UnreachableException) {
             retry = true
@@ -185,7 +186,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     companion object {
         const val PAIR = "pair"
         const val GONE = "That device isn't sharing with this phone any more."
-        const val OTHER = "This folder was set up with another Burrow. To keep it on this one, remove it here and add it again."
+        const val OTHER = "This folder was set up with another server. To keep it on this one, remove it here and add it again."
         const val NOW = "now"
         const val PHOTOS_ONLY = "photos"
     }
