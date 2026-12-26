@@ -1,5 +1,5 @@
 // The frame: navigation, notices, and which screen is showing.
-import { APP, CONNECT, $, h, api, put, icon, iconBtn, btn, loading, date, store, toast, post, plural, kindOf, dialog, askAgainWith } from './util.js';
+import { APP, CONNECT, $, h, api, put, icon, iconBtn, btn, loading, date, store, toast, post, plural, kindOf, dialog, confirm, askAgainWith } from './util.js';
 import { S, refresh, listen, onState, route, go, href, accountURL, devices } from './state.js';
 import { filesScreen, searchScreen, trashScreen, searchBox } from './files.js';
 import { linksScreen } from './links.js';
@@ -11,6 +11,7 @@ import { A, askButtons, onAsks } from './asks.js';
 import { settingsScreen, recovery, NEW_CODE } from './settings.js';
 import { activityScreen } from './activity.js';
 import { signIn, nextStep, goNext, againForm, mailedLink } from './signin.js';
+import { day } from './tailscale.js';
 import { navEl, navState, drawTree, readFavorites, keepMarked, host } from './nav.js';
 import { sideEl, closeForms, formOpen } from './side.js';
 import { welcome, codeForm } from './welcome.js';
@@ -34,8 +35,10 @@ function oldAddress() {
   history.replaceState(history.state, '', '/' + (keep ? '?' + keep : '') + to);
 }
 oldAddress();
-let asking = null;
-askAgainWith(x => (asking ||= dialog('Confirm', close => againForm(close, { error: x.message, data: x.data }), { cls: 'narrow' }).finally(() => { asking = null; })));
+// who sits here is asked once for all calls that wait for it, an OK for each one
+let asking = null, oks = Promise.resolve();
+askAgainWith(x => (x.code === 'ok' ? oks = oks.then(() => confirm({ title: x.title, text: x.text, action: 'OK', danger: false }))
+  : asking ||= dialog(x.title || 'Confirm', close => againForm(close, x), { cls: 'narrow' }).finally(() => { asking = null; })));
 
 let leaving = false;
 let mode = '', screen = null, screenKey = '', lastSpot = '';
@@ -76,6 +79,9 @@ function notices() {
         links && h('a', { class: 'btn', href: href('links') }, 'Show links'), links && btn('Done', () => api('/api/app/notice', { method: 'DELETE' }).then(refresh, x => toast(x.message)))));
     }
     if (a?.new_code && !(s.alerts || []).some(x => x.about === 'recovery')) out.push(notice('key', 'Make a new recovery code.', NEW_CODE[a.new_code], btn('Make a new code', recovery, { cls: 'primary' })));
+    // Tailscale's end is said 30, 7 and 1 days before, each until it is put away
+    const end = tailEnd();
+    if (end && store('tail-read') !== end.id && !(route().view === 'settings' && route().parts[0] === 'tailscale')) out.push(notice('warn', `${end.text}.`, end.more, end.machine && h('a', { class: 'btn', href: end.machine, target: '_blank', rel: 'noopener' }, 'Open in Tailscale'), !end.machine && h('a', { class: 'btn', href: href('settings', ['tailscale']) }, 'Show'), iconBtn('x', 'Close', () => { store('tail-read', end.id); notices(); }, { cls: 'plain' })));
     if (!s.online && others) out.push(notice('warn', `${CONNECT} can\u2019t be reached.`, 'Devices on the same network still work.'));
     // everywhere else the number beside Devices says it
     if (route().view === 'files' && !route().parts.length) for (const j of s.joins || []) out.push(notice('devices', `A new ${kindOf(j.kind).word} wants to join.`, '', btn('Review', () => reviewJoin(j))));
@@ -87,6 +93,14 @@ function notices() {
   let box = $('#notices');
   if (!box || !main.contains(box)) main.prepend(box = h('div', { id: 'notices' }));
   if (box.dataset.key !== key) { box.dataset.key = key; put(box, out); }
+}
+
+function tailEnd() {
+  const e = S.state?.host?.tailscale_ends;
+  if (!e) return null;
+  const list = new Intl.ListFormat('en').format(e.ways);
+  return { id: `tail ${e.until} ${e.level}`, machine: e.machine, text: `Tailscale ${e.level ? 'signs' : 'signed'} this server out on ${day(e.until)}`,
+    more: [e.level > 0 && 'To prevent that, turn off key expiry for it there.', list ? `${e.level ? 'After that it opens at' : 'It still opens at'} ${list}.` : 'No other address leads to it.'].filter(Boolean).join(' ') };
 }
 
 // On a screen where news lies over the page it goes by itself; the number at Transfers stays.
@@ -102,7 +116,8 @@ function arrivals() {
   const st = $('#status'), out = [];
   if (!st) return;
   const got = S.state && !S.down ? news() : [];
-  announce([...got, ...(S.down ? [] : A.list.map(x => ({ id: x.id, ask: x })))], n => go(href(n.ask ? 'ai' : 'transfers')));
+  const end = !S.down && tailEnd();
+  announce([...got, ...(S.down ? [] : A.list.map(x => ({ id: x.id, ask: x }))), ...(end ? [end] : [])], n => go(n.text ? href('settings', ['tailscale']) : href(n.ask ? 'ai' : 'transfers')));
   const all = route().view !== 'transfers' && !passed(got) ? got : [], { r, t } = all[0] || {};
   if (all.length) { // one line, however much it was
     const say = all.length > 1 ? (all.some(n => n.still) ? `${all.length} transfers ended or stand still` : `${all.length} transfers ended`) : newsLine(all[0]);

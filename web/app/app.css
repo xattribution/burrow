@@ -201,7 +201,7 @@ main { --in: 24px; min-height: calc(100dvh - 68px - var(--gap)); padding: 22px v
 .value { display: flex; align-items: center; justify-content: flex-end; gap: 12px; color: var(--ink-2); text-align: right; min-width: 0; }
 .row.danger { color: var(--bad); } .row.danger .lead { color: inherit; }
 .row.quiet .row-label { color: var(--ink-2); }
-.row.wrap { flex-wrap: wrap; } .row.wrap > .row-text { min-width: max-content; } .row.wrap > .row-text:has(.note) { min-width: min(100%, 240px); }
+.row.wrap { flex-wrap: wrap; } .row.choice select { width: auto; max-width: 55%; min-height: 40px; font-size: var(--t-m); } .row.wrap > .row-text { min-width: max-content; } .row.wrap > .row-text:has(.note) { min-width: min(100%, 240px); }
 @media (hover: hover) { a.row:not([aria-current]):hover, button.row:hover { background: var(--fill); } }
 a.row:hover::before, button.row:hover::before, a.row:hover + .row::before { opacity: 0; }
 a.row[aria-current] { background: var(--fill-2); }
@@ -454,6 +454,7 @@ main.gate { border-radius: 0; } .gate { min-height: 100dvh; display: grid; place
 .gate-in .err { justify-content: center; margin: 0; } .gate-in > .err { color: var(--bad); text-align: left; } .gate-in > .actions { margin-top: 0; } .gate .big { width: auto; min-width: 200px; } .gate .join .big { width: 100%; }
 .asks:empty { display: none; } .asks { display: grid; gap: 8px; text-align: left; } .asks .notice { margin: 0; } .asks .note { display: block; } .s-device .asks .btn { min-height: 48px; padding: 0 24px; }
 .s-folders, .s-device, .s-code { width: min(560px, 100%); }
+.others { display: grid; justify-items: start; margin: 8px 0 0 -16px; } .others:empty { display: none; }
 .brands { display: grid; gap: 12px; margin-top: 16px; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; border-radius: 99px; font-weight: 650; font-size: var(--t-l); position: relative; }
 .brand .mark { width: 20px; height: 20px; } .google { background: var(--google); color: var(--google-ink); border: 1px solid var(--google-line); } .apple { background: var(--apple); color: var(--apple-ink); }

@@ -61,7 +61,7 @@ export function nas(w, dev, put, t, receive) {
   w.remotes = [{ id: 1, name: 'Office', config: { kind: 'smb', host: '192.168.1.20', share: 'Media' }, error: '' }];
   w.stats = { status: { files: 184203, dirs: 11214, bytes: 13.4e12, last_end: t - 2 * 3600, watching: true }, by_root: [['Films', 6.1e12, 1204], ['Backups', 3.4e12, 88], ['Photos', 2.2e12, 121880], ['Projects', 9.1e11, 20411], ['Archive', 5.2e11, 31020], ['Documents', 4.1e10, 9600]].map(([name, bytes, files]) => ({ name, bytes, files })), by_kind: [['video', 7.6e12, 6210], ['archive', 3.6e12, 402], ['image', 2.0e12, 133900], ['other', 1.4e11, 30200], ['doc', 6.1e10, 13491]].map(([name, bytes, files]) => ({ name, bytes, files })) };
   w.linked = [{ id: 'google', name: 'Google', key: 'g1', email: 'mara.lindqvist@example.com', on: true, trusted: false, used: t - 300 }];
-  w.rules = { required: false, counts: false, passwords: true }; w.recoveryEmail = 'mara@lindqvist.example';
+  w.rules = { required: false, counts: false, passwords: true, asking: '' }; w.asking = { way: 'password', ways: ['provider', 'password', 'code', 'pin', 'ok'] }; w.oks = 0; w.pinTries = 0; w.recoveryEmail = 'mara@lindqvist.example';
   w.mail = { on: true, host: 'smtp.example.com', port: 465, security: 'tls', user: 'nas@example.com', from: 'nas@example.com', has_secret: true, to: 'mara@lindqvist.example' };
   w.people = { providers: [{ id: 'google', name: 'Google' }], mail: true };
   w.google = [{ id: 'google', name: 'Google', on: true, from: 'settings', redirect: 'https://netspline.example.com/signin/google/callback', client_id: '1234.apps.googleusercontent.com', has_secret: true }, { id: 'apple', name: 'Apple', on: false, from: '', redirect: 'https://netspline.example.com/signin/apple/callback', client_id: '' }];
@@ -87,18 +87,26 @@ export function nas(w, dev, put, t, receive) {
 }
 
 // what the server answers besides the app's own calls
-export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
+const waysOf = w => [w.asking.way === 'pin' && w.pinTries < 5 && 'pin', w.asking.way === 'provider' && 'google', 'password', w.asking.way !== 'provider' && 'google'].filter(Boolean);
+export function answer(w, { app, p, m, body, u, send, err, poke, shareOut, ok }) {
+  // an OK for this very call, and what someone shows for the rest
+  const okay = (title, text) => { if (ok && ok === w.given) { w.given = ''; w.oks++; return true; } w.given = 'ok' + Math.random(); err(403, 'Nothing was changed yet. ' + title, { code: 'ok', ok: w.given, title, text }); return false; };
+  const proof = (title, text) => { if (w.asking.way === 'ok') return okay(title, text); err(403, 'Enter your password to go on.', { code: 'password', ways: waysOf(w), title, text }); return false; };
   const tick = (x, k) => { const at = Date.now(); if (x.speed > 0) x[k] = Math.min(x[k === 'done' ? 'total' : 'bytes'], x[k] + x.speed * (at - (x.at || at)) / 1000); x.at = at; };
   if (w.out && !/^\/api\/(login|state|setup|roots\/available|signin\/(start|code|invited|forgot|reset)|2fa\/(start|enable))$/.test(p)) return err(401, 'sign in first');
   if (p === '/api/state') return send(200, { version: '2.0.0', setup_done: !w.fresh, needs_key: !!w.fresh, connect: { name: 'Netspline', url: 'https://netspline.example.com', downloads: [{ platform: 'windows', version: '2.0.0', url: 'https://netspline.example.com/get/win.exe', size: '24 MB' }], signin: { providers: [{ id: 'google', name: 'Google' }], forgot: w.mail.on, ...w.halted } } });
   if (p === '/api/roots/available') return u.searchParams.get('key') === 'log-key' ? send(200, w.settings.roots) : err(403, 'setup key required');
   if (p === '/api/setup') { w.setup = body; w.fresh = w.out = false; return send(200, { ok: true }); }
-  if (p === '/api/signin/start') { w.started = body; return send(200, { url: '/#/started' }); }
+  if (p === '/api/signin/start') { w.started = body; if (body.popup) setTimeout(() => { w.old = false; }, 300); return send(200, { url: '/#/started' }); }
   if (p === '/api/signin/code') { if (body.code !== '123456') return err(401, 'that code is wrong or was already used'); w.out = false; return send(200, { next: '/' }); }
   if (p === '/api/signin/invited') return send(200, { username: 'greta' });
   if (p === '/api/signin/providers') return send(200, w.google);
   if (p.startsWith('/api/signin/providers/')) { const x = w.google.find(y => y.id === p.split('/').pop()); Object.assign(x, m === 'DELETE' ? { on: false, from: '' } : { on: true, from: 'settings', client_id: body.client_id, has_secret: true }); return send(200, w.google); }
   if (p.startsWith('/api/signin/linked/')) { const k = p.split('/').pop(); if (m === 'DELETE') w.linked = w.linked.filter(l => l.key !== k); else w.linked.find(l => l.key === k).trusted = body.trusted; }
+  if (p === '/api/signin/asking') {
+    if (w.old && !proof('Change how you confirm?', '')) return;
+    w.asking.way = body.way; w.pin = body.pin; w.pinTries = 0;
+  }
   if (p === '/api/signin/rules') { if (body.required && !w.settings.two_factor) return err(409, 'Set up your own authenticator app first.'); Object.assign(w.rules, body); return send(200, w.rules); }
   if (p === '/api/signin/forgot') { w.forgot = body.user; return send(200, { ok: true }); }
   if (p === '/api/signin/reset') { if (body.token !== 'abc') return err(410, 'This link was used already or has expired. Ask for a new one.'); if (!body.go) return send(200, { username: 'mara', password: !w.nopass, code: true }); if (body.code !== '123456') return err(401, 'that code is wrong or was already used'); w.reset = body; w.out = false; return send(200, { password: true }); }
@@ -109,16 +117,21 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/mail' && m === 'DELETE') w.mail = { on: false };
   if (p === '/api/mail') return send(200, w.mail);
   if (p === '/api/mail/test') { w.tested = body.to; return send(200, { sent: body.to }); }
-  if (p.startsWith('/api/signin')) return send(200, { providers: w.google.filter(g => g.on).map(({ id, name }) => ({ id, name })), linked: w.linked, password: !w.nopass, rules: w.rules, mail: !!w.mail.on, recovery: w.recoveryEmail, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '' });
-  if (app === 'confirm') { if (body.password !== 'correct horse') return err(403, 'That password is wrong.', { code: 'password' }); w.old = false; return send(200, { ok: true }); }
-  if (w.old && m !== 'GET' && (/^\/api\/users/.test(p) || app === 'invites' || /approve$/.test(app))) return err(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
+  if (p.startsWith('/api/signin')) return send(200, { providers: w.google.filter(g => g.on).map(({ id, name }) => ({ id, name })), linked: w.linked, password: !w.nopass, rules: w.rules, mail: !!w.mail.on, recovery: w.recoveryEmail, two_factor: w.settings.two_factor, here: true, url: 'https://netspline.example.com', note: '', asking: w.asking });
+  if (app === 'confirm') {
+    if (w.old && body.pin && body.pin !== w.pin) w.pinTries++;
+    if (!w.old || body.password === 'correct horse' || w.pin && body.pin === w.pin && w.pinTries < 5) { w.old = false; return send(200, { ok: true }); }
+    return err(403, body.pin ? (w.pinTries < 5 ? 'That PIN is wrong.' : 'That PIN was wrong too often.') : 'That password is wrong.', { code: 'password', ways: waysOf(w) });
+  }
+  const what = w.old && m !== 'GET' && (app === 'invites' ? ['Make a code for a new device?', 'The device that uses it joins your account and can open the files of your devices.'] : /approve$/.test(app) ? ['Let this device in?', ''] : app === 'tailscale' && body.do === 'connect' ? ['Connect to Tailscale?', 'This server joins your Tailscale network. Everyone in that network can reach its sign-in page.'] : 0);
+  if (what && !okay(what[0], what[1])) return;
+  if (w.old && m !== 'GET' && (/^\/api\/users/.test(p) || p.startsWith('/api/2fa/')) && !proof(/users/.test(p) ? 'Change what lena can open?' : 'Turn off the authenticator app?', '')) return;
   if (p.startsWith('/api/ai') || p === '/api/tokens/901') return aiAnswer(w, { p, m, body, u, send, err, poke });
   if (p === '/api/devices') return send(200, w.paired || []);
   if (p === '/api/tether') return send(200, { available: true, running: true, online: true, devices: 1, id: 'x' });
   if (app === 'stun') { w.settings.stun_ok = true; return send(200, { stun_ok: true, stun_note: '' }); }
   if (app === 'tailscale') {
-    const t = w.settings.tailscale, on = { state: 'on', joined: true, address: 'https://netspline.tail1234.ts.net', until: 1813795200 };
-    if (m === 'POST' && w.old && body.do === 'connect') return err(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
+    const t = w.settings.tailscale, on = { state: 'on', joined: true, address: 'https://netspline.tail1234.ts.net', until: 1813795200, machine: 'https://login.tailscale.com/admin/machines/100.101.102.103', opens: 'After that it opens at netspline.example.com and 192.168.1.10:47823.' };
     if (m === 'POST') w.settings.tailscale = { connect: t.joined && t.state === 'off' ? on : { state: 'signin', joined: t.joined, page: '/#/tailscale' }, cancel: { state: 'off', joined: false }, off: { state: 'off', joined: true }, remove: { state: 'off', joined: false } }[body.do];
     else if (w.tailscaleNext) { w.settings.tailscale = w.tailscaleNext === 'on' ? on : w.tailscaleNext; w.tailscaleNext = null; }
     return send(200, w.settings.tailscale);
