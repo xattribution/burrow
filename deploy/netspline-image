@@ -2,4 +2,4 @@
 # ghcr.io/xattribution/burrow:netspline, by its digest (channel.yml). Change it only to one
 # whose checks have passed: whoever has that name in their container's settings with
 # pull_policy: always gets it at the next start. Going back is putting the earlier one here.
-sha256:2cdf7df39dc2c511823f46bb2dd18423415a8317c80ce511c0363e2550f27c81
+sha256:42bb7e863ba66cdeeec80bdd56347ca2b8aad6972049d79f4e88439a2f138408
