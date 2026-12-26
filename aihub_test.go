@@ -288,12 +288,16 @@ func TestAIHubTakesOverNames(t *testing.T) {
 	if id, _ := c.you("a3", "Twin"); id == two {
 		t.Error("it can't be told which of two it was")
 	}
+	if id, _ := c.you("a8", "Twin"); id == two { // later, too
+		t.Error("another ID has the name")
+	}
 	if id := by("REVIEWER"); id != rev { // a call that says only the name
 		t.Error(id)
 	}
 	// by the call, too; and never what another ID has
-	if id, _ := c.you("a2", "Builder"); id != bld {
-		t.Error(id)
+	e.b.want(200, "PATCH", netURL+"/api/ai/agents/"+bld, M{"name": "My builder"})
+	if id, name := c.you("a2", "Builder"); id != bld || name != "My builder" {
+		t.Error(id, name)
 	}
 	if id, _ := c.you("a9", "Builder"); id == bld {
 		t.Error("two IDs are one AI")
