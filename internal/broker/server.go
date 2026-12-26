@@ -25,7 +25,6 @@ import (
 	"burrow/internal/account"
 	"burrow/internal/broker/site"
 	"burrow/internal/edge"
-	"burrow/internal/help"
 	"burrow/internal/sendpage"
 )
 
@@ -431,7 +430,7 @@ func (s *Server) routes() http.Handler {
 	page("GET /l", s.staticPage("link.html"))
 	open("GET /l/status", s.linkStatus)
 	mux.Handle("GET /site/", site.Static())
-	wiki := help.Handler(help.Options{App: s.cfg.Site.Name, Nav: []help.Link{{Text: "Start", URL: "/"}, {Text: "Account", URL: "/account"}}})
+	wiki := wikiFor(s.cfg.Site.Name)
 	mux.Handle("GET /help", wiki)
 	mux.Handle("GET /help/", wiki)
 	page("GET /llms.txt", func(w http.ResponseWriter, r *http.Request) error { return site.RenderLLMs(w, s.cfg.Site) })
