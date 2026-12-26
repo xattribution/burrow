@@ -52,7 +52,7 @@ var (
 
 	errOldDevice = errors.New("that device has an older version. Update it first")
 	errNoCarry   = errors.New("links to other devices need a server of your own")
-	errWrongKind = errors.New("that is a folder where a file was asked for, or the other way round")
+	errWrongKind = errors.New("use zip for folders")
 	errNotShared = errors.New("it isn't in a folder that device shares, or can't be shared by you")
 )
 
@@ -365,7 +365,7 @@ func (a *App) handleFar(w http.ResponseWriter, r *http.Request, s Share, owner *
 	case errors.Is(err, errNotShared):
 		a.renderShare(w, http.StatusNotFound, sharePage{S: s, Title: s.Label, State: "missing"})
 	case errors.Is(err, errWrongKind):
-		httpErr(w, 400, "use zip for folders, and only for them")
+		httpErr(w, 400, errWrongKind.Error())
 	case action != "zip" && !s.gone && !s.whole && s.Keep && a.serveKept(w, r, s, action, sub): // half a copy is better than none
 	case action == "thumb":
 		http.Error(w, "not available right now", http.StatusServiceUnavailable)

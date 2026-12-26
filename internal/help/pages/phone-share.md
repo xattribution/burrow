@@ -43,7 +43,7 @@ Tap **Add to folder** instead, choose a device and a folder, then **Save here**.
 
 ## A link to something on the phone
 
-With [a server of your own](burrow-connect), **Share link** is also there for the files and folders on **This phone**. The link has the server's address. Your phone sends the files to the server, because a phone sleeps too often to hand them out itself. What a backup has brought there already isn't sent again. When the link ends or you delete it, the files sent for it are deleted on the server. Your backup stays.
+With [a server of your own](burrow-connect), **Share link** is also there for the files and folders on **This phone**. The link has the server's address. Your phone sends the files to the server, because a phone sleeps too often to hand them out itself. Until all of them are there, the link says **being sent**, and whoever opens it sees only what has arrived. What a backup has brought there already isn't sent again. When the link ends or you delete it, the files sent for it are deleted on the server. Your backup stays.
 
 For something on a computer you can turn on **Keep a copy on** the server, so that the link works while the computer is off.
 

@@ -68,6 +68,7 @@ class AllowTest {
         signIn()
         s.waitFor(STEP)
         assertTrue(s.texts().none { it == "DOCS" })
+        assertEquals(listOf(STEP, "Photos and videos", "Notifications", "All files", "Continue", "Not now"), s.texts())
         s.shots("allow")
         while (shadowOf(s.app).nextStartedActivity != null) Unit
         s.press("Continue")

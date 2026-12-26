@@ -50,6 +50,7 @@ import io.github.xattribution.burrow.core.quickDir
 import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.work.placed
 import io.github.xattribution.burrow.ui.links.copy
 import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
@@ -341,7 +342,11 @@ fun LinkView(place: String, share: Share, onOff: () -> Unit, onChange: (Share) -
             s.takesFiles && s.reach == "old" -> "$name has an older version that can’t receive files. Update it first."
             else -> null
         }
+        val moved by g.transfers.changed.collectAsState()
+        var sending by remember(s.id) { mutableStateOf(false) }
+        LaunchedEffect(s.id, moved) { sending = s.pushed && placed(place, quickDir(s.id)).let { to -> g.db.transferQueries.waiting().executeAsList().any { it.remote_dir == to } } }
         val facts = listOfNotNull(if (s.expires > 0) endsWords(ctx, s) else null, if (s.hasPassword) "password needed" else null, when {
+            sending -> "being sent"
             s.waiting -> "waits for ${deviceOf(g, place, s)}"
             s.copy == "copying" -> "being copied"
             s.copy == "failed" -> "the copy didn’t work: ${s.copyError}"

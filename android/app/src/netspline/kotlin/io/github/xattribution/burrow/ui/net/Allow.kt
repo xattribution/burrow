@@ -70,9 +70,8 @@ fun AllowStep(onDone: () -> Unit) {
                 Text("Allow access on this phone", Modifier.padding(bottom = 20.dp).semantics { heading() }, style = Type.xxl)
                 Column(Modifier.fillMaxWidth().outsetLines()) {
                     Lines(listOfNotNull(
-                        if (photos) Triple("Photos and videos", Ic.image, null) else null, if (notes) Triple("Notifications", Ic.bell, null) else null,
-                        if (files) Triple("All files", Ic.files, if (Build.VERSION.SDK_INT >= 30) "A switch on the page Android opens last" else null) else null,
-                    ), 38.dp) { (label, icon, note) -> Line(label, note = note, lead = { LeadIcon(icon) }) }
+                        if (photos) "Photos and videos" to Ic.image else null, if (notes) "Notifications" to Ic.bell else null, if (files) "All files" to Ic.files else null,
+                    ), 38.dp) { (label, icon) -> Line(label, lead = { LeadIcon(icon) }) }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

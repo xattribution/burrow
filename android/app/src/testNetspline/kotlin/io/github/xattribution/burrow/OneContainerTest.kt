@@ -219,8 +219,10 @@ class OneContainerTest {
         assertTrue(s.texts().none { "Keep a copy" in it }) // a phone has no other way
         s.press("Make link")
         s.waitFor("Copy link")
+        s.waitFor("being sent") // until then a visitor doesn't see all of it
         s.shots("link-made-phone")
         worker()
+        s.gone("being sent")
         val id = Regex("\"id\":\"([^\"]+)\"[^}]*\"pushed\":true").find(nas.web("GET", "/api/shares"))!!.groupValues[1]
         g.db.transferQueries.recent(9).executeAsList().let { assertEquals(it.toString(), listOf("done"), it.map { t -> t.state }) }
         val kept = File(nas.data.parentFile, "state/kept/$id/Lake")
