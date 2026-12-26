@@ -1,4 +1,4 @@
-# Building it
+# Build Netspline from the source
 
 | Folder | What it is |
 |---|---|
@@ -27,9 +27,9 @@ Open `https://localhost:47823` and use the setup key from the output. To build t
 
 The tests of the web pages run in a real browser and need Node and Playwright. Run `node web/app/test/_test.mjs` for the pages alone, or `node web/app/test/_real.mjs` to test them with the real program behind them.
 
-## Everything on one computer
+## Try several devices on one computer
 
-You can try out several devices on one computer. First start a Connect server that lets anyone on this computer sign in without a password:
+First start a Connect server that lets anyone on this computer sign in without a password:
 
 ```bash
 BURROW_CONNECT_DEV=1 BURROW_CONNECT_DATA=./connect-data go run ./cmd/burrow-connect
@@ -72,7 +72,7 @@ For Windows and Mac, use `windows.sh` and `mac.sh` in `desktop/package`. The `co
 
 ## The helper for phones
 
-You need Rust for this. The tests that use the helper are skipped if it isn't built.
+This helper connects phones to the server without an open port. You need Rust to build it, and the tests that use it are skipped if you don't.
 
 ```bash
 (cd tether && cargo build --release)
@@ -86,4 +86,4 @@ ANDROID_NDK_HOME=/path/to/ndk android/tether/build.sh   # the library in the And
 
 ## Releases
 
-The image that people install is the one named in `deploy/netspline-image`. [CI.md](CI.md) describes what runs on GitHub and on which machines.
+`deploy/netspline-image` names the image that people install. [CI.md](CI.md) describes what runs on GitHub and on which machines.

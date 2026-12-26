@@ -85,31 +85,31 @@ EOF
     chown -R "$OWNER": "$DIR"
     compose pull
     compose up -d
-    wait_healthy || { echo "Netspline doesn't answer. See: sudo docker logs $NAME"; exit 1; }
+    wait_healthy || { echo "Netspline isn't responding. To see why, run: sudo docker logs $NAME"; exit 1; }
     ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     port=$(grep ^PORT= "$DIR/.env" | cut -d= -f2)
     key=$(docker logs "$NAME" 2>&1 | sed -n 's/.*Setup key: \([^ ]*\).*/\1/p' | tail -1)
     echo
     echo "Netspline is running. Open https://${ip:-localhost}:${port:-47823}"
-    echo "Your browser will warn that the connection isn't private, because the server made its own certificate. You can continue past the warning."
+    echo "Your browser will warn that the connection isn't private, because the server made its own certificate. Choose Advanced (in Safari, Show Details) and continue."
     [ -z "$key" ] || echo "Setup key: $key"
     ;;
   address)
     # the name under which it can be reached from outside: docs/reach.md
     need_root
-    [ -f "$DIR/.env" ] || { echo "There is no install in $DIR."; exit 1; }
+    [ -f "$DIR/.env" ] || { echo "Netspline isn't installed in $DIR."; exit 1; }
     case "${2:-}" in https://?*) ;; *) echo "Usage: address https://netspline.example.com"; exit 1 ;; esac
     grep -q 'ADDRESS' "$DIR/compose.yaml" || { echo "Your compose.yaml is from an older version. Run update first, or add this line under environment: BURROW_SERVE_CONNECT: $2"; exit 1; }
     set_env ADDRESS "$2"
     compose up -d
-    wait_healthy || { echo "Netspline doesn't answer. See: sudo docker logs $NAME"; exit 1; }
+    wait_healthy || { echo "Netspline isn't responding. To see why, run: sudo docker logs $NAME"; exit 1; }
     echo "Netspline now uses the address $2"
     ;;
   update)
     # In place: the container is replaced, everything in state/ (database, certificate,
     # thumbnails) and your files stay. The database upgrades itself on start.
     need_root
-    [ -f "$DIR/.env" ] || { echo "There is no install in $DIR. If yours is in another folder, run: sudo BURROW_DIR=/that/folder bash install.sh update"; exit 1; }
+    [ -f "$DIR/.env" ] || { echo "Netspline isn't installed in $DIR. If yours is in another folder, run: sudo BURROW_DIR=/that/folder bash install.sh update"; exit 1; }
     want="${2:-}"
     before=""
     if running; then
@@ -120,7 +120,7 @@ EOF
         echo "The backup failed, so nothing was updated. To update without a backup, stop Netspline first with: docker stop $NAME"
         exit 1
       fi
-      echo "Saved a backup before the update: $DIR/backups/$f"
+      echo "A backup from before the update is at $DIR/backups/$f"
     fi
     # Take the new compose.yaml, unless you edited yours (then it's left alone).
     new=$(mktemp)
@@ -149,7 +149,7 @@ EOF
     fi
     compose up -d
     if ! wait_healthy; then
-      echo "Netspline doesn't answer after the update. See: sudo docker logs $NAME"
+      echo "Netspline isn't responding after the update. To see why, run: sudo docker logs $NAME"
       prev=$(image_tag "$before")
       [ -n "$prev" ] && { echo "To go back to the version you had, run:"; again update "$prev"; }
       exit 1
@@ -195,7 +195,7 @@ EOF
     fi
     chown "$OWNER": "$db"*
     compose start
-    echo "Restored from $f."
+    echo "Netspline now uses the backup $f."
     [ ! -f "$was" ] || echo "The previous database is at $was."
     ;;
   status)

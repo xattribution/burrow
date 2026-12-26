@@ -17,14 +17,14 @@ body:
   - type: dropdown
     id: where
     attributes:
-      label: Where
+      label: Where it happened
       multiple: true
       options: [Server in the browser, Windows, Mac, Android, A link someone opened, Installing or updating]
     validations: { required: true }
   - type: input
     id: setup
     attributes:
-      label: Server
+      label: Your setup
       description: Tell us what the server runs on and how you reach it, for example TrueNAS over Tailscale.
   - type: textarea
     id: log

@@ -1,6 +1,6 @@
 # Settings
 
-Most settings are in the app under **Settings**, and the [manual](../internal/help/pages/server-app.md) explains them. This page is about the ones you set on the container.
+Most settings are in the app under **Settings**, and the [manual](../internal/help/pages/server-app.md) explains them. The ones below are set on the container.
 
 ## In the container's settings
 
@@ -29,9 +29,9 @@ These lines go under `environment:`, and you have to start the container again a
 
 A Connect server without files has [its own settings](../internal/help/pages/own-connect-settings.md).
 
-## What it may change
+## Make your files read-only
 
-Netspline reads and writes your files as the user in `user:` (`PUID` and `PGID` with the install script), so it can do whatever that user can. What each person can do in Netspline is up to an admin.
+Netspline reads and writes your files as the user in `user:` (`PUID` and `PGID` with the install script), so it has the same access as that user. An admin decides in Netspline what each person can do.
 
 If you don't want Netspline to change anything, add `:ro` after `/data`, or set `LIBRARY_MODE=ro` in `.env`. You can still allow changes in a single folder if you mount it again without `:ro`:
 

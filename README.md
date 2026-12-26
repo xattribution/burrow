@@ -2,7 +2,9 @@
 
 <h1 align="center">Netspline</h1>
 
-Netspline lets you open the files on your NAS and your computers from your phone, your laptop or any browser, at home and away. You run it yourself on a NAS or a computer that stays on, and your files stay on the disks they are on now. It is at an early stage and few people have tried it so far, so keep a backup of your files.
+Sometimes the file you need is on the computer at home and you are somewhere else. Netspline lets you open the files on your home computers from your phone, your laptop or any browser.
+
+Services such as Dropbox and Google Drive keep your files on a company's servers. Netspline does that job on a device you own, either a computer that stays on or a NAS, which is a small box with disks for storing files. There is no monthly fee, but you set it up and look after it yourself. Netspline is still new and few people have used it, so keep a backup of your files.
 
 <p align="center">
 <a href="#get-started">Get started</a> · <a href="https://github.com/xattribution/netspline/releases">Download the apps</a> · <a href="docs/README.md">Docs</a>
@@ -17,11 +19,11 @@ Netspline lets you open the files on your NAS and your computers from your phone
 
 ## What you can do with it
 
-The folders of your NAS and computers appear next to each other, and one search covers all of them. On Windows and Mac you can also open them in Explorer and Finder. The Android app can back up your phone's photos to the NAS or to a computer.
+You see the folders of your NAS and your computers in one list and can search them all at once. On Windows and Mac they also show up in Explorer and Finder. If photos are filling up your Android phone, the app can copy them to the NAS or to a computer.
 
-To share a file or folder, you make a link to it and choose when the link ends. Anyone who has the link can open it, unless you add a password or name the people it is for. Other people can also send you files of any size without having an account.
+When a file is too big for an email, you can send a link to it instead, and you choose when the link stops working. Anyone with the link can open it, unless you set a password or allow only certain people. You can also make a link that lets other people send files to you, and they don't need an account for it.
 
-You can give family members their own login and choose which folders each of them sees. An AI assistant can use some of your folders too, if you turn that on.
+Family members can have their own login, and you choose which folders each of them sees. If you use an AI assistant such as Claude or ChatGPT, you can [let it read some of your folders](docs/ai.md) too.
 
 <p>
   <picture>
@@ -39,55 +41,61 @@ You can give family members their own login and choose which folders each of the
   </picture>
 </p>
 
-The server is a program that runs on your NAS or on a computer that is always on. Once it is running, you can open your folders in any browser at home. The app for your phone and your other computers opens the same folders, and on a computer you can add folders from that computer as well.
+The main part of Netspline is a program called the server, which runs on your NAS or on a computer that stays on. Once it is running, you can open your folders in any browser at home. The apps for phones and computers open the same folders, and the app on a computer can also add folders from that computer.
 
-When you open a file, it comes from the device it is stored on, so that device has to be on. If only the server is off, your phone and computers still find each other at home, but not from outside.
+A file comes from the device it is stored on, so that device has to be on. When the server is off, the apps can still reach your other devices at home, but not while you are out.
 
-What the apps send between your devices is encrypted, so nobody on the way can read it. The [security page](docs/security.md) explains what is protected and what isn't.
+What the apps send between your devices is encrypted. The [security page](docs/security.md) explains what is protected and what isn't.
 
 ## Get started
 
-You need a NAS or a computer that stays on and has Docker, which is a common way to run programs on a server. TrueNAS has it built in, and Synology calls it Container Manager. The setup takes about ten minutes.
+You need a NAS or a Linux computer that stays on, such as an old PC or a Raspberry Pi. It also needs Docker, a free program that installs and runs other programs. TrueNAS, a system for NAS boxes, has Docker built in, and on a Synology NAS it is called Container Manager. If you have never installed anything on a NAS or a Linux computer, you may want to wait until more people have tried Netspline, or ask someone to help you.
 
-First find the path of the folder that contains the folders you want to see, such as *Photos* and *Documents*. The steps use `/mnt/tank/files` as an example, so put your own path in its place.
+There are no steps yet for running the server on a Windows PC or a Mac, but you can add those computers later with the app. If those are all you have, the apps can also find each other through [a small rented server](deploy/connect/README.md), which takes more experience to set up.
+
+Netspline shows the folders inside one main folder, for example the one that holds *Photos* and *Documents*. Files that aren't in one of those folders don't show up. You need the path of the main folder, which is its full address on the disk. The steps below use `/mnt/tank/files`, so put your own path there.
+
+If you have a Synology, follow [these steps](docs/install.md#synology) and then continue with [the first visit](#the-first-visit). There are also steps for [Portainer and Dockge](docs/install.md#portainer-dockge-and-other-compose-tools).
 
 ### TrueNAS
 
-1. Open **System**, **Shell** and run this with your folder. Note the two numbers it prints, such as `1000:1000`, which say who owns the files.
+1. Find the path of your main folder under **Datasets**. It begins with `/mnt/`, followed by the names you see there.
+2. Open **System**, then **Shell**. Type this with your own path and press Enter.
    ```bash
    stat -c '%u:%g' /mnt/tank/files
    ```
-2. Open [this file](deploy/truenas-app.yaml) and copy all of it with the copy button above it.
-3. Open **Apps**, **Discover Apps**, the three dots next to **Custom App**, **Install via YAML**. Type `netspline` as the name and paste the file.
-4. In the two lines marked `CHANGE`, put in your two numbers and your folder, and save.
-5. On the **Apps** page, choose **netspline**. Under **Workloads**, open the log and copy the **setup key**.
+   It prints two numbers, such as `1000:1000`, which show who owns the files. You need them in step 5.
+3. Open [this file](deploy/truenas-app.yaml) and copy all of it with the copy button above it.
+4. Open **Apps** and choose **Discover Apps**. Click the three dots next to **Custom App** and choose **Install via YAML**. Type `netspline` as the name and paste the file.
+5. Two lines are marked `CHANGE`. Put your two numbers in the first one, and replace `/mnt/tank/files` with your path in the second. Then save.
+6. On the **Apps** page, choose **netspline** and open the log under **Workloads**. It contains a **setup key**, which you type in on your first visit, so copy it.
 
 ### Linux with Docker
 
-Run this in a terminal, with your folder at the end. It prints an address and a **setup key**.
+If the computer doesn't have Docker yet, [install it](https://docs.docker.com/engine/install/) first. Then run this in a terminal, with your own path at the end:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \
   | sudo bash -s -- install /mnt/tank/files
 ```
 
-There are also steps for [Synology](docs/install.md#synology) and for [Portainer and Dockge](docs/install.md#portainer-dockge-and-other-compose-tools).
+At the end, it prints an address and a **setup key**, which you need for the first visit.
 
 ### The first visit
 
-1. In a browser at home, open `https://192.168.1.20:47823`, but replace `192.168.1.20` with the address you use to open your NAS.
-2. The browser warns that the connection isn't private, because your server made its own certificate. Choose **Advanced** (in Safari, **Show Details**) and continue.
+1. In a browser at home, open the address of your server, which looks like `https://192.168.1.20:47823`. On Linux, it is the address that was printed. On a NAS, replace `192.168.1.20` with the address you use to open the NAS itself.
+2. The browser warns you that the connection isn't private. This is expected, because your server made its own certificate, which is the file that shows a browser who a website is. Choose **Advanced** (in Safari, **Show Details**) and continue.
 3. Type the setup key.
-4. Choose a username, a password with at least 10 characters, and the folders to show.
+4. Choose a username, a password with at least 10 characters, and the folders to show. After you choose **Finish setup**, you see your files.
 
 At home, the same address also works in the browser on your phone and other computers.
 
-### Your phone, and away from home
+### Use the apps and open files away from home
 
-To use the apps, or to open your files away from home, your server needs an address that works from anywhere. There are two ways to get one:
+The apps need an address for your server that also works outside your home, and so does your browser when you are out. You can get one in two ways:
 
-- [Tailscale](docs/reach.md#tailscale) is the easier way. It is a free service that connects your own devices as if they were all at home, and only those devices can then open your files and links.
-- With a domain of your own, such as `netspline.example.com`, other people can open your links too. It costs a few dollars a year and takes some experience with networks to set up, either with [your own proxy](docs/reach.md#own-domain-and-reverse-proxy) or with [Cloudflare](docs/reach.md#cloudflare-tunnel).
+- [Tailscale](docs/reach.md#tailscale) is easier to set up. It is a free service that connects your own devices as if they were all at home. The links you make then open only on those devices, so you can't send them to other people.
+- With a domain, which is a web address you rent for a few dollars a year, other people can open your links too. You need some experience with networks to set it up, either with [your own proxy](docs/reach.md#own-domain-and-reverse-proxy) or with [Cloudflare](docs/reach.md#cloudflare-tunnel).
 
 Once you have the address, do this on each phone and computer:
 
@@ -104,17 +112,17 @@ Once you have the address, do this on each phone and computer:
 
 ## What happens to your files
 
-Netspline shows your files where they are, and it doesn't move them or back them up. It changes a file only when you do that yourself, or when a person or program you let in does. Deleted files stay in **Recently deleted** for 30 days. You can also set Netspline up so that it can [only read your files](docs/settings.md#what-it-may-change).
+Netspline doesn't move your files or make a backup of them. They change only when you, or a person or program you gave access to, change them. Deleted files stay in **Recently deleted** for 30 days. You can also set Netspline up so that it can [only read your files](docs/settings.md#make-your-files-read-only).
 
 ## What is missing
 
-There is no app for iPhone and iPad yet, and no download for Linux desktops. You can't open the files on a phone from your other devices, and Netspline can't keep a folder in sync between two computers.
+There is no app for iPhone and iPad yet, and no download for Linux desktops. Your other devices can't open files that are stored on a phone, and Netspline can't keep a folder in sync between two computers.
 
 ## Updates and help
 
-You can [update](docs/install.md#update) Netspline with one command, or with a click on TrueNAS. If you [remove](docs/install.md#remove) it, your files stay where they are.
+You can [update](docs/install.md#update) Netspline with one command, or with a click on TrueNAS. [Removing](docs/install.md#remove) it doesn't delete your files.
 
-The [manual](docs/README.md#manual) explains every feature step by step, and your own server has it with pictures at `/help`. If something doesn't work, look at the [common problems](docs/install.md#something-doesnt-work) or [open an issue](https://github.com/xattribution/netspline/issues/new/choose). Please report security problems [in private](.github/SECURITY.md).
+The [manual](docs/README.md#manual) explains every feature step by step. Your own server has the same manual with pictures if you add `/help` to its address. If something doesn't work, look at the [common problems](docs/install.md#something-doesnt-work) or [open an issue](https://github.com/xattribution/netspline/issues/new/choose). Please report security problems [in private](.github/SECURITY.md).
 
 If you want to work on the code, read how to [build it](docs/build.md) and how to [contribute](.github/CONTRIBUTING.md).
 

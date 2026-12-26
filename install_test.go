@@ -87,12 +87,12 @@ func TestRestoreKeepsTheDatabaseThereIs(t *testing.T) {
 	x.write(db+"-wal", "the last minutes")
 
 	// the copy of today's can't be made
-	if out, _, ok := x.run("before-restore", "restore", old); ok || strings.Contains(out, "Restored") || readFile(t, db) != "today" || readFile(t, db+"-wal") != "the last minutes" {
+	if out, _, ok := x.run("before-restore", "restore", old); ok || strings.Contains(out, "now uses the backup") || readFile(t, db) != "today" || readFile(t, db+"-wal") != "the last minutes" {
 		t.Fatalf("today's is gone: %s", out)
 	}
 	// the backup can't be read
 	out, d, ok := x.run("old.db", "restore", old)
-	if ok || strings.Contains(out, "Restored") || readFile(t, db) != "today" || readFile(t, db+"-wal") != "the last minutes" || !strings.Contains(d, "compose start") {
+	if ok || strings.Contains(out, "now uses the backup") || readFile(t, db) != "today" || readFile(t, db+"-wal") != "the last minutes" || !strings.Contains(d, "compose start") {
 		t.Fatalf("after a restore that failed: %s", out)
 	}
 	if out, d, ok = x.run("", "restore", old); !ok || readFile(t, db) != "last week" || readFile(t, db+".before-restore-wal") != "the last minutes" || !strings.Contains(d, "compose start") {

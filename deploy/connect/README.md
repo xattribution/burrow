@@ -4,7 +4,7 @@ The Connect server, which the app calls Netspline Connect, lets a person's devic
 
 It can't read any of that traffic or add a device to an account. [docs/CONNECT.md](../../docs/CONNECT.md) explains why.
 
-The server is one program with one SQLite file, and a small rented server with 1 CPU and 512 MB of memory is enough to start with. The internet connection matters most, because relayed files and share downloads come in and go out again through it.
+The server is one program with one SQLite file, and a small rented server with 1 CPU and 512 MB of memory is enough to start with. It needs a fast internet connection, because files that go through the server are received and sent again.
 
 ## What you need
 
@@ -61,16 +61,20 @@ TrueNAS uses port 443 itself, but the app can listen on 47833 and get its own ce
 | is free | forward it to the NAS, port **47833**. In the file, publish `47833:47833`, and leave out `BURROW_CONNECT_HTTP_ADDR` and `BURROW_CONNECT_TRUSTED_PROXIES` | work |
 | goes to a proxy that can pass TCP on by name | the same, and pass this server's name on to port 47833 | work |
 
-If your devices can't open the address while they are at home, your router doesn't send requests for its own public address back into your network. You can give the name the NAS's local address in your home DNS, but that works only if port 443 answers there too, so it is easiest with the proxy.
+If your devices can't open the address while they are at home, your router doesn't send requests for its own public address back into your network. In your home DNS, you can point the name to the NAS's local address, but only if something answers for it on port 443 there. If you have a proxy at home, point the name to the proxy instead.
 
 ### Everyday tasks on TrueNAS
 
 You run these commands in **System → Shell**.
 
-- To update, pull the image with `sudo docker pull ghcr.io/xattribution/netspline:connect-preview`, then **Stop** and **Start** the app.
-- To let another person make a login, run `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect invite`
-- To back up while it runs, use `umask 077; sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup - > connect-$(date +%F).db`
-- To use your own image, run `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/netspline.git"`. Then put that name in the file, with `pull_policy: never` under it.
+| Task | Command |
+|---|---|
+| Update | `sudo docker pull ghcr.io/xattribution/netspline:connect-preview`, then **Stop** and **Start** the app |
+| Let another person make a login | `sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect invite` |
+| Back up while it runs | `umask 077; sudo docker exec $(sudo docker ps -qf name=connect) /burrow-connect backup - > connect-$(date +%F).db` |
+| Build your own image | `sudo docker build -t burrow-connect:local -f deploy/connect/Dockerfile "https://github.com/xattribution/netspline.git"` |
+
+If you build your own image, put its name in the file, with `pull_policy: never` under it.
 
 ## DNS
 
@@ -130,13 +134,13 @@ The proxy can also be a small rented server that reaches your home through a VPN
 
 ### Codes for sending files
 
-Codes for sending files work with either kind of address, also behind an HTTP proxy. The files go through this server unless you also publish UDP port **3478** and forward it here, which lets them go directly from one computer to the other. The server uses that port only to tell each side its public address. If the server's name leads to a proxy service such as Cloudflare, set `BURROW_CONNECT_STUN` to a name that leads to this machine.
+These codes also work when the server is behind an HTTP proxy. The files go through this server unless you also publish UDP port **3478** and forward it here, which lets them go directly from one computer to the other. The server uses that port only to tell each side its public address. If the server's name leads to a proxy service such as Cloudflare, set `BURROW_CONNECT_STUN` to a name that leads to this machine.
 
 ### One name for this server and a NAS with Netspline
 
-Both can use the same name, because the only path they share is `/send/`, which belongs to this server here. On the same proxy host, add the three custom locations `/s/`, `/api/d` and `/assets/`, and point them to the public port of the NAS (`https`, 47824). Share links, upload links and paired phones then work under this name too. They also keep working under the NAS's own name, so leave its proxy host as it is.
+Both can use the same name. The only path they have in common is `/send/`, and the Connect server answers that one. On the same proxy host, add the three custom locations `/s/`, `/api/d` and `/assets/`, and point them to the public port of the NAS (`https`, 47824). Share links, upload links and paired phones then work under this name too. They also keep working under the NAS's own name, so leave its proxy host as it is.
 
-New links keep the address set in the NAS's settings. Leave its web UI off on its public port, because this server's pages take its place under the shared name.
+New links keep the address set in the NAS's settings. Keep the NAS's web pages turned off on its public port, because the shared name shows the Connect server's pages instead.
 
 ### Share links for many people
 
@@ -153,11 +157,11 @@ After that, people need an invitation from you. These commands print a link that
 | one more person | `docker compose exec connect /burrow-connect invite` |
 | a forgotten password | `docker compose exec connect /burrow-connect reset-password <username>` |
 
-Send the link only to the person it is for. Each login is an account of its own with its own devices, so people who want to share an account have to share the login.
+Send the link only to the person it is for. Each login has a separate account and list of devices, so people who want to share an account have to use the same login.
 
 A username has 2 to 64 letters, digits or `. _ - @ +`, and a password has at least 10 characters. People can change theirs on the account page of the server. A new password signs out other browsers, but devices stay connected.
 
-A stolen password isn't enough to open files, because one of the person's devices still has to approve the new one, or somebody has to enter a recovery code. With the password, someone can delete the account from this server, though. They can also start the device list over if no computer or phone was on for a day. [docs/CONNECT.md](../../docs/CONNECT.md#usernames-and-passwords) has the whole list.
+A stolen password isn't enough to open files, because one of the person's devices still has to approve the new one, or somebody has to enter a recovery code. Someone with the password can still delete the account from this server, or start a new device list if no computer or phone was on for a day. [docs/CONNECT.md](../../docs/CONNECT.md#usernames-and-passwords) has the whole list.
 
 If you use Google or Apple and also want usernames and passwords, set `BURROW_CONNECT_PASSWORDS=1`. Set it to `0` to turn passwords off. A server with payments doesn't accept passwords.
 
@@ -165,7 +169,7 @@ If you want to stop using Google and keep your account, set `BURROW_CONNECT_PASS
 
 ## Google
 
-You need this only if people should sign in with Google.
+Do this if you want people to sign in with Google.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project.
 2. Go to **Google Auth Platform** and set up the consent screen: **External**, your app's name, your email address. Under **Data access** add only the scopes `openid` and `.../auth/userinfo.email`.
@@ -178,7 +182,7 @@ You need this only if people should sign in with Google.
 
 ## Apple
 
-You need this only if people should sign in with Apple. It takes a paid Apple Developer membership.
+Signing in with Apple requires a paid Apple Developer membership.
 
 1. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list), create an **App ID** with **Sign in with Apple** turned on.
 2. Create a **Services ID**, for example `com.example.connect`. Turn on **Sign in with Apple**, choose **Configure**, pick the App ID, and enter:
@@ -198,7 +202,7 @@ If someone signs in once with Google and once with Apple, they get two accounts,
 
 ## Payments with Stripe
 
-You need this only if you charge people for the service. Without it, there are no plans, and traffic has no limit.
+With Stripe you can charge people for the service. Without it, there are no plans, and traffic has no limit.
 
 1. In Stripe, create a product with two recurring prices, monthly and yearly. Copy their IDs (`price_…`).
 2. Turn on the [customer portal](https://dashboard.stripe.com/settings/billing/portal). Allow changing the card and canceling.
@@ -244,7 +248,7 @@ Sign-ins that aren't finished, and the IP addresses the limits need, are kept on
 
 The log contains starts, stops and errors, and the setup key until somebody has a login. Errors don't name people, but two billing messages contain an account ID so that you can find it in Stripe.
 
-Devices that were removed, or that signed in but were never approved, are deleted after 30 days. When an account is deleted, everything about it is deleted at once, except in your backups and in Stripe's own payment records. Someone who deletes an account and signs in again gets a new free trial.
+Devices that were removed, or that signed in but were never approved, are deleted after 30 days. When someone deletes an account, the server deletes its data right away, but your backups and Stripe's payment records still contain it. Someone who deletes an account and signs in again gets a new free trial.
 
 ## Everyday tasks
 
@@ -270,7 +274,7 @@ docker compose up -d
 
 The database it replaces stays in the volume as `connect.db.before-restore`.
 
-An old backup brings back an old device list. Devices that have seen a newer list refuse it, because an attack would look the same. Back up often, and restore the newest copy.
+Restore the newest backup you have. An older one contains an older device list, and devices that have seen a newer list refuse it because it could be an attack.
 
 ## Try it on your own computer
 

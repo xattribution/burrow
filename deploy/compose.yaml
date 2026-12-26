@@ -12,7 +12,7 @@ services:
       - "${PUBLIC_PORT:-47824}:47824"          # for a reverse proxy or a tunnel
     environment:
       TZ: ${TZ:-UTC}
-      BURROW_SERVE_CONNECT: ${ADDRESS:-}           # your address outside, set by install.sh address <https://...>
+      BURROW_SERVE_CONNECT: ${ADDRESS:-}           # the address you use away from home, set by install.sh address <https://...>
       BURROW_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}   # the address of your reverse proxy, if you have one
     volumes:
       - ${LIBRARY:?set LIBRARY in .env}:/data:${LIBRARY_MODE:-rw}   # your files; set LIBRARY_MODE=ro in .env to make them read-only
