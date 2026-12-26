@@ -166,15 +166,15 @@ Then it runs on the server, page or no page:
 These aren't in `/api/jobs`, which API tokens and paired phones can read. A `state` event is sent when a
 copy starts and ends; in between the page asks. The list is empty after a restart of the server.
 
-## AIs: Netspline Files and Netspline Share (`aiadmin.go`, `aioauth.go`)
+## AIs: Files and the drop-off (`aiadmin.go`, `aioauth.go`, `aidrop.go`)
 
 `/api/state` has `"connect": {…, "ai": {"files": bool, "share": bool, "requests": 2}}` for whoever is
-signed in: which server is on, and how much waits for this person (requests for more time; for admins
+signed in: which ability is on (`share` is the drop-off), and how much waits for this person (requests for more time; for admins
 also agents to allow). A `state` event is sent when that changes. Times are unix seconds, sizes bytes.
 `password` below means the usual 403 `{"code": "password"}` when the sign-in is old.
 
 Words: a share is something on its way, for a day at most. Nothing in names or screens suggests
-storage: no folders to browse, no "my files", no library.
+storage: no folders to browse, no "my files", no library. People read "drop-off", never "share".
 
 ### The page to connect an AI: exists, `web/aiconsent.html`
 
@@ -184,16 +184,17 @@ exactly `^/\?connect=[a-z0-9]{24}$` through as `next`** (`nextStep` in connect.j
 beside `next` shows the form to someone who is signed in. A redesign may replace the page; it needs:
 
 ```
-GET  /api/ai/asks/{id}   {"server": "files"|"share", "server_name": "Netspline Share", "user": "jared",
+GET  /api/ai/asks/{id}   {"server": "files"|"share", "server_name": "Netspline", "user": "mara",
+                          "files": bool, "dropoff": bool,   what can be given here; "max_hours", "space" (bytes) of the drop-off
                           "client": {"name", "host", "checked": bool, "local": bool, "back_to": "claude.ai"},
                           "before": [{"agent": "claude-7k3m9q", "name", "state", "last_used"}]      share
-                                    [{"id": 7, "name", "last_used", "scope"}]                       files
+                                    [{"id": 7, "agent"?, "name", "last_used", "scope"}]             files; without id: an agent that can go on here
                           "waits": bool,        an admin has to allow a new agent
                           "share_on": bool}
                          400 {"error", "redirect"}: what is wrong. redirect "" : send the browser nowhere
                          410: over (ten minutes, or answered)
 POST /api/ai/asks/{id}   {"allow": true, "name", "continue"?: "<agent>"}                            share
-                         {"allow": true, "name", "connection"?: 7, "scope": {"folders", "tools", …}} files
+                         {"allow": true, "name", "connection"?: 7, "continue"?: "<agent>", "scope": scope}   files
                          {"allow": false}
                          200 {"redirect"}: go there. password; 400 "Choose at least one folder."
 ```
@@ -202,17 +203,28 @@ What it has to show: `host`, which for `checked: false` is the host that gets th
 checked the name. For those, "new" is chosen and nothing of `before` is filled in until the person picks it.
 Beside that choice: it signs out what is connected under this name now.
 `local`: "A program on the computer you are using now asks for this. Go on only if you just started it."
-Newest of `before` first, and chosen if `checked`. The folders of `scope` can't be empty here.
+Newest of `before` first, and chosen if `checked`. `scope` needs a folder or `dropoff` here.
+
+```
+scope:   {"tools": {name: "off"|"ask"|"on"}, "folders": [path], "none_here"?: true, "devices"?: {device: [path]},
+          "change": null (all it reads here) | [path], "device_change"?: {device: [path]},
+          "dropoff"?: true, "hub"?: true (keys: calls name their AI), "api": bool}
+```
+
+`GET /api/ls?path=` has `writable`, the names at the top in which this person can change something.
+`GET|PUT /api/app/ai-change {"allowed": bool}`: may AIs that are connected to other devices change files here
+(password to turn it on). `GET /api/peer/<device>/api/ai-change` asks it of another device; 404 from an older one.
 
 ### The owner's page
 
 ```
-GET    /api/ai            {"servers": {"files": {"on", "address"}, "share": {"on", "address", "problem"}},   problem: a sentence, why it can't run
+GET    /api/ai            {"address": where to add an AI, "servers": {"files": {"on", "address"}, "share": {"on", "address", "problem"}},   problem: a sentence, why it can't run
                            "max_hours": 24, "used": {"bytes", "of"},
                            "agents": [agent], "connections": [connection], "groups": [group], "requests": [request],
                            admins only: "settings": settings, "others": [agent with "user", without "last_ip"]}
-agent:      {"id", "name", "state": "on"|"waiting"|"off", "created", "last_used", "last_ip", "sent", "got", "held", "connected": bool}
-connection: {"id", "server", "client", "host", "name", "created", "last_used", "agent"? (share), "token"?, "scope"? (files)}
+agent:      {"id", "name", "state": "on"|"waiting"|"off", "created", "last_used", "last_ip", "sent", "got", "held", "connected": bool,
+             "token"?: the key it has, "named"?: true for one of a hub's AIs}
+connection: {"id", "server", "client", "host", "name", "created", "last_used", "agent"?, "token"?, "scope"? (at /mcp)}
 group:      {"name", "agents": ["<id>"]}
 request:    {"share", "title", "bytes", "from": {"id", "name"}, "by": {"id", "name"}, "why", "hours", "asked", "ends"}
 settings:   {"files_on", "share_on", "links", "approve", "max_hours", "total_mb", "share_mb", "agent_mb", "agent_day_mb"}
@@ -222,9 +234,9 @@ PATCH  /api/ai/settings          admins: any of settings; answers with all. pass
 PATCH  /api/ai/agents/{id}       {"name"?, "state"?: "on"|"off", "end_shares"?: true}; answers with the agent
                                  ask "End what it shared too?" when turning one off. waiting to on: admins only.
                                  someone else's (admins): only state, and off makes it wait for an admin
-DELETE /api/ai/agents/{id}       with its sign-in and everything it shared
+DELETE /api/ai/agents/{id}       with its sign-in, its folders and everything it left. One with a key: DELETE /api/tokens/{token}
 DELETE /api/ai/connections/{id}  ends the sign-in; an agent stays with what it shared, ?end_shares=1 ends that too (ask).
-                                 one to Files is gone, and what it shared ends
+                                 one at /mcp is gone with its folders, and what it shared from them ends; its agent stays
 PATCH  /api/tokens/{token}       name, folders and tools of a connection to Files, as for a token (password; not without folders)
 GET    /api/tokens/tools         has share_with_agents while Share is on
 GET    /api/tokens/{token}/activity   what a connection to Files did
@@ -234,7 +246,7 @@ DELETE /api/ai/groups/{name}     answers with all groups
 
 The page should say: a connector added on claude.ai is one agent for the whole Claude account, on the
 web, the desktop, the phone and Claude Code. To make one computer an agent of its own, add it there:
-`claude mcp add --transport http netspline-share <address>`, then `/mcp` to sign in. For Claude's shell
+`claude mcp add --transport http netspline <address>`, then `/mcp` to sign in. For Claude's shell
 the server's name has to be allowed: Settings, Capabilities, Allowed websites.
 
 ### Shares, and more time

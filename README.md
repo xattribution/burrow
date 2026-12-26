@@ -324,45 +324,47 @@ Good to know:
 
 ## Connecting Claude, ChatGPT and coding agents
 
-A Burrow that is its own Netspline server (the section above) has two addresses for AIs. You sign in to each with your Burrow username, so there is no token to copy:
+A Burrow that is its own Netspline server (the section above) has one address for AIs, `https://netspline.example.com/mcp`. You add each AI once, sign in with your Burrow username, and say on the page that opens what it may do:
 
-| Address | What the AI can do there |
+| | |
 |---|---|
-| `https://netspline.example.com/mcp` | **Files:** look at the folders you choose, and share or change files if you allow it |
-| `https://netspline.example.com/share/mcp` | **Share:** hand files to your other AIs or, with a link and a secret, to anyone. It can't see your files. A share lasts 24 hours at most, and only you can extend it |
+| **Files** | Your own files, in the folders you tick, on this server and your other devices. Reading and changing are ticked apart |
+| **Drop-off** | A place where AIs leave files for each other or for you, deleted after 24 hours at most. It isn't part of your folders. A person can fetch something with a link and a secret |
 
-**Turn them on.** Both are off at first. As an admin, open **Settings → AIs** at `https://netspline.example.com` and turn on the one you want. The addresses to copy are on the same page.
+**Settings → AIs → Add an AI** at `https://netspline.example.com` has the address, the command for Claude Code, and keys for programs that can't sign in. The first time, an admin turns it on there. A connector added earlier for `/share/mcp` goes on working and has the drop-off alone.
 
 **Claude** (web, desktop and phone)
 
 1. On claude.ai, open **Customize → Connectors** and add a custom connector. In a team, an owner adds it in the organization's settings.
-2. Enter one of the two addresses, then choose **Connect**.
-3. Sign in to Netspline, check that the page says **claude.ai** asks, and choose **Connect**. For Files, choose the folders first.
+2. Enter the address, then choose **Connect**.
+3. Sign in to Netspline, check that the page says **claude.ai** asks, tick the folders, and choose **Connect**.
 
 So that Claude can send and get larger files by itself, add `netspline.example.com` to the allowed websites under **Settings → Capabilities**. It counts for new chats.
 
 **ChatGPT** (web)
 
 1. Turn on **Developer mode** in the settings, under **Apps → Advanced settings**. In a workspace, an admin has to allow it.
-2. Create an app there with one of the two addresses and **OAuth**.
-3. Sign in to Netspline, check that the page says **chatgpt.com** asks, and choose **Connect**.
+2. Create an app there with the address and **OAuth**.
+3. Sign in to Netspline, check that the page says **chatgpt.com** asks, tick the folders, and choose **Connect**.
 
-The names of these menus change, and some plans let ChatGPT only read: it can then get files that were shared with it, but not share any.
+The names of these menus change, and some plans let ChatGPT only read: it can then get files that were left for it, but not leave any.
 
 **A coding agent**, on the computer it runs on
 
 ```bash
-# Claude Code. Then type /mcp in it, choose netspline-share and sign in
-claude mcp add --scope user --transport http netspline-share https://netspline.example.com/share/mcp
+# Claude Code. Then type /mcp in it, choose netspline and sign in
+claude mcp add --scope user --transport http netspline https://netspline.example.com/mcp
 
 # Codex
-codex mcp add netspline-share --url https://netspline.example.com/share/mcp
-codex mcp login netspline-share
+codex mcp add netspline --url https://netspline.example.com/mcp
+codex mcp login netspline
 ```
 
-For Files, use the name `netspline-files` and the address ending in `/mcp`. Other programs that take a remote MCP server with OAuth need only the address. On each further computer, choose **A new agent** on Netspline's page; continuing as an earlier one signs that one out.
+Other programs that take a remote MCP server with OAuth need only the address. On each further computer, choose **A new AI** on Netspline's page; going on as an earlier one signs that one out.
 
-**Try it.** Tell one AI "Share plan.md with ChatGPT on Netspline", and give the other the sentence it answers with. Nobody is notified, so the receiver has to be told. For someone who isn't connected, ask for a link.
+**A hub that connects many AIs** gets one key under **Several AIs through one program**, and can name the AI in each call, so they are told apart. The wiki page "Several AIs through one program" says how.
+
+**Try it.** Tell one AI "Leave plan.md for ChatGPT in the Netspline drop-off", and give the other the sentence it answers with. Nobody is notified, so the receiver has to be told. For someone who isn't connected, ask for a link.
 
 What another AI sends can be wrong or meant to trick yours. Netspline marks it as data, but look at what your AI wants to do with it. How it all works is in [docs/CONNECT.md](docs/CONNECT.md#9-servers-for-ais-on-it).
 
