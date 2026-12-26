@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs Netspline on a computer or NAS with Docker.
-#   curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh | sudo bash -s -- install /path/to/your/files
+#   curl -fsSL https://raw.githubusercontent.com/xattribution/netspline/main/install.sh \
+#     | sudo bash -s -- install /path/to/your/files
 # Commands: install <folder> | address <https://...> | update [version] | backup | restore <file> | status | uninstall
 set -euo pipefail
 
@@ -64,7 +65,8 @@ case "$cmd" in
   install)
     need_root
     LIB="${2:-}"
-    [ -n "$LIB" ] && [ -d "$LIB" ] || { echo "Usage: install /path/to/your/files   (Netspline shows the folders inside it)"; exit 1; }
+    [ -n "$LIB" ] || { echo "Usage: install /path/to/your/files   (Netspline shows the folders inside it)"; exit 1; }
+    [ -d "$LIB" ] || { echo "There is no folder $LIB. Put the path of your own files there."; exit 1; }
     command -v docker >/dev/null || { echo "Docker is not installed."; exit 1; }
     mkdir -p "$DIR/state" "$DIR/drop" "$DIR/backups"
     fetch_compose "$DIR/compose.yaml"
@@ -89,7 +91,7 @@ EOF
     key=$(docker logs "$NAME" 2>&1 | sed -n 's/.*Setup key: \([^ ]*\).*/\1/p' | tail -1)
     echo
     echo "Netspline is running. Open https://${ip:-localhost}:${port:-47823}"
-    echo "The browser warns once, because this address has no public certificate. Continue anyway."
+    echo "The browser warns that this isn't private, because the server made its own certificate. Go on anyway."
     [ -z "$key" ] || echo "Setup key: $key"
     ;;
   address)
