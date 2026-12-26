@@ -91,11 +91,11 @@ All of this is under **Settings**, for admins.
 
 ### Folders
 
-**Shown to people and devices** has a switch for each folder in the container's data folder. A folder that's off can't be opened, searched or shared by anyone. **Folders** also takes names to leave out everywhere, one on each line, such as `*.tmp`.
+**On this server** has a switch for each folder in the container's data folder. A folder that's off can't be opened, searched or shared by anyone. **Folders** also takes names to leave out everywhere, one on each line, such as `*.tmp`.
 
-### Another NAS
+### Folders from another NAS
 
-Under **Connected NAS**, choose **Connect a NAS** to open the folders of another one here. Type its address and a username there. **Find shared folders** lists what it shares. Under **More** are the port and the folder to start in.
+A NAS or computer without {app} can show its shared folders here too. Under **From another NAS**, choose **Add a folder**. In **Add a folder from another NAS**, type its address and a username there. **Find shared folders** lists what it shares. Under **More** are the port and the folder to start in. One with {app} on it needs none of this: sign in there, and it is one of your devices.
 
 ### Storage and index
 

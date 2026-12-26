@@ -39,6 +39,7 @@ trouble-reach | {app} isn't running
 
 == dialog: dialogs and questions
 join-code | Add a device
+server-app | Add a folder from another NAS
 server-app | Add person
 server-app | Add to shared folder
 server-app | Authenticator app
@@ -46,7 +47,6 @@ server-app | Change key
 ai-share | Change …
 drive-changes | Changes from the drive
 server-app | Confirm
-server-app | Connect a NAS
 recently-deleted | Delete … for good?
 ai-share | Disconnect …?
 ai-share | End …?
@@ -62,8 +62,8 @@ server-signin#for-everyone-on-this-server | New invitation for …?
 server-app | New password for …
 lost-devices | No other device?
 transfers | Receive files
-tailscale | Remove from Tailscale?
 server-signin | Recovery email
+tailscale | Remove from Tailscale?
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
@@ -136,6 +136,7 @@ server-signin | For everyone on this server
 server-app | For your devices and this app
 burrow-connect | Found by itself
 ai-share | From
+server-app | From another NAS
 tailscale | Getting a certificate
 server-app | Google
 server-signin | Google and Apple
@@ -163,6 +164,7 @@ tailscale | Off
 ai-share | On
 tailscale | On for your devices
 ai-share | On its way between agents
+server-app | On this server
 make-link | Password
 plan | Plan
 server-app | Reached from outside
@@ -173,7 +175,6 @@ server-app | Scripts can use it too
 server-app | Second step
 own-connect | Server
 ai-share | Shared
-server-app | Shown to people and devices
 sign-out | Sign out
 settings | Signed in
 ai-share | Signed in from
@@ -194,6 +195,7 @@ server-signin | … is enough without the code
 
 == button: buttons
 never: an everyday word that says what it does | Add
+server-app | Add a folder
 join-code | Add device
 share-folder | Add folder
 server-app | Add person
@@ -207,7 +209,6 @@ own-connect | Change server
 server-app | Check
 share-folder | Choose a folder
 never: an everyday word that says what it does | Close
-server-app | Connect a NAS
 never: an everyday word that says what it does | Continue
 never: an everyday word that says what it does | Copy
 ai-access | Copy address

@@ -145,6 +145,7 @@ export function answer(w, { app, p, m, body, u, send, err, poke, shareOut }) {
   if (p === '/api/users') { const x = { id: 10 + w.users.length, two_factor: false, disabled: false, google: '', grants: [], ...body }; delete x.password; if (body.invite) x.invited = true; w.users.push(x); return send(200, { ...x, ...(body.invite && { invitation: { url: 'https://netspline.example.com/#invite=abc', expires: Math.floor(Date.now() / 1000) + 604800 } }) }); }
   if (/^\/api\/users\/\d+\/invite$/.test(p)) return send(200, { url: 'https://netspline.example.com/#invite=abc', expires: Math.floor(Date.now() / 1000) + 604800 });
   if (p.startsWith('/api/users/')) { const x = w.users.find(y => String(y.id) === p.slice(11)); if (!x) return err(404, 'no such person'); if (m === 'DELETE') w.users = w.users.filter(y => y !== x); else { const { password, ...rest } = body; Object.assign(x, rest); } return send(200, x); }
+  if (p === '/api/remotes' && m === 'POST') { const { name, ...config } = body; w.remotes.push({ id: w.remotes.length + 1, name, config, error: '' }); return send(200, w.remotes.at(-1)); }
   if (p === '/api/remotes') return send(200, w.remotes);
   if (p === '/api/stats') return send(200, w.stats);
   if (p === '/api/rescan' || p === '/api/password') return send(200, { ok: true });

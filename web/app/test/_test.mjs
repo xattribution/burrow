@@ -925,6 +925,11 @@ await test('no info icons, no explaining bubbles, nothing on hover', {}, async (
 
 // ---- a server that shows the app in the browser ----
 
+await test('server: a folder of another NAS is added under Folders, and nothing there speaks of Burrow', { scene: 'nas', size: [1440, 900], hash: '#/settings/nas' }, async ({ p, w, btn }) => {
+  await p.getByRole('heading', { name: 'From another NAS' }).waitFor(); await p.getByText('192.168.1.20, Media').waitFor(); await p.getByRole('heading', { name: 'On this server' }).waitFor();
+  await btn('Add a folder').click(); const q = p.locator('.panel'); await q.getByLabel('Name', { exact: true }).fill('Attic'); await q.getByLabel('Address').fill('192.168.1.30'); await q.getByLabel('Shared folder').fill('Films');
+  assert.ok(!/burrow/i.test(await p.locator('body').innerText())); await q.getByRole('button', { name: 'Add', exact: true }).click(); await until(() => w.remotes.some(r => r.name === 'Attic' && r.config.kind === 'smb' && r.config.host === '192.168.1.30'), 'it is added');
+});
 await test('server: signing in with a password, wrong first, and Google beside it', { scene: 'nas', size: [1440, 900], before: w => { w.out = true; } }, async ({ p, btn }) => {
   await btn('Continue with Google').waitFor();
   await p.getByLabel('Username').fill('mara'); await p.getByLabel('Password').fill('wrong'); await btn('Sign in').click();
@@ -1183,7 +1188,7 @@ await test('server: a shared folder is deleted with what was sent to it, when th
 for (const [w, h, touch] of [[412, 915, true], [880, 980, true], [1360, 860, false]]) for (const theme of ['light', 'dark']) {
   for (const scene of ['ready', 'transfers', 'nas']) await test(`layout ${w} ${theme} ${scene}`, { scene, size: [w, h], touch, init: `localStorage.setItem('burrow.theme', '${theme}')` }, async ({ p, go }) => {
     const bad = [];
-    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'email', 'look', 'notices', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
+    for (const at of scene === 'nas' ? ['#/files', '#/files/d-nas/Photos/Canada%202026?see=Red%20boat.jpg', '#/files/d-nas/House', '#/search?q=canada', '#/links', '#/links/d-nas/Mom9xK2vT4Lq', '#/transfers', '#/devices', '#/devices/d-desk', '#/activity', '#/trash', '#/ai', '#/ai/agent/desk-2p8x4v', '#/ai/share/sh-4mz8tq2w', '#/ai/files/31', '#/ai/limits', '#/ai/history', '#/settings', '#/settings/people', '#/settings/people/3', ...['sign-in', 'email', 'look', 'notices', 'networks', 'folders', 'storage', 'links', 'address', 'tailscale', 'direct', 'about'].map(x => '#/settings/' + x)] : ['#/files', norway, '#/files/d-desk/Documents', '#/files/d-lap', '#/search?q=budget', '#/links', '#/devices', '#/ai', '#/settings', '#/links/d-desk/k3vQm8ZtR2pA', '#/devices/d-phone', '#/transfers', ...(scene === 'transfers' ? ['#/links/d-desk/rcvMovies001', '#/links/d-nas/rcvScans0002', '#/links/d-desk/rcvEnded0004'] : [])]) {
       await go(at); await p.waitForLoadState('networkidle').catch(() => {}); await p.waitForTimeout(150);
       bad.push(...(await p.evaluate(({ w, touch }) => {
         const out = [], see = e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' ? r : null; };

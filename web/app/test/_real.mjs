@@ -248,7 +248,7 @@ await test('people: one with two folders sees only those, and can be turned off'
   await p.getByLabel('Can sign in').uncheck(); await until(async () => { await l.reload(); return l.getByRole('heading', { name: 'Sign in' }).isVisible(); }, 'she is out'); await l.context().close();
 });
 await test('settings: every page opens, what is set stays, and the index is read again', async () => {
-  for (const id of ['sign-in', 'look', 'notices', 'people', 'networks', 'folders', 'nas', 'storage', 'links', 'address', 'direct', 'about']) { await p.at('/#/settings/' + id); await p.locator('.set-page .content > *').first().waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `settings-${id}.png`) }); }
+  for (const id of ['sign-in', 'look', 'notices', 'people', 'networks', 'folders', 'storage', 'links', 'address', 'direct', 'about']) { await p.at('/#/settings/' + id); await p.locator('.set-page .content > *').first().waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `settings-${id}.png`) }); }
   await p.at('/#/settings/links'); await p.getByRole('radio', { name: '30 days' }).check({ force: true }); await until(async () => (await p.api('/api/settings')).default_expiry_hours === 720, 'kept');
   await p.at('/#/settings/folders'); await p.getByLabel('Backups').check(); await until(async () => (await p.api('/api/settings')).roots.find(r => r.name === 'Backups').enabled, 'shown now');
   await p.at('/#/settings/direct'); await Promise.all([p.waitForResponse(/\/api\/app\/stun/), p.btn('Check').click()]); await wait(300); await p.getByRole('radio', { name: 'Off', exact: true }).check({ force: true }); await until(async () => (await p.api('/api/settings')).stun === 'off', 'off');
