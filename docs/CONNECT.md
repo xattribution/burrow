@@ -195,7 +195,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
   "signin":{"url":"","user_code":"","error":"","declined":false},
   "approve":{"code":"482913","opened":true,"error":"","ask":"|confirm|again","waiting":"connect|device|code"},
   "account":{"email":"","provider":"google","plan":{"state":"trial","until":0},"relay":{"used":0,"limit":0},"recovery_saved":false,"recovery_exists":false,"new_code":"|used|gone","manager":true,"last_manager":false},
-  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|offline","cloudflare":false,"folders":3}],
+  "devices":[{"id":"","name":"","kind":"","manager":true,"this":true,"online":true,"last_seen":0,"link":"this|home|tailscale|vpn|direct|relay|ready|on|offline","cloudflare":false,"folders":3}],
   "joins":[{"id":"","kind":"mac","created":0,"ip":""}],
   "folders":[{"name":"Photos","path":"C:\\Users\\…","ok":true,"files":0,"bytes":0}],
   "drive":{"available":true,"on":true,"path":"","error":""} }

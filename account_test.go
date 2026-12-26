@@ -904,3 +904,22 @@ func TestLinkAddressThroughConnect(t *testing.T) {
 		t.Fatalf("link: %s", u)
 	}
 }
+
+// A phone keeps no line open that others could come in on, and has nothing for them. It is
+// on or off, and nobody is told that it can be reached.
+func TestAPhoneIsOnAndOffersNothing(t *testing.T) {
+	srv := brokertest.NewTest(t)
+	pc := newDevice(t, srv, "PC", "windows", true)
+	pc.signIn(srv, "ida@example.test")
+	pc.ready()
+	ph := newDevice(t, srv, "Fold", "android", true)
+	ph.approveOn(srv, pc, "ida@example.test")
+	pc.until("the phone, on", func(s appState) bool {
+		for _, d := range s.Devices {
+			if d.ID == ph.id() && d.Online {
+				return linkTo(pc, d.ID) == "on"
+			}
+		}
+		return false
+	})
+}
