@@ -353,3 +353,43 @@ A transfer: `{id, who, state, files, bytes, files_done, bytes_done, failed, spee
 **The program from a terminal:** `netspline-send [--as "Name"] CODE PATH…`. Exit code 0: all sent and checked; 2: all but the files it lists; 1: stopped, start it again with the same files. Without arguments it asks, and offers to go on with what wasn't finished. `desktop/package/send.sh` builds it for all systems.
 
 **The one with a window** (Windows, Mac) is the same underneath. It asks before it closes while something is sent, and offers to go on the next time. It draws with the system's own web view; on a Windows without WebView2 it opens a console and asks there. `send-mac.sh` packages it on a Mac.
+
+---
+
+## 11. Links to what is on another device
+
+`carry.go`, `carrykeep.go`. A server of one's own has an address people can open anywhere, and computers and phones mostly don't. So a link to something on any device of the account can be made on the server: `https://<server>/s/<name>`. The visitor talks to the server only. While someone reads, the server asks the device for the bytes and passes them on. It stores none of them, unless the owner asks for a copy.
+
+**What a link holds.** A row in the server's `shares`, like every link there, with two more columns: `device`, the id of the device in the owner's account, and `keep`. `path` is the path on that device. Neither can be changed later. Everything else (end, password, download limit, certain people, message, address, off, visits) is the server's own and works without asking the device.
+
+**Who asks whom.** The server is a device on the account and asks as one, over the channel of section 5 and the way that `ways.go` finds. One family of calls answers, on the device:
+
+| Call | Answers |
+|---|---|
+| `GET /api/link/page?path=&p=` | `{entry, entries}`: what `path`, or `p` inside it, is, and what is in it, or beside it if it is a file |
+| `GET /api/link/raw?path=&p=` | the file, with ranges. Also `/thumb`, and `/zip` for a folder |
+
+They run the same code as a link on the device itself (`shareTarget`), so the two can't differ in what they let through. A file that breaks off goes on at the byte where it stopped, over another way if need be (`wayBody`).
+
+**What each side checks.**
+
+- Making one: the server looks the device up in the account of whoever asks, and asks the device whether that person may share the path. A key for an AI with a limit on folders can't make one.
+- Each visit, the server: the link's own rules; the owner may still use the server; the device is still on the owner's list. A removed device never comes back under the same id, so its links end.
+- Each request, the device: the folder is shared right now, the link's owner may share it, `p` stays inside `path`, nothing hidden, no symlink. The device has the last word, and the server never answers from memory.
+- The answer is content, not part of a page: the server takes length, range and date from it, and sets type, name and policy itself.
+- A path of a link to another device means nothing on the server. Everything there that looks links up by path (the mark in a folder, renaming, the folders of a key) leaves them out.
+
+**What a stranger can learn.** With the link: the names, sizes and dates in it, as on any link. Not the device's name, kind, address, path or error. When the device is off: that it isn't available right now. Without the link: nothing.
+
+**The device is off.** The page says that it isn't available right now, asks again every 15 seconds while it is on screen, and opens by itself. The owner sees "Waits for" and the device in the list of links.
+
+**A copy on the server** (`keep`). It is made by a copy as in section 8 (`peerside.go`), with `link` in the place of the device it goes to. So it waits for a device that went away, goes on after a restart, and shows under Transfers. It lies in `kept/<link>` in the state folder.
+
+- Before a file is sent, the server looks for one of the same size that it has already and that the owner may share. If the SHA-256 is the same too, the link uses that one, and nothing is sent. The table `kept` says which. When that file is changed or deleted, it is fetched again.
+- Once the copy is whole, visitors get the copy. At a visit, at most every 5 minutes, the server compares it with the device: what is new comes, what is gone goes. If the device says that it doesn't share this any more, the link stops, copy or not. While the device is off, its last answer counts.
+- Deleting the link or its end deletes the copy, and never a file the library had. Turning a link off deletes it within the hour; turned on again, it is copied anew.
+- A phone offers no files to other devices. What it shares is sent to a link of its own (`quick`, with `keep` it may last longer than a week), after asking for each file whether the server has it (`POST /api/shares/{id}/have`).
+
+**Limits.** A slow visitor holds one connection to the device and about half a megabyte on the server, for as long as something moves: after two minutes in which the visitor took nothing, it ends. At most 48 files at a time from one device and 128 in all, 12 for one visitor's address; pages and thumbnails wait for one of 16 places. Beyond that the answer is 503.
+
+**Only on a server of one's own.** `broker.Config.CarriesLinks` is refused for a server without users of its own program (`People`), which every public one is: it would see the files. `GET /api/shares/people` says `devices: true` where links can be made this way. Links made on a device before stay there and work as they did.
