@@ -11,7 +11,7 @@ permissions:
 concurrency:
   group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# Pushes and tags run on the self-hosted runners on Jared's desktop (WSL; set up by
+# Pushes and tags run on the self-hosted runners on the owner's desktop (WSL; set up by
 # runner-setup.sh, see docs/CI.md), where the SDKs and build caches stay warm.
 # Pull requests run on GitHub's runners: a fork's code never runs on that machine.
 jobs:
