@@ -247,6 +247,9 @@ func aiBlock(text string) map[string]any { return map[string]any{"type": "text",
 func (s *aiServer) call(ctx context.Context, c *aiConn, name string, args map[string]any) map[string]any {
 	both := c.server == aiFiles
 	fail := func(err error) map[string]any {
+		if errors.Is(err, errNoShare) && c.nameless() {
+			err = fmt.Errorf("%w. %s", err, aiNameless)
+		}
 		return map[string]any{"content": []any{aiBlock(spell(sentence(err)+".", both))}, "isError": true}
 	}
 	called := name
@@ -275,12 +278,15 @@ func (s *aiServer) call(ctx context.Context, c *aiConn, name string, args map[st
 	switch name {
 	case "agents":
 		out = s.toolAgents(c)
+		c.hint(out)
 	case "share":
 		out, err = s.toolShare(c, args)
 	case "add_to_share":
 		out, err = s.toolAdd(c, args)
 	case "list_shares":
-		out, err = s.toolList(c, argS(args, "box"))
+		if out, err = s.toolList(c, argS(args, "box")); err == nil {
+			c.hint(out)
+		}
 	case "get_share":
 		out, more, err = s.toolGet(c, args)
 	case "ask_to_extend":
@@ -306,6 +312,21 @@ func (s *aiServer) call(ctx context.Context, c *aiConn, name string, args map[st
 		return fail(err)
 	}
 	return map[string]any{"content": append([]any{aiBlock(spell(jsonString(out), both))}, more...), "isError": false}
+}
+
+// nameless: several AIs share this key, and this call doesn't say which one it comes from.
+func (c *aiConn) nameless() bool {
+	token, named := keyOf(c.agent.Client)
+	return c.scope.Hub && token != 0 && !named
+}
+
+const aiNameless = "You gave no name, so this is only about the connection itself, not about you. Call again with your name in `" + hubArg + "`"
+
+// hint keeps an AI without a name from taking what the connection has for all there is.
+func (c *aiConn) hint(out any) {
+	if m, ok := out.(map[string]any); ok && c.nameless() {
+		m["hint"] = aiNameless + "."
+	}
 }
 
 var errNoShare = errors.New("there is nothing with that ID for you. It may have ended. " + callName("list_shares") + " shows what you have")

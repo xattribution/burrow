@@ -140,6 +140,47 @@ func TestAIReadsTheRealTimes(t *testing.T) {
 	says(t, "links", a.tools()["create_share_link"].Description, true, "existing link lasts can't be changed here", "turn off the old one with revoke_share_link")
 }
 
+// An AI of a hub that doesn't say who it is hears so wherever it looks and finds nothing.
+func TestAIHubWithoutAName(t *testing.T) {
+	e := newAIEnv(t)
+	desk := e.agent("Desk")
+	scope := M{"folders": []string{"Music"}, "tools": readScope, "dropoff": true}
+	h, _ := e.key("Crew", with(scope, M{"hub": true}))
+	id := h.ok("dropoff_agents", M{hubArg: "Reviewer"})["you"].(M)["id"]
+	sh := desk.ok("share", M{"title": "Plan", "files": textFile("a", "b"), "to": []any{id}, "end_when_received": false})["id"]
+	const no = "You gave no name"
+	for _, c := range []struct {
+		tool string
+		args M
+		bad  bool
+	}{{"dropoff_list", M{}, false}, {"dropoff_list", M{"box": "sent"}, false}, {"dropoff_agents", M{}, false}, {"dropoff_get", M{"id": sh}, true},
+		{"dropoff_end", M{"id": sh}, true}, {"dropoff_ask_for_time", M{"id": sh, "reason": "x"}, true}, {"dropoff_continue", M{"id": sh, "file": 1}, true}} {
+		if s := fmt.Sprint(h.call(c.tool, c.args)); !strings.Contains(s, no) || strings.Contains(s, "true}") != c.bad {
+			t.Error(c.tool, s)
+		}
+		for _, by := range []M{{hubArg: "Reviewer"}, {hubArg: "Builder"}} {
+			if s := fmt.Sprint(h.call(c.tool, with(c.args, by))); strings.Contains(s, no) {
+				t.Error(c.tool, by, s)
+			}
+		}
+	}
+	if s := fmt.Sprint(h.ok("dropoff_list", M{hubArg: "Reviewer"})); !strings.Contains(s, "Plan") {
+		t.Error(s)
+	}
+	for n, x := range h.tools() {
+		if s := fmt.Sprint(x.InputSchema["properties"].(M)[hubArg]); !strings.Contains(s, "only found under it") {
+			t.Error(n, s)
+		}
+	}
+	// others have no names to give
+	k, _ := e.key("Laptop", scope)
+	for _, s := range []string{fmt.Sprint(k.ok("dropoff_list", nil)), fmt.Sprint(k.call("dropoff_get", M{"id": sh})), fmt.Sprint(desk.ok("list_shares", nil)), fmt.Sprint(desk.call("get_share", M{"id": "sh-none"}))} {
+		if strings.Contains(s, no) {
+			t.Error(s)
+		}
+	}
+}
+
 func TestAIGettingIsNoLooking(t *testing.T) {
 	e := newAIEnv(t)
 	desk := e.agent("Desk")
