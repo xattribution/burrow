@@ -18,7 +18,17 @@ This is the app called {app}, for a phone on your own server. A phone with the B
 
 **Or with a code** is quicker when another device is in front of you: **Scan** the QR code there (**Scan the code under Add device**), or choose **Type a code** and enter a **Join code or recovery code** under **Type the code**.
 
-**Pair with a Burrow** is for a server without accounts. It takes the **Pairing link from Burrow's Settings**.
+**Scan a code** also takes the code that a server without accounts shows in its Settings under **Phones**. The phone asks **Connect to this server?** and shows the address. Go on only if it's yours. It's called **My server** in the app then.
+
+## Allow access
+
+Right after signing in for the first time, the phone asks once: **Allow access on this phone**. Tap **Continue**, and Android asks in its own words:
+
+1. For photos and videos. Choose all of them, not a selection: a backup needs that.
+2. For notifications.
+3. Last, Android opens a page with a switch for all files. Turn it on and the app comes back by itself. If it doesn't, go back. This is for **On this phone** in **Files** and for backing up any folder. Android has no smaller window for it.
+
+**Not now** and every no are fine. Nothing asks again until you do something that needs it. You can change it later in Settings under **Files on this phone** and **Notifications**, and in Android's settings.
 
 ## Find your way
 
@@ -56,7 +66,18 @@ An AI **Asking for more time** shows in the same place. **More time?** has the r
 
 1. Open Settings, **Backup**, and choose **Add folder**.
 2. **Choose** the folder on the phone (**Choose a folder**) and the place on a device, and the **Direction**: to the device, both ways, or to the phone.
-3. Choose **Only on Wi-Fi** or **Only while charging** if you like, and tap **Start**.
+3. Choose **When** it runs, **Only on Wi-Fi** or **Only while charging** if you like, and tap **Start**.
+
+| When | What it does |
+|---|---|
+| **After new photos** | Within a few minutes of a new photo or video, and once an hour for what couldn't be sent then. Only for photos and videos |
+| **Every hour** | Looks for changes each hour |
+| **Every day** | Once a day. Tap the time to change it under **Every day at**, and tap **Set** |
+| **When Wi-Fi comes back** | When the phone is on Wi-Fi again after it wasn't. After more than an hour away that's soon after you arrive, after a shorter time it can take up to an hour. It never uses mobile data |
+
+You can change all of it later: open the backup. **Last run** says when it last finished and **Next run** when it goes again. If a run is due and waits, it says what for, such as **When it's on Wi-Fi**.
+
+**The time is the earliest, not the exact one.** Android lets work wait while the phone lies still, to save battery, and an app you hardly open waits longer. A run that was missed is made up for. If a device doesn't answer, the phone tries again a few times within a quarter of an hour, then at the next time. None starts by itself while the battery is low.
 
 **Run now** doesn't wait for the next time. **Last changes** lists what was copied. **Stop backing up …?** ends it. No file is deleted.
 
@@ -67,8 +88,8 @@ An AI **Asking for more time** shows in the same place. **More time?** has the r
 - **Appearance:** light, dark, or the same as the phone.
 - **Name of this phone:** what your other devices show. **Rename this phone** changes it.
 - **Notifications:** **On** or **Off**. Android asks once.
-- **Add connection:** another NAS, a **Burrow**, or a folder of another app. **Connect** tries it. **Add it to Burrow too** makes a NAS open to your other devices.
-- For a paired server, **Address to use** says whether the phone takes the one at home or the one outside.
+- **Add connection:** a shared folder in your network (**SMB share**) or a folder of another app. **Connect** tries it. **Add it to My server too** makes a NAS open to your other devices. A server you connected with its code stays here, and **Remove** ends it.
+- For a server you connected with its code, **Address to use** says whether the phone takes the one at home or the one outside. **Remove this phone from it** disconnects it.
 - **All settings of …:** opens the server's own settings in the browser.
 - **About:** the **Version** and this help.
 
@@ -79,7 +100,7 @@ An AI **Asking for more time** shows in the same place. **More time?** has the r
 - Nothing pushes to the phone. A minute after you leave the app it looks only every 15 minutes, so a question can come late. A request to join lasts ten minutes: keep the app open for it.
 - People, folders and AIs of the server are set in the browser.
 - What the phone sends can be stopped, not paused.
-- {app} in your devices' list has no way to open this phone's files. Back them up or send them.
+- This phone's files can't be opened from your other devices. Back them up or send them.
 
 ## If something goes wrong
 
@@ -92,7 +113,8 @@ An AI **Asking for more time** shows in the same place. **More time?** has the r
 | **{app} can't open this phone's files yet** | Allow it in Settings, **Files on this phone** |
 | **This server has no way to sign in yet. Set one up on the server first.** | Its admin has to add a username, or Google |
 | **That device isn't on your account any more** | It was removed. **Close** the page |
-| **This phone isn't on an account**, **This phone isn't paired any more** | Someone removed it. Sign in again |
+| **This phone isn't on an account**, **This phone isn't connected to it any more** | Someone removed it. Sign in again |
+| **Allow {app} all photos and videos, not only selected ones.** | Android gives only a selection, or nothing. Tap **Open Android's settings**, then **Permissions**, and allow all photos and videos |
 | **This phone is already on an account** | You opened a join code for another device. **Sign out first, then open the code again.** |
 | **This folder isn't backed up any more** | It was stopped, or its folder is gone. Add it again |
 | **Use your recovery code. Without one, start over with this phone.** | None of your devices can let this phone in. **Use my recovery code** |

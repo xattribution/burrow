@@ -62,8 +62,8 @@ server-signin#for-everyone-on-this-server | New invitation for …?
 server-app | New password for …
 lost-devices | No other device?
 transfers | Receive files
-tailscale | Remove from Tailscale?
 server-signin | Recovery email
+tailscale | Remove from Tailscale?
 remove-device | Remove …?
 change-files | Rename file
 change-files | Rename folder
@@ -273,6 +273,7 @@ server-app | Share link
 never: an everyday word that says what it does | Show
 start-computer | Show QR code
 open-files | Show all files
+devices | Show device
 open-files | Show files
 transfers | Show in folder
 ai-share | Show older
@@ -393,6 +394,7 @@ server-app | … is on
 ai-share | … is removed
 link-people | … isn't an email address.
 open-files | … isn't in this folder any more
+devices | … shares no folders
 join-code | … was added
 remove-device | … was removed
 ai-share | ….
@@ -430,13 +432,14 @@ phone-sync | Add a folder
 phone-app | Add connection
 phone-app | Add device
 phone-app | Add folder
-phone-app | Add it to Burrow too
+phone-app | Add it to … too
 phone-share | Add to folder
 never: a filled-in value or an everyday word | Address
 phone-app | Address to use
 never: a filled-in value or an everyday word | Addresses
 phone-app | All settings of …
 phone-files | Allow
+phone-app#allow-access | Allow access on this phone
 phone-app | Allow …
 phone-sync | Almost done
 phone-pair | Already paired
@@ -449,7 +452,6 @@ phone-pair | At home: …
 phone-pair | Automatic uses the home address on Wi-Fi and the public one elsewhere. Trying the home address on someone else's Wi-Fi is safe: nothing reusable is sent, and only your Burrow can answer.
 never: a filled-in value or an everyday word | Away: …
 phone-app | Backup
-phone-app | Burrow
 never: a filled-in value or an everyday word | Cancel
 phone-pair | Cancel scanning
 phone-app | Change
@@ -460,6 +462,7 @@ phone-settings | Clear finished
 phone-app | Close
 never: a filled-in value or an everyday word | Code
 phone-app | Connect
+phone-app | Connect to this server?
 phone-pair | Connections
 never: a filled-in value or an everyday word | Continue
 phone-app | Continue with Apple
@@ -492,6 +495,7 @@ phone-app | Download
 phone-share | Download limit (optional)
 phone-pair | End-to-end encrypted: keys from ML-KEM-768 and X25519 (post-quantum hybrid) plus a secret from pairing, AES-256-GCM for every request. A reverse proxy sees only scrambled data.
 phone-app | Ends after
+phone-app#back-up-this-phone | Every day at
 phone-settings | Every feature, with pictures. Opens in the browser, from …
 phone-pair | Everything between this phone and Burrow is end-to-end encrypted with post-quantum keys. A reverse proxy in between only sees scrambled data.
 phone-app | Favorites
@@ -539,6 +543,7 @@ never: a filled-in value or an everyday word | Next
 never: a filled-in value or an everyday word | No
 phone-app | No links yet
 phone-share | None of your devices is on
+phone-app#allow-access | Not now
 phone-files | Not on the other device yet
 phone-share | Not working
 phone-app | Nothing found
@@ -562,6 +567,7 @@ phone-app | Only go on if this device is yours and in front of you.
 phone-app | Only on Wi-Fi
 phone-app | Only while charging
 never: a filled-in value or an everyday word | Open
+phone-app | Open Android's settings
 phone-app | Open beside
 phone-share | Open the Burrow app and scan the code from Burrow's Settings.
 phone-app | Open the browser again
@@ -572,9 +578,7 @@ phone-app | Or with a code
 phone-pair | Pair
 phone-share | Pair Burrow first
 phone-pair | Pair with Burrow
-phone-app | Pair with a Burrow
 phone-pair | Pairing link
-phone-app | Pairing link from Burrow's Settings
 phone-pair | Password
 phone-share | Password (optional)
 never: a filled-in value or an everyday word | Paste
@@ -598,6 +602,7 @@ never: a filled-in value or an everyday word | Refresh
 never: a filled-in value or an everyday word | Remove
 phone-app | Remove from account
 phone-pair | Remove this phone from Burrow
+phone-app | Remove this phone from it
 phone-pair | Remove this phone?
 devices | Remove …?
 never: a filled-in value or an everyday word | Rename
@@ -617,6 +622,7 @@ never: a filled-in value or an everyday word | Send
 phone-share | Sending … of …
 phone-settings | Sending, … of …
 start-android | Server address
+phone-app#back-up-this-phone | Set
 phone-settings | Settings
 phone-share | Share
 phone-share | Share link
@@ -659,8 +665,8 @@ phone-app | This phone can't reach your devices any more, and backups to them st
 phone-app | This phone connects to …
 phone-app | This phone is already on an account
 phone-pair | This phone is paired with …. To pair it with a different Burrow, remove it here first, then scan the code again.
+phone-app | This phone isn't connected to it any more
 phone-app | This phone isn't on an account
-phone-app | This phone isn't paired any more
 phone-pair | This phone will reach your Burrow at:
 phone-app | This server has no way to sign in yet. Set one up on the server first.
 phone-app | Transfers
@@ -687,6 +693,7 @@ phone-app | Visits
 phone-app | Waiting for files
 phone-app | Waiting to join
 phone-sync | What on this phone?
+phone-app#back-up-this-phone | When
 phone-sync | Which folder on the phone?
 phone-share | Works for
 start-android | Yes, the same digits

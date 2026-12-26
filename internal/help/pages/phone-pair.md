@@ -6,12 +6,12 @@ words: pair phone, pairing code, self hosted app, burrow app, scan qr settings, 
 related: phone-files, phone-sync, start-android
 ---
 
-This is for people who run {server} by themselves and use it without an account. If your server is on your {app} account, you don't need it: [sign in](start-android).
+This is for people who run {server} by themselves and use it without an account, with the Burrow app. The {app} app takes the same code under [Scan a code](phone-app#sign-in). If your server is on your {app} account, you don't need it: [sign in](start-android).
 
 ## Pair it
 
 1. On a computer, open {server}, go to **Settings**, find **Phones** and choose **Pair a phone**. It shows a code.
-2. On the phone, open the app. In {app}, tap **Pair with a self-hosted Burrow** on the first screen. The screen is called **Pair with Burrow** and says the same: On a computer, open Burrow, go to Settings, find Phones and choose Pair a phone. Then scan the code it shows.
+2. On the phone, open the app. The screen is called **Pair with Burrow** and says the same: On a computer, open Burrow, go to Settings, find Phones and choose Pair a phone. Then scan the code it shows.
 3. Tap **Scan the code** and point the camera at it. It says: Point the camera at the code in Burrow's Settings, under Phones. If you can't scan, tap **Paste a pairing link**. Then it says: Paste the link shown under "Can't scan?" in Burrow.
 
    ![The screen Pair with Burrow, with the buttons Scan the code and Paste a pairing link](phone-pair)
@@ -56,7 +56,7 @@ In the app's words: End-to-end encrypted: keys from ML-KEM-768 and X25519 (post-
 
 | What you see | What to do |
 |---|---|
-| That isn't a Burrow pairing code. | Scan the code under **Phones**, not one of a shared link |
+| That isn't a pairing code. | Scan the code under **Phones**, not one of a shared link |
 | this pairing code is wrong, expired or already used | Make a new code on the server. One works once and for ten minutes |
 | **Already paired** | The window says: This phone is paired with burrow.example.com. To pair it with a different Burrow, remove it here first, then scan the code again. |
 | Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings. | Do that on the server, then make a new code |

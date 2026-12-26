@@ -236,7 +236,7 @@ class ConnectionPane(private val p: Place) : Pane(p.name) {
             Text(connectionWords(p), color = look.ink2)
             Column(Modifier.padding(top = 16.dp).outsetLines()) {
                 Line("Show its files", lead = { LeadIcon(Ic.files) }, go = true, min = 52.dp) { shell.folder(p.id) }
-                if (admin && (p is Place.Smb || p is Place.Peer)) Line("Add it to $HOME_NAME too", lead = { LeadIcon(Ic.link) }, min = 52.dp) { run.go { shell.say(g.places.linkToHome(p.id, true)) } }
+                if (admin && (p is Place.Smb || p is Place.Peer)) Line("Add it to ${HOME_NAME} too", lead = { LeadIcon(Ic.link) }, min = 52.dp) { run.go { shell.say(g.places.linkToHome(p.id, true)) } }
                 Line("Remove", lead = { LeadIcon(Ic.trash, look.bad) }, danger = true, min = 52.dp) { removing = true }
             }
             Trouble(run.error, Modifier.padding(top = 10.dp))
