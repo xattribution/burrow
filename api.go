@@ -1051,6 +1051,9 @@ func (a *App) apiStats(w http.ResponseWriter, r *http.Request) {
 		sq += ` AND owner_id=?`
 		sargs = append(sargs, u.ID)
 	}
+	if u.lim != nil { // an AI sees none that lead to another device
+		sq += ` AND NOT ` + farSQL
+	}
 	_ = a.st.db.QueryRow(sq, sargs...).Scan(&activeShares)
 	writeJSON(w, map[string]any{"by_kind": byKind, "by_root": byRoot, "changes_7d": week, "active_shares": activeShares, "status": a.statusFor(u)})
 }
