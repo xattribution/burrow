@@ -46,7 +46,6 @@ An admin sets this up once, under **Settings**, **Signing in**, **For everyone o
 1. Open the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of the type **Web application**.
 2. Copy the redirect address from Settings into **Authorized redirect URIs**. It looks like `https://netspline.example.com/signin/google/callback`.
 3. Put the client ID and the client secret into Settings and choose **Save**. The secret is stored encrypted and never shown again.
-4. If people should be able to sign in [without a password](server-signin#without-a-password), also turn on **Session age claims** in the Google Auth Platform, under **Settings**, **Advanced settings**.
 
 For Apple you need a paid developer membership, a services ID with the redirect address, a team ID, a key ID and the key file. The lines `BURROW_CONNECT_GOOGLE_CLIENT_ID` and so on from the [separate server](own-connect-settings) work here too, in the container's settings. They come before what is in Settings.
 
@@ -57,7 +56,7 @@ A Google or Apple account opens nothing by itself, whatever its email address is
 
 With two-factor sign-in on, you're asked for the code after Google too. {server} can't see whether Google asked for a second step. You can turn on **… is enough without the code** under **Signing in**, which takes a code once.
 
-Adding a device still asks for your password when you came in with Google: a browser someone borrows is often signed in to Google as well. Without a password you enter the code from your authenticator app. Without that either, you sign in with Google again, and Google has to say that you did it a moment ago. It doesn't always say so. So turn on two-factor sign-in or set a password right after you took the invitation.
+Google can also [confirm changes](server-signin#confirming-changes), with one click. A browser that is signed in to your Google account can do that click for anyone who sits at it. If others use yours, choose a PIN or your password for that instead.
 
 A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) also unlinks Google and Apple. Removing an account signs you out in all other browsers. The last way to sign in can't be removed.
 
@@ -74,7 +73,6 @@ A [new password from an admin](burrow-users#when-a-password-is-lost-or-stolen) a
 | This way to sign in isn't set up on this server. | An admin has to set it up, as above |
 | … only works at …. Open that address first. | You're at the home address. Google sends people back to the other one |
 | That isn't linked. | It was unlinked in another window. Load the page again |
-| Enter your password instead. | You have a password, so Google can't stand in for it |
 | Two-factor sign-in is off. | There is no code to skip |
 
 ## If you ran a separate Connect server before

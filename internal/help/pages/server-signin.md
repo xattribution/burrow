@@ -2,7 +2,7 @@
 title: Ways to sign in to your server
 about: Several Google and Apple accounts for one person, an authenticator app for everyone, no more passwords, and an email address that gets you back in.
 for: server
-words: second google account, link google, link apple, add google account, remove google, two accounts, mandatory second step, everyone needs it, turn off password, passwordless, only google, disable passwords, recovery email, reset by email, lost password, smtp, mail server, email settings, gmail app password, starttls, send a test, session age claims
+words: second google account, link google, link apple, add google account, remove google, two accounts, mandatory second step, everyone needs it, turn off password, passwordless, only google, disable passwords, recovery email, reset by email, lost password, smtp, mail server, email settings, gmail app password, starttls, send a test, session age claims, pin, confirm changes, asks for password again, stop asking for password, ok only
 related: server-app, burrow-connect, burrow-users, trouble-signin
 ---
 
@@ -29,11 +29,25 @@ If you use an authenticator app, each account has a switch **… is enough witho
 1. Add your Google or Apple account first.
 2. Choose **Only Google and Apple**. You go to the provider once, which proves that this way works.
 
-After that, whatever asked for your password asks for Google, Apple or a code from your authenticator app. **Without a password you can only sign in at** the address with `https` and a name: Google can't send anyone back to the address at home. To go back, choose **Password too** and type a new one.
-
-Google has to say that you signed in a moment ago. It only does so if the person who runs the server turned on **Session age claims** in the Google Auth Platform, under **Settings**, **Advanced settings**, and Google keeps that for verified apps. If it doesn't say so, [set up an authenticator app](burrow-users#two-factor-sign-in) first. Then this isn't needed.
+**Without a password you can only sign in at** the address with `https` and a name: Google can't send anyone back to the address at home. To go back, choose **Password too** and type a new one.
 
 **Locked out?** With a recovery email, choose **Forgot password?**. Otherwise [set a password in the container](burrow-users#when-a-password-is-lost-or-stolen). That turns passwords on again.
+
+## Confirming changes
+
+Some changes could lock you out or hand everything over: how you and others sign in, people and their folders, the recovery email, the mail server, and opening the app under every address. If you signed in more than ten minutes ago, {server} asks you to confirm them. Under **Signing in**, **Confirming changes to sign-in, people and email**, **Confirm with** says how:
+
+| Choice | What it asks for |
+|---|---|
+| **Google** or **Apple** | One click. Their page opens in a window of its own, and what you typed stays |
+| **Password** | Your password here |
+| **Authenticator app** | The code it shows |
+| **PIN** | 4 to 8 digits you choose. It answers **PIN saved** |
+| **OK only** | Nothing but **OK**. Anyone at a browser where you are signed in can then lock you out |
+
+Until you choose, it is Google or Apple if you added an account, and otherwise your password. Changing it asks in the present way once. After you confirmed something, the next ten minutes don't ask again, except with **OK only**, which asks each time.
+
+What you sign in with always counts too, under **Use your password** or **Use Google**. So a forgotten PIN locks nobody out. After five wrong ones the PIN rests until you confirm another way. It never signs anyone in. **Change** beside **PIN** makes a new one.
 
 ## Recovery email
 
@@ -43,7 +57,7 @@ Offered once an admin [set up email](#email).
 2. Type the address and choose **Send code**.
 3. Type the code from the email within 10 minutes and choose **Save**. It answers **Recovery email saved**.
 
-Changing or removing it needs your password again, and the old address is told.
+Changing or removing it has to be [confirmed](#confirming-changes), and the old address is told.
 
 ### Get back in by email
 
@@ -60,6 +74,7 @@ Admins see this part under **Signing in**.
 
 - **Authenticator app:** **Optional** or **Required**. If it's required, whoever has none sees **Set up an authenticator app** at their next sign-in, and nothing else opens before that. People who are signed in have to sign in again. Nobody can turn it off. Whoever comes by Google or Apple may have to type their password there too. **Use another username** leaves that page. Turn on your own first.
 - **Google and Apple sign-ins count:** with it on, someone who comes in with Google or Apple needs no authenticator app. A person who uses one is still asked for the code, unless they chose otherwise.
+- **Others confirm with:** what people who aren't admins need at least for [confirming changes](#confirming-changes). **What they choose** leaves it to them, **A PIN or stronger** rules out OK only, and **How they sign in** rules out a PIN as well. Nobody is asked for less than they chose.
 - **Everyone signs in with:** **Only Google and Apple** deletes every password. It's possible once everyone who has a password has also linked an account. New people then get an invitation. If someone lost their account, open them under **People** and choose **New invitation** beside **Lost their account**. It asks **New invitation for …?** first, because it ends their sessions and takes their devices off.
 - **Google sign-in** and **Apple sign-in** hold [the keys from Google and Apple](burrow-connect#google-and-apple-for-usernames).
 
@@ -93,7 +108,10 @@ An older version of {server} opens the same database. It knows the accounts, but
 
 | Message | What to do |
 |---|---|
-| Google didn't confirm that you signed in … | Sign out of Google in this browser and try again, or set up an authenticator app |
+| A PIN has 4 to 8 digits. | Digits only, no letters |
+| That PIN was wrong too often. | Confirm another way. Then the PIN counts again |
+| Confirm this another way. | You were asked for something other than that account. Close the question and try again |
+| You can't choose that here. | An admin wants more than that, or you have no such app or account yet |
 | … has no Google or Apple account linked that works here. | That person adds one under **Signing in**, then try again |
 | Add your Google or Apple account first. | As it says, further down on the page |
 | Add your … account first. | The same |

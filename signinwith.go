@@ -106,6 +106,7 @@ type signinFlowWith struct {
 	session, invite                string // hashes
 	at                             string // the Tailscale name it began under, if it did
 	expires                        time.Time
+	popup                          bool // a confirm in a window of its own
 
 	// for a flow that isn't about a user: who came back, or why nobody did ("" when they
 	// changed their mind)
@@ -128,14 +129,14 @@ func (a *App) startSigninWith() error {
 	if err := manyIdentities(a.st); err != nil {
 		return err
 	}
-	if _, err := a.st.db.Exec(signinSchema + recoverySchema); err != nil {
+	if _, err := a.st.db.Exec(signinSchema + recoverySchema + askingSchema); err != nil {
 		return err
 	}
 	if err := startSharePeople(a.st); err != nil {
 		return err
 	}
 	_, _ = a.st.exec(`ALTER TABLE sessions ADD COLUMN way TEXT NOT NULL DEFAULT ''`) // "duplicate column" means already applied
-	for _, t := range []string{"recovery_emails", "resets"} {
+	for _, t := range []string{"recovery_emails", "resets", "asking"} {
 		_, _ = a.st.exec(`DELETE FROM ` + t + ` WHERE user_id NOT IN (SELECT id FROM users)`)
 	}
 	// those of users an older version deleted, so the identity can be linked again
@@ -368,7 +369,7 @@ func (a *App) apiSetProvider(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if !a.sure(w, r) {
+	if !a.sure(w, r, map[bool]string{true: "Turn off sign-in with ", false: "Change sign-in with "}[del]+providerName[id]+"?", "") {
 		return
 	}
 	if out != nil { // a typing mistake here would lock out everyone without a password
@@ -518,6 +519,7 @@ func (a *App) dropLinks(uid int64) {
 	_, _ = a.st.exec(`DELETE FROM invitations WHERE user_id=?`, uid)
 	_, _ = a.st.exec(`DELETE FROM recovery_emails WHERE user_id=?`, uid)
 	_, _ = a.st.exec(`DELETE FROM resets WHERE user_id=?`, uid)
+	_, _ = a.st.exec(`DELETE FROM asking WHERE user_id=?`, uid)
 }
 
 // keepLinks carries a user's links over to a password they changed themselves.
@@ -528,6 +530,7 @@ func (a *App) keepLinks(uid int64, was string) {
 	if u, err := a.loadUser(uid); err == nil {
 		_, _ = a.st.exec(`UPDATE identities SET pw=? WHERE user_id=? AND pw=?`, sha(u.pwHash), uid, sha(was))
 		_, _ = a.st.exec(`UPDATE recovery_emails SET pw=? WHERE user_id=? AND pw=?`, sha(u.pwHash), uid, sha(was))
+		_, _ = a.st.exec(`UPDATE asking SET pw=? WHERE user_id=? AND pw=?`, sha(u.pwHash), uid, sha(was))
 	}
 }
 
@@ -673,26 +676,19 @@ func (a *App) begin(w http.ResponseWriter, r *http.Request, f *signinFlowWith) s
 	if viaTailnet(r) {
 		f.at = webHost(r.Host)
 	}
-	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier, f.fresh())
+	return f.way.URL(a.redirectFor(f.way.id), state, f.nonce, f.verifier)
 }
-
-// fresh: the provider has to have the person prove who they are again.
-func (f *signinFlowWith) fresh() bool {
-	return f.what == "confirm" || strings.HasPrefix(f.what, "no-")
-}
-
-// vagueKey: asked for that, a provider didn't say that it did. Google does so for some apps.
-const vagueKey = "signin vague "
 
 // onlyCode: nothing but the authenticator's code can stand in for u's missing password.
-func (a *App) onlyCode(u *User) bool {
-	return u.pwHash == "" && !slices.ContainsFunc(a.linkedWays(u, ""), func(id string) bool { return a.st.get(vagueKey+id) == "" })
-}
+func (a *App) onlyCode(u *User) bool { return len(a.waysIn(u, "")) == 0 }
 
 // apiSigninStart: {provider, for: login|link|confirm|invite|no-password|no-passwords, next,
 // invite} gives {url}.
 func (a *App) apiSigninStart(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Provider, For, Next, Invite string }
+	var in struct {
+		Provider, For, Next, Invite string
+		Popup                       bool
+	}
 	if readJSON(r, &in) != nil {
 		httpErr(w, 400, "bad request")
 		return
@@ -743,13 +739,18 @@ func (a *App) apiSigninStart(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if !a.passwordAgain(w, r, "") {
-				return
+			// where Google or Apple is the answer anyway, the way there is it
+			title := map[string]string{"link": "Add a " + providerName[way.id] + " account?", "no-password": "Turn off your password?", "no-passwords": "Turn off passwords for everyone?"}[in.For]
+			if ways := a.answers(r, u); in.For == "link" || len(ways) == 0 || providerName[ways[0]] == "" {
+				if !a.sure(w, r, title, map[string]string{"link": "It can then sign in as you."}[in.For]) {
+					return
+				}
 			}
-		} else if u.pwHash != "" {
-			httpErr(w, 400, "Enter your password instead.")
+		} else if !slices.Contains(a.answers(r, u), way.id) {
+			httpErr(w, 400, "Confirm this another way.")
 			return
 		}
+		f.popup = in.Popup && in.For == "confirm"
 	default:
 		httpErr(w, 400, "bad request")
 		return
@@ -874,7 +875,7 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 		stop = func(note string) { f.stop(w, r, note) }
 	}
 	if f.what == "confirm" {
-		stop = func(note string) { a.halt(w, r, &halted{note: note, next: settingsPage}) }
+		stop = func(note string) { a.confirmStops(w, r, f, note) }
 	}
 	if q.Get("error") != "" || q.Get("code") == "" { // they changed their mind
 		stop("")
@@ -890,9 +891,6 @@ func (a *App) signinCallback(w http.ResponseWriter, r *http.Request) {
 	if f.done != nil {
 		f.done(w, r, id)
 		return
-	}
-	if f.fresh() {
-		a.st.set(vagueKey+way.id, map[bool]string{true: "1"}[now()-provedAt(id) > int64(freshSession/time.Second)])
 	}
 	switch f.what {
 	case "no-password", "no-passwords":
@@ -980,7 +978,7 @@ func provedAt(id *broker.Identity) int64 {
 	return min(id.AuthTime, now())
 }
 
-// enterWith signs u in. proved is when they last showed who they are; passwordAgain counts
+// enterWith signs u in. proved is when they last showed who they are; sure and okay count
 // from there.
 func (a *App) enterWith(w http.ResponseWriter, r *http.Request, u *User, id *broker.Identity, proved int64) {
 	sid := a.newSessionFrom(w, r, u.ID, http.SameSiteLaxMode, proved)
@@ -990,24 +988,6 @@ func (a *App) enterWith(w http.ResponseWriter, r *http.Request, u *User, id *bro
 	if id.Email != "" {
 		_, _ = a.st.exec(`UPDATE identities SET email=? WHERE iss=? AND sub=?`, trunc(id.Email, 254), id.Issuer, id.Subject)
 	}
-}
-
-// confirmWith takes the place of the password for someone who has none.
-func (a *App) confirmWith(w http.ResponseWriter, r *http.Request, f *signinFlowWith, id *broker.Identity) {
-	name, note := providerName[f.way.id], ""
-	u, _ := a.linkedTo(id.Issuer, id.Subject)
-	at := provedAt(id)
-	switch {
-	case u == nil || u.ID != f.uid:
-		note = "That isn't the " + name + " account you sign in with here."
-	case now()-at > int64(freshSession/time.Second):
-		note = name + " didn't confirm that you signed in just now. Sign out of " + name + " in this browser and try again, or ask whoever runs this server to set a password for you."
-	default:
-		_, _ = a.st.exec(`UPDATE sessions SET created=max(created,?) WHERE id=? AND user_id=?`, at, f.session, f.uid)
-		http.Redirect(w, r, f.next, http.StatusSeeOther)
-		return
-	}
-	a.halt(w, r, &halted{note: note, next: settingsPage}) // where the page shows it
 }
 
 // apiSigninCode is the authenticator code after Google or Apple. The tries are the same as
@@ -1086,7 +1066,7 @@ func (a *App) signinState(r *http.Request) map[string]any {
 
 func (a *App) apiSignin(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
-	out := map[string]any{"providers": refs(a.with.on()), "linked": a.linksOf(u), "password": u.pwHash != "", "two_factor": u.TwoFA, "here": onConnectName(r), "url": a.host.url, "note": "", "rules": a.rules(), "mail": a.mail.on(), "recovery": a.recoveryOf(u)}
+	out := map[string]any{"providers": refs(a.with.on()), "linked": a.linksOf(u), "password": u.pwHash != "", "two_factor": u.TwoFA, "here": onConnectName(r), "url": a.host.url, "note": "", "rules": a.rules(), "mail": a.mail.on(), "recovery": a.recoveryOf(u), "asking": a.askingOf(u)}
 	if _, h := a.haltedAt(r); h != nil {
 		out["note"] = h.note
 	}
@@ -1111,7 +1091,7 @@ func (a *App) apiUnlink(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !a.sure(w, r) {
+	if !a.sure(w, r, "Remove this account?", "It can't sign in here any more, and other browsers are signed out.") {
 		return
 	}
 	if !ok {
@@ -1157,7 +1137,7 @@ func (a *App) apiTrust(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, "Two-factor sign-in is off.")
 			return
 		}
-		if u.pwHash != "" && !a.sure(w, r) || !a.codeOK(w, u, loginLimit{code: " trust", codes: 10}, in.Code) {
+		if u.pwHash != "" && !a.sure(w, r, "Leave out the code for this account?", "") || !a.codeOK(w, u, loginLimit{code: " trust", codes: 10}, in.Code) {
 			return
 		}
 		mark = u.trustMark()
@@ -1216,7 +1196,7 @@ func (a *App) apiInvite(w http.ResponseWriter, r *http.Request) {
 	case a.passwordsOff() && len(a.linksOf(u)) > 0: // they lost their way in, and no password can replace it
 		if len(a.with.on()) == 0 {
 			httpErr(w, 400, noProvider)
-		} else if a.sure(w, r) {
+		} else if a.sure(w, r, "Make a new invitation for "+u.Name+"?", "") {
 			a.endEverything(id)
 			inv, err := a.invite(id)
 			if err != nil {
@@ -1230,7 +1210,7 @@ func (a *App) apiInvite(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, u.Name+" can sign in already. If they lost their way in, set a new password.")
 	case len(a.with.on()) == 0:
 		httpErr(w, 400, noProvider)
-	case a.sure(w, r):
+	case a.sure(w, r, "Make a new link for "+u.Name+"?", ""):
 		inv, err := a.invite(id)
 		if err != nil {
 			httpErr(w, 500, err.Error())
@@ -1270,6 +1250,7 @@ func (a *App) signinRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/signin", a.requireSession(a.apiSignin))
 	m.HandleFunc("DELETE /api/signin/linked/{id}", a.requireSession(a.apiUnlink))
 	m.HandleFunc("PATCH /api/signin/linked/{id}", a.requireSession(a.apiTrust))
+	m.HandleFunc("PUT /api/signin/asking", a.requireSession(a.apiSetAsking))
 	m.HandleFunc("PUT /api/signin/recovery", a.requireSession(a.apiSetRecovery))
 	m.HandleFunc("DELETE /api/signin/recovery", a.requireSession(a.apiSetRecovery))
 	m.HandleFunc("POST /api/signin/recovery/code", a.requireSession(a.apiRecoveryCode))

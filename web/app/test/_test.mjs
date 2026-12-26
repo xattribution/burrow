@@ -997,15 +997,47 @@ await test('server: Tailscale is connected, copied, turned off and on, signed in
   const index = p.locator('.set-index'), page = p.locator('.set-page');
   await p.getByLabel('Search settings').fill('vpn'); await index.getByText('Tailscale', { exact: true }).click(); await page.getByText('Not connected').waitFor();
   assert.equal(await btn('Remove from Tailscale').count(), 0);
-  await btn('Connect').click(); await p.locator('dialog').getByLabel('Password').fill('correct horse');
+  await btn('Connect').click(); await p.getByRole('heading', { name: 'Connect to Tailscale?' }).waitFor(); await p.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByText('Nothing was changed').waitFor(); assert.ok(w.settings.tailscale.state === 'off' && w.oks === 0);
+  await btn('Connect').click();
   const opened = p.context().waitForEvent('page');
-  await p.locator('dialog').getByRole('button', { name: 'Continue' }).click(); assert.match((await opened).url(), /tailscale$|about:blank/);
+  await p.locator('dialog').getByRole('button', { name: 'OK' }).click(); assert.match((await opened).url(), /tailscale$|about:blank/);
   await page.getByText('Waiting for you to sign in to Tailscale').waitFor(); assert.match(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), /tailscale$/);
   w.tailscaleNext = { state: 'cert', joined: true }; await page.getByText('Getting a certificate').waitFor();
-  w.tailscaleNext = 'on'; await page.getByText('netspline.tail1234.ts.net').waitFor(); await page.getByText('Signed in until').waitFor();
+  w.tailscaleNext = 'on'; await page.getByText('netspline.tail1234.ts.net').waitFor(); await page.getByText('Tailscale signs this server out on June 24, 2027').waitFor(); await page.getByText('After that it opens at netspline.example.com').waitFor(); assert.match(await p.getByRole('link', { name: 'Open in Tailscale' }).getAttribute('href'), /machines\/100\.101\.102\.103$/);
   await btn('Copy the address').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'https://netspline.tail1234.ts.net');
-  await btn('Turn off').click(); await btn('Turn on').click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
+  await btn('Turn off').click(); await btn('Turn on').click(); await p.locator('dialog').getByRole('button', { name: 'OK' }).click(); await page.getByText('netspline.tail1234.ts.net').waitFor();
   await btn('Remove from Tailscale').click(); await page.getByText('Not connected').waitFor();
+});
+await test('server: a PIN instead of the password, wrong too often, then another way', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in' }, async ({ p, w, btn, go }) => {
+  const d = p.locator('dialog'), pick = p.getByLabel('Confirm with', { exact: true });
+  await pick.selectOption('pin'); await p.getByLabel('4 to 8 digits').fill('2580'); await btn('Save').click(); await btn('Change PIN').waitFor(); assert.equal(w.pin, '2580');
+  w.old = true; await go('#/settings/people/2'); await p.getByLabel('What Films is open for').selectOption('write');
+  await d.getByRole('heading', { name: 'Change what lena can open?' }).waitFor();
+  for (let i = 0; i < 4; i++) { await d.getByLabel('PIN').fill(`111${i}`); await d.getByRole('button', { name: 'Continue' }).click(); await until(() => w.pinTries === i + 1, 'a try'); await d.getByText('That PIN is wrong').waitFor(); }
+  await d.getByLabel('PIN').fill('9999'); await d.getByRole('button', { name: 'Continue' }).click(); await d.getByText('wrong too often').waitFor(); assert.equal(await d.getByRole('button', { name: 'Use your PIN' }).count(), 0);
+  await d.getByLabel('Password').fill('correct horse'); await d.getByRole('button', { name: 'Continue' }).click();
+  await until(() => w.users[1].grants.find(g => g.path === 'Films').write, 'what was asked for is done');
+});
+await test('server: Google confirms in a window of its own, and what was typed stays', { scene: 'nas', size: [1440, 900], hash: '#/settings/people', before: w => { w.asking.way = 'provider'; } }, async ({ p, w, btn }) => {
+  await btn('Add person').click(); await p.getByLabel('Username').fill('nils'); w.old = true;
+  await p.locator('.panel').getByRole('button', { name: 'Add person' }).click();
+  const win = p.context().waitForEvent('page');
+  await p.locator('dialog').getByRole('button', { name: 'Confirm with Google' }).click(); await win;
+  await until(() => w.users.some(u => u.username === 'nils'), 'nils is added'); assert.ok(w.started.popup && w.started.for === 'confirm');
+});
+await test('server: only OK, and one question for what the page asks itself', { scene: 'nas', size: [1440, 900], hash: '#/settings/people/2', before: w => { w.asking.way = 'ok'; w.old = true; } }, async ({ p, w, btn, go }) => {
+  await p.getByLabel('What Films is open for').selectOption('write'); await p.locator('dialog').getByRole('button', { name: 'OK' }).click();
+  await until(() => w.oks === 1 && w.users[1].grants.find(g => g.path === 'Films').write, 'done with OK');
+  await btn('Remove lena').click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click();
+  await until(() => w.oks === 2 && !w.users.some(u => u.username === 'lena'), 'removed'); assert.equal(await p.locator('dialog').count(), 0);
+  await go('#/settings/sign-in'); await p.getByText('can lock you out').waitFor();
+});
+await test('server: the end of Tailscale is said until it is put away, and again when it is nearer', { scene: 'nas', size: [1440, 900], before: w => { w.host.tailscale_ends = { until: 1813795200, level: 30, machine: 'https://login.tailscale.com/admin/machines/100.101.102.103', ways: ['netspline.example.com'] }; } }, async ({ p, w, poke, btn }) => {
+  const box = p.locator('#notices'); await box.getByText('Tailscale signs this server out on June 24, 2027.').waitFor(); await box.getByText('After that it opens at netspline.example.com.').waitFor();
+  await box.getByRole('button', { name: 'Close' }).click(); await until(async () => await box.getByText('Tailscale').count() === 0, 'put away');
+  w.host.tailscale_ends.level = 7; poke(); await box.getByText('Tailscale signs').waitFor();
+  w.host.tailscale_ends = { until: 1813795200, level: 0, ways: [] }; poke(); await box.getByText('Tailscale signed this server out').waitFor(); await box.getByText('No other address leads to it.').waitFor(); await box.getByRole('link', { name: 'Show' }).click(); await p.getByText('Not connected').waitFor();
 });
 await test('server: Tailscale says what it needs, and that it is gone', { scene: 'nas', size: [1440, 900], hash: '#/settings/tailscale', before: w => { w.settings.tailscale = { state: 'https', joined: true, page: 'https://login.tailscale.com/admin/dns' }; } }, async ({ p, w, btn }) => {
   await p.getByText('turn on MagicDNS and HTTPS Certificates').waitFor(); assert.equal(await p.getByRole('link', { name: 'Open Tailscale' }).getAttribute('href'), 'https://login.tailscale.com/admin/dns');
@@ -1046,7 +1078,7 @@ await test('server: a person comes in with Google, by a link', { scene: 'nas', s
 await test('server: signing in is linked, the second step set up, and Google\u2019s keys kept', { scene: 'nas', size: [1440, 900], hash: '#/settings/sign-in', before: w => { w.settings.two_factor = false; } }, async ({ p, w, btn }) => {
   await btn('Remove mara.lindqvist@example.com').click(); await btn('Remove mara.lindqvist@example.com').waitFor({ state: 'detached' }); await btn('Add a Google account').click(); await until(() => w.started?.for === 'link', 'Google is asked'); await p.waitForURL(/#\/files/);
   await p.goto(p.url().split('#')[0] + '#/settings/sign-in');
-  await btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill('123456'); await p.locator('.panel').getByLabel('Password').fill('correct horse'); await btn('Turn on').click();
+  await btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill('123456'); await btn('Turn on').click();
   await p.getByText('aaaaa-bbbbb').waitFor(); await btn('I saved them').click(); await btn('Turn off the authenticator app').waitFor();
   await p.locator('.set-page').getByRole('button', { name: /^Apple sign-in/ }).click(); await p.getByLabel('Services ID').fill('com.example.x'); await btn('Save').click(); await until(() => w.google[1].client_id === 'com.example.x', 'kept');
 });

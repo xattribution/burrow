@@ -198,8 +198,8 @@ func TestServerNameOpensNoOtherLinks(t *testing.T) {
 	}
 }
 
-// Without a password, and with a Google that never says when someone signed in there, the
-// authenticator's code is all that can confirm a change. Turning it off would leave nothing.
+// Without a password Google confirms changes, so the authenticator can go. Where Google
+// doesn't work any more its code is all that can, and turning it off would leave nothing.
 func TestLastProofStays(t *testing.T) {
 	e := newWithEnv(t)
 	ben := e.user("ben", true)
@@ -210,14 +210,20 @@ func TestLastProofStays(t *testing.T) {
 	if b.mine().Password {
 		t.Fatal("the password is still there")
 	}
+	google := e.a.with.ways["google"].Outside
+	e.a.with.ways["google"].Outside = nil // broken, or taken out of the container's settings
 	b.want(409, "POST", netURL+"/api/2fa/disable", map[string]string{"code": "aaaaabbbbb"})
 	b.old()
-	b.want(200, "POST", netURL+"/api/app/confirm", map[string]string{"password": "cccccddddd"})
+	if q := b.asked("password", "POST", "/api/password", map[string]string{"new": goodPass}); strings.Join(q.Ways, " ") != "code" {
+		t.Fatalf("%+v", q)
+	}
+	b.proves(200, "password", "cccccddddd")
 	b.want(200, "POST", netURL+"/api/password", map[string]string{"new": goodPass})
 	b.want(200, "POST", netURL+"/api/2fa/disable", map[string]string{"password": goodPass, "code": "aaaaabbbbb"})
 
-	// with one that says so there is no need
-	e.through(b, "google", "no-password", "ben-g", justNow())
+	// with one that works there is no need
+	e.a.with.ways["google"].Outside = google
+	e.through(b, "google", "no-password", "ben-g", nil)
 	ben, _ = e.a.userByName("ben")
 	e.twoFactor(ben)
 	b.want(200, "POST", netURL+"/api/2fa/disable", map[string]string{"code": "aaaaabbbbb"})

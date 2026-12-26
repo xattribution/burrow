@@ -32,7 +32,7 @@ func (a *App) apiAIChanges(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, "bad request")
 			return
 		}
-		if in.Allowed && !a.sure(w, r) {
+		if in.Allowed && !a.okay(w, r, "Let AIs change files on this device?", "Only in the folders you allow each one. What they replace or delete goes to Recently deleted.") {
 			return
 		}
 		a.st.set(aiChangeKey(u.ID), map[bool]string{true: "1"}[in.Allowed])

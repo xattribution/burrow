@@ -113,6 +113,9 @@ func (s *appServer) hostState(u *User, out map[string]any, devices []map[string]
 	}
 	if a.tail != nil && u.Admin {
 		host["tailscale"] = true // there is a page for it
+		if e := a.tail.ends(); e != nil {
+			host["tailscale_ends"] = e
+		}
 	}
 	out["host"] = host
 	out["moving"] = s.moving(u)

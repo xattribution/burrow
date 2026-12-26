@@ -130,8 +130,8 @@ func (a *App) api2FAStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/2fa/enable {code, password}: confirm the app works, turn 2FA on, hand
-// out recovery codes once. The password is required so a stolen session can't
-// lock the owner out by putting 2FA on the attacker's phone.
+// out recovery codes once. The password, or what sure asks for, is required so a stolen
+// session can't lock the owner out by putting 2FA on the attacker's phone.
 func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
 	var in struct{ Code, Password string }
@@ -144,13 +144,15 @@ func (a *App) api2FAEnable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	if a.enrolling(r) != nil && !a.enrollPassword(r, u) { // they showed who they are a moment ago
-	} else if u.pwHash == "" && a.with != nil {
-		if !a.passwordAgain(w, r, "") {
+	byPass := func() bool { _, ok := a.checkPassword(u.Name, in.Password); return ok }
+	switch door := a.enrolling(r) != nil; {
+	case door && !a.enrollPassword(r, u): // they showed who they are a moment ago
+	case !door && a.with != nil && in.Password == "":
+		if !a.sure(w, r, "Turn on the authenticator app?", "") {
 			a.limiter.refund(key)
 			return
 		}
-	} else if _, ok := a.checkPassword(u.Name, in.Password); !ok {
+	case !byPass():
 		httpErr(w, 401, "password is wrong")
 		return
 	}
@@ -187,7 +189,7 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.TwoFA && a.with != nil && a.onlyCode(u) { // or nothing they do could be confirmed any more
-		httpErr(w, 409, "You need the code to confirm changes here. "+map[bool]string{true: "Google or Apple can't do that for this server.", false: "Set a password first."}[a.passwordsOff()])
+		httpErr(w, 409, "You need the code to confirm changes here. "+map[bool]string{true: "Add a Google or Apple account first.", false: "Set a password first."}[a.passwordsOff()])
 		return
 	}
 	key := "2fa-off:" + strconv.FormatInt(u.ID, 10)
@@ -195,11 +197,19 @@ func (a *App) api2FADisable(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 429, "too many attempts; wait 15 minutes")
 		return
 	}
-	ok := u.pwHash == "" && a.with != nil // the code alone, which is what such a user is asked for elsewhere
+	ok := a.with != nil && in.Password == "" // the code alone, and what sure asks for
+	if ok && u.pwHash != "" && !a.sure(w, r, "Turn off the authenticator app?", "") {
+		a.limiter.refund(key)
+		return
+	}
 	if !ok {
 		_, ok = a.checkPassword(u.Name, in.Password)
 	}
 	if !ok || !a.checkSecondFactor(u, in.Code) {
+		if a.with != nil && in.Password == "" {
+			httpErr(w, 401, "that code is wrong or was already used")
+			return
+		}
 		httpErr(w, 401, "password or code is wrong")
 		return
 	}

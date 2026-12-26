@@ -663,37 +663,26 @@ func TestSigninFromOutside(t *testing.T) {
 		t.Fatal(r, err)
 	}
 
-	// a session from a while ago needs the password for what outlasts it
+	// a session from a while ago is asked before what outlasts it
 	b.old()
-	type refusal struct{ Error, Code string }
-	ask := func(body map[string]any) (int, refusal) {
-		g := b.send("POST", netURL+"/api/app/invites", body)
-		var r refusal
-		_ = json.Unmarshal([]byte(g.body), &r)
-		return g.code, r
+	q := b.asked("ok", "POST", "/api/app/invites", map[string]any{"hours": 1})
+	b.asked("ok", "POST", "/api/app/joins/x/approve", map[string]string{"code": "123456"})
+	if g := b.send("POST", netURL+"/api/app/invites", map[string]any{"hours": 1}, okHeader, q.OK); g.code != 200 {
+		t.Fatal(g.code, g.body)
 	}
-	if code, r := ask(map[string]any{"hours": 1}); code != 403 || r.Code != "password" {
-		t.Fatal("no password asked:", code, r)
+	// and what could lock someone out needs the password
+	eve := map[string]any{"username": "eve", "password": goodPass}
+	b.asked("password", "POST", "/api/users", eve)
+	if g := b.proves(403, "password", "no"); !strings.Contains(g.body, "wrong") {
+		t.Fatal(g.body)
 	}
-	if g := b.send("POST", netURL+"/api/app/joins/x/approve", map[string]string{"code": "123456"}); g.code != 403 || !strings.Contains(g.body, `"password"`) {
-		t.Fatal("approving:", g.code, g.body)
-	}
-	if code, r := ask(map[string]any{"hours": 1, "password": "no"}); code != 403 || r.Code != "password" || !strings.Contains(r.Error, "wrong") {
-		t.Fatal(code, r)
-	}
-	if code, r := ask(map[string]any{"hours": 1, "password": goodPass}); code != 200 {
-		t.Fatal(code, r)
-	}
-	if code, _ := ask(map[string]any{"hours": 1}); code != 200 {
-		t.Fatal("asked again right after:", code)
-	}
+	b.proves(200, "password", goodPass)
+	b.want(200, "POST", netURL+"/api/users", eve)
 	b.old()
-	for range 8 {
-		ask(map[string]any{"password": "no"})
+	for range 7 { // and the one above
+		b.proves(403, "password", "no")
 	}
-	if code, _ := ask(map[string]any{"password": goodPass}); code != 429 {
-		t.Fatal("no limit:", code)
-	}
+	b.proves(429, "password", goodPass)
 }
 
 func TestLoginWithoutHosting(t *testing.T) {

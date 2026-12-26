@@ -136,7 +136,7 @@ export function serve(w, port = 0) {
     if (p === '/') return file(path.join(APP, 'index.html'));
     if (p === '/app/send.js') return file(path.join(APP, '..', 'send.js'));
     if (p.startsWith('/app/')) return file(path.join(APP, path.normalize(p.slice(4))));
-    if (w.host && answer(w, { app: p.startsWith('/api/app/') ? p.slice(9) : '', p, m, body, u, send, err, poke, shareOut }) !== false) return;
+    if (w.host && answer(w, { app: p.startsWith('/api/app/') ? p.slice(9) : '', p, m, body, u, send, err, poke, shareOut, ok: q.headers['x-burrow-ok'] }) !== false) return;
     if (p === '/api/app/state') return send(200, state());
     if (p === '/api/app/events') { r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.write('event: state\ndata: {}\n\n'); w.subs.add(r); q.on('close', () => w.subs.delete(r)); return; }
     const app = p.startsWith('/api/app/') ? p.slice(9) : '';

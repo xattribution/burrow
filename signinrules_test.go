@@ -304,19 +304,26 @@ func TestPasswordOff(t *testing.T) {
 	e.link(ann, "google", "ann-g")
 	e.link(b, "google", "ben-g")
 	ann.old()
+	if g := ann.begin("google", "no-password"); g.code != 200 { // Google is how she is asked anyway
+		t.Fatal(g.code, g.body)
+	}
+	if g := ann.asksWith("password", ""); g.code != 403 {
+		t.Fatal(g.code, g.body)
+	}
+	ann.proves(200, "password", goodPass)
+	if g := ann.asksWith("password", ""); g.code != 200 {
+		t.Fatal(g.code, g.body)
+	}
+	ann.old()
 	if g := ann.begin("google", "no-password"); g.code != 403 || !strings.Contains(g.body, `"code":"password"`) {
 		t.Fatal(g.code, g.body)
 	}
-	ann.want(200, "POST", netURL+"/api/app/confirm", map[string]string{"password": goodPass})
+	ann.proves(200, "password", goodPass)
 	stays := func(what, says string) {
 		t.Helper()
 		if m := ann.mine(); !m.Password || !strings.Contains(m.Note, says) {
 			t.Fatalf("%s: %+v", what, m)
 		}
-	}
-	for what, claims := range map[string]map[string]any{"not said": nil, "an hour ago": {"auth_time": time.Now().Add(-time.Hour).Unix()}} {
-		e.through(ann, "google", "no-password", "ann-g", claims)
-		stays(what, "didn't confirm")
 	}
 	e.through(ann, "google", "no-password", "ben-g", justNow())
 	stays("someone else's", "isn't the Google account")
@@ -353,7 +360,7 @@ func TestPasswordOff(t *testing.T) {
 		}
 	}
 	ann.old()
-	for _, p := range [][2]string{{"/api/app/invites", `{"password":"` + goodPass + `"}`}, {"/api/app/confirm", `{"password":"` + goodPass + `"}`}, {"/api/devices/pair", `{}`}, {"/api/password", `{"current":"` + goodPass + `","new":"another password"}`}} {
+	for _, p := range [][2]string{{"/api/app/confirm", `{"password":"` + goodPass + `"}`}, {"/api/password", `{"current":"` + goodPass + `","new":"another password"}`}} {
 		if g := ann.send("POST", netURL+p[0], []byte(p[1])); g.code != 403 || !strings.Contains(g.body, `"need":"google"`) {
 			t.Fatal(p, g.code, g.body)
 		}
@@ -410,11 +417,7 @@ func TestPasswordsOffForEveryone(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	e.link(ann, "apple", "ann-a")
-	e.through(b, "google", "no-passwords", "ben-g", nil)
-	if m := b.mine(); !m.Password || !strings.Contains(m.Note, "didn't confirm") {
-		t.Fatalf("%+v", m)
-	}
-	e.through(b, "google", "no-passwords", "ben-g", justNow())
+	e.through(b, "google", "no-passwords", "ben-g", nil) // Google needn't say when it last asked
 	if b.mine().Password || !e.a.passwordsOff() || len(e.a.strs(`SELECT id FROM users WHERE pw_hash<>''`)) != 0 {
 		t.Fatalf("%+v", b.mine())
 	}

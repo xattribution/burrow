@@ -392,8 +392,8 @@ func (s *aiServer) apiAsk(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// apiAnswerAsk is Connect or Cancel. Connecting outlives the session, so an old one has to
-// show that it is still the person.
+// apiAnswerAsk is Connect or Cancel. Connecting is an everyday
+// thing (asking.go), and this page asks for it.
 func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 	u, id := userOf(r), r.PathValue("id")
 	var in struct {
@@ -489,7 +489,7 @@ func (s *aiServer) apiAnswerAsk(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, fmt.Sprintf("You have %d connections, which is the limit. Remove one first.", aiMaxConns))
 		return
 	}
-	if !s.a.sure(w, r) {
+	if !s.a.fromHere(w, r) { // the page is the question, and it is answered once
 		return
 	}
 	if !done() {

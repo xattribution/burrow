@@ -113,20 +113,24 @@ func (a *App) requireEnrolling(next http.HandlerFunc) http.HandlerFunc {
 // ---- the admin's side ----
 
 type signinRules struct {
-	Required  bool `json:"required"`
-	Counts    bool `json:"counts"`
-	Passwords bool `json:"passwords"`
+	Required  bool   `json:"required"`
+	Counts    bool   `json:"counts"`
+	Passwords bool   `json:"passwords"`
+	Asking    string `json:"asking"` // see leastKey
 }
 
 func (a *App) rules() signinRules {
-	return signinRules{a.stepRequired(), a.providersCount(), !a.passwordsOff()}
+	return signinRules{a.stepRequired(), a.providersCount(), !a.passwordsOff(), a.st.get(leastKey)}
 }
 
 // apiSetRules: {required, counts, passwords}. Turning passwords off goes by the provider
 // (offWith), which shows that it works.
 func (a *App) apiSetRules(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Required, Counts, Passwords *bool }
-	if readJSON(r, &in) != nil || in.Passwords != nil && !*in.Passwords {
+	var in struct {
+		Required, Counts, Passwords *bool
+		Asking                      *string
+	}
+	if readJSON(r, &in) != nil || in.Asking != nil && !slices.Contains([]string{"", byPIN, "proof"}, *in.Asking) || in.Passwords != nil && !*in.Passwords {
 		httpErr(w, 400, "bad request")
 		return
 	}
@@ -134,7 +138,11 @@ func (a *App) apiSetRules(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, "Set up your own authenticator app first.")
 		return
 	}
-	if !a.sure(w, r) {
+	title := "Change how everyone signs in?"
+	if in.Asking != nil {
+		title = "Change how others confirm?"
+	}
+	if !a.sure(w, r, title, "") {
 		return
 	}
 	set := func(k, on string, v *bool) {
@@ -146,6 +154,9 @@ func (a *App) apiSetRules(w http.ResponseWriter, r *http.Request) {
 	set(stepKey, "required", in.Required)
 	if in.Passwords != nil {
 		a.st.set(noPassKey, "")
+	}
+	if in.Asking != nil {
+		a.st.set(leastKey, *in.Asking)
 	}
 	for _, id := range a.ids(`SELECT id FROM users WHERE disabled=0`) {
 		a.saidTo(id) // open pages look again, and find that they have to sign in
@@ -209,18 +220,6 @@ func (a *App) offWith(w http.ResponseWriter, r *http.Request, f *signinFlowWith,
 		stop(why)
 		return
 	}
-	// Later the provider has to say that someone signed in just now, where today the
-	// password is asked for. One that never says so would leave people stuck, unless they
-	// have an authenticator app.
-	at := provedAt(id)
-	if now()-at > int64(freshSession/time.Second) && slices.ContainsFunc(us, func(u *User) bool { return !u.TwoFA }) {
-		if all {
-			stop(name + " didn't confirm that you signed in just now. Sign out of " + name + " in this browser and try again, or have everyone set up an authenticator app first.")
-		} else {
-			stop(name + " didn't confirm that you signed in just now. Sign out of " + name + " in this browser and try again, or set up an authenticator app first.")
-		}
-		return
-	}
 	if err := a.dropPasswords(u.ID, all); err != nil {
 		log.Printf("connect: turning passwords off: %v", err)
 		stop("That didn't work. Try again.")
@@ -232,7 +231,7 @@ func (a *App) offWith(w http.ResponseWriter, r *http.Request, f *signinFlowWith,
 		log.Printf("connect: %s turned their password off", u.Name)
 		_, _ = a.st.exec(`DELETE FROM sessions WHERE user_id=? AND id<>?`, u.ID, f.session)
 	}
-	_, _ = a.st.exec(`UPDATE sessions SET created=max(created,?) WHERE id=?`, at, f.session)
+	a.showed(f.session, u.ID)
 	a.setSessionWay(f.session, f.way.id)
 	a.rememberBrowser(w, r, u.ID)
 	http.Redirect(w, r, settingsPage, http.StatusSeeOther)
@@ -259,7 +258,7 @@ func (a *App) dropPasswords(id int64, all bool) error {
 			return err
 		}
 		for id, hash := range was {
-			for _, t := range []string{"identities", "recovery_emails"} {
+			for _, t := range []string{"identities", "recovery_emails", "asking"} {
 				if _, err := tx.Exec(`UPDATE `+t+` SET pw=? WHERE user_id=? AND pw=?`, sha(""), id, sha(hash)); err != nil {
 					return err
 				}

@@ -303,7 +303,7 @@ func (a *App) apiPairStart(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "Burrow doesn't know an address your phone can use. Set the public address, or the home address for phones, in Settings.")
 		return
 	}
-	if !a.sure(w, r) {
+	if !a.okay(w, r, "Pair a phone?", "It can open your files here until you remove it.") {
 		return
 	}
 	id, key := make([]byte, chIDLen), make([]byte, 32)

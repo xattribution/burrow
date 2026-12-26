@@ -182,7 +182,16 @@ func (s *aiServer) apiSettings(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, "One share and one agent can't have more space than all shares together.")
 		return
 	}
-	if (set.FilesOn && !was.FilesOn || set.ShareOn && !was.ShareOn || set.Links && !was.Links) && !s.a.sure(w, r) {
+	title, text := "", ""
+	switch { // the page changes one at a time
+	case set.Links && !was.Links:
+		title, text = "Let AIs make links?", "Whoever has such a link can open what is behind it, without signing in."
+	case set.FilesOn && !was.FilesOn:
+		title, text = "Let AIs open files here?", "Each one opens only the folders someone allows it."
+	case set.ShareOn && !was.ShareOn:
+		title, text = "Turn on the drop-off?", "AIs leave files there for each other or for you, and see nothing of your folders."
+	}
+	if title != "" && !s.a.okay(w, r, title, text) {
 		return
 	}
 	s.a.st.setJSON("ai", set)
