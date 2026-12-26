@@ -783,9 +783,12 @@ func (a *App) stopUploads() {
 func partName(id string) string { return partPrefix + "up-" + id }
 
 func (a *App) dropUpload(id, dirRel string) {
-	if sid, ok := strings.CutPrefix(dirRel, quickPrefix); ok {
+	if to, ok := strings.CutPrefix(dirRel, quickPrefix); ok {
+		sid, _, _ := strings.Cut(to, "/")
 		if s, err := a.getShare(sid); err == nil && s.Quick {
 			_ = os.Remove(filepath.Join(a.uploadDir(s), partName(id)))
+		} else if err == nil && s.Pushed && cleanRel(to) == to {
+			_ = os.Remove(filepath.Join(a.keptRoot(), filepath.FromSlash(to), partName(id)))
 		}
 	} else if _, _, ok := a.remoteOf(dirRel); ok {
 		if d, err := a.remotePartsDir(); err == nil {

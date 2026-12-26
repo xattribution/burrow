@@ -59,6 +59,7 @@ type App struct {
 	rx        rxState      // files coming in through receive links
 	remotes   *remoteSet   // connected NAS, by library name
 	jobs      jobSet       // copies between libraries
+	visits    visitors     // of links to other devices (carry.go)
 	slow      slowAnswers  // work that outlasts a request through Cloudflare
 	tether    *tether      // reach from anywhere, over tethersys
 	certMu    sync.Mutex
@@ -312,6 +313,8 @@ func (a *App) deviceRoutes() http.Handler {
 		{"DELETE /api/shares/{id}/items", a.apiRemoveItem},
 		{"GET /api/shares/{id}/events", a.apiShareEvents},
 		{"GET /api/shares/{id}/qr.png", a.apiShareQR},
+		{"POST /api/shares/{id}/have", a.apiShareHave},
+		{"GET /api/link/{what}", a.apiLink},
 		{"GET /api/receives", a.apiReceives},
 		{"POST /api/receives/{id}/transfers/{t}", a.apiTransfer},
 		{"GET /api/device/me", a.apiDeviceMe},
@@ -1319,7 +1322,12 @@ func (a *App) apiDelFavorite(w http.ResponseWriter, r *http.Request) {
 // ---- shares ----
 
 func (a *App) apiShares(w http.ResponseWriter, r *http.Request) {
-	ss, err := a.listShares(r, userOf(r), r.URL.Query().Get("path"), r.URL.Query().Get("active") == "1")
+	q := r.URL.Query()
+	p := q.Get("path")
+	if dev := q.Get("device"); dev != "" { // of something there
+		p = farPath(dev, cleanRel(p))
+	}
+	ss, err := a.listShares(r, userOf(r), p, q.Get("active") == "1")
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -1338,6 +1346,8 @@ func (a *App) apiCreateShare(w http.ResponseWriter, r *http.Request) {
 		code := 400
 		if errors.Is(err, errAdminsOnly) {
 			code = 403
+		} else if errors.Is(err, errPeerOffline) {
+			code = http.StatusServiceUnavailable
 		}
 		httpErr(w, code, err.Error())
 		return
@@ -1377,6 +1387,7 @@ func (a *App) apiPatchShare(w http.ResponseWriter, r *http.Request) {
 	if s.Limited {
 		s.People = a.people(s.ID)
 	}
+	a.fillFar(&s)
 	a.address(r, &s)
 	writeJSON(w, s)
 }
@@ -1395,6 +1406,9 @@ func (a *App) apiDeleteShare(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Mode == "receive" || s.Mode == "drop" {
 		a.dropReceive(s)
+	}
+	if s.Device != "" {
+		defer a.dropKept(s)
 	}
 	_, _ = a.st.exec(`DELETE FROM share_items WHERE share_id=?`, s.ID)
 	_, _ = a.st.exec(`DELETE FROM shares WHERE id=?`, s.ID)

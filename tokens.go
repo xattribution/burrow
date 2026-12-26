@@ -200,6 +200,9 @@ func (a *App) shareInScope(u *User, s Share) bool {
 	if u.lim == nil || len(u.lim.folders) == 0 {
 		return true
 	}
+	if s.Device != "" {
+		return false
+	}
 	switch s.Mode {
 	case "link", "receive":
 		return u.lim.covers(s.Path)

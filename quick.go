@@ -42,16 +42,21 @@ func quickExpiry(at int64, hours float64) int64 {
 // quickTarget resolves an upload into a quick link. ok is false when dir isn't one.
 // Only the link's owner may add files, and only while the link works.
 func (a *App) quickTarget(u *User, dir string) (abs string, ok bool, err error) {
-	id, found := strings.CutPrefix(dir, quickPrefix)
+	to, found := strings.CutPrefix(dir, quickPrefix)
 	if !found {
 		return "", false, nil
 	}
+	id, _, deeper := strings.Cut(to, "/")
 	s, err := a.getShare(id)
-	if err != nil || !s.Quick || s.OwnerID != u.ID {
+	if err != nil || !s.Quick && !s.Pushed || s.Quick && deeper || s.OwnerID != u.ID {
 		return "", true, errNotAllowed
 	}
 	if a.shareState(&s) != "active" {
 		return "", true, errLinkEnded
+	}
+	if s.Pushed {
+		abs, err = a.pushTo(s, to)
+		return abs, true, err
 	}
 	abs = a.uploadDir(s)
 	if err := os.MkdirAll(abs, 0o750); err != nil {
@@ -66,6 +71,7 @@ func (a *App) sweepQuick(ctx context.Context) {
 	defer t.Stop()
 	for {
 		a.removeEndedQuick()
+		a.sweepKept()
 		select {
 		case <-ctx.Done():
 			return

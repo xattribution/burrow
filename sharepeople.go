@@ -97,7 +97,7 @@ func (a *App) apiLinkPeople(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "not found")
 		return
 	}
-	writeJSON(w, map[string]any{"providers": refs(a.linkWays()), "mail": a.mail.on()})
+	writeJSON(w, map[string]any{"providers": refs(a.linkWays()), "mail": a.mail.on(), "devices": a.carries()})
 }
 
 // cleanPeople is the list as it is kept and compared: lower case, each once.

@@ -18,10 +18,10 @@ const quiet = fn => async (...a) => { try { await fn(...a); await read(); } catc
 
 // One shape for a copy between devices, for files someone sends, and for files sent away.
 function ofCopy(c) {
-  const from = c.from_device || here().id, to = c.to_device || here().id;
-  return { id: 'c' + c.id, state: { copying: 'sending', canceled: 'stopped' }[c.state] || c.state, dir: c.files > 1 || !/\.\w+$/.test(c.to), name: base(c.to), line: `From ${nameOf(from)} to ${base(parent(c.to)) || base(c.to)} on ${nameOf(to)}`,
-    bytes: c.total, done: c.done, files: c.files, files_done: c.files_done, speed: c.speed, left: c.left, link: c.link, away: c.away, ended: c.ended, error: c.error, bad: c.problems || [], lost: c.skipped, to: fileHref(to, parent(c.to)),
-    again: 'Try again', act: a => (a === 'stop' || a === 'forget' ? api('/api/app/copy/' + c.id, { method: 'DELETE' })
+  const from = c.from_device || here().id, link = c.to_device === 'link', to = link ? here().id : c.to_device || here().id; // link: the copy that a link to another device keeps
+  return { id: 'c' + c.id, state: { copying: 'sending', canceled: 'stopped' }[c.state] || c.state, dir: c.files > 1 || !/\.\w+$/.test(c.to), name: base(c.to), line: link ? `From ${nameOf(from)} for a link` : `From ${nameOf(from)} to ${base(parent(c.to)) || base(c.to)} on ${nameOf(to)}`,
+    bytes: c.total, done: c.done, files: c.files, files_done: c.files_done, speed: c.speed, left: c.left, link: c.link, away: c.away, ended: c.ended, error: c.error, bad: c.problems || [], lost: c.skipped, to: link ? href('links', [to, c.to.split('/')[0]]) : fileHref(to, parent(c.to)),
+    again: !link && 'Try again', act: a => (a === 'stop' || a === 'forget' ? api('/api/app/copy/' + c.id, { method: 'DELETE' })
       : a === 'again' ? post('/api/app/copy', { from: { device: c.from_device || '', path: c.from }, to: { device: c.to_device || '', path: c.to }, more: true }).then(() => api('/api/app/copy/' + c.id, { method: 'DELETE' }))
         : post('/api/app/copy/' + c.id, { action: a })) };
 }

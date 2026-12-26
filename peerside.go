@@ -10,6 +10,7 @@ package main
 // a file that can't be copied is named and left out without stopping the others.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -308,6 +309,7 @@ type peerSide struct {
 	id   string
 	name string
 	kind string
+	link string       // reads only what a link to this path lets a visitor see
 	once bool         // don't wait: someone is waiting for the answer
 	away func(string) // told while the device is waited for, and with "" when it's back
 }
@@ -407,7 +409,11 @@ func (f peerFile) ModTime() time.Time { return time.UnixMilli(infoOf(f.e).Mtime)
 
 func (s *peerSide) stat(ctx context.Context, rel string) (fs.FileInfo, error) {
 	var in struct{ Entry Entry }
-	if _, err := s.ask(ctx, "GET", "/api/info?path="+url.QueryEscape(rel), nil, &in); err != nil {
+	uri := "/api/info?path=" + url.QueryEscape(rel)
+	if s.link != "" {
+		uri = s.linkURI("page", rel)
+	}
+	if _, err := s.ask(ctx, "GET", uri, nil, &in); err != nil {
 		return nil, err
 	}
 	in.Entry.Size = max(in.Entry.Size, 0)
@@ -419,8 +425,16 @@ func (s *peerSide) ls(ctx context.Context, rel string) (es []Entry, canWrite boo
 		Entries  []Entry
 		CanWrite bool `json:"can_write"`
 	}
-	_, err = s.ask(ctx, "GET", "/api/ls?path="+url.QueryEscape(rel), nil, &ls)
+	uri := "/api/ls?path=" + url.QueryEscape(rel)
+	if s.link != "" {
+		uri = s.linkURI("page", rel)
+	}
+	_, err = s.ask(ctx, "GET", uri, nil, &ls)
 	return ls.Entries, ls.CanWrite, err
+}
+
+func (s *peerSide) linkURI(what, rel string) string {
+	return linkURI(what, s.link, strings.TrimPrefix(strings.TrimPrefix(rel, s.link), "/"))
 }
 
 func (s *peerSide) list(ctx context.Context, rel string) ([]fs.FileInfo, error) {
@@ -539,7 +553,11 @@ func (r *peerReader) connect() error {
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.cancel, r.watch = cancel, time.AfterFunc(copyStall, cancel)
-	resp, err := pe.get(ctx, "/api/raw?path="+url.QueryEscape(r.rel), map[string]string{"Range": fmt.Sprintf("bytes=%d-", r.off)})
+	uri := "/api/raw?path=" + url.QueryEscape(r.rel)
+	if r.s.link != "" {
+		uri = r.s.linkURI("raw", r.rel)
+	}
+	resp, err := pe.get(ctx, uri, map[string]string{"Range": fmt.Sprintf("bytes=%d-", r.off)})
 	if err != nil {
 		return err
 	}
@@ -747,7 +765,17 @@ func (r *copyRun) goOn() (err error) {
 	if r.src, err = r.c.copySide(copyPlace{r.j.FromDevice, r.j.From}, r.away); err == nil {
 		r.dst, err = r.c.copySide(copyPlace{r.j.ToDevice, r.j.To}, r.away)
 	}
+	r.forLink()
 	return err
+}
+
+// forLink lets the two sides of a copy for a link know of each other.
+func (r *copyRun) forLink() {
+	k, ok := r.dst.(*keptSide)
+	if p, far := r.src.(*peerSide); ok && far {
+		p.link, k.from = r.j.From, p
+		k.had = func(n int64) { r.set(func(j *job) { j.Done += n }) }
+	}
 }
 
 // pauseCopy stops a copy so that it can go on from there.
@@ -835,6 +863,13 @@ func (c *acct) copySide(p copyPlace, away func(string)) (copySide, error) {
 		}
 		return fileSide{c.a.cfg.SendDir}, nil
 	}
+	if p.Device == forLink {
+		k, err := c.a.keptSide(p.Path)
+		if err != nil || k.s.OwnerID != c.person() {
+			return nil, cmp.Or(err, errNotAllowed)
+		}
+		return k, nil
+	}
 	if p.Device == "" {
 		return &nasSide{a: c.a, uid: c.person()}, nil
 	}
@@ -877,6 +912,7 @@ func (c *acct) startCopy(ctx context.Context, from, to copyPlace, more bool) (st
 		if r.dst, err = c.copySide(to, r.away); err != nil {
 			return
 		}
+		r.forLink()
 		if fi, err = r.src.stat(ctx, from.Path); err != nil {
 			return
 		}
@@ -951,6 +987,9 @@ func (r *copyRun) run(top fs.FileInfo) {
 			err = r.tree(r.j.From, r.j.To, top, have)
 		}
 		r.c.a.copying.Delete(r)
+	}
+	if r.j.ToDevice == forLink {
+		defer r.keptEnded(err)
 	}
 	if !putOff(r.ctx) {
 		r.forget()
@@ -1243,6 +1282,10 @@ func (s *appServer) copy(w http.ResponseWriter, r *http.Request) {
 	}
 	if readJSON(r, &in) != nil {
 		httpErr(w, 400, "bad request")
+		return
+	}
+	if in.From.Device == forLink || in.To.Device == forLink { // that is the link's own business
+		httpErr(w, 404, "That device isn't on this account.")
 		return
 	}
 	id, err := s.c.startCopy(r.Context(), in.From, in.To, in.More)

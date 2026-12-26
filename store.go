@@ -113,7 +113,7 @@ func openStoreWith(path string, cacheKB int) (*Store, error) {
 	if err := migrateUsers(db); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + receiveSchema + dropSchema + sendSchema + copiesSchema); err != nil {
+	if _, err := db.Exec(deviceSchema + writeSchema + tokenEventSchema + receiveSchema + dropSchema + sendSchema + copiesSchema + keptSchema); err != nil {
 		return nil, err
 	}
 	for _, q := range []string{ // devices of an account (enroll.go); empty for paired phones
@@ -128,6 +128,9 @@ func openStoreWith(path string, cacheKB int) (*Store, error) {
 		`ALTER TABLE receive_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,   // where it arrived, once the link leads to another folder
 		`ALTER TABLE send_files ADD COLUMN dir TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE copies ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE shares ADD COLUMN keep INTEGER NOT NULL DEFAULT 0`,   // a link to another device: 1 a copy is wanted, 2 it is whole (carrykeep.go)
+		`ALTER TABLE shares ADD COLUMN gone INTEGER NOT NULL DEFAULT 0`,   // that device said last that it doesn't share this
+		`ALTER TABLE shares ADD COLUMN pushed INTEGER NOT NULL DEFAULT 0`, // that device sends the copy itself
 	} {
 		_, _ = db.Exec(q) // "duplicate column" means already applied
 	}

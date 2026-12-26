@@ -71,8 +71,10 @@ func (a *App) openNoFollow(abs string) (*os.File, error) {
 			base = dir
 		}
 	}
-	if q := a.quickRoot(); under(q) {
-		base = q
+	for _, dir := range []string{a.quickRoot(), a.keptRoot()} {
+		if under(dir) {
+			base = dir
+		}
 	}
 	rel, err := filepath.Rel(base, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {

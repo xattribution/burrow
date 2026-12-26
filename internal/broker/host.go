@@ -94,6 +94,9 @@ func (h *held) set(person string, on bool) bool {
 	return true
 }
 
+// CarriesLinks says whether share links here can lead to other devices.
+func (s *Server) CarriesLinks() bool { return s.cfg.CarriesLinks }
+
 // Hold cuts off all of a person's devices but the program's own, until they are taken off
 // the list, so their access doesn't depend on how fast that works. It isn't remembered
 // across a restart.
