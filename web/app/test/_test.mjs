@@ -1249,7 +1249,9 @@ await test('server: one key for both, and one for several AIs', { scene: 'nas', 
   await btn('Make key').click(); await p.getByText('Netspline-Agent').waitFor(); await btn('Turn on').click(); await until(() => w.settings.public_mcp, 'keys work at the address that is shown'); await p.getByText('Keys don\u2019t work at this address yet').waitFor({ state: 'detached' }); const s = w.tokens[0].scope;
   assert.deepEqual([s.hub, s.dropoff, s.none_here, s.folders, s.tools.search_files, w.tokens[0].expires], [true, true, true, [], 'off', 0]);
   await btn('Done').click(); await p.locator('main').getByRole('link', { name: /^Relay.*Can use the drop-off/ }).waitFor();
-  await p.locator('main').getByRole('link', { name: /^Crew/ }).click(); await p.locator('.side').getByText('Reviewer: Read a file').waitFor(); await p.locator('.side').getByRole('link', { name: /^Reviewer \(Crew\)/ }).click(); await p.locator('.side').getByRole('heading', { name: 'Reviewer (Crew)' }).waitFor();
+  await p.locator('main').getByRole('link', { name: /^Crew/ }).click(); await p.locator('.side').getByText('Reviewer: Read a file').waitFor(); 
+  const its = p.locator('.side .section', { has: p.getByRole('link', { name: /^Tester/ }) }); assert.deepEqual((await its.getByRole('link').allInnerTexts()).map(x => x.split('\n')[0]), ['Reviewer', 'Builder', 'Archivist', 'Tester'], 'those that were here first, without the name of the program'); await its.getByRole('link', { name: /^Tester.*Not here yet/ }).waitFor(); await p.locator('main').getByRole('link', { name: /^Crew.*for 4 AIs/ }).waitFor();
+  await its.getByRole('link', { name: /^Reviewer/ }).click(); await p.locator('.side').getByRole('heading', { name: 'Reviewer (Crew)' }).waitFor();
   await p.locator('.side').getByRole('switch', { name: 'Drop-off' }).uncheck(); await until(() => w.ai.agents.find(a => a.id === 'reviewer-6v2x9b').state === 'off', 'one of them is off');
 });
 await test('server: an agent of the drop-off alone: renamed, turned off with what it left, removed', { scene: 'nas', size: [1440, 900], hash: '#/ai' }, async ({ p, w, btn }) => {
@@ -1258,6 +1260,11 @@ await test('server: an agent of the drop-off alone: renamed, turned off with wha
   await s.getByRole('switch', { name: 'Drop-off' }).click(); await btn('Cancel').click(); await until(() => s.getByRole('switch', { name: 'Drop-off' }).isChecked(), 'still on'); assert.equal(w.ai.agents[1].state, 'on');
   await s.getByRole('switch', { name: 'Drop-off' }).click(); await btn('Turn off and end them').click(); await until(() => w.ai.agents[1].state === 'off' && w.ended && w.lent[0].state === 'ended', 'off, and what it left ended');
   await s.getByRole('button', { name: 'Remove' }).click(); await p.locator('dialog').getByRole('button', { name: 'Remove' }).click(); await until(() => w.ai.agents.length === n - 1, 'removed'); await s.waitFor({ state: 'hidden' });
+});
+await test('server: a group keeps an AI its program doesn\u2019t have now, and the history says who came and went', { scene: 'nas', size: [1440, 900], hash: '#/ai', before: w => { w.ai.groups[0].agents.push('planner-5d8h2x'); } }, async ({ p, w, btn }) => {
+  await p.getByRole('button', { name: /^reviewers/ }).click(); await p.locator('.panel').getByLabel('ChatGPT', { exact: true }).uncheck(); await btn('Save').click();
+  await until(() => w.ai.groups[0].agents.join() === 'claude-7k3m9q,planner-5d8h2x', 'the one that isn\u2019t shown is kept');
+  await p.locator('main').getByRole('link', { name: /^History/ }).click(); await p.getByText('Tester (Crew) was added').waitFor(); await p.getByText('Planner (Crew) is no longer in its program').waitFor();
 });
 await test('server: what is on its way between agents, its files, more time, ended', { scene: 'nas', size: [1440, 900], hash: '#/ai' }, async ({ p, w, btn }) => {
   await p.locator('main').getByRole('link', { name: /^Site photos/ }).click(); await p.getByText('91.6 MB of 202 MB so far').waitFor();

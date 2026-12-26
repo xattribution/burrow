@@ -6,7 +6,7 @@ import { skeleton } from './list.js';
 import { split } from './split.js';
 import { panel, sideHead } from './side.js';
 import { A, askRow, askButtons, onAsks } from './asks.js';
-import { keyDetail, makeKey, changesRow, over } from './ai.js';
+import { keyDetail, makeKey, changesRow, over, used } from './ai.js';
 import { canWords, dropWords, readTools } from './access.js';
 
 const GB = 1024; // of MB
@@ -124,7 +124,7 @@ export function aisPage(box) {
       before: async sc => (g && x.scope.dropoff && !sc.dropoff && from.length ? await endToo(`Turn off the drop-off for ${x.name}?`, 'Turn off', from.length) ?? null : false),
       saved: end => end && api('/api/ai/agents/' + g.id, { method: 'PATCH', body: { end_shares: true } }),
       facts: g && [g.state === 'waiting' && row('Drop-off', admin ? btn('Allow', async e => busy(e.currentTarget, async () => { try { await api('/api/ai/agents/' + g.id, { method: 'PATCH', body: { state: 'on' } }); await read(); } catch (e2) { toast(e2.message); } })) : value('Waiting for an admin')), idRow(g), row('Left there', value(size(g.sent))), row('Fetched', value(size(g.got)))],
-      more: [x.named?.length > 0 && [h('h2', {}, 'AIs that use this key'), h('div', { class: 'section' }, x.named.map(n => line(['agent', n.id], '', n.name, n.last_used ? `Last here ${when(n.last_used)}` : '', n.state === 'off' ? 'Off' : '')))],
+      more: [x.named?.length > 0 && [h('h2', {}, 'AIs that use this key'), h('div', { class: 'section' }, [...x.named].sort((a, b) => b.last_used - a.last_used || a.name.localeCompare(b.name)).map(n => line(['agent', n.id], '', n.name.endsWith(` (${x.name})`) ? n.name.slice(0, -x.name.length - 3) : n.name, used(n.last_used), n.state === 'off' ? 'Off' : '')))],
         now.length > 0 && [h('h2', {}, 'In the drop-off now'), h('div', { class: 'section' }, now.map(shareLine))]],
       history: g && [h('h2', {}, 'What it did in the drop-off'), log(g.id)] });
   }
@@ -156,7 +156,7 @@ export function aisPage(box) {
       now.length > 0 && [h('h2', {}, 'In the drop-off now'), h('div', { class: 'section' }, now.map(shareLine))],
       mine && [h('h2', {}, 'History'), log(g.id)],
       mine && h('div', { class: 'actions start' }, btn('Remove', async () => {
-        if (!await confirm({ title: `Remove ${g.name}?`, text: g.named ? 'What it left in the drop-off is deleted. It comes back when the program calls for it again. Turn it off to keep it out.' : 'It is signed out, and what it left in the drop-off is deleted.', action: 'Remove' })) return;
+        if (!await confirm({ title: `Remove ${g.name}?`, text: g.named ? 'What it left in the drop-off is deleted. It comes back as long as the program has it. Turn it off to keep it out.' : 'It is signed out, and what it left in the drop-off is deleted.', action: 'Remove' })) return;
         try { await api('/api/ai/agents/' + g.id, { method: 'DELETE' }); away(); await read(); toast(`${g.name} is removed`); } catch (x) { fail(err, x); }
       }, { cls: 'danger' })));
   }
@@ -190,7 +190,7 @@ export function aisPage(box) {
       const picks = v.agents.map(a => h('input', { type: 'checkbox', class: 'check', value: a.id, id: 'g-' + a.id, checked: g?.agents.includes(a.id) })), ok = h('button', { type: 'submit', class: 'btn primary big' }, h('span', {}, g ? 'Save' : 'Make group'));
       name.addEventListener('input', () => { name.value = name.value.toLowerCase().replaceAll(' ', '-'); });
       return h('form', { onsubmit: e => { e.preventDefault(); busy(ok, async () => { put(err); try {
-        await api('/api/ai/groups/' + encodeURIComponent(name.value), { method: 'PUT', body: { agents: picks.filter(c => c.checked).map(c => c.value) } });
+        await api('/api/ai/groups/' + encodeURIComponent(name.value), { method: 'PUT', body: { agents: [...picks.filter(c => c.checked).map(c => c.value), ...(g?.agents || []).filter(id => !v.agents.some(a => a.id === id))] } });
         if (g && g.name !== name.value) await api('/api/ai/groups/' + g.name, { method: 'DELETE' });
         close(); read();
       } catch (x) { fail(err, x); } }); } }, field('Name', name), h('fieldset', {}, h('legend', {}, 'AIs'), h('div', { class: 'section' }, picks.map((c, i) => row(v.agents[i].name, c, { forId: c.id })))), err,
@@ -216,7 +216,7 @@ export function aisPage(box) {
   }
   function happened(e, short) {
     const who = e.name || (['got', 'wrong_secret'].includes(e.kind) ? 'Someone with the link' : e.agent ? 'An AI that is gone' : 'You'), what = e.detail || 'something';
-    const did = { connected: 'signed in', waiting: 'waits to be allowed', declined: `said no to ${what}`, disconnected: e.agent ? 'was signed out' : `signed ${what} out`, copied: 'was signed out: someone used a copy of its sign-in', renamed: `is now called ${what}`, allowed: 'was allowed', turned_off: 'was turned off', removed: 'was removed',
+    const did = { connected: 'signed in', waiting: 'waits to be allowed', declined: `said no to ${what}`, disconnected: e.agent ? 'was signed out' : `signed ${what} out`, copied: 'was signed out: someone used a copy of its sign-in', renamed: `is now called ${what}`, allowed: 'was allowed', turned_off: 'was turned off', removed: 'was removed', added: 'was added', gone: 'is no longer in its program', back: 'is in its program again',
       shared: `left ${what}`, ready: `finished sending ${what}`, got: `fetched ${what}`, wrong_secret: `tried ${plural(e.bytes || 1, 'wrong secret')} for ${what}`, asked: `asked for more time for ${what}`, extended: `gave ${what} more time`, refused: `gave ${what} no more time`, ended: `${what} ended` }[e.kind] || e.kind.replaceAll('_', ' ');
     return e.kind === 'ended' ? cap(did) : short && e.agent ? cap(did) : `${who} ${did}`;
   }
