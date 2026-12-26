@@ -692,10 +692,12 @@ func (a *App) apiShareHave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]bool{"have": false, "sum": false}
-	if in.SHA256 == "" {
+	fi := peerFile{remoteInfo{Entry{Name: in.Name, Size: in.Size, Ms: in.Mtime}}}
+	if is, err := (&keptSide{a: a, s: s}).stat(r.Context(), dir+"/"+in.Name); err == nil && !is.IsDir() && sameVersion(is, fi) {
+		out["have"] = true // from before the connection broke
+	} else if in.SHA256 == "" {
 		out["sum"] = in.Size > 0 && len(a.sameSize(u, in.Size, in.Name, false)) > 0
 	} else {
-		fi := peerFile{remoteInfo{Entry{Name: in.Name, Size: in.Size, Ms: in.Mtime}}}
 		out["have"] = a.useSame(u, s.ID, dir+"/"+in.Name, "", fi, func() (string, error) { return in.SHA256, nil })
 	}
 	writeJSON(w, out)

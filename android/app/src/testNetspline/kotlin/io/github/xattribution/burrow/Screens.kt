@@ -60,6 +60,7 @@ class Screens(private val compose: ComposeTestRule, private val what: String) : 
     }
 
     fun open(i: Intent) = scenario!!.onActivity { a -> ReflectionHelpers.callInstanceMethod<Unit>(a, "onNewIntent", ReflectionHelpers.ClassParameter.from(Intent::class.java, i)) }
+    fun onShell(f: (io.github.xattribution.burrow.ui.net.Shell) -> Unit) = scenario!!.onActivity { f(androidx.lifecycle.ViewModelProvider(it)[io.github.xattribution.burrow.ui.net.Shell::class.java]) }
     fun open(link: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
 
     fun texts(): List<String> = runCatching {

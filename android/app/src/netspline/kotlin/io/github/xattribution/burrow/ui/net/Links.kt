@@ -66,7 +66,7 @@ fun LinksPage() {
                 if (on.isEmpty() && off.isEmpty()) item { Empty("No links yet", null, "Show files", Ic.link) { shell.go(Dest.FILES) } }
                 section("On", on)
                 section("Off", off.take(30))
-                val gone = away.filter { (it as? Place.Device)?.device?.kind !in setOf("android", "ios") }
+                val gone = away.filter { (it as? Place.Device)?.device?.kind !in setOf("android", "ios") && (g.places.server() == null || some.any { l -> l.first == it.id }) }
                 if (gone.isNotEmpty()) item { Column(Modifier.padding(horizontal = 10.dp, vertical = 24.dp)) { gone.forEach { p -> Note(if ((p as? Place.Device)?.device?.asleep == true) "${p.name} is offline, so its links don’t open." else "${p.name} didn’t answer, so its links aren’t listed.") } } }
             }
         }
@@ -79,9 +79,11 @@ private fun LinkLine(place: String, s: Share) {
     val shell = LocalShell.current
     val on = s.state == "active"
     val where = when {
+        s.waiting -> "Waits for ${deviceOf(g, place, s)}"
         s.mode == "collection" -> "${plural(s.items, "item")} on ${g.places.nameOf(place)}"
         s.outside -> "Into the uploads of ${g.places.nameOf(place)}"
         s.takesFiles -> "Into ${placeOf(g, place, s.path)}"
+        s.device.isNotEmpty() -> "From ${(if (s.dir) s.path else s.path.parent()).base()} on ${deviceOf(g, place, s)}"
         else -> "From ${placeOf(g, place, if (s.dir) s.path.ifEmpty { "" } else s.path.parent())}"
     }
     val got = if (s.takesFiles) { if (s.received > 0) "${plural(s.received, "file")} arrived" else null } else if (s.downloads > 0) plural(s.downloads, "download") else null

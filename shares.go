@@ -491,7 +491,7 @@ func (a *App) createShare(r *http.Request, u *User, in ShareInput) (Share, error
 	s, err := a.getShare(id)
 	s.State, s.People = a.shareState(&s), in.People
 	if keep == 1 {
-		go func() { _ = a.keep(s) }()
+		go func(s Share) { _ = a.keep(s) }(s)
 	}
 	a.fillFar(&s)
 	a.address(r, &s)

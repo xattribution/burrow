@@ -513,6 +513,10 @@ func TestLinkToAPhone(t *testing.T) {
 			t.Errorf("%s: %s", d, b)
 		}
 	}
+	e.pc.do("POST", nas+"/api/fs/mkdir", map[string]any{"path": dir + "/day"}, 200, nil)
+	if code, _, _ := e.pc.req("POST", nas+"/api/fs/mkdir", map[string]any{"path": quickPrefix + s.ID + "/Other"}); code == 200 {
+		t.Error("a folder beside the link's")
+	}
 	var st struct{ ID string }
 	e.pc.do("POST", nas+"/api/uploads", map[string]any{"dir": dir + "/day", "name": "b.jpg", "size": 7, "mtime": 1700000000123, "conflict": "skip"}, 200, &st)
 	if code, b, _ := e.pc.req("PUT", nas+"/api/uploads/"+st.ID+"?offset=0", []byte("another")); code != 200 {
@@ -524,6 +528,10 @@ func TestLinkToAPhone(t *testing.T) {
 	}
 	if g := e.v.want(200, "GET", at+"/raw?p=a.jpg", nil); g.body != "a picture" {
 		t.Error(g.body)
+	}
+	dir += "/day"
+	if ask("b.jpg", "another", ""); !out.Have { // asked again after a break
+		t.Errorf("%+v", out)
 	}
 	if g := e.v.want(200, "GET", at+"/raw?p=day/b.jpg", nil); g.body != "another" {
 		t.Error(g.body)

@@ -260,6 +260,16 @@ func (a *App) apiMkdir(w http.ResponseWriter, r *http.Request) {
 
 // mkdir makes the folder p, and any missing parents when parents is set.
 func (a *App) mkdir(u *User, p string, parents bool) (Entry, error) {
+	if abs, link, err := a.quickTarget(u, p); link { // a folder a phone sends for a link
+		if err != nil {
+			return Entry{}, err
+		}
+		fi, err := os.Stat(abs)
+		if err != nil {
+			return Entry{}, err
+		}
+		return entryFromInfo(p, fi), nil
+	}
 	if _, _, ok := a.remoteOf(p); ok {
 		return a.remoteMkdir(u, p, parents)
 	}

@@ -131,7 +131,7 @@ class ShareActivity : ComponentActivity() {
                 // where a link's files can go: this phone's own Burrow, or a device of the account that is on
                 val targets = places.filter { (it is Place.Home && graph.device.current != null) || (it is Place.Device && !it.device.asleep) }
                 var via by rememberSaveable { mutableStateOf(graph.app.getSharedPreferences("files", MODE_PRIVATE).getString("share", null)) }
-                val target = targets.firstOrNull { it.id == via } ?: targets.firstOrNull()
+                val target = targets.firstOrNull { it.id == via } ?: targets.firstOrNull { (it as? Place.Device)?.device?.runsAccount == true } ?: targets.firstOrNull()
                 if (picking) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         SaveToFolder(shared, onDone = { finish() }, onCancel = { picking = false })

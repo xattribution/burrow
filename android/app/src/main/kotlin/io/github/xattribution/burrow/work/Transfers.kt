@@ -386,6 +386,11 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
             }
             runCatching { setForeground(info(label, where, done, done + size)) }
+            // what a backup has brought there needn't go twice
+            if (into.startsWith("@share/") && dst is BurrowFs && dst.conn.use { api -> api.hasForLink(into, e.name, size, mtime) { sumOf(edit?.second?.source() ?: openSource(src, e.path)) } }) {
+                done += size
+                return
+            }
             val at = dst.put(into, e.name, size, mtime, open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
                 goesOn(id)
                 q.progress(done + n, "", now(), id, from)
@@ -397,6 +402,12 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         copy(src.stat(spath).copy(path = spath), ddir)
         if (missed > 0) throw IOException((if (missed == 1) "1 item has a name that can't be used here" else "$missed items have names that can't be used here") + ". Everything else was copied" + if (move) ", and nothing was deleted" else "")
         if (move) src.delete(spath)
+    }
+
+    private fun sumOf(s: Source): String {
+        val hash = okio.HashingSource.sha256(s)
+        hash.buffer().use { it.readAll(okio.blackholeSink()) }
+        return hash.hash.hex()
     }
 
     private fun openSource(fs: PlaceFs, path: String): Source {
