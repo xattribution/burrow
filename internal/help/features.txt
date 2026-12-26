@@ -959,7 +959,7 @@ never: only a broken or foreign program gets to see it | bad message
 never: only a broken or foreign program gets to see it | bad name
 never: programs tell each other this, people see something else | bad redirect address
 never: only a broken or foreign program gets to see it | bad request
-ai-tools | binary file; not readable as text
+ai-tools | binary file; not readable as text. What is in pictures, PDFs and other such files can't be read with these tools: say so
 never: only an AI gets to see it, with what to do next | box is 'received' or 'sent'
 start-computer | can't add …: …
 trouble-files | can't open this folder
@@ -1049,7 +1049,7 @@ never: only an AI gets to see it, with what to do next | give the share a title
 burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
-never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it
+never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it…
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
 never: only in the log; people read "the device is offline" | it answered …
@@ -1089,9 +1089,9 @@ sign-out | no other device on this account can approve new ones; after signing o
 never: inside the app on a phone, or shown by it in its own words | no place for the settings
 never: only for the program itself; the file is opened again | no range
 trouble-server | no server found at …. Check the address, and that the server is running
-burrow-links | no share with that id
 never: only an AI gets to see it, with what to do next | no share with that id. IDs that begin with sh- are for …
-burrow-links | no shared folder with that id
+burrow-links | no share with that id…
+burrow-links | no shared folder with that id…
 burrow-nas | no such connection
 trouble-files | no such job
 ai-tools | no such token
@@ -1119,7 +1119,7 @@ burrow-connect | nothing comes through the tunnel
 never: said between two parts of the program | nothing to do
 never: only an AI gets to see it, with what to do next | nothing was shared. …: …
 never: only an AI gets to see it, with what to do next | nothing was shared: the content doesn't match the SHA-256 you gave. Send it again
-ai-tools | on other devices this key can only search, list and read
+ai-tools | on other devices you can only read
 never: only an AI gets to see it, with what to do next | one agent may make … shares with … files altogether within 24 hours, and you have made … with …. Put more into one file, such as a zip, or wait
 never: only an AI gets to see it, with what to do next | one call takes … characters of text and … as base64, all files together. Send files in parts (more: true, then …), or give `bytes` and upload them
 server-app | one file after another couldn't be copied: …
@@ -1143,6 +1143,7 @@ trouble-server | public address must start with https://
 burrow-settings | public address: use the form https://share.example.com
 trouble-reach | quit {app} first
 burrow-settings | reach from anywhere is off on this Burrow
+never: only an AI gets to see it, with what to do next | recent_changes is only for this device…
 never: programs tell each other this, people see something else | redirect addresses are https, or http on localhost
 never: only a broken or foreign program gets to see it | replayed message
 never: only a broken or foreign program gets to see it | request signature missing or wrong
@@ -1313,7 +1314,7 @@ burrow-nas | the other Burrow didn't answer a range request
 server-app | the other device gave an answer that makes no sense
 server-app | the other device no longer has the part that was sent
 never: only an AI gets to see it, with what to do next | the owner allows sharing with connected agents only
-never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that
+never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that…
 never: only an AI gets to see it, with what to do next | the owner turned this agent off
 never: only an AI gets to see it, with what to do next | the owner was asked already and hasn't answered yet. Until they do, the share ends at …
 ai-hub | the program says that you are …, so you can't go by …. Leave … out
@@ -1463,6 +1464,7 @@ link-people | you emailed too many links today; make it without emailing it
 ai-tools | you have no drop-off here. The person can allow it in …. Tell them, and don't look for another way
 ai-share | you have … agents, which is the limit. Remove one first
 never: only an AI gets to see it, with what to do next | you have … shares that haven't ended yet, which is the limit. End some with …
+never: only an AI gets to see it, with what to do next | you see only this device, not one called …. Leave `device` out to use this one
 plan | your plan has ended: devices still reach each other on the same network
 open-files | {app} can't open your Downloads folder
 open-files | {app} can't write to your Downloads folder
@@ -1491,6 +1493,7 @@ burrow-connect | … has no other way to sign in than …. Set a password for th
 never: only an AI gets to see it, with what to do next | … has nobody in it but you
 never: only an AI gets to see it, with what to do next | … has to be a whole number
 never: only an AI gets to see it, with what to do next | … has to be a whole number, 0 or more
+never: only an AI gets to see it, with what to do next | … is only for this device
 never: only an AI gets to see it, with what to do next | … isn't a file. Folders can't be shared this way
 ai-tools | … isn't a folder you can see
 link-people | … isn't an email address
@@ -1499,10 +1502,11 @@ never: only the program itself can cause it | … isn't the server in this proce
 burrow-connect | … only works at …. Open that address first.
 server-app | … was away for too long
 never: only an AI gets to see it, with what to do next | … was changed while it was being copied, so nothing was shared. Try again
+never: only an AI gets to see it, with what to do next | …. IDs in the drop-off begin with sh-…
 ai-tools | …. Look whether it was done before you try again
 never: only an AI gets to see it, with what to do next | …. One request carries 64 MiB at most, and the file … bytes.
 never: only an AI gets to see it, with what to do next | …: give bytes only for a file you upload, without text or base64
-never: only an AI gets to see it, with what to do next | …: give its content in text or base64, or its exact size in bytes to upload it
+never: only an AI gets to see it, with what to do next | …: give its content in text or base64, or its exact size in bytes to upload it…
 trouble-signin | …: this device's clock is off
 trouble-drive | …: … … still in …
 
