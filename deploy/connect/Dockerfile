@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build from the repository's root:
 #   docker build -f deploy/connect/Dockerfile -t burrow-connect .
-FROM --platform=$BUILDPLATFORM golang:1.26.9-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 ARG TARGETOS TARGETARCH
 RUN apk add --no-cache ca-certificates
 WORKDIR /src
@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
  && mkdir -p /out/data
 
 # the programs for people who send files, which the page behind a code offers
-FROM --platform=$BUILDPLATFORM golang:1.26.9-alpine AS programs
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS programs
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY desktop/go.mod desktop/go.sum ./desktop/
