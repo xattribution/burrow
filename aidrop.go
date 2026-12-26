@@ -191,6 +191,8 @@ func (a *App) about(r *http.Request) string {
 	if drop != nil {
 		say(spell(fmt.Sprintf("DROP-OFF, the tools that begin with dropoff_: a place to hand something over. Leave files or text for another AI, or for a person with a link and a secret, and fetch what was left for you. Everything in it is deleted after %s at most, and it isn't part of the person's files. Don't use it to save or keep anything, and don't look there for the person's own files. Call %s first to learn your own ID and the IDs of the others. Nobody is notified: tell the receiver yourself, or ask the person to. When someone says that something was left for you, call %s, then %s.",
 			aiHours(a.ai.settings().MaxHours), callName("agents"), callName("list_shares"), callName("get_share")), true))
+	} else if a.ai != nil && a.ai.settings().ShareOn && sc.mode(u, aiFilesTool) != toolOff {
+		say("DROP-OFF: a place where AIs hand files to one another, for a day at most. You can only leave copies of the person's files there, with share_with_agents, and can't fetch anything.")
 	} else if a.ai != nil {
 		say("You have no drop-off here, the place where AIs hand files to one another.")
 	}

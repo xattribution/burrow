@@ -183,9 +183,9 @@ main { --in: 24px; min-height: calc(100dvh - 68px - var(--gap)); padding: 22px v
 .tree ul { list-style: none; } .leafrow { display: flex; align-items: center; min-height: 44px; border-radius: var(--r-fill); }
 .fold-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; align-self: stretch; padding: 4px 0 4px calc(var(--depth, 0) * 18px); border-radius: var(--r-fill); cursor: default; } .fold-line[aria-expanded] { cursor: pointer; }
 .fold-line .lead { width: 22px; height: 22px; margin: 0; } .fold-line .go { transition: transform var(--fast); } .fold-line[aria-expanded=true] .go { transform: rotate(90deg); } .fold-line .go.none { visibility: hidden; }
-.fold-line .note:empty { display: none; } .fold-line .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-line .note:empty { display: none; } .fold-line .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fold-line .note.whole { white-space: normal; }
 .may { flex: none; width: 56px; align-self: stretch; display: grid; place-items: center; cursor: pointer; } .may:not(:has(input:not(:disabled))) { cursor: default; } .may .check:disabled { opacity: .55; }
-.tree li.none { padding: 8px 0 8px calc(26px + var(--depth, 0) * 18px); color: var(--ink-2); font-size: var(--t-s); } .tree li.none .btn { margin-left: -8px; }
+.tree li.none { text-align: left; padding: 8px 0 8px calc(26px + var(--depth, 0) * 18px); color: var(--ink-2); font-size: var(--t-s); } .tree li.none .btn { margin-left: -8px; }
 @media (hover: hover) { .leafrow:has(.fold-line[aria-expanded]):hover { background: var(--fill); } }
 .steps { margin: 18px 0 0; padding: 0 0 0 20px; display: grid; gap: 10px; } .facts { margin-top: 24px; } .actions.foot > :is(.can, .err) { flex: 1 1 100%; margin: 0; }
 

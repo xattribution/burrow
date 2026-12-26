@@ -62,7 +62,7 @@ Under **AIs** each AI has one line with what it can do and when it was last here
 
 Choose an AI to change its name, folders and abilities in place, then choose **Save**. **ID in the drop-off** is how others send to it. **Left there** and **Fetched** say how much went each way, and **Signed in from** where it connected.
 
-- Turn **Drop-off** off for an AI, and it can't leave or fetch anything. If something it left can still be fetched, you choose between **Turn off, leave it** and **Turn off and end it**.
+- Turn **Drop-off** off for an AI, and it can't leave or fetch anything. It can't put copies of its files there either. If something it left can still be fetched, you choose between **Turn off, leave it** and **Turn off and end it**.
 - **Remove …?** asks first. Then the AI is signed out, what it left is deleted, and it says **… is removed**.
 - An AI that has the drop-off alone can also be signed out. **Sign … out?** asks first, and it has to sign in again before it can do anything.
 - Choose **End now** for something in the drop-off, and its files are deleted at once. Whoever opens the link then reads **This share has ended.**

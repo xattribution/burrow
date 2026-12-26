@@ -780,15 +780,14 @@ for (const size of [[412, 860], [1280, 850]]) for (const scheme of ['light', 'da
     await p.getByText('You turned this AI off. Connect turns it on again.').waitFor();
     await fits(p);
     await btn('Connect').click();
-    await p.getByLabel('Password for jared').fill('wrong'); await btn('Connect').click(); await p.getByText('That password is wrong').waitFor();
-    await p.getByLabel('Password for jared').fill('correct horse battery'); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
+    await p.getByText('back at the program').waitFor(); // the page itself is the question, however long ago they signed in
     assert.deepEqual(w.answered, { allow: true, name: 'Claude on kdesktop', continue: 'claude-7k3m9q' });
   });
   await test(at + 'files', { scene: 'on', url: ASK, size, scheme, before: w => { w.ask = filesAsk; } }, async ({ p, w, btn }) => {
     await p.getByText('Go on only if you just started it.').waitFor();
     await btn('Connect').click(); await p.getByText('Tick a folder, or turn Files off.').waitFor(); assert.equal(w.answered, undefined);
     await p.getByRole('button', { name: 'DOCUMENTS' }).click(); await p.getByLabel('Read Taxes').waitFor(); await fits(p);
-    await p.getByLabel('Change DOCUMENTS').check(); assert.ok(await p.getByLabel('Read Taxes').isDisabled()); await p.getByText('Codex can read and change 1 folder on').waitFor(); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
+    await p.getByLabel('Change DOCUMENTS').check(); assert.ok(await p.getByLabel('Read Taxes').isDisabled()); await p.getByText('Codex can read and change the folder DOCUMENTS on').waitFor(); await btn('Connect').click(); await p.getByText('back at the program').waitFor();
     const { tools, folders, change, dropoff } = w.answered.scope;
     assert.deepEqual([folders, change, dropoff], [['DOCUMENTS'], null, true]); assert.equal(tools.read_text_file, 'on'); assert.equal(tools.move_item, 'ask'); assert.equal(tools.create_share_link, 'off');
   });

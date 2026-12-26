@@ -15,7 +15,7 @@ related: ai-share, share-folder, drive
 
 3. Give it a name. The name is only for you, so you know later which AI is which.
 4. Under **Files**, tick the folders. Open a device or a folder to get to the ones inside, as deep as it goes, or look one up with **Find a folder**. A long list shows 200 folders at a time, and **Show 200 more** brings the next.
-5. Choose when the **Key ends after**, 30 days if you change nothing, then choose **Make key**. The line above the button says what the AI can do, such as "Claude can read 2 folders on Atlas".
+5. Choose when the **Key ends after**, 30 days if you change nothing, then choose **Make key**. The line above the button says what the AI can do, such as "Claude can read the folder Taxes on Atlas". With several folders it says how many.
 
    ![Making a key: a name for it, the folders it may read or change on each device, and the button Make key](ai-make)
 
@@ -25,6 +25,8 @@ related: ai-share, share-folder, drive
    ![The finished key and the address to paste into the AI app](ai-key)
 
 MCP is the common way for AI apps to use other programs. An app that runs on the same computer can use the address. An AI that only runs on a website can't reach it.
+
+On a server it may say **Keys don't work at this address yet** under the address. An admin chooses **Turn on** there, and it says **Keys work there now**. This counts for all keys of the server, also from the internet. It's the same switch as **AI keys** under **Settings**, **Addresses**.
 
 ## Read and change
 

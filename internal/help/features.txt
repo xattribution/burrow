@@ -147,6 +147,7 @@ ai-share | ID in the drop-off
 server-app | Index
 server-app | Invitation
 ai-access | Key ends
+ai-access | Keys don't work at this address yet
 server-app | Kinds of files
 ai-access | Last here
 server-app | Last scan
@@ -322,6 +323,7 @@ change-files | Deleted …
 server-signin | Email is on
 share-folder | Folder added
 change-files | It couldn't be moved.
+ai-access | Keys work there now
 manage-links | Link turned off
 link-people | Links on that device can't be for certain people. Choose Anyone with the link, or another device.
 recovery-code | Make a new recovery code.

@@ -13,7 +13,7 @@ A hub is a program that connects to MCP servers for many AIs at once. It keeps o
 1. Open **Settings**, **AIs**, **Add an AI**, and choose **Several AIs through one program**.
 2. Give it the hub's name, tick the folders, and turn **Drop-off** on. This holds for all its AIs together.
 3. Choose **Make key**. In the hub, add an MCP server of the kind "Streamable HTTP" with the address, and the key in the header `Authorization: Bearer` followed by the key.
-4. If the hub isn't at home, an admin also turns on **Also open from outside** under **Settings**, **Addresses**, and the hub uses the address people outside use.
+4. If it says **Keys don't work at this address yet** next to the key, an admin chooses **Turn on**. Without it no key works at the server's address, whether the hub is at home or not.
 5. If the hub can, let it say which AI is calling, in one of the ways below. If it can't, tell each AI to give its name.
 
 A key you already have becomes one for a hub with **Several AIs use this key**.

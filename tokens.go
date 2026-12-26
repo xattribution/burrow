@@ -460,7 +460,11 @@ func (a *App) apiNewToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, map[string]any{"token": tok, "name": name, "mcp_url": a.baseURL(r) + "/mcp", "scope": sc, "expires": exp})
+	out := map[string]any{"token": tok, "name": name, "mcp_url": a.baseURL(r) + "/mcp", "scope": sc, "expires": exp}
+	if (a.st.get("public_url") != "" || a.host.on()) && !a.publicMCP.Load() && !a.publicUI.Load() {
+		out["closed"] = true // that address takes no keys until an admin lets them in from outside
+	}
+	writeJSON(w, out)
 }
 
 func (a *App) apiPatchToken(w http.ResponseWriter, r *http.Request) {

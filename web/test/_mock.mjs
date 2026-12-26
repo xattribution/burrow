@@ -261,7 +261,6 @@ export function serve(w, port = 0) {
       if (p.startsWith('/api/ai/asks/')) {
         if (!w.ask) return no(410, 'This request is over. Start again in the program that asked.');
         if (m === 'GET') return send(200, { server_name: w.ask.server === 'files' ? 'Netspline' : 'Netspline drop-off', user: w.user, before: [], waits: false, share_on: true, files: w.ask.server === 'files', dropoff: true, max_hours: 24, space: 20 * 2 ** 30, ...w.ask });
-        if (body.allow && w.stale) return no(403, 'Enter your password to go on. You signed in a while ago.', { code: 'password' });
         w.answered = body;
         return send(200, { redirect: '/back?' + (body.allow ? 'code=x' : 'error=access_denied') });
       }

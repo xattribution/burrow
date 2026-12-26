@@ -68,6 +68,9 @@ func TestAIDropOffIsOff(t *testing.T) {
 	// one from before, which has the copies as a tool by itself, keeps them
 	k, id := e.key("Older", M{"folders": []string{"Music"}, "tools": with(readScope, M{"share_with_agents": "on"})})
 	k.ok("share_with_agents", send)
+	if s := k.instructions(); strings.Contains(s, "You have no drop-off") || !strings.Contains(s, "share_with_agents") {
+		t.Error("it reads that it can't do what it can:", s)
+	}
 	e.b.want(200, "PATCH", fmt.Sprintf("%s/api/tokens/%d", netURL, id), M{"scope": M{"folders": []string{"Music"}, "tools": with(readScope, M{"share_with_agents": "on"})}})
 	k.ok("share_with_agents", send)
 }
@@ -145,6 +148,31 @@ func TestAITooManyAgents(t *testing.T) {
 	}
 	delete(scope, "dropoff")
 	e.b.want(200, "POST", netURL+"/api/ai/asks/"+id, M{"allow": true, "scope": scope})
+}
+
+// The address that comes with a key answers keys only once an admin lets them in from outside.
+// Until then the page has to say so.
+func TestAIKeyWhereItWorks(t *testing.T) {
+	e := newAIEnv(t)
+	made := func() (out struct {
+		Token  string
+		MCP    string `json:"mcp_url"`
+		Closed bool
+	}) {
+		e.b.want(200, "POST", netURL+"/api/tokens", M{"name": "x", "scope": M{"folders": []string{"Music"}, "tools": readScope}}).into(t, &out)
+		return
+	}
+	pings := func(key string) int {
+		return e.browser("160.79.104.9").send("POST", netURL+"/mcp", M{"jsonrpc": "2.0", "id": 1, "method": "ping"}, "Authorization", "Bearer "+key).code
+	}
+	k := made()
+	if works := pings(k.Token) == 200; works == k.Closed {
+		t.Errorf("it works: %v, the page says that it is closed: %v", works, k.Closed)
+	}
+	e.b.want(200, "PUT", netURL+"/api/settings", M{"public_mcp": true})
+	if again := made(); again.Closed || pings(again.Token) != 200 || pings(k.Token) != 200 {
+		t.Error(again.Closed, pings(k.Token))
+	}
 }
 
 // Another device is asked by its own ID, so a name that changes or is taken over by another

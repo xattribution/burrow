@@ -146,12 +146,19 @@ export async function makeKey(done, { drop, hub, title = 'Make a key' } = {}) {
   return !!v;
 }
 const local = u => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(u).hostname); } catch { return false; } };
+// closedRow: the address takes no keys yet, which an admin changes for the whole server
+function closedRow(v) {
+  const err = errorLine(), line = row('Keys don\u2019t work at this address yet', !S.state.host?.admin ? null : btn('Turn on', e => busy(e.currentTarget, async () => { put(err); try { await api('/api/settings', { method: 'PUT', body: { public_mcp: true } }); v.closed = false; box.remove(); toast('Keys work there now'); } catch (x) { fail(err, x); } })),
+    { note: S.state.host?.admin ? 'After that all keys of this server work from the internet too' : 'An admin turns on AI keys under Settings, Addresses' }), box = h('div', { class: 'section' }, line, err);
+  return box;
+}
 function result(v, elsewhere, close, hub) {
   const c = btn('Copy key', () => copy(v.token, c), { ic: 'copy', cls: 'primary copy' }), c2 = btn('Copy address', () => copy(v.mcp_url, c2), { ic: 'copy' }),
     c3 = btn('Copy configuration', () => copy(JSON.stringify({ mcpServers: { [APP.toLowerCase()]: { type: 'http', url: v.mcp_url, headers: { Authorization: 'Bearer ' + v.token } } } }, null, 2), c3), { ic: 'code' });
   return h('div', { class: 'made' }, h('p', {}, h('b', {}, 'Copy the key now. It isn\u2019t shown again.')),
     h('div', { class: 'field' }, h('span', {}, 'Key'), h('code', { class: 'join-code' }, v.token), h('div', { class: 'actions start' }, c)),
     h('div', { class: 'field' }, h('span', {}, 'Server address (MCP)'), h('code', { class: 'join-code' }, v.mcp_url), h('div', { class: 'actions start' }, c2, c3)),
+    v.closed && closedRow(v),
     local(v.mcp_url) && h('p', { class: 'fine' }, 'This address works for AI apps that run on this device.'),
     hub && h('div', { class: 'field' }, h('span', {}, 'Header with the name of the AI that calls'), h('code', { class: 'join-code' }, `${APP}-Agent`)),
     elsewhere && h('p', { class: 'fine' }, `Keep ${here().name} on. The AI reaches your other devices through it.`),

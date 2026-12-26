@@ -30,16 +30,16 @@ function picksOf(sc) {
 }
 const split = k => { const i = k.indexOf(SEP); return [k.slice(0, i), k.slice(i + 1)]; };
 
-// canWords says what is ticked: "Can read 2 folders on Atlas and use the drop-off"
+// canWords says what is ticked: "Can read the folder Taxes on Atlas and use the drop-off"
 function say(picks, drop, copies) {
   const by = new Map();
-  for (const [k, v] of picks) { const [dev, path] = split(k), o = by.get(dev) || by.set(dev, { r: 0, c: 0, all: 0 }).get(dev); if (!path) o.all = v; else if (v === CHANGE) o.c++; else o.r++; }
-  const n = x => plural(x, 'folder'), parts = [];
-  for (const [dev, o] of by) {
+  for (const [k, v] of picks) { const [dev, path] = split(k), o = by.get(dev) || by.set(dev, { r: [], c: [], all: 0 }).get(dev); if (!path) o.all = v; else (v === CHANGE ? o.c : o.r).push(path); }
+  const n = l => (l.length === 1 ? `the folder ${base(l[0])}` : plural(l.length, 'folder')), parts = [];
+  for (const [dev, { r, c, all }] of by) {
     const at = ` on ${nameOf(dev)}`;
-    if (o.all) parts.push(`${o.all === CHANGE ? 'read and change' : 'read'} every folder${o.all === READ && o.c ? ` and change ${o.c}` : ''}${at}`);
-    else if (o.r && o.c) parts.push(`read ${n(o.r)} and change ${o.c}${at}`);
-    else parts.push(`${o.c ? 'read and change' : 'read'} ${n(o.r || o.c)}${at}`);
+    if (all) parts.push(`${all === CHANGE ? 'read and change' : 'read'} every folder${all === READ && c.length ? ` and change ${n(c)}` : ''}${at}`);
+    else if (r.length && c.length) parts.push(`read ${n(r)} and change ${n(c)}${at}`);
+    else parts.push(`${c.length ? 'read and change' : 'read'} ${n(r.length ? r : c)}${at}`);
   }
   if (drop) parts.push('use the drop-off');
   else if (copies && picks.size) parts.push('leave copies in the drop-off');
@@ -99,7 +99,7 @@ export function access({ scope, drop, files = true, all = false, only = false, n
     let read = false;
     async function flip(want = kids.hidden) {
       if (!open) return;
-      kids.hidden = !want; head.setAttribute('aria-expanded', String(want));
+      kids.hidden = !want; head.setAttribute('aria-expanded', String(want)); me.paint();
       if (!want || read) return;
       read = true;
       const t = setTimeout(() => put(kids, h('li', { class: 'none' }, 'Loading')), 200);
@@ -111,7 +111,9 @@ export function access({ scope, drop, files = true, all = false, only = false, n
       if (a) { const i = a.firstChild; i.checked = v >= READ; i.disabled = top >= READ; i.indeterminate = !v && in1.length > 0; }
       if (b) { const i = b.firstChild; i.checked = v >= CHANGE; i.disabled = top >= CHANGE; }
       const names = in1.map(p => base(p));
-      put(sub, it.fixed ? it.fixed : !path && own ? 'Every folder, new ones too' : names.length ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}` : it.note || null);
+      const fixed = it.fixed && !(kids.hidden && names.length); // closed, it says what is ticked inside
+      sub.classList.toggle('whole', !!fixed);
+      put(sub, fixed ? it.fixed : !path && own ? 'Every folder, new ones too' : names.length ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}` : it.note || null);
     } };
     lit.add(me);
     el.flip = flip;
@@ -186,8 +188,8 @@ export function access({ scope, drop, files = true, all = false, only = false, n
     h('div', { class: 'tree-head', 'aria-hidden': 'true' }, h('span', {}, 'Read'), h('span', {}, 'Change')), tree,
     h('div', { class: 'section' }, row('Make links', linkBox, { note: 'Web links to these files, for people' }), row('Ask before each change or link', askBox)));
   const el = h('div', { class: 'access' },
-    !only && h('div', { class: 'ability' }, row('Files', files ? toggle(useFiles, x => { useFiles = x; inner.hidden = !x; chosen(); }, { 'aria-label': 'Files' }) : h('span', { class: 'value' }, 'Off on this server'), { note: 'Your own files, in the folders you tick' }), inner),
-    drop && h('div', { class: 'ability' }, row('Drop-off', drop.off ? h('span', { class: 'value' }, 'Off on this server') : !only && toggle(useDrop, x => { useDrop = x; chosen(); }, { 'aria-label': 'Drop-off' }), { note: dropWords(drop) })));
+    drop && h('div', { class: 'ability' }, row('Drop-off', drop.off ? h('span', { class: 'value' }, 'Off on this server') : !only && toggle(useDrop, x => { useDrop = x; chosen(); }, { 'aria-label': 'Drop-off' }), { note: dropWords(drop) })),
+    !only && h('div', { class: 'ability' }, row('Files', files ? toggle(useFiles, x => { useFiles = x; inner.hidden = !x; chosen(); }, { 'aria-label': 'Files' }) : h('span', { class: 'value' }, 'Off on this server'), { note: 'Your own files, in the folders you tick' }), inner));
   if (drop?.off) useDrop = false;
   const mounted = new Promise(done => { const see = () => (el.isConnected ? done() : requestAnimationFrame(see)); see(); });
   mounted.then(plain);

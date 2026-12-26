@@ -595,7 +595,7 @@ await test('AI: a key is read-only, for chosen folders, and ends', { hash: '#/ai
   await p.getByText('Tick a folder.').waitFor();
   assert.equal(await p.getByRole('switch', { name: 'Drop-off' }).count(), 0, 'a computer has none');
   await p.locator('.panel').getByLabel('Read Documents', { exact: true }).check();
-  await p.getByText('Desk helper can read 1 folder on Studio PC.').waitFor();
+  await p.getByText('Desk helper can read the folder Documents on Studio PC.').waitFor();
   await btn('Make key').click();
   await p.getByText('isn\u2019t shown again').waitFor();
   const k = w.tokens[0];
@@ -616,7 +616,7 @@ await test('AI: one key for folders on other devices only', { hash: '#/ai' }, as
   await dev('Kitchen laptop').click(); await f.getByText(/^Offline since .* can be ticked when it can be reached/).waitFor();
   assert.equal(await dev('Pixel 10 Pro Fold').count(), 0, 'phones have no files to read');
   const links = f.getByRole('switch', { name: 'Make links' }); assert.equal(await links.isDisabled(), true, 'nothing here to link to yet');
-  await dev('Attic NAS').click(); await f.getByLabel('Read Films').check();
+  await dev('Attic NAS').click(); await f.getByLabel('Read Films').check(); await dev('Attic NAS').click(); await dev('Attic NAS').getByText('Films', { exact: true }).waitFor(); await dev('Attic NAS').click(); await dev('Attic NAS').getByText('Only reading, until changes are allowed').waitFor();
   assert.equal(await f.getByLabel('Change Films').count(), 0, 'that device lets no AI change files'); assert.equal(await links.isDisabled(), true);
   await btn('Make key').click();
   await p.getByText('Keep Studio PC on.').waitFor();
@@ -625,7 +625,7 @@ await test('AI: one key for folders on other devices only', { hash: '#/ai' }, as
   assert.equal(s.tools.delete_item, 'off');
   await btn('Done').click();
   await p.getByRole('link', { name: /Reader/ }).click();
-  await p.locator('.split-detail').getByText('Reader can read 1 folder on Attic NAS.').waitFor();
+  await p.locator('.split-detail').getByText('Reader can read the folder Films on Attic NAS.').waitFor();
 });
 await test('AI: folders in folders: a parent covers what is in it, and one level more can be given below', { hash: '#/ai', before: w => { w.ds.find(d => d.id === 'd-nas').aiChange = true; } }, async ({ p, w, btn }) => {
   await btn('Make a key').click();
@@ -653,7 +653,7 @@ await test('AI: the tree by keyboard, and thousands of folders', { hash: '#/ai',
 });
 await test('AI: what a key did where, and whether AIs on other devices may change files here', { hash: '#/ai' }, async ({ p, w }) => {
   for (const x of ['On Attic NAS: Films', 'On every device: budget', 'Looked at which devices it can read']) await p.getByText(x, { exact: true }).waitFor();
-  await p.locator('main').getByText('Can read 2 folders on Studio PC, read 2 folders on Attic NAS and read 1 folder on Kitchen laptop').waitFor();
+  await p.locator('main').getByText('Can read 2 folders on Studio PC, read 2 folders on Attic NAS and read the folder Recipes on Kitchen laptop').waitFor();
   await p.getByRole('switch', { name: 'AIs added on your other devices may change files here' }).check(); await until(() => w.ds[0].aiChange, 'allowed');
 });
 await test('signed out before the server could be told: said until it was', { scene: 'welcome', before: w => { w.leaving = true; } }, async ({ p, w, poke }) => {
@@ -1198,7 +1198,7 @@ await test('server: one key for both, and one for several AIs', { scene: 'nas', 
   await btn('Add an AI').click(); await p.getByRole('button', { name: /^Several AIs/ }).click(); const f = p.locator('.panel').last();
   await f.getByLabel('Name', { exact: true }).fill('Relay'); await f.getByRole('switch', { name: 'Files' }).uncheck(); await f.getByText('Relay can use the drop-off.').waitFor();
   await f.getByRole('switch', { name: 'Drop-off' }).uncheck(); await btn('Make key').click(); await f.getByText('Turn on Files or Drop-off.').waitFor(); await f.getByRole('switch', { name: 'Drop-off' }).check();
-  await btn('Make key').click(); await p.getByText('Netspline-Agent').waitFor(); const s = w.tokens[0].scope;
+  await btn('Make key').click(); await p.getByText('Netspline-Agent').waitFor(); await btn('Turn on').click(); await until(() => w.settings.public_mcp, 'keys work at the address that is shown'); await p.getByText('Keys don\u2019t work at this address yet').waitFor({ state: 'detached' }); const s = w.tokens[0].scope;
   assert.deepEqual([s.hub, s.dropoff, s.none_here, s.folders, s.tools.search_files, w.tokens[0].expires], [true, true, true, [], 'off', 0]);
   await btn('Done').click(); await p.locator('main').getByRole('link', { name: /^Relay.*Can use the drop-off/ }).waitFor();
   await p.locator('main').getByRole('link', { name: /^Crew/ }).click(); await p.locator('.side').getByText('Reviewer: Read a file').waitFor(); await p.locator('.side').getByRole('link', { name: /^Reviewer \(Crew\)/ }).click(); await p.locator('.side').getByRole('heading', { name: 'Reviewer (Crew)' }).waitFor();
@@ -1217,7 +1217,7 @@ await test('server: what is on its way between agents, its files, more time, end
   await btn('End now').click(); await p.locator('dialog').getByRole('button', { name: 'End now' }).click(); await until(() => w.lent[2].state === 'ended', 'ended'); await p.locator('main').getByText('Site photos').waitFor({ state: 'detached' });
 });
 await test('server: what an AI may do is changed in place; limits and groups', { scene: 'nas', size: [1440, 900], hash: '#/ai/files/31' }, async ({ p, w, btn }) => {
-  const f = p.locator('.side'); await f.getByText('Claude can read 1 folder and change 1 on Atlas, read 1 folder on Studio PC and use the drop-off.').waitFor(); assert.equal(await btn('Save').count(), 0, 'nothing to save yet');
+  const f = p.locator('.side'); await f.getByText('Claude can read the folder Documents and change the folder Claude projects on Atlas, read the folder Documents on Studio PC and use the drop-off.').waitFor(); assert.equal(await btn('Save').count(), 0, 'nothing to save yet');
   await f.locator('.fold-line', { hasText: 'Atlas' }).click(); await f.getByRole('button', { name: /^Projects/ }).click(); await f.getByLabel('Change Claude projects', { exact: true }).uncheck(); await f.locator('.fold-line', { hasText: 'Studio PC' }).click(); await f.getByText('Only reading, until changes are allowed').waitFor(); await f.getByLabel('Read Pictures', { exact: true }).check();
   await btn('Save').click(); await until(() => w.ai.connections[0].scope.devices['d-desk'].join() === 'Documents,Pictures', 'saved'); const sc = w.ai.connections[0].scope;
   assert.deepEqual([sc.folders.sort(), sc.change, sc.tools.create_folder, sc.tools.read_text_file, sc.dropoff], [['Documents', 'Projects/Claude projects'], [], 'off', 'on', true]);
