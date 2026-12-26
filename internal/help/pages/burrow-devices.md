@@ -91,9 +91,11 @@ It's signed out and can't open your files any more, and you can't open its files
 
 The NAS itself can't be removed. An admin can **Rename** it here, for all accounts.
 
-## Why it asks for your password again
+## Why it asks once more
 
-Adding a device lasts longer than your sign-in. If you signed in more than ten minutes ago, the page asks for the password first. So nobody can add a device from a browser you left open. The same goes for pairing a phone, making a token, changing users and opening the web UI to the internet.
+Adding a device lasts longer than your sign-in. If you signed in more than ten minutes ago, the page says what will happen and waits for **OK**. The same goes for pairing a phone, making a key for an AI, connecting Tailscale and letting AI keys in from outside. Approving a device with its six digits is such a question already.
+
+What could lock someone out, such as changing people or how you sign in, asks for more. You choose [what that is](server-signin#confirming-changes).
 
 ## If something goes wrong
 
@@ -106,6 +108,6 @@ Adding a device lasts longer than your sign-in. If you signed in more than ten m
 | Your account runs on it. | {app} on the phone says this about the NAS. You can't remove it there either |
 | Only an admin can rename this NAS. | Ask one |
 | the name comes from BURROW_NAME in the container's settings; change it there | As it says |
-| sign in again to do this | Your sign-in is too old for this. Type your password |
+| this has to be done on a page of this server | Something else than the server's own page tried it. Do it on that page, opened at the address in your browser's bar |
 | Too many attempts. Wait 15 minutes. | There were too many wrong passwords |
 | No downloads show under **Add device** | The person who runs the server can list them with [BURROW_CONNECT_DOWNLOADS_FILE](own-connect-settings) |

@@ -1,6 +1,6 @@
 package main
 
-// Netspline Share: files handed from one AI to another, or to a person, for a day at most.
+// The drop-off: files handed from one AI to another, or to a person, for a day at most.
 // It is a transfer, not storage. A share always ends, its bytes are deleted then, and it
 // reaches nothing of the library. Only the person can keep one longer, in the web UI or on
 // their phone. This file has the rules and the database; aibytes.go moves the bytes,
@@ -461,6 +461,7 @@ type aiSender struct {
 	token int64
 	name  string
 	ip    string
+	kin   string // see kin
 }
 
 type aiFileIn struct {
@@ -491,7 +492,7 @@ var (
 
 // receivers turns IDs of agents and groups into agents.
 func (s *aiServer) receivers(by aiSender, to []string) (ids []string, one bool, err error) {
-	others, groups := s.agents(by.user.ID), s.groups(by.user.ID)
+	others, groups := s.reachable(by.user.ID), s.groups(by.user.ID)
 	seen := map[string]bool{}
 	for _, want := range to {
 		id := strings.ToLower(strings.TrimSpace(want))
@@ -584,7 +585,7 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 		}
 	}
 	if hours < aiMinHours || hours > set.MaxHours {
-		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it, and ask_to_extend asks them", aiMinHours, set.MaxHours, set.MaxHours)
+		return nil, "", fmt.Errorf("hours must be between %g and %g. This is for handing something over, not for keeping it. Share it for %g or less. Only the owner can extend it, and "+callName("ask_to_extend")+" asks them", aiMinHours, set.MaxHours, set.MaxHours)
 	}
 	once := one && !in.link
 	if in.once != nil {
@@ -630,6 +631,7 @@ func (s *aiServer) create(by aiSender, in aiShareIn) (sh *aiShare, secret string
 	if err := s.a.checkSpaceAt(s.dir, held); err != nil {
 		return nil, "", err
 	}
+	by.kin = s.kin(by.agent)
 	keep, made := false, sh.Files
 	defer func() {
 		if !keep {
@@ -701,10 +703,13 @@ type aiQuery interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
+// aiFrom are the shares of a sender: of the agents in a JSON list, or of a token that is none.
+const aiFrom = `(s.from_agent IN (SELECT value FROM json_each(?)) OR s.from_agent='' AND s.from_token=?)`
+
 // aiHolds is what the shares of a sender, of its person and of everyone take, or will take.
-func aiHolds(q aiQuery, uid int64, agent string, token int64) (mine, person, all int64, err error) {
-	err = q.QueryRow(`SELECT coalesce(sum(CASE WHEN s.from_agent=? AND s.from_token=? THEN `+aiHeld+` ELSE 0 END),0), coalesce(sum(CASE WHEN s.user_id=? THEN `+aiHeld+` ELSE 0 END),0), coalesce(sum(`+aiHeld+`),0)
-		FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.ended=0`, agent, token, uid).Scan(&mine, &person, &all)
+func aiHolds(q aiQuery, uid int64, agents string, token int64) (mine, person, all int64, err error) {
+	err = q.QueryRow(`SELECT coalesce(sum(CASE WHEN `+aiFrom+` THEN `+aiHeld+` ELSE 0 END),0), coalesce(sum(CASE WHEN s.user_id=? THEN `+aiHeld+` ELSE 0 END),0), coalesce(sum(`+aiHeld+`),0)
+		FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.ended=0`, agents, token, uid).Scan(&mine, &person, &all)
 	return mine, person, all, err
 }
 
@@ -723,18 +728,18 @@ const aiHeld = `CASE WHEN f.size<0 THEN 5242880 ELSE f.size END`
 func (s *aiServer) fits(tx *sql.Tx, by aiSender, set aiSettings, more int64, count int) error {
 	var day int64
 	var open, made, files int
-	who := []any{by.agent, by.token}
-	mine, person, all, err := aiHolds(tx, by.user.ID, by.agent, by.token)
+	who := []any{by.kin, by.token}
+	mine, person, all, err := aiHolds(tx, by.user.ID, by.kin, by.token)
 	if err := errors.Join(err,
-		tx.QueryRow(`SELECT count(DISTINCT s.id),count(f.id) FROM ai_shares s LEFT JOIN ai_files f ON f.share_id=s.id WHERE s.from_agent=? AND s.from_token=? AND s.created>?`, append(who, now()-aiDay)...).Scan(&made, &files),
+		tx.QueryRow(`SELECT count(DISTINCT s.id),count(f.id) FROM ai_shares s LEFT JOIN ai_files f ON f.share_id=s.id WHERE `+aiFrom+` AND s.created>?`, append(who, now()-aiDay)...).Scan(&made, &files),
 		// of one that ended, what really came counts
-		tx.QueryRow(`SELECT coalesce(sum(CASE WHEN s.ended>0 THEN f.off ELSE `+aiHeld+` END),0) FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE s.from_agent=? AND s.from_token=? AND s.created>?`, append(who, now()-aiDay)...).Scan(&day),
-		tx.QueryRow(`SELECT count(*) FROM ai_shares WHERE ended=0 AND from_agent=? AND from_token=?`, who...).Scan(&open),
+		tx.QueryRow(`SELECT coalesce(sum(CASE WHEN s.ended>0 THEN f.off ELSE `+aiHeld+` END),0) FROM ai_files f JOIN ai_shares s ON s.id=f.share_id WHERE `+aiFrom+` AND s.created>?`, append(who, now()-aiDay)...).Scan(&day),
+		tx.QueryRow(`SELECT count(*) FROM ai_shares s WHERE s.ended=0 AND `+aiFrom, who...).Scan(&open),
 	); err != nil {
 		return err
 	}
 	if open >= aiMaxOpen {
-		return fmt.Errorf("you have %d shares that haven't ended yet, which is the limit. End some with end_share", open)
+		return fmt.Errorf("you have %d shares that haven't ended yet, which is the limit. End some with "+callName("end_share")+"", open)
 	}
 	if made >= aiDayShares || files+count > aiDayFiles {
 		return fmt.Errorf("one agent may make %d shares with %d files altogether within 24 hours, and you have made %d with %d. Put more into one file, such as a zip, or wait", aiDayShares, aiDayFiles, made, files)
@@ -1043,6 +1048,7 @@ func (s *aiServer) sweep() {
 	}
 	// by whatever way a token went, also the command line's
 	s.endAll("its connection was removed", `from_token>0 AND from_token NOT IN (SELECT id FROM tokens)`)
+	s.tokenGone()
 	s.endAll("time is up", `ends<=?`, now())
 	s.dropCodes()
 }
@@ -1104,9 +1110,10 @@ type aiAgent struct {
 	LastUsed int64  `json:"last_used"`
 	LastIP   string `json:"last_ip"`
 	user     int64
+	row      int64
 }
 
-const aiAgentCols = `id,name,state,client,created,last_used,last_ip,user_id`
+const aiAgentCols = `id,name,state,client,created,last_used,last_ip,user_id,rowid`
 
 func (s *aiServer) agentsWhere(where string, args ...any) (out []aiAgent) {
 	rows, err := s.a.st.db.Query(`SELECT `+aiAgentCols+` FROM ai_agents WHERE `+where+` ORDER BY max(last_used,created) DESC, id`, args...)
@@ -1116,7 +1123,7 @@ func (s *aiServer) agentsWhere(where string, args ...any) (out []aiAgent) {
 	defer rows.Close()
 	for rows.Next() {
 		var a aiAgent
-		if rows.Scan(&a.ID, &a.Name, &a.State, &a.Client, &a.Created, &a.LastUsed, &a.LastIP, &a.user) == nil {
+		if rows.Scan(&a.ID, &a.Name, &a.State, &a.Client, &a.Created, &a.LastUsed, &a.LastIP, &a.user, &a.row) == nil {
 			out = append(out, a)
 		}
 	}

@@ -339,13 +339,12 @@ func TestAISignIn(t *testing.T) {
 		t.Error("a code used twice:", g.code)
 	}
 
-	// an old session shows that it is still the person
+	// the page is the question, also for an old session, and no other page can answer it
 	id = e.asks(e.b, e.authorizeURL(aiShares, claudeDoc, claudeBack))
 	e.b.old()
-	if g := e.b.want(403, "POST", netURL+"/api/ai/asks/"+id, M{"allow": true}); !strings.Contains(g.body, `"code":"password"`) {
-		t.Error(g.body)
+	if g := e.b.send("POST", netURL+"/api/ai/asks/"+id, M{"allow": true}, "Sec-Fetch-Site", "same-site"); g.code != 403 {
+		t.Error(g.code, g.body)
 	}
-	e.b.want(200, "POST", netURL+"/api/app/confirm", M{"password": goodPass})
 	e.b.want(200, "POST", netURL+"/api/ai/asks/"+id, M{"allow": true})
 
 	for range 31 {

@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"burrow/internal/edge"
@@ -80,7 +81,10 @@ type tailView struct {
 	Joined  bool   `json:"joined"`            // it has a key, so it can be turned on again without signing in
 	Address string `json:"address,omitempty"` // https://netspline.tail1234.ts.net
 	Page    string `json:"page,omitempty"`    // where to go on at Tailscale
-	Until   int64  `json:"until,omitempty"`   // when it has to be signed in again
+	Until   int64  `json:"until,omitempty"`   // when Tailscale signs it out (tailends.go)
+	Ended   int64  `json:"ended,omitempty"`   // when it did
+	Machine string `json:"machine,omitempty"` // where that is turned off
+	Opens   string `json:"opens,omitempty"`   // what leads in without it
 	Here    bool   `json:"here,omitempty"`    // this very page was opened there
 	Note    string `json:"note,omitempty"`
 }
@@ -116,6 +120,8 @@ type tailRun struct {
 	certErr   string
 	certAgain time.Time
 	lostSince time.Time
+	mailAgain time.Time
+	mailing   atomic.Bool
 }
 
 // newTailnet is nil where there is no Tailscale in the build.
@@ -249,7 +255,7 @@ func (t *tailnet) follow(r *tailRun) {
 			t.take(r, l)
 		}
 		t.mu.Lock()
-		settled := t.now.State == "on" || t.now.State == "lost"
+		settled, inside := t.now.State == "on" || t.now.State == "lost", t.now.State == "https"
 		joined := t.joined
 		if t.now.State == "approve" { // the one who can may be asleep; it is in Tailscale's list by now
 			r.asked = time.Time{}
@@ -268,6 +274,9 @@ func (t *tailnet) follow(r *tailRun) {
 		if settled && time.Since(twins) > tailTwins {
 			twins = time.Now()
 			t.lookForTwin(r.ctx)
+		}
+		if settled || inside {
+			t.tellEnd(r)
 		}
 		wait := time.Second
 		if settled {
@@ -302,6 +311,12 @@ func (t *tailnet) take(r *tailRun, l tailLook) {
 		case joined && r.asked.IsZero():
 			if l.Login != "" || time.Since(r.lostSince) > 5*time.Second {
 				v.State = "lost"
+				if l.Expires > 0 {
+					t.keepEnd(l.Expires)
+				}
+				if end := t.keptEnd(); end > 0 && end <= now() {
+					v.Ended = end
+				}
 			}
 		case l.Login != "":
 			v.State, v.Page = "signin", l.Login
@@ -338,6 +353,7 @@ func (t *tailnet) take(r *tailRun, l tailLook) {
 // connected: it is in the network.
 func (t *tailnet) connected(r *tailRun, l tailLook) tailView {
 	v := tailView{Until: l.Expires}
+	t.keepEnd(l.Expires)
 	t.mu.Lock()
 	first, was := !t.joined, t.name
 	t.joined, t.name = true, l.Name
@@ -602,12 +618,18 @@ func (t *tailnet) view(r *http.Request) *tailView {
 	if v.Note == "" {
 		v.Note = t.note
 	}
-	name, own := t.name, t.a.host.host
+	name, own, ip := t.name, t.a.host.host, t.ip
 	t.mu.Unlock()
 	if v.Note == "" && v.State == "on" && strings.HasSuffix(own, ".ts.net") && own != name {
 		v.Note = "BURROW_SERVE_CONNECT in the container's settings says " + own + ". Change it to https://" + name + "."
 	}
 	v.Here = r != nil && viaTailnet(r)
+	if v.Until > 0 {
+		v.Machine = machinePage(ip)
+	}
+	if v.Until > 0 || v.Ended > 0 {
+		v.Opens = stillOpens(t.waysBesides(), v.Ended > 0)
+	}
 	return &v
 }
 
@@ -708,6 +730,7 @@ func (t *tailnet) remove() {
 	t.a.st.set("tailscale", "0")
 	_ = os.RemoveAll(t.dir())
 	t.a.st.set("tailscale_name", "")
+	t.keepEnd(0)
 	t.mu.Lock()
 	t.joined, t.name, t.note = false, "", note
 	if note != "" {
@@ -759,7 +782,11 @@ func (a *App) apiTail(w http.ResponseWriter, r *http.Request) {
 	t := a.tail
 	switch in.Do {
 	case "connect":
-		if !a.sure(w, r) { // it puts this server into someone's network
+		title, text := "Connect to Tailscale?", "This server joins your Tailscale network. Everyone in that network can reach its sign-in page."
+		if t.view(nil).Joined {
+			title, text = "Turn on Tailscale?", "Everyone in your Tailscale network can reach this server's sign-in page."
+		}
+		if !a.okay(w, r, title, text) {
 			return
 		}
 		if err := t.connect(r.Context()); err != nil {

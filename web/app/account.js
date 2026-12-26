@@ -1,6 +1,6 @@
 // Settings, Signing in: one's own ways in, the second step, the way back in by mail, and for
 // admins what everyone has to do and the keys that make Google's and Apple's buttons work.
-import { h, put, icon, btn, busy, api, post, row, section, field, errorLine, fail, toast, plural, copy, toggle, segmented } from './util.js';
+import { h, put, icon, btn, busy, api, post, row, section, field, errorLine, fail, toast, plural, copy, toggle, segmented, select } from './util.js';
 import { refresh, href } from './state.js';
 import { panel } from './side.js';
 import { authenticator } from './signin.js';
@@ -34,13 +34,27 @@ export function signingPage(box, st, admin, again) {
       v.providers.length + v.linked.length > 0 && section('Google and Apple', v.linked.map(l => row(l.email || l.name, btn('Remove', act(l.key, { method: 'DELETE' }), { 'aria-label': `Remove ${l.email || l.name}` }), { note: l.on ? l.name : `${l.name} is turned off on this server`, ic: 'person', cls: 'account address' })), v.providers.map(adding)),
       section('Second step', row('Authenticator app', !v.two_factor ? btn('Set up', stepOn, { 'aria-label': 'Set up an authenticator app' }) : !rules.required && btn('Turn off', stepOff, { 'aria-label': 'Turn off the authenticator app' }), { note: v.two_factor ? `On, ${plural(st.recovery_left, 'recovery code')} left` : 'Off' }),
         v.two_factor && (!rules.required || rules.counts) && up.map(l => row(`${l.email || l.name} is enough without the code`, toggle(l.trusted, on => trust(l, on), { 'aria-label': `${l.email || l.name} is enough without the code` }), { cls: 'address' }))),
+      v.asking && section('Confirming changes to sign-in, people and email', asking()),
       admin && providers.length > 0 && section('For everyone on this server',
         h('div', { class: 'row wrap' }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, 'Authenticator app'), h('span', { class: 'note' }, 'Whoever has none sets it up at their next sign-in')), segmented('Authenticator app for everyone', [['', 'Optional'], ['yes', 'Required']], rules.required ? 'yes' : '', x => rule({ required: !!x }))),
         rules.required && row('Google and Apple sign-ins count', toggle(rules.counts, x => rule({ counts: x }), { 'aria-label': 'Google and Apple sign-ins count' })),
+        row('Others confirm with', select('Others confirm with', [['', 'What they choose'], ['pin', 'A PIN or stronger'], ['proof', 'How they sign in']], rules.asking || '', x => rule({ asking: x })), { cls: 'choice' }),
         (up.length > 0 || !rules.passwords) && which('Everyone signs in with', rules.passwords, 'no-passwords', () => rule({ passwords: true }), err2),
         providers.map(p => h('button', { type: 'button', class: 'row', onclick: () => provider(p) }, h('span', { class: 'row-text' }, h('span', { class: 'row-label' }, `${p.name} sign-in`), h('span', { class: 'note' + (p.error ? ' bad' : '') }, p.error || (p.on ? 'On' : 'Not set up'))), icon('chevron', 'go')))), err2,
       h('div', { class: 'actions start' }, btn('Sign out', async () => { await post('/api/logout').catch(() => {}); refresh(); }, { cls: 'danger' })));
   }
+  // asking is how one confirms what could lock someone out. The way until now is asked for once.
+  function asking() {
+    const { way, ways } = v.asking, on = [...new Set(v.linked.filter(l => l.on).map(l => l.name))].join(' or ');
+    const NAME = { provider: on, password: 'Password', code: 'Authenticator app', pin: 'PIN', ok: 'OK only' };
+    const set = async body => { put(err); try { v = await api('/api/signin/asking', { method: 'PUT', body }); return true; } catch (x) { if (body.pin) throw x; trouble(x); } finally { draw(); } };
+    return [row('Confirm with', select('Confirm with', [...(way ? [] : [['', 'Not set']]), ...ways.map(w => [w, NAME[w]])], way, x => { if (x === 'pin') pin(set).then(draw); else if (x) set({ way: x }); }),
+      { cls: 'choice', note: way === 'ok' && 'Anyone at a browser where you are signed in can lock you out' }), way === 'pin' && row('PIN', btn('Change', () => pin(set), { 'aria-label': 'Change PIN' }))];
+  }
+  const pin = set => form('PIN', 'Save', close => {
+    const [a, fa] = pass('4 to 8 digits', 'off', { inputmode: 'numeric', pattern: '[0-9]{4,8}', minlength: 4, maxlength: 8, autofocus: true });
+    return [[fa], async () => { await set({ way: 'pin', pin: a.value }); close(); toast('PIN saved'); }];
+  });
   async function rule(body) { put(err2); try { v.rules = await api('/api/signin/rules', { method: 'PUT', body }); } catch (x) { trouble(x, err2); } draw(); }
   // recovery takes a new address once the code sent there was typed
   function recovery() {
@@ -72,14 +86,13 @@ export function signingPage(box, st, admin, again) {
     let d;
     try { d = await post('/api/2fa/start'); } catch (x) { trouble(x); return; }
     panel('Authenticator app', close => {
-      const [pw, fpw] = pass('Password', 'current-password');
-      return authenticator(d, async code => { const r = await post('/api/2fa/enable', { code, password: v.password ? pw.value : '' }, { guess: true }); read(); again(); return r; }, () => close(), v.password && fpw);
+      return authenticator(d, async code => { const r = await post('/api/2fa/enable', { code }, { guess: true }); read(); again(); return r; }, () => close());
     });
   }
   function stepOff() {
     form('Turn off the second step', 'Turn off', close => {
-      const code = h('input', { type: 'text', autocomplete: 'one-time-code', class: 'mono', placeholder: '000000', required: true, autofocus: true }), [pw, fpw] = pass('Password', 'current-password');
-      return [[field('Code from the app, or a recovery code', code), v.password && fpw], async () => { await post('/api/2fa/disable', { code: code.value, password: v.password ? pw.value : '' }, { guess: true }); close(); toast('Turned off'); read(); again(); }];
+      const code = h('input', { type: 'text', autocomplete: 'one-time-code', class: 'mono', placeholder: '000000', required: true, autofocus: true });
+      return [[field('Code from the app, or a recovery code', code)], async () => { await post('/api/2fa/disable', { code: code.value }, { guess: true }); close(); toast('Turned off'); read(); again(); }];
     });
   }
   async function trust(l, on) {

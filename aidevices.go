@@ -3,7 +3,8 @@ package main
 // One AI key for folders on several devices. The device that made the key answers the
 // AI and asks the others, so the limits are checked here, before anything is asked:
 // each other device is listed in the key's scope with the folders it may read there.
-// Reading only: an AI changes files solely on the device its key was made on.
+// Changing files there is for the folders in DeviceChange, and only if that device allows it
+// (aichange.go).
 
 import (
 	"context"
@@ -34,7 +35,7 @@ CREATE INDEX IF NOT EXISTS token_events_token ON token_events(token_id, id);
 const tokenEventsKeep = 2000 // per key
 
 var devicesTool = mcpTool{Name: "list_devices", group: groupRead, Annotations: readOnly,
-	Description: "The person's other devices this key can read, with their folders and whether each is on right now. Pass a device's name as `device` to the read tools.",
+	Description: "The person's other devices this key can read, with their folders and whether each is on right now. `you_may_change` are the ones in which you can change files too. Pass a device's name as `device` to the tools that take it.",
 	InputSchema: obj(map[string]any{})}
 
 var deviceArgTools = map[string]bool{"search_files": true, "list_directory": true, "file_info": true, "read_text_file": true}
@@ -42,6 +43,9 @@ var deviceArgTools = map[string]bool{"search_files": true, "list_directory": tru
 // withDevice adds the device argument to a tool's description, for keys that reach
 // other devices. The shared definition isn't touched.
 func withDevice(t mcpTool) mcpTool {
+	if editTools[t.Name] {
+		return withArg(t, "device", str("Name of another device from list_devices, to do this there. Leave it out for this one."))
+	}
 	if !deviceArgTools[t.Name] {
 		return t
 	}
@@ -97,6 +101,7 @@ func (a *App) cleanDevices(u *User, in map[string][]string) (map[string][]string
 type aiDevice struct {
 	id, name string
 	folders  []string
+	change   []string
 	online   bool
 }
 
@@ -120,7 +125,7 @@ func (a *App) devicesOf(u *User, sc *TokenScope) []aiDevice {
 			continue
 		}
 		on, _ := (driveFS{c}).Online(names[id])
-		out = append(out, aiDevice{id, names[id], folders, on})
+		out = append(out, aiDevice{id, names[id], folders, sc.DeviceChange[id], on})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
@@ -147,14 +152,19 @@ func (a *App) callOnDevice(r *http.Request, name string, args map[string]any) (o
 		}
 		list := []map[string]any{}
 		for _, d := range devs {
-			list = append(list, map[string]any{"device": d.name, "folders": d.folders, "on": d.online})
+			o := map[string]any{"device": d.name, "folders": d.folders, "on": d.online}
+			if len(d.change) > 0 {
+				o["you_may_change"] = d.change
+			}
+			list = append(list, o)
 		}
 		return map[string]any{"devices": list}, true, nil
 	}
 	if want == "" || len(sc.Devices) == 0 {
 		return nil, false, nil
 	}
-	if !deviceArgTools[name] {
+	changes := editTools[name] && len(sc.DeviceChange) > 0
+	if !deviceArgTools[name] && !changes {
 		return nil, true, errors.New("on other devices this key can only search, list and read")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -165,6 +175,10 @@ func (a *App) callOnDevice(r *http.Request, name string, args map[string]any) (o
 	}
 	for _, d := range devs {
 		if strings.EqualFold(d.name, want) {
+			if changes {
+				out, err := changeOn(ctx, c, d, name, args)
+				return out, true, err
+			}
 			out, err := readOn(ctx, c, d, name, args)
 			return out, true, err
 		}
@@ -326,14 +340,14 @@ func readOn(ctx context.Context, c *acct, d aiDevice, name string, args map[stri
 
 // ---- what a key did ----
 
-func (a *App) logTokenUse(id int64, tool string, args map[string]any, ok bool) {
+func (a *App) logTokenUse(id int64, who, tool string, args map[string]any, ok bool) {
 	p := ""
 	for _, k := range []string{"path", "from", "folder", "query", "label", "id"} {
 		if p = argS(args, k); p != "" {
 			break
 		}
 	}
-	_, _ = a.st.exec(`INSERT INTO token_events(token_id,ts,tool,device,path,ok) VALUES(?,?,?,?,?,?)`, id, now(), trunc(tool, 60), trunc(argS(args, "device"), 80), trunc(p, 500), ok)
+	_, _ = a.st.exec(`INSERT INTO token_events(token_id,ts,who,tool,device,path,ok) VALUES(?,?,?,?,?,?,?)`, id, now(), who, trunc(tool, 60), trunc(argS(args, "device"), 80), trunc(p, 500), ok)
 	_, _ = a.st.exec(`DELETE FROM token_events WHERE token_id=? AND id <= (SELECT id FROM token_events WHERE token_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)`, id, id, tokenEventsKeep)
 }
 
@@ -343,7 +357,7 @@ func (a *App) apiTokenActivity(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, "no such token")
 		return
 	}
-	rows, err := a.st.db.Query(`SELECT ts,tool,device,path,ok FROM token_events WHERE token_id=? ORDER BY id DESC LIMIT ?`, id, max(1, min(atoiDef(r.URL.Query().Get("limit"), 100), 1000)))
+	rows, err := a.st.db.Query(`SELECT ts,who,tool,device,path,ok FROM token_events WHERE token_id=? ORDER BY id DESC LIMIT ?`, id, max(1, min(atoiDef(r.URL.Query().Get("limit"), 100), 1000)))
 	if err != nil {
 		httpErr(w, 500, err.Error())
 		return
@@ -351,6 +365,7 @@ func (a *App) apiTokenActivity(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	type ev struct {
 		TS     int64  `json:"ts"`
+		Who    string `json:"who,omitempty"` // the AI a hub named
 		Tool   string `json:"tool"`
 		Device string `json:"device,omitempty"`
 		Path   string `json:"path"`
@@ -359,7 +374,7 @@ func (a *App) apiTokenActivity(w http.ResponseWriter, r *http.Request) {
 	out := []ev{}
 	for rows.Next() {
 		var e ev
-		if rows.Scan(&e.TS, &e.Tool, &e.Device, &e.Path, &e.OK) == nil {
+		if rows.Scan(&e.TS, &e.Who, &e.Tool, &e.Device, &e.Path, &e.OK) == nil {
 			out = append(out, e)
 		}
 	}

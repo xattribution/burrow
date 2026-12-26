@@ -9,7 +9,7 @@ related: how-it-works, app-map
 | Word | What it means |
 |---|---|
 | **Account** | You, as the server knows you: a sign-in with Google or Apple, or a username and password on your own server, and the list of your devices |
-| **AI key** | A key that lets one AI app into the folders you picked. See [AI access](ai-access) |
+| **AI key** | A key that lets one AI app into the folders you ticked. See [AI access](ai-access) |
 | **Approve** | Let a new device into your account by typing its six digits. See [Approve a new device](approve-device) |
 | **Browser** | The program you look at websites with, such as Chrome, Safari or Firefox |
 | **{server}** | The open-source program {app} is built on. On a NAS or server it runs as a container with that name |
@@ -19,6 +19,7 @@ related: how-it-works, app-map
 | **Device list** | The signed list of the devices on your account. Only your devices can change it |
 | **Direct** | A connection straight between two devices over the internet |
 | **Drive** | Your devices as folders in Explorer, Finder or your file manager. See [the drive](drive) |
+| **Drop-off** | Where AIs on your server leave files for each other or for you, for a day at most. It isn't part of your folders. See [AIs on your server](ai-share) |
 | **Join code** | A code that starts with BJ- and lets one device in. See [join code](join-code) |
 | **Link** | An address that opens a file or folder in any browser. See [make a link](make-link) |
 | **MCP** | The common way for AI apps to use other programs |

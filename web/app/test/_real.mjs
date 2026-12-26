@@ -263,13 +263,13 @@ await test('a shared folder with something from two places', async () => {
   const v = await person(); await v.goto(url); await v.getByText('Lake').first().waitFor(); await v.getByText('Budget 2027.txt').first().waitFor(); await v.context().close();
 });
 await test('a key for an AI, and favorites', async () => {
-  await p.at('/#/ai'); await p.btn('Make a key').click(); await p.getByLabel('Which AI is it for').fill('Claude'); await p.locator('.panel').getByLabel('Photos').check(); await p.btn('Make key').click(); await p.btn('Copy key').waitFor(); await p.btn('Done').click();
+  await p.at('/#/ai'); await p.btn('Add an AI').click(); await p.getByRole('button', { name: /^Another program/ }).click(); await p.locator('.panel').last().getByLabel('Name', { exact: true }).fill('Claude'); await p.locator('.panel').getByLabel('Read Photos', { exact: true }).check(); await p.btn('Make key').click(); await p.btn('Copy key').waitFor(); await p.btn('Done').click();
   await p.at(`/#/files/${atlas}/Photos`); await p.act('Lake', 'Add to favorites'); await p.locator('#places').getByRole('link', { name: 'Lake' }).waitFor();
 });
-await test('AIs: both servers on, an AI signs in to each, asks for more time and gets it', async () => {
+await test('AIs: an AI signs in at either address, on the page or as before, asks for more time and gets it', async () => {
   await p.at('/#/ai');
-  for (const n of ['Netspline Files', 'Netspline Share']) { await p.getByRole('switch', { name: n }).check(); await until(async () => (await p.api('/api/ai')).servers[n.endsWith('Files') ? 'files' : 'share'].on, n + ' is on'); }
-  await p.btn('Copy the address of Netspline Share').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), CONNECT + '/share/mcp');
+  await p.btn('Add an AI').click(); await p.getByRole('button', { name: /^Claude, ChatGPT/ }).click(); await p.btn('Turn on').click(); await p.btn('Copy').click(); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), CONNECT + '/mcp');
+  await p.btn('Done').click(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click(); await until(async () => { const { files, share } = (await p.api('/api/ai')).servers; return files.on && share.on; }, 'both are on');
   const out = await pw.request.newContext({ ignoreHTTPSErrors: true }), back = 'http://localhost:9911/callback', secret = crypto.randomBytes(40).toString('base64url');
   // an AI as Claude Code does it: it registers, the person allows it, and it gets its token
   const enter = async (server, at, name, more) => {
@@ -289,14 +289,22 @@ await test('AIs: both servers on, an AI signs in to each, asks for more time and
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ai-asks.png') });
   const ends = async () => (await p.api('/api/ai/shares')).find(s => s.id === id).ends, was = await ends();
   await p.btn('Allow 3 more hours').click(); await until(async () => await ends() === was + 3 * 3600, 'three hours more');
-  // Files: into one folder, then into another one, and read only
-  await enter('files', '/mcp', 'Librarian', { scope: { tools: { list_directory: 'on', read_text_file: 'on', create_folder: 'ask' }, folders: ['Photos/Lake'], api: false } });
-  await p.at('/#/ai'); await p.locator('main').getByRole('link', { name: /^Librarian/ }).click(); await p.btn('Change').click(); await p.btn('Take Lake off').click(); await p.btn('Add folder').click();
-  await p.locator('.pick-list').getByRole('button', { name: /^Atlas/ }).click(); await p.locator('.pick-list').getByText('Documents').click(); await p.btn('Add Documents').click(); await p.getByRole('switch', { name: 'Change files' }).uncheck(); await p.btn('Save').click();
-  await until(async () => { const { scope } = (await p.api('/api/ai')).connections.find(c => c.server === 'files'); return scope.folders.join() === 'Documents' && !scope.tools.create_folder && scope.tools.read_text_file === 'on'; }, 'changed');
+  // both at the one address, allowed on the page itself: a folder in a folder to change, and the drop-off
+  const page = await p.context().newPage(), errors = []; page.on('console', m => m.type() === 'error' && errors.push(m.text())); page.on('pageerror', e => errors.push(String(e))); let went = '';
+  await page.route('http://localhost:9911/**', r => { went = r.request().url(); r.fulfill({ body: 'back' }); });
+  const reg = (await (await out.post(CONNECT + '/oauth/register', { data: { client_name: 'Claude Code', redirect_uris: [back], token_endpoint_auth_method: 'none' } })).json()).client_id;
+  await page.goto(CONNECT + '/oauth/authorize?' + new URLSearchParams({ client_id: reg, redirect_uri: back, response_type: 'code', code_challenge: crypto.createHash('sha256').update(secret).digest('base64url'), code_challenge_method: 'S256', resource: CONNECT + '/mcp', state: 'x' }));
+  await page.getByLabel('A new AI').check(); await page.getByLabel('Name', { exact: true }).fill('Librarian'); await page.getByRole('button', { name: 'Photos', exact: true }).click(); await page.getByLabel('Change Lake', { exact: true }).check(); await page.getByText('Librarian can read and change the folder Lake on').waitFor();
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'ai-consent.png') });
+  await page.getByRole('button', { name: 'Connect', exact: true }).click(); await page.getByText('back', { exact: true }).waitFor(); assert.deepEqual(errors, []); await page.close();
+  const { access_token } = await (await out.post(CONNECT + '/oauth/token', { form: { grant_type: 'authorization_code', code: new URL(went).searchParams.get('code'), client_id: reg, redirect_uri: back, code_verifier: secret, resource: CONNECT + '/mcp' } })).json();
+  const call = async (name, args) => (await (await out.post(CONNECT + '/mcp', { headers: { Authorization: 'Bearer ' + access_token }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } })).json()).result;
+  assert.ok(!(await call('write_text_file', { path: 'Photos/Lake/ai.txt', text: 'x' })).isError); assert.ok((await call('write_text_file', { path: 'Photos/ai.txt', text: 'x' })).isError); assert.ok(!(await call('dropoff_agents', {})).isError);
+  await p.at('/#/ai'); await p.locator('main').getByRole('link', { name: /^Librarian/ }).click(); const f = p.locator('.side'); await f.getByRole('button', { name: /^Atlas/ }).click(); await f.getByRole('button', { name: /^Photos/ }).click(); await f.getByLabel('Read Lake', { exact: true }).uncheck(); await f.getByLabel('Read Documents', { exact: true }).check(); await p.btn('Save').click();
+  await until(async () => { const { scope } = (await p.api('/api/ai')).connections.find(c => c.server === 'files'); return scope.folders.join() === 'Documents' && !scope.tools.create_folder && scope.tools.read_text_file === 'on' && scope.dropoff; }, 'changed');
   await p.at('/#/ai/limits'); await p.getByLabel('Longest time, in hours').fill('12'); await p.getByLabel('Longest time, in hours').press('Tab'); await until(async () => (await p.api('/api/ai')).max_hours === 12, 'shorter');
   await p.at('/#/ai/history'); await p.locator('.side').getByText('You gave Plans more time').waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ais.png') });
-  await p.at('/#/ai'); await p.locator('main').getByRole('link', { name: /^Builder/ }).click(); await p.locator('.side').getByRole('switch', { name: 'On' }).click(); await p.btn('Turn off and end it').click();
+  await p.at('/#/ai'); await p.locator('main').getByRole('link', { name: /^Builder/ }).click(); await p.locator('.side').getByRole('switch', { name: 'Drop-off' }).click(); await p.btn('Turn off and end it').click();
   await until(async () => (await p.api('/api/ai/shares')).find(s => s.id === id).state === 'ended', 'off, and Plans is over'); await out.dispose();
 });
 await test('what arrived is moved from Transfers', async () => {
@@ -362,7 +370,7 @@ await test('an upload link for certain people goes on after they sign in again',
 await test('an authenticator app for everyone: the next one to sign in sets it up at the door', async () => {
   await p.at('/#/settings/sign-in'); const all = p.getByRole('radiogroup', { name: 'Authenticator app for everyone' });
   await all.getByLabel('Required').check({ force: true }); await p.getByText('Set up your own authenticator app first.').waitFor();
-  await p.btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill(codeFor(await p.locator('.panel .join-code').innerText())); await p.locator('.panel').getByLabel('Password').fill(PASS); await p.btn('Turn on').click(); await p.btn('I saved them').click();
+  await p.btn('Set up an authenticator app').click(); await p.getByLabel('Code from the app').fill(codeFor(await p.locator('.panel .join-code').innerText())); await p.btn('Turn on').click(); await p.btn('I saved them').click();
   await all.getByLabel('Required').check({ force: true }); await until(async () => (await p.api('/api/signin')).rules.required, 'it is on');
   const { id } = (await p.api('/api/users')).find(u => u.username === 'lena'); await p.api('/api/users/' + id, { method: 'PATCH', body: '{"disabled":false}' });
   const l = await person([412, 900], { hasTouch: true, isMobile: true });
@@ -371,8 +379,19 @@ await test('an authenticator app for everyone: the next one to sign in sets it u
   await l.getByLabel('Code from the app').fill(codeFor(await l.locator('.join-code').innerText())); await l.btn('Turn on').click(); await l.btn('I saved them').click(); await l.locator('main').getByRole('link', { name: 'Photos' }).waitFor(); await l.context().close();
   await all.getByLabel('Optional').check({ force: true }); await until(async () => !(await p.api('/api/signin')).rules.required, 'and off'); await p.btn('Turn off the authenticator app').waitFor();
   await p.btn('Turn off the authenticator app').click();
-  await p.locator('.panel').getByLabel('Password').fill(PASS); const f = p.getByLabel('Code from the app, or a recovery code'); await f.fill('000000'); await p.locator('.panel').getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Password or code is wrong').waitFor(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
+  const f = p.getByLabel('Code from the app, or a recovery code'); await f.fill('000000'); await p.locator('.panel').getByRole('button', { name: 'Turn off' }).click(); await p.getByText('That code is wrong').waitFor(); await p.locator('.panel').getByRole('button', { name: 'Close' }).click();
   smtp.close();
+});
+await test('a session from a while ago is asked: an OK for everyday things, a PIN for the rest', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), old = () => { const db = new DatabaseSync(at('state/burrow.db')); db.exec('PRAGMA busy_timeout=5000; UPDATE sessions SET created=1'); db.close(); };
+  const d = p.locator('dialog'), on = async k => (await p.api('/api/settings'))[k], sw = n => p.getByRole('switch', { name: n, exact: true });
+  old(); await p.at('/#/settings/address'); await sw('AI keys').click(); await d.getByRole('heading', { name: 'Let AI keys in from outside?' }).waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ask-ok.png') });
+  await d.getByRole('button', { name: 'Cancel' }).click(); await until(async () => !await sw('AI keys').isChecked(), 'it goes back'); assert.equal(await on('public_mcp'), false);
+  await sw('AI keys').click(); await d.getByRole('button', { name: 'OK' }).click(); await until(() => on('public_mcp'), 'on with an OK'); await sw('AI keys').click(); await until(async () => !await on('public_mcp'), 'off without a question');
+  await p.at('/#/settings/sign-in'); await p.getByLabel('Confirm with', { exact: true }).selectOption('pin'); await p.getByLabel('4 to 8 digits').fill('2580'); await p.btn('Save').click();
+  await d.getByLabel('Password').fill(PASS); await d.getByRole('button', { name: 'Continue' }).click(); await p.btn('Change PIN').waitFor();
+  old(); await p.at('/#/settings/address'); await sw('This app under every address').click(); await d.getByLabel('PIN').fill('1111'); await d.getByRole('button', { name: 'Continue' }).click(); await d.getByText('That PIN is wrong').waitFor(); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'ask-pin.png') });
+  await d.getByLabel('PIN').fill('2580'); await d.getByRole('button', { name: 'Continue' }).click(); await until(() => on('public_ui'), 'on with the PIN'); await sw('This app under every address').click(); await until(async () => !await on('public_ui'), 'off again');
 });
 await test('a computer that is off says so, and can be removed', async () => {
   await stopped(running.pc); await p.at(`/#/files/${tower}`);

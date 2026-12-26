@@ -39,7 +39,7 @@ func (a *App) apiSetRecovery(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
 	if r.Method == http.MethodDelete {
 		was := a.recoveryOf(u)
-		if !a.sure(w, r) {
+		if !a.sure(w, r, "Remove your recovery email?", "") {
 			return
 		}
 		_, _ = a.st.exec(`DELETE FROM recovery_emails WHERE user_id=?`, u.ID)
@@ -62,7 +62,7 @@ func (a *App) apiSetRecovery(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, "This server can't send mail yet. An admin sets it up in Settings.")
 		return
 	}
-	if !a.sure(w, r) {
+	if !a.sure(w, r, "Make "+email+" your recovery email?", "Whoever reads mail there can get into your account.") {
 		return
 	}
 	if !a.limiter.take("mail-code:"+strconv.FormatInt(u.ID, 10), 5, time.Hour) {
