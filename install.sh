@@ -15,7 +15,7 @@ DIR="$HOME_DIR/netspline"
 DIR="${BURROW_DIR:-$DIR}"
 cmd="${1:-help}"
 
-need_root() { [ "$(id -u)" -eq 0 ] || { echo "Run with sudo."; exit 1; }; }
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "Please run this with sudo."; exit 1; }; }
 compose() { (cd "$DIR" && docker compose "$@"); }
 # An older install calls its service and container burrow, and so does a compose.override.yaml
 # written for it. It keeps that name.
@@ -66,8 +66,8 @@ case "$cmd" in
     need_root
     LIB="${2:-}"
     [ -n "$LIB" ] || { echo "Usage: install /path/to/your/files   (Netspline shows the folders inside it)"; exit 1; }
-    [ -d "$LIB" ] || { echo "There is no folder $LIB. Put the path of your own files there."; exit 1; }
-    command -v docker >/dev/null || { echo "Docker is not installed."; exit 1; }
+    [ -d "$LIB" ] || { echo "There is no folder $LIB. Replace it with the path of your own files."; exit 1; }
+    command -v docker >/dev/null || { echo "Docker is not installed. Install it first, then run this again."; exit 1; }
     mkdir -p "$DIR/state" "$DIR/drop" "$DIR/backups"
     fetch_compose "$DIR/compose.yaml"
     cp "$DIR/compose.yaml" "$DIR/.compose.upstream.yaml"
@@ -91,7 +91,7 @@ EOF
     key=$(docker logs "$NAME" 2>&1 | sed -n 's/.*Setup key: \([^ ]*\).*/\1/p' | tail -1)
     echo
     echo "Netspline is running. Open https://${ip:-localhost}:${port:-47823}"
-    echo "The browser warns that this isn't private, because the server made its own certificate. Go on anyway."
+    echo "Your browser will warn that the connection isn't private, because the server made its own certificate. You can continue past the warning."
     [ -z "$key" ] || echo "Setup key: $key"
     ;;
   address)
@@ -99,17 +99,17 @@ EOF
     need_root
     [ -f "$DIR/.env" ] || { echo "There is no install in $DIR."; exit 1; }
     case "${2:-}" in https://?*) ;; *) echo "Usage: address https://netspline.example.com"; exit 1 ;; esac
-    grep -q 'ADDRESS' "$DIR/compose.yaml" || { echo "Your compose.yaml is older. Run update first, or add BURROW_SERVE_CONNECT: $2 under environment."; exit 1; }
+    grep -q 'ADDRESS' "$DIR/compose.yaml" || { echo "Your compose.yaml is from an older version. Run update first, or add this line under environment: BURROW_SERVE_CONNECT: $2"; exit 1; }
     set_env ADDRESS "$2"
     compose up -d
     wait_healthy || { echo "Netspline doesn't answer. See: sudo docker logs $NAME"; exit 1; }
-    echo "The address is $2"
+    echo "Netspline now uses the address $2"
     ;;
   update)
     # In place: the container is replaced, everything in state/ (database, certificate,
     # thumbnails) and your files stay. The database upgrades itself on start.
     need_root
-    [ -f "$DIR/.env" ] || { echo "There is no install in $DIR. If it is somewhere else: sudo BURROW_DIR=/that/folder bash install.sh update"; exit 1; }
+    [ -f "$DIR/.env" ] || { echo "There is no install in $DIR. If yours is in another folder, run: sudo BURROW_DIR=/that/folder bash install.sh update"; exit 1; }
     want="${2:-}"
     before=""
     if running; then
@@ -117,10 +117,10 @@ EOF
       f="netspline-$(date +%Y%m%d-%H%M%S)-before-update.db"
       # set -e doesn't see what fails before an &&
       if ! backup_to "$f"; then
-        echo "The backup didn't work, so nothing was updated. To update without one, stop it first: docker stop $NAME"
+        echo "The backup failed, so nothing was updated. To update without a backup, stop Netspline first with: docker stop $NAME"
         exit 1
       fi
-      echo "Backed up first: $DIR/backups/$f"
+      echo "Saved a backup before the update: $DIR/backups/$f"
     fi
     # Take the new compose.yaml, unless you edited yours (then it's left alone).
     new=$(mktemp)
@@ -130,8 +130,8 @@ EOF
       rm -f "$DIR/compose.yaml.new"
     else
       cp "$new" "$DIR/compose.yaml.new"
-      echo "You've edited compose.yaml, so it was kept; the current one is compose.yaml.new."
-      echo "Move your changes into compose.override.yaml (Docker Compose merges it in) and future updates take the new file by themselves."
+      echo "You have changed compose.yaml, so it was left as it is. The new version of the file is compose.yaml.new."
+      echo "If you move your changes into compose.override.yaml, which Docker Compose also reads, later updates can replace compose.yaml."
     fi
     cp "$new" "$DIR/.compose.upstream.yaml" && rm -f "$new"
     chown "$OWNER": "$DIR/compose.yaml" "$DIR/.compose.upstream.yaml"
@@ -144,35 +144,35 @@ EOF
     esac
     if ! compose pull; then
       set_env BURROW_TAG "$had"
-      echo "The new version couldn't be downloaded. Netspline keeps running as before."
+      echo "The new version couldn't be downloaded, so Netspline keeps the version it had."
       exit 1
     fi
     compose up -d
     if ! wait_healthy; then
       echo "Netspline doesn't answer after the update. See: sudo docker logs $NAME"
       prev=$(image_tag "$before")
-      [ -n "$prev" ] && { echo "To go back to the version you had:"; again update "$prev"; }
+      [ -n "$prev" ] && { echo "To go back to the version you had, run:"; again update "$prev"; }
       exit 1
     fi
     docker image prune -f >/dev/null
     now=$(docker exec "$NAME" burrow version 2>&1 || true)
     if [ -n "$before" ] && [ "$before" != "$now" ]; then
-      echo "Updated: $before -> $now"
+      echo "Netspline was updated from $before to $now."
       prev=$(image_tag "$before")
-      [ -n "$prev" ] && { echo "To go back:"; again update "$prev"; }
+      [ -n "$prev" ] && { echo "To go back, run:"; again update "$prev"; }
     else
-      echo "Running $now."
+      echo "Netspline is running version $now."
     fi
     ;;
   uninstall)
     need_root
     compose down || true
-    echo "Container removed. Your data was never touched. Settings, links and backups are still in $DIR; delete that folder to remove them."
+    echo "The container was removed. Your files are unchanged. The settings, links and backups are still in $DIR, and you can delete that folder if you don't need them."
     ;;
   backup)
     f="netspline-$(date +%Y%m%d-%H%M%S).db"
     backup_to "$f"
-    echo "Backup saved: $DIR/backups/$f"
+    echo "The backup is at $DIR/backups/$f"
     ;;
   restore)
     need_root
@@ -184,13 +184,13 @@ EOF
     if [ "$f" -ef "$was" ]; then was="$was-2"; fi # going back: the way there isn't overwritten first
     if [ -f "$db" ] && ! copy_db "$db" "$was"; then
       compose start
-      echo "The database you have now couldn't be copied, so nothing was restored. Is the disk full?"
+      echo "The current database couldn't be copied, so nothing was restored. Check whether the disk is full."
       exit 1
     fi
     if ! copy_db "$f" "$db"; then
       [ ! -f "$was" ] || copy_db "$was" "$db"
       compose start
-      echo "$f couldn't be copied. Netspline has the database it had before."
+      echo "$f couldn't be copied, so Netspline still has the database it had before."
       exit 1
     fi
     chown "$OWNER": "$db"*

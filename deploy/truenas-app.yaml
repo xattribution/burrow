@@ -1,21 +1,21 @@
-# Netspline on TrueNAS. The same file works wherever a Compose file can be pasted, such as
-# Portainer, Dockge or Container Manager on a Synology.
-# Change the two lines marked CHANGE. docs/install.md has the steps.
+# This file installs Netspline on TrueNAS. You can also paste it into Portainer, Dockge or
+# Container Manager on a Synology. Change the two lines marked CHANGE before you save it.
+# The steps are in docs/install.md.
 services:
   netspline:
     image: ghcr.io/xattribution/netspline:latest
     restart: unless-stopped
-    user: "1000:1000"            # CHANGE: who owns your files. stat -c '%u:%g' /mnt/tank/files prints it
+    user: "1000:1000"            # CHANGE: the owner of your files, which stat -c '%u:%g' /mnt/tank/files prints
     ports:
-      - "47823:47823"            # the app at home
+      - "47823:47823"            # for your browser at home
       - "47824:47824"            # for a reverse proxy or a tunnel
-      # - "3478:3478/udp"        # lets devices away from home connect straight to each other
+      # - "3478:3478/udp"        # helps devices away from home connect directly
     environment:
-      BURROW_DROP: /data/Uploads   # what people upload into a shared folder; made when it is needed
-      # BURROW_SERVE_CONNECT: https://netspline.example.com   # the address outside: docs/reach.md
-      # BURROW_TRUSTED_PROXIES: 192.168.1.5                   # your reverse proxy's address
+      BURROW_DROP: /data/Uploads   # for uploads into a shared folder; created when needed
+      # BURROW_SERVE_CONNECT: https://netspline.example.com   # your address outside, see docs/reach.md
+      # BURROW_TRUSTED_PROXIES: 192.168.1.5                   # the address of your reverse proxy
     volumes:
-      - /mnt/tank/files:/data    # CHANGE: the folder that holds your folders, before the colon
-      - state:/state             # settings, users, links, thumbnails
+      - /mnt/tank/files:/data    # CHANGE: the part before the colon is the folder that contains your folders
+      - state:/state             # settings, users, links and thumbnails
 volumes:
   state:
