@@ -1,10 +1,10 @@
-# Netspline: design and contracts
+# How devices find and trust each other
 
-The consumer edition of Burrow. Install Netspline, sign in, choose folders. Every device's folders show up as one drive on your other devices. Files go from device to device. Nothing is uploaded to us.
+Notes for developers. To use Netspline, start at the [front page](../README.md).
 
-The name is the owner's choice for now (`docs/PRODUCT.md`). The code, the server program and the container keep the name Burrow, and the relay is called Netspline Connect where people see it.
+Install Netspline, sign in, choose folders. Every device's folders show up as one drive on the others. Files go from device to device.
 
-This lives on its own branch. The self-hosted Burrow on `main` keeps working as it does, and a Burrow without an account behaves as before.
+"We" below is whoever runs the server in the middle. The code keeps the program's first name, Burrow, in places. The server that devices sign in to is called Netspline Connect where people see it.
 
 ---
 
@@ -81,7 +81,7 @@ JSON over HTTPS. Bytes are standard base64 (Go `[]byte`). Errors are `{"error":"
 | Call | Does |
 |---|---|
 | `GET /v1/config` (open) | `{name, version, links_domain, providers:["google","apple","password"] (those that are set up, and `dev` on a developer server), self_hosted, relays:[url], stun:[host:port]}`. `relays` are iroh relays for direct connections; without any, devices use the same network or `/r/`. `stun` are the servers that tell a socket its public address (section 10) |
-| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google`, `/signin/apple` or `/signin/password` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Burrow build of the phone app). Ends with `redirect?code=…&state=…` |
+| `GET /signin?device=<id>&challenge=<b64url S256>&redirect=<url>&state=<s>&kind=<kind>` (browser) | sign-in page; `/signin/google`, `/signin/apple` or `/signin/password` with the same query skips the choice. `kind` is shown when the person agrees. `redirect` is `http://127.0.0.1:<port>/…` or `netspline://signin` (`burrow://signin` is accepted too, for the Netspline build of the phone app). Ends with `redirect?code=…&state=…` |
 | `POST /v1/signin/redeem` `{code, verifier, device:Public, kind}` (signed by `device`, unknown until now) | binds the device to the account: `{account, email, provider, devices, approve_at}`. `devices` is 0 for a new account. `approve_at` is the page where the owner can approve it, only from a server that is a NAS. The device is pending until the list has it |
 | `POST /v1/signin/device` `{device:Public, kind}` (signed) | for screens without a browser: `{user_code, verify_url, poll_seconds, expires}` |
 | `POST /v1/signin/device/poll` `{user_code}` (signed) | `202` while waiting, else as `redeem` |
@@ -236,7 +236,7 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 **Large files through the drive.** A send that breaks off (an error, sleep, a restart of either side, another route) leaves what arrived on the other device, and the outbox goes on from there: the item's JSON file holds the upload's id, the offset and the SHA-256 state (`Note`, see `drive.Source`). The other device is always asked how far it got, since it counts. At the end both compare the SHA-256; a file that arrived damaged is sent again. A conflict found at the end only changes the name the same bytes are stored under. The edit leaves the outbox once the other device has confirmed it. When an edit changes or is thrown away, the part over there is deleted.
 
-**The phone's outbox.** The phone app keeps the same promises for what other apps change through the system picker, or share to a device: the file lies in the app's own storage under a fixed name (never one that came from elsewhere), waits as long as the device is away, goes only over the version it was made from, and otherwise becomes "report (from Phone).docx" next to it. Until it has arrived, the phone itself reads the new version. Settings lists what waits or failed, with Try again, Save to phone and Discard. What an app left half written is never taken for the newest version: it stays in Settings, and sending it makes a separate copy. What waits for a paired Burrow is sent to that one only, not to another one the phone is paired with later.
+**The phone's outbox.** The phone app keeps the same promises for what other apps change through the system picker, or share to a device: the file lies in the app's own storage under a fixed name (never one that came from elsewhere), waits as long as the device is away, goes only over the version it was made from, and otherwise becomes "report (from Phone).docx" next to it. Until it has arrived, the phone itself reads the new version. Settings lists what waits or failed, with Try again, Save to phone and Discard. What an app left half written is never taken for the newest version: it stays in Settings, and sending it makes a separate copy. What waits for a paired server is sent to that one only, not to another one the phone is paired with later.
 
 **Names a phone can't use.** A file whose name holds a backslash, say, is not shown on the phone, but it is never treated as missing: the folder says how many there are, a folder that holds one can be copied but not moved away, and folder sync leaves it alone on both sides and says so. A folder deleted or renamed on the phone stays on the other device while it holds hidden files or names the phone can't use.
 
@@ -248,9 +248,9 @@ Under `/api/app/`, for the signed-in local session. `GET /api/app/state`:
 
 ---
 
-## 8. A Burrow that is its own server
+## 8. A NAS that is its own server
 
-With `BURROW_SERVE_CONNECT` the Connect server runs inside Burrow (`connecthost.go`, `internal/broker/host.go`), on the public port and under a name of its own. The Host header decides: that name gets the server and the web UI, every other name what it got before. When the line changes to another name, the names it had stay good for `/v1/` and `/r/` and nothing else (`formerNames`): a device's signature names the server it signed in at, and an app opening `/signin` there is sent to the new name. Burrow signs people in. Each user is one account, and the NAS is the first device on it and a manager.
+With `BURROW_SERVE_CONNECT` the Connect server runs inside the server (`connecthost.go`, `internal/broker/host.go`), on the public port and under a name of its own. The Host header decides: that name gets the server and the web UI, every other name what it got before. When the line changes to another name, the names it had stay good for `/v1/` and `/r/` and nothing else (`formerNames`): a device's signature names the server it signed in at, and an app opening `/signin` there is sent to the new name. Netspline signs people in. Each user is one account, and the NAS is the first device on it and a manager.
 
 The browser gets the app, `web/app`, the same one as on a computer (`appweb.go`); its calls are in `web/test/_API.md`. Where another device's links or files are asked for, this server passes the call on as that account's device (`peerFileCall` lists what).
 

@@ -18,7 +18,7 @@ Signing in needs nothing else: you make a username and password when you first o
 
 ```bash
 git clone https://github.com/xattribution/netspline.git
-cd burrow/deploy/connect
+cd netspline/deploy/connect
 cp .env.example .env && chmod 600 .env && mkdir -p secrets
 ```
 
@@ -73,7 +73,7 @@ If your devices can't open the address while they are at home, your router doesn
 | `connect.example.com` | A (and AAAA if you have IPv6) | your server's address |
 | `*.example-links.net` | A (and AAAA) | the same address |
 
-For the public Netspline service the owner chose `connect.netspline.com` for the server and `eezg.net` for links, so the second record is `*.eezg.net`. Neither is set up yet. The website, `netspline.com`, needs a record of its own. Once the server answers, build the apps with `-ldflags "-X main.connectURL=https://connect.netspline.com"`. Build the container image with the same setting, because a join code leaves the address out when it is the app's default. Until then no build has a default server.
+To build apps that use your server without asking for it, give the desktop app and the container image the same address: `-ldflags "-X main.connectURL=https://connect.example.com"`. A join code leaves the address out when it is the app's default.
 
 Use plain DNS records. A proxy in front, like Cloudflare's orange cloud, ends TLS itself, which breaks share links.
 
@@ -122,7 +122,7 @@ The proxy can be a small rented server that reaches your home through a VPN such
 
 **Codes for sending files** work with either kind of address, also behind an HTTP proxy. To let the files go straight from one computer to the other, publish UDP port **3478** as well, and forward it to this server: over it the server only tells each side its public address. If the server's name leads to a proxy service such as Cloudflare, set `BURROW_CONNECT_STUN` to a name that leads to this machine. Without the port everything still arrives, through this server.
 
-**One name for this server and a self-hosted Burrow.** The two use the same path only for `/send/`, which belongs to this server here, so one name can serve both. On the same proxy host, add three custom locations, `/s/`, `/api/d` and `/assets/`, that go to Burrow's public port (`https`, 47824). Share links, upload links and paired phones then work under this name as well as under Burrow's own, whose proxy host stays as it is. New links keep the address set in Burrow's settings. Leave Burrow's web UI off on its public port: this server's pages take its place under the shared name.
+**One name for this server and a NAS with Netspline.** The two use the same path only for `/send/`, which belongs to this server here, so one name can serve both. On the same proxy host, add three custom locations, `/s/`, `/api/d` and `/assets/`, that go to that server's public port (`https`, 47824). Share links, upload links and paired phones then work under this name as well as under its own, whose proxy host stays as it is. New links keep the address set in its settings. Leave its web UI off on its public port: this server's pages take its place under the shared name.
 
 **Before opening share links to many people**, know Let's Encrypt's limit: 50 new certificates per registered domain a week, so 50 new devices a week. Ask them for a higher limit early. Also ask for a private entry for your links domain in the [Public Suffix List](https://publicsuffix.org/submit/), so browsers keep different people's links apart.
 
@@ -268,7 +268,7 @@ Follow the steps in order. Don't go on until a step's check passes. Ask the pers
 
 1. **ASK** for the server's domain (`CONNECT`), the separate links domain (`LINKS`, may be empty), and whether a username and password is fine for signing in. It needs nothing else, so suggest it. Google or Apple are for people who want them. Never ask for a password or have a secret pasted into the chat. Tell them which file or page to put it in.
 2. Check the machine: `docker compose version` works, and nothing uses port 443 (`sudo ss -ltnp 'sport = :443'` prints no listener). If something does, stop and tell the person. Don't stop their web server.
-3. Get the code: `git clone https://github.com/xattribution/netspline.git && cd burrow/deploy/connect && cp .env.example .env && chmod 600 .env && mkdir -p secrets`.
+3. Get the code: `git clone https://github.com/xattribution/netspline.git && cd netspline/deploy/connect && cp .env.example .env && chmod 600 .env && mkdir -p secrets`.
 4. Find the public address: `curl -4 https://api.ipify.org`. Have the DNS records for `CONNECT` and `*.LINKS` made, pointing to it. Check: `dig +short CONNECT` and `dig +short test.LINKS` both print that address. New records can take a few minutes.
 5. Set `BURROW_CONNECT_URL=https://CONNECT` and, if there is one, `BURROW_CONNECT_LINKS_DOMAIN=LINKS` in `.env`.
 6. Skip this for a username and password. Otherwise **ASK** the person to do the [Google](#google) or [Apple](#apple) steps, since those need their account. Give them the exact redirect address: `https://CONNECT/signin/google/callback` or `https://CONNECT/signin/apple/callback`. They write the values into `.env` themselves.

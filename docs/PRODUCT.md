@@ -1,4 +1,6 @@
-# Product brief: the consumer edition
+# Product brief for a hosted service
+
+Notes for developers. There is no hosted service today: everyone runs their own server.
 
 December 2026. Facts come from the market research of 2026-12-24. **[S]** was only read in a search extract, **[U]** is unverified or from memory, **[J]** is our judgment. Reopen the sources before quoting a number in public.
 
@@ -41,7 +43,7 @@ One plan, **$4.99 a month or $39 a year** per household, 30 days free without a 
 
 ## Name and trademark
 
-The owner's choice, for now: the consumer edition is **Netspline**. The self-hosted open-source project stays **Burrow**. The owner likes Burrow and may still change this, so it is built to be easy to change until the first store upload.
+Everything is called **Netspline**: the apps, the server, and a hosted service if there ever is one. The program was first called Burrow.
 
 | Address | For | State |
 |---|---|---|
@@ -49,13 +51,7 @@ The owner's choice, for now: the consumer edition is **Netspline**. The self-hos
 | `connect.netspline.com` | the Connect server | not set up. Desktop builds have no default server until it runs; the Android app already names this one, so signing in there works only with `BURROW_CONNECT_URL` set at build time until then |
 | `<random>.eezg.net` | share links, on a domain of their own | owned by the owner, not set up |
 
-Why not Burrow for the paid product:
-
-- US registration 6082004, BURROW, class 42, software as a service [S]. Its maintenance grace period may have ended around 2026-12-16 [U], so check USPTO TSDR. Unregistered rights could survive a cancellation.
-- "Burrow for Mac" is a file manager on sale now [S]: the closest risk of confusion.
-- burrow.com belongs to the furniture company [S]. The status of burrow.dev is unknown.
-
-**Netspline hasn't been searched as a trademark.** Have a lawyer do that before the first store upload. Against it: it is longer, harder to say, and tells a newcomer less than Burrow does [J].
+**Netspline hasn't been searched as a trademark.** Have a lawyer do that before the first store upload. Against it: it is long and not easy to say [J].
 
 ### Changing the name
 
@@ -77,7 +73,7 @@ IDs that can't change after the first release without people losing something:
 
 | ID | Value |
 |---|---|
-| Links that open the app | `netspline://`. The server also accepts `burrow://signin`, for the Burrow build of the phone app |
+| Links that open the app | `netspline://`. The server also accepts `burrow://signin`, which older versions of the phone app use |
 | Mac bundle, Windows and Linux app | `com.netspline.desktop` |
 | Android | `com.netspline.app` |
 | Settings and keys on a computer | the `Netspline` folder in `%LocalAppData%`, `~/Library/Application Support` or `~/.config` |
