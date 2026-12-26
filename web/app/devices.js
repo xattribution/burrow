@@ -1,6 +1,6 @@
 // Devices: who is on the account and how each one is connected right now.
 import { APP, h, put, icon, kindOf, btn, busy, post, api, dialog, confirm, segmented, errorLine, fail, copy, when, plural, empty, toast, cap, say, digitsOut, size, iconBtn } from './util.js';
-import { S, devices, device, here, reachable, linkWords, wayTo, wayWords, href, fileHref, go, refresh, onState } from './state.js';
+import { S, devices, device, here, reachable, offers, linkWords, wayTo, wayWords, href, fileHref, go, refresh, onState } from './state.js';
 import { split } from './split.js';
 import { recoveryCode } from './settings.js';
 import { panel } from './side.js';
@@ -64,7 +64,7 @@ export function devicesScreen(main) {
         fact('Can add devices', d.manager ? 'Yes' : 'No')),
       d.folders > 0 && on ? [h('h2', {}, 'Folders'), list] : null,
       h('div', { class: 'section todo' },
-        !(d.folders > 0 && on) && h('a', { class: 'row', href: fileHref(d.id) }, icon('files', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
+        offers(d) && !(d.folders > 0 && on) && h('a', { class: 'row', href: fileHref(d.id) }, icon('files', 'lead'), h('span', { class: 'row-text' }, 'Show its files'), icon('chevron', 'go')),
         on && !['android', 'ios', 'web'].includes(d.kind) && h('a', { class: 'row', href: href('trash', [d.id]) }, icon('trash', 'lead'), h('span', { class: 'row-text' }, 'Recently deleted'), icon('chevron', 'go')),
         d.this && (!S.state.host || S.state.host.admin) && h('button', { type: 'button', class: 'row', onclick: renameThis }, icon('edit', 'lead'), h('span', { class: 'row-text' }, 'Rename')),
         d.this ? h('a', { class: 'row', href: href('settings') }, icon('gear', 'lead'), h('span', { class: 'row-text' }, S.state.host ? 'Settings' : 'Settings for this device'), icon('chevron', 'go'))

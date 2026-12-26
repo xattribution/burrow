@@ -7,7 +7,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.work.testing.TestListenableWorkerBuilder
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.OkHttpConnect
+import io.github.xattribution.burrow.data.Place
 import io.github.xattribution.burrow.testing.NasWorld
+import io.github.xattribution.burrow.ui.net.SharePane
 import io.github.xattribution.burrow.ui.net.Appearance
 import io.github.xattribution.burrow.ui.net.net
 import io.github.xattribution.burrow.work.TransferWorker
@@ -15,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.AfterClass
@@ -196,6 +199,40 @@ class OneContainerTest {
         s.press("Sign out")
         s.waitFor("To come back, sign in again.")
         s.shots("sign-out")
+    }
+
+    /** A folder on the phone, at the server's address: the phone sends it, except what is there already. */
+    @Test
+    fun aFolderOnThePhoneAsALink() = world().use { nas ->
+        s.app.allFiles = true
+        val lake = File(android.os.Environment.getExternalStorageDirectory(), "Pictures/Lake").apply { mkdirs() }
+        File(lake, "day").mkdirs()
+        File(lake, "menu.txt").writeText("Soup")
+        File(lake, "day/boat.txt").writeText("a boat")
+        signIn(nas)
+        s.waitFor("Archive")
+        val at = Place.DEVICE + g.account.state.value.devices.first { it.runsAccount }.id
+        s.until { g.places.get(at) != null }
+        s.onShell { it.open(SharePane(Place.PHONE, io.github.xattribution.burrow.core.Entry(path = "Pictures/Lake", name = "Lake", dir = true))) }
+        s.waitFor("Ends after")
+        s.shots("make-link-phone")
+        assertTrue(s.texts().none { "Keep a copy" in it }) // a phone has no other way
+        s.press("Make link")
+        s.waitFor("Copy link")
+        s.waitFor("being sent") // until then a visitor doesn't see all of it
+        s.shots("link-made-phone")
+        worker()
+        s.gone("being sent")
+        val id = Regex("\"id\":\"([^\"]+)\"[^}]*\"pushed\":true").find(nas.web("GET", "/api/shares"))!!.groupValues[1]
+        g.db.transferQueries.recent(9).executeAsList().let { assertEquals(it.toString(), listOf("done"), it.map { t -> t.state }) }
+        val kept = File(nas.data.parentFile, "state/kept/$id/Lake")
+        assertEquals("a boat", File(kept, "day/boat.txt").readText())
+        assertFalse("Menu.txt has it, so it wasn't sent", File(kept, "menu.txt").exists())
+        // one on another device says where it is and whether that is on
+        nas.db("INSERT INTO shares(id,path,is_dir,label,created) VALUES('else12345','@${g.account.state.value.devices.first { it.isThis }.id}/Pictures/Lake',1,'Else',1)")
+        s.tab("Links")
+        s.waitFor("Waits for this phone")
+        s.shots("links-phone")
     }
 
     /** A link other people send files to: the folder is chosen when it is made and changed later. */

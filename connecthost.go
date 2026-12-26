@@ -110,6 +110,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 		Hosts: h.former,
 		URL:   srvURL, DBPath: filepath.Join(h.dir(), "connect.db"), Version: version,
 		People: h, LoginPage: "/", ApproveAt: srvURL + "/?view=devices", Ways: func() []string { return a.with.on() }, Site: site.Default(),
+		CarriesLinks: true, Limits: broker.Limits{APIStreams: 2 * visitDevice}, // half of them for its owner
 	}
 	for _, n := range a.proxyNets {
 		ip, _ := netip.AddrFromSlice(n.IP)
@@ -129,6 +130,7 @@ func startHosting(ctx context.Context, a *App, address string) (_ *hosting, err 
 
 	a.host, a.hosted = h, &hostedAccts{}
 	a.idx.quietNew.Store(true)
+	_, _ = a.st.exec(`CREATE INDEX IF NOT EXISTS files_size ON files(size)`) // see sameSize
 	h.stun = newStunner(a)
 	if err := a.startSigninWith(); err != nil {
 		log.Printf("connect: sign-in with Google and Apple is off: %v", err)

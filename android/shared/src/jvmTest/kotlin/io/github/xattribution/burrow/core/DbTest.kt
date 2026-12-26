@@ -22,7 +22,8 @@ class DbTest {
         assertEquals("home", p.place)
         assertEquals("PHOTOS", p.remote)
         assertEquals("", p.burrow)
-        assertEquals(3, BurrowDb.Schema.version)
+        assertEquals(listOf("", 120L, 0L), listOf(p.runs, p.at, p.ran))
+        assertEquals(4, BurrowDb.Schema.version)
     }
 
     @Test
@@ -32,7 +33,7 @@ class DbTest {
         d.execute(null, "DROP TABLE transfer", 0)
         d.execute(null, OLD_TRANSFER, 0)
         d.execute(null, "DROP TABLE seen", 0)
-        d.execute(null, "ALTER TABLE pair DROP COLUMN burrow", 0)
+        for (c in listOf("burrow", "runs", "at", "ran")) d.execute(null, "ALTER TABLE pair DROP COLUMN $c", 0)
         d.execute(null, "INSERT INTO transfer(direction, local_uri, remote_dir, name, size, mtime, created, updated) VALUES ('up', 'content://a/1', 'DOCS', 'a.txt', 3, 5, 1, 1)", 0)
         BurrowDb.Schema.migrate(d, 2, BurrowDb.Schema.version)
         val t = BurrowDb(d).transferQueries.waiting().executeAsOne()

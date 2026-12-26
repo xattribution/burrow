@@ -29,6 +29,8 @@ The files come straight from a device of the person who sent the link. If it's o
 
 ![The page that says the device with the file is off or asleep](guest-asleep)
 
+Some links say **This isn't available right now** instead. Leave that page open too. It asks again every 15 seconds and opens the files when they're back.
+
 ## What the sender learns
 
 That someone opened the link, when, from which internet address, and which files were downloaded. No name, unless you tell them. On a link for certain people, also the email address you came with.

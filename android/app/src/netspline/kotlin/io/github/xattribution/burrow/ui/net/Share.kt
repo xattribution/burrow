@@ -46,8 +46,11 @@ import io.github.xattribution.burrow.core.Entry
 import io.github.xattribution.burrow.core.Share
 import io.github.xattribution.burrow.core.ShareEvent
 import io.github.xattribution.burrow.core.ShareInput
+import io.github.xattribution.burrow.core.quickDir
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.AppGraph
 import io.github.xattribution.burrow.graph
+import io.github.xattribution.burrow.work.placed
 import io.github.xattribution.burrow.ui.links.copy
 import io.github.xattribution.burrow.ui.links.qrBitmap
 import io.github.xattribution.burrow.ui.links.shareText
@@ -62,7 +65,7 @@ private val ENDS = listOf(24.0 to "1 day", 168.0 to "7 days", 720.0 to "30 days"
 private const val GB = 1L shl 30
 
 /** How long a link works, and what else it asks: what a form holds while it is filled in. */
-class Options(private val receive: Boolean, /** Its code is its password. */ private val code: Boolean = false, /** A shared folder has no download limit. */ private val plain: Boolean = false, private val was: Share? = null, like: Share? = null) {
+class Options(private val receive: Boolean, /** Its code is its password. */ private val code: Boolean = false, /** A shared folder has no download limit. */ private val plain: Boolean = false, private val was: Share? = null, like: Share? = null, /** The server that can keep a copy, by name. */ keepOn: String? = null) {
     private val from = was ?: like
     var ends by mutableStateOf(from?.let { s -> if (s.expires == 0L) -1.0 else ENDS.map { it.first }.firstOrNull { it == Math.round((s.expires - s.created) / 3600.0).toDouble() } ?: if (was != null) DATE else 168.0 } ?: 168.0)
     var until by mutableStateOf(was?.expires ?: 0L)
@@ -73,6 +76,9 @@ class Options(private val receive: Boolean, /** Its code is its password. */ pri
     var limit by mutableStateOf(if (before == 0L) "" else if (receive) (before / GB.toDouble()).let { if (it % 1.0 == 0.0) it.toLong().toString() else "%.1f".format(java.util.Locale.US, it) } else before.toString())
     var noted by mutableStateOf(!from?.note.isNullOrEmpty())
     var note by mutableStateOf(from?.note.orEmpty())
+
+    var keepOn by mutableStateOf(keepOn)
+    var keep by mutableStateOf(was?.keep == true)
 
     private val number get() = limit.toDoubleOrNull()?.takeIf { it > 0 && limited } ?: 0.0
     val maxBytes get() = if (receive) (number * GB).toLong() else 0
@@ -103,6 +109,10 @@ class Options(private val receive: Boolean, /** Its code is its password. */ pri
                 Opt(if (receive) "Size limit" else "Download limit", limited, { limited = it; if (!it) save?.invoke { put(if (receive) "max_bytes" else "max_downloads", 0) } }) {
                     Typed(limit, { v -> limit = v.filter { it.isDigit() || it == '.' && receive }.take(6) }, if (receive) "Size limit in GB" else "Download limit", if (receive) "50" else "10", if (receive) "GB" else "downloads", save?.let { s -> { s { if (receive) put("max_bytes", maxBytes) else put("max_downloads", maxDownloads) } } }, KeyboardType.Decimal)
                 }
+                Hairline()
+            }
+            keepOn?.let { on ->
+                ToggleRow("Keep a copy on $on", keep) { keep = it; save?.invoke { put("keep", it) } }
                 Hairline()
             }
             Opt("Message", noted, { noted = it; if (!it) save?.invoke { put("note", "") } }) {
@@ -147,6 +157,16 @@ class SharePane(private val place: String, private val entry: Entry) : Pane("Sha
     private var made by mutableStateOf<Share?>(null)
     /** Links this already has; null until that is known. */
     private var known by mutableStateOf(false)
+    /** Where the link is made: the server, where it can lead to other devices, or the device itself. */
+    private var at by mutableStateOf(place)
+
+    private suspend fun find(g: AppGraph) {
+        val server = g.places.server() ?: return
+        val leads = server.id != place && g.net.on(server.id) { it.leadsOn() }
+        if (leads) at = server.id
+        else if (g.places.get(place) is Place.Phone) throw IllegalStateException("${server.name} has an older version that can’t do this. Update it first.")
+        if (leads && g.places.get(place) !is Place.Phone) options.keepOn = server.name
+    }
 
     @Composable
     override fun Body() {
@@ -154,14 +174,24 @@ class SharePane(private val place: String, private val entry: Entry) : Pane("Sha
         val run = rememberRun()
         LaunchedEffect(Unit) {
             if (known) return@LaunchedEffect
-            runCatching { g.net.on(place) { it.shares(entry.path) } }.getOrNull()?.firstOrNull { it.mode == "link" && it.state == "active" }?.let { made = it }
+            runCatching {
+                find(g)
+                val here = at == place
+                (if (here) null else g.net.on(at) { it.shares(entry.path, deviceId(g)) }.firstOrNull { it.state == "active" })?.let { made = it; return@runCatching }
+                if (g.places.get(place) is Place.Phone) return@runCatching
+                g.net.on(place) { it.shares(entry.path) }.firstOrNull { it.mode == "link" && it.device.isEmpty() && it.state == "active" }?.let { at = place; made = it }
+            }
             known = true
         }
         val s = made
         Form(foot = if (s != null) null else ({
             Button("Make link", {
                 run.go(g.places.nameOf(place)) {
-                    made = g.net.on(place) { it.createShare(ShareInput(path = entry.path, note = options.message, expiresHours = options.hours, expiresAt = options.at, password = options.secret, maxDownloads = options.maxDownloads)) }
+                    find(g)
+                    val own = g.places.get(place) is Place.Phone
+                    val s = g.net.on(at) { it.createShare(ShareInput(path = entry.path, note = options.message, expiresHours = options.hours, expiresAt = options.at, password = options.secret, maxDownloads = options.maxDownloads, device = if (at == place) "" else deviceId(g), keep = options.keep && at != place, push = own, dir = own && entry.dir)) }
+                    if (own) g.transfers.copy(place, entry, at, quickDir(s.id), move = false) // the phone sleeps, so it sends what the link leads to
+                    made = s
                     g.transfers.landed.tryEmit(place to entry.path.parent())
                     g.net.linksChanged()
                 }
@@ -175,9 +205,11 @@ class SharePane(private val place: String, private val entry: Entry) : Pane("Sha
                 }
             }
             if (s == null) { options.Fields(); Trouble(run.error, Modifier.padding(top = 14.dp)) }
-            else LinkView(place, s, onOff = { made = null }, onChange = { made = it })
+            else LinkView(at, s, onOff = { made = null }, onChange = { made = it })
         }
     }
+
+    private fun deviceId(g: AppGraph): String = (g.places.get(place) as? Place.Device)?.device?.id ?: g.account.state.value.devices.first { it.isThis }.id
 }
 
 /** A link with which other people send files here, into the folder that is chosen for it. */
@@ -310,7 +342,18 @@ fun LinkView(place: String, share: Share, onOff: () -> Unit, onChange: (Share) -
             s.takesFiles && s.reach == "old" -> "$name has an older version that can’t receive files. Update it first."
             else -> null
         }
-        val facts = listOfNotNull(if (s.expires > 0) endsWords(ctx, s) else null, if (s.hasPassword) "password needed" else null, if ((g.places.get(place) as? Place.Device)?.device?.let { it.kind != "nas" } == true) "works while $name is on" else null).joinToString(", ").cap()
+        val moved by g.transfers.changed.collectAsState()
+        var sending by remember(s.id) { mutableStateOf(false) }
+        LaunchedEffect(s.id, moved) { sending = s.pushed && placed(place, quickDir(s.id)).let { to -> g.db.transferQueries.waiting().executeAsList().any { it.remote_dir == to } } }
+        val facts = listOfNotNull(if (s.expires > 0) endsWords(ctx, s) else null, if (s.hasPassword) "password needed" else null, when {
+            sending -> "being sent"
+            s.waiting -> "waits for ${deviceOf(g, place, s)}"
+            s.copy == "copying" -> "being copied"
+            s.copy == "failed" -> "the copy didn’t work: ${s.copyError}"
+            s.keep -> null
+            s.device.isNotEmpty() || (g.places.get(place) as? Place.Device)?.device?.let { it.kind != "nas" } == true -> "works while ${deviceOf(g, place, s)} is on"
+            else -> null
+        }).joinToString(", ").cap()
         // the line is there either way, so nothing moves when a date is set
         if (warn != null) Note(warn, Modifier.padding(top = 10.dp), color = look.bad) else Note(facts, Modifier.padding(top = 10.dp))
         Trouble(run.error, Modifier.padding(top = 8.dp))
@@ -331,7 +374,7 @@ fun LinkView(place: String, share: Share, onOff: () -> Unit, onChange: (Share) -
                 if (had) shell.say("New files go to ${to.path.base()}", "Move the others too") { g.scope.launchSafe(shell) { g.net.on(place) { it.changeShare(s.id) { put("path", to.path); put("move", true) } }; shell.say("Moved to ${to.path.base()}") } }
             }
         }
-        val o = remember(s.id) { Options(s.takesFiles, code = s.mode == "receive", plain = s.mode == "collection", was = s) }
+        val o = remember(s.id) { Options(s.takesFiles, code = s.mode == "receive", plain = s.mode == "collection", was = s, keepOn = name.takeIf { s.device.isNotEmpty() && !s.pushed }) }
         o.Fields(save)
         FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             val qr = remember(s.url) { qrBitmap(s.url, 480).asImageBitmap() }

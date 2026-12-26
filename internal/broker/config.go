@@ -44,6 +44,9 @@ type Config struct {
 	LoginPage string          // where to send a browser nobody is signed in to; gets ?next=<path>
 	ApproveAt string          // told to a new device: where the owner can approve it
 	Ways      func() []string // the providers its login page has, for /v1/config; nil: none
+	// CarriesLinks: share links at the server's own address can lead to other devices, whose
+	// files then pass through here in the clear. Only for people's own server.
+	CarriesLinks bool
 
 	Stripe *Stripe // nil: self-hosted, no plans and no limits by plan
 
@@ -181,6 +184,9 @@ func (c *Config) check() (*url.URL, error) {
 		}
 	} else if len(c.Providers) == 0 && !c.Dev && !c.Passwords {
 		return nil, errors.New("set up at least one way to sign in: a username and password, Google or Apple")
+	}
+	if c.CarriesLinks && c.People == nil {
+		return nil, errors.New("only a server that runs on someone's own NAS can carry links to other devices: it sees the files in them")
 	}
 	if c.Passwords && c.Stripe != nil {
 		return nil, errors.New("a server with payments doesn't take passwords. Use Google or Apple to sign in")

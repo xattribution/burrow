@@ -39,7 +39,7 @@ Pick the kind of link by what the user wants:
 
 - Links are public URLs on the internet. Create one only when the user asked for it.
 - Before making a link, run `file_info` on the target. It lists the links that already point there and whether the user may share it (`you_can_share`). Offer an active link that already fits instead of making a duplicate.
-- Map plain words to arguments: "for a week" is `expires_hours: 168`, "forever" or "no expiry" is `-1`, unstated is `0` (the server's default). "One download" is `max_downloads: 1`. "For mom" is a `note`.
+- Map plain words to arguments: "for a week" is `expires_hours: 168`, "forever" or "no expiry" is `-1`, unstated is `0` (the server's default, which the tool names). "One download" is `max_downloads: 1`. "For mom" is a `note`.
 - "With a password" and no password given: generate a four-word passphrase and include it in your reply.
 - If the target looks sensitive (tax, medical, identity, legal, credentials, backups) and the user gave neither a password nor an expiry, ask once whether to add them.
 - Report the URL on its own line, then what it points to, expiry, whether it has a password, any download limit, and the `qr_png` URL.

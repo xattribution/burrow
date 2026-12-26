@@ -16,6 +16,7 @@ import io.github.xattribution.burrow.core.serverName
 import io.github.xattribution.burrow.graph
 import io.github.xattribution.burrow.data.Link
 import io.github.xattribution.burrow.data.Place
+import io.github.xattribution.burrow.data.Places
 import io.github.xattribution.burrow.ui.common.Load
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -170,6 +171,13 @@ fun newsOf(i: In, a: Arrival, where: String): String {
         else -> "$who sent ${plural(a.filesDone, "file")} to $where" + if (a.failed > 0) ", except ${plural(a.failed, "file")}" else ""
     }
 }
+
+/** The server whose address links to anything on the account can have, if the account has one of its own. */
+fun Places.server(): Place.Device? = list.value.filterIsInstance<Place.Device>().firstOrNull { it.device.runsAccount }
+
+/** The device a link on [place] leads to. */
+fun deviceOf(g: AppGraph, place: String, s: Share): String =
+    if (s.device.isEmpty()) g.places.nameOf(place) else g.account.state.value.devices.firstOrNull { it.id == s.device }.let { if (it == null) "a removed device" else if (it.isThis) "this phone" else it.name }
 
 /** Where a link leads or takes files to. */
 fun placeOf(g: AppGraph, place: String, path: String) = "${path.base().ifEmpty { "a folder" }} on ${if (place == Place.PHONE) "this phone" else g.places.nameOf(place)}"

@@ -20,6 +20,7 @@ const val OPEN = "w880dp-h980dp-port-xhdpi"
 class TestApp : BurrowApp() {
     override fun onCreate() {
         WorkManagerTestInitHelper.initializeTestWorkManager(this, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
+        getSharedPreferences("allow", MODE_PRIVATE).edit().putBoolean("asked", true).commit() // AllowTest is about that step
         super.onCreate()
     }
 

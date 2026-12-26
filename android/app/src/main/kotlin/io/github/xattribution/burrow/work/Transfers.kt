@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import io.github.xattribution.burrow.BuildConfig
+import io.github.xattribution.burrow.ui.SERVER
 import java.util.concurrent.TimeUnit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -244,13 +245,13 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
 
         // nothing may land in another place than the one it was meant for
-        if (g.device.current != null && !g.outbox.meantForHere(t)) return fail("it was meant for another Burrow than the one this phone is paired with now")
+        if (g.device.current != null && !g.outbox.meantForHere(t)) return fail("it was meant for another server than the one this phone is paired with now")
         for (p in t.places) if (g.places.get(p) == null) {
             val phase = g.account.state.value.phase
             if (p.startsWith(Place.DEVICE) && phase !in listOf(AccountPhase.READY, AccountPhase.WELCOME, AccountPhase.REMOVED)) return later("This phone isn't ready on your account yet.")
             // the signed list decides whether a device is gone; what it shares can change any moment
             if (g.account.state.value.devices.any { Place.DEVICE + it.id == p }) return later("That device isn't sharing any folder right now.")
-            return fail(if (p.startsWith(Place.DEVICE)) "that device isn't on your account any more" else if (p == Place.HOME) "this phone isn't paired with Burrow any more" else "that connection isn't on this phone any more")
+            return fail(if (p.startsWith(Place.DEVICE)) "that device isn't on your account any more" else if (p == Place.HOME) "this phone isn't paired with $SERVER any more" else "that connection isn't on this phone any more")
         }
         try {
             when (t.direction) {
@@ -275,7 +276,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         } catch (e: Dropped) {
             g.outbox.dropped(t)
         } catch (e: NotPairedException) {
-            fail("This phone was removed from Burrow.")
+            fail("This phone was removed from $SERVER.")
         } catch (e: ApiException) {
             when {
                 e.status == 403 && e.message.orEmpty().contains("read-only") -> fail(if (place.startsWith(Place.DEVICE)) "that folder is read-only" else "that folder on the NAS is read-only")
@@ -386,6 +387,11 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
             }
             runCatching { setForeground(info(label, where, done, done + size)) }
+            // what a backup has brought there needn't go twice
+            if (into.startsWith("@share/") && dst is BurrowFs && dst.conn.use { api -> api.hasForLink(into, e.name, size, mtime) { sumOf(edit?.second?.source() ?: openSource(src, e.path)) } }) {
+                done += size
+                return
+            }
             val at = dst.put(into, e.name, size, mtime, open = { edit?.second?.source() ?: openSource(src, e.path) }) { n ->
                 goesOn(id)
                 q.progress(done + n, "", now(), id, from)
@@ -397,6 +403,12 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         copy(src.stat(spath).copy(path = spath), ddir)
         if (missed > 0) throw IOException((if (missed == 1) "1 item has a name that can't be used here" else "$missed items have names that can't be used here") + ". Everything else was copied" + if (move) ", and nothing was deleted" else "")
         if (move) src.delete(spath)
+    }
+
+    private fun sumOf(s: Source): String {
+        val hash = okio.HashingSource.sha256(s)
+        hash.buffer().use { it.readAll(okio.blackholeSink()) }
+        return hash.hash.hex()
     }
 
     private fun openSource(fs: PlaceFs, path: String): Source {

@@ -93,8 +93,8 @@ jobs:
           go vet -tags tailscale,ts_omit_debug,ts_omit_peerapiserver . && go test -c -tags tailscale,ts_omit_debug,ts_omit_peerapiserver -o tailnet.test .
           sudo ./tailnet.test -test.run Tailnet -test.timeout 10m
           rm tailnet.test
-      - run: go vet ./... && go test ./...
-        env: { BURROW_TEST_TETHER_BIN: '${{ github.workspace }}/tether/target/release/burrow-tether' }
+      - run: go vet ./... && go test $(go list ./... | grep -vx burrow) && sh ci/test-shards.sh -test.timeout 10m
+        env: { SHARDS: 4, BURROW_TEST_TETHER_BIN: '${{ github.workspace }}/tether/target/release/burrow-tether' }
   image:
     needs: test
     if: github.event_name != 'pull_request'

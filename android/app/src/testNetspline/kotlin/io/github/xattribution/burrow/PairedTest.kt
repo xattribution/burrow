@@ -53,9 +53,9 @@ class PairedTest {
     fun pair() {
         org.robolectric.shadows.ShadowBuild.setModel("Pixel 10")
         s.launch(Intent(Intent.ACTION_VIEW, Uri.parse(server.pairingLink()), s.app, MainActivity::class.java))
-        s.waitFor("Pair with a Burrow")
+        s.waitFor("Connect to this server?")
         s.waitFor("127.0.0.1")
-        s.press("Pair")
+        s.press("Connect")
         s.waitFor("DOCS")
     }
 
@@ -108,14 +108,15 @@ class PairedTest {
         s.waitFor("notes.txt is back")
 
         s.more("Settings")
-        s.waitFor("Paired as admin")
-        s.press("Paired as admin")
+        s.waitFor("Connected as admin")
+        s.press("Connected as admin")
         s.waitFor("Address to use")
-        s.shots("burrow")
+        s.shots("server")
         fun phones() = Regex("\"id\":").findAll(server.web("GET", "/api/devices")).count()
         val before = phones()
-        s.press("Remove this phone from Burrow")
-        s.press("Remove")
+        s.press("Disconnect")
+        s.waitFor("Disconnect from My server?")
+        s.press("Disconnect", nth = 1)
         s.waitFor("Use my own server")
         s.until { phones() == before - 1 }
     }
@@ -176,6 +177,7 @@ class PairedTest {
         s.press("Same as system")
         s.press("Add connection")
         s.waitFor("Address")
+        s.waitFor("Another app")
         s.shots("connect")
         s.type("127.0.0.1", "Address")
         s.type("Media", "Share")
@@ -184,5 +186,26 @@ class PairedTest {
         s.waitFor("Nothing answers at that address.")
         s.shots("connect-error")
         assertEquals(0, g.places.list.value.count { it is Place.Smb })
+    }
+
+    /** A second server's code still works on a phone in use, and what was connected with it before stays. */
+    @Test
+    fun aCodeOfAnotherServer() = TestServer().use { other ->
+        s.open(other.pairingLink())
+        s.waitFor("Connect to this server?")
+        s.waitFor("127.0.0.1")
+        s.shots("other-server")
+        s.type("Cabin", "Name")
+        s.press("Connect")
+        s.waitFor("Connected to Cabin")
+        s.more("Settings")
+        s.press("Cabin")
+        s.waitFor("Show its files")
+        s.shots("other-connection")
+        assertEquals(1, g.places.list.value.count { it is Place.Peer })
+        s.press("Remove")
+        s.waitFor("Remove Cabin?")
+        s.noSlop()
+        s.press("Cancel")
     }
 }

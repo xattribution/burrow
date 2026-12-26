@@ -10,6 +10,7 @@ import io.github.xattribution.burrow.core.AccountClient
 import io.github.xattribution.burrow.core.AccountDevice
 import io.github.xattribution.burrow.core.AccountPhase
 import io.github.xattribution.burrow.core.PairingLink
+import io.github.xattribution.burrow.ui.HOME_NAME
 import io.github.xattribution.burrow.work.Outbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -174,7 +175,7 @@ class Places(
         else -> null
     }
 
-    private fun load(): List<Place> = devices().let { ds -> (if (ds.isEmpty() || device.current != null) listOf<Place>(Place.Home("Burrow")) else emptyList()) + ds } + volumes.map { Place.Phone(it.id, it.name, it.root, it.removable) } + records().mapNotNull { r ->
+    private fun load(): List<Place> = devices().let { ds -> (if (ds.isEmpty() || device.current != null) listOf<Place>(Place.Home(HOME_NAME)) else emptyList()) + ds } + volumes.map { Place.Phone(it.id, it.name, it.root, it.removable) } + records().mapNotNull { r ->
         when (r.kind) {
             "burrow" -> peers[r.id]?.copy(name = r.name) ?: run {
                 val store = DeviceStore(app, wrapper("burrow-peer-${r.id}"), "peer-${r.id}")
@@ -192,7 +193,7 @@ class Places(
     fun get(id: String): Place? = _list.value.firstOrNull { it.id == id }
 
     /** What to call [id] in a sentence, also when it has gone from the list. */
-    fun nameOf(id: String): String = get(id)?.name ?: if (id == Place.HOME) "Burrow" else "a device that is gone"
+    fun nameOf(id: String): String = get(id)?.name ?: if (id == Place.HOME) HOME_NAME else "a device that is gone"
 
     /** The way to browse [id]; this phone's Burrow when it's gone. */
     fun fs(id: String): PlaceFs = synchronized(fs) {
@@ -233,7 +234,7 @@ class Places(
             app.deleteSharedPreferences("peer-$id")
             throw e
         }
-        val shown = unique(name.ifBlank { "Other Burrow" })
+        val shown = unique(name.ifBlank { "Other server" })
         peers[id] = Place.Peer(id, shown, store, conn)
         saveRecords(records() + PlaceRecord(id, "burrow", shown))
         return get(id) as Place.Peer
@@ -264,7 +265,7 @@ class Places(
      * connection stays on the phone too. Admins only, as on the web.
      */
     suspend fun linkToHome(id: String, homeIsAdmin: Boolean): String {
-        if (!homeIsAdmin) throw IllegalStateException("Only an admin of your Burrow can link a NAS to it.")
+        if (!homeIsAdmin) throw IllegalStateException("Only an admin can link a NAS to it.")
         val tries: List<JsonObject> = when (val p = get(id)) {
             is Place.Smb -> buildJsonObject {
                 put("name", p.name); put("kind", "smb"); put("host", p.settings.host); put("port", p.settings.port)
@@ -274,7 +275,7 @@ class Places(
             is Place.Peer -> {
                 val info = p.store.current?.info ?: throw IllegalStateException("This phone isn't paired with ${p.name} any more.")
                 val urls = listOf(info.public, info.lan).filter { it.isNotBlank() }.distinct()
-                if (urls.isEmpty()) throw IllegalStateException("${p.name} has no address your Burrow can reach.")
+                if (urls.isEmpty()) throw IllegalStateException("${p.name} has no address your server can reach.")
                 val tok = p.conn.use { it.linkToken() }
                 // the public address first (it works from anywhere), the home one if the public port doesn't serve
                 // the API; and without the pin first, since a reverse proxy has a public certificate it wouldn't match
@@ -285,14 +286,14 @@ class Places(
                 }
             }
             is Place.Device -> throw IllegalStateException("${p.name} is already one of your devices.")
-            is Place.Phone, is Place.Folder -> throw IllegalStateException("Only another Burrow or an SMB share can be linked to your NAS.")
-            else -> throw IllegalStateException("That's already your Burrow.")
+            is Place.Phone, is Place.Folder -> throw IllegalStateException("Only another server or an SMB share can be linked to your NAS.")
+            else -> throw IllegalStateException("That's already your server.")
         }
         var last: Exception? = null
         for (c in tries) {
             try {
                 home.use { it.addRemote(c) }
-                return "${get(id)?.name} is now a library on your Burrow too."
+                return "${get(id)?.name} is now a library on your server too."
             } catch (e: io.github.xattribution.burrow.core.ApiException) {
                 last = e
                 if (e.status != 400) throw e

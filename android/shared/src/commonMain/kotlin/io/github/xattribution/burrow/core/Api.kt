@@ -92,6 +92,17 @@ data class Share(
     val outside: Boolean = false,
     /** Why the link can't take files right now: "offline" or "old". */
     val reach: String = "",
+    // of a link on the server to something on another device of the account
+    /** The device that has it; [path] is there. */
+    @SerialName("on_device") val device: String = "",
+    val keep: Boolean = false,
+    /** That device, a phone, sent the copy itself. */
+    val pushed: Boolean = false,
+    /** What the copy is at while it isn't whole: copying, waiting or failed. */
+    val copy: String = "",
+    @SerialName("copy_error") val copyError: String = "",
+    /** The device is off, so the link opens later. */
+    val waiting: Boolean = false,
 ) {
     val takesFiles get() = mode == "receive" || mode == "drop"
 }
@@ -232,7 +243,20 @@ data class ShareInput(
     val mode: String = "link",
     val sort: String = "",
     @SerialName("max_bytes") val maxBytes: Long = 0,
+    /** On a server that [BurrowApi.leadsOn]: [path] is on this other device of the account. */
+    val device: String = "",
+    /** A copy on the server, so that it opens while the device is off. */
+    val keep: Boolean = false,
+    /** The device sends that copy itself, into [quickDir]; [dir] says whether it is a folder. */
+    val push: Boolean = false,
+    val dir: Boolean = false,
 )
+
+@Serializable
+private data class LinkPowers(val devices: Boolean = false)
+
+@Serializable
+private data class Had(val have: Boolean = false, val sum: Boolean = false)
 
 @Serializable
 data class QuickFiles(val uploads: List<Entry> = emptyList())
@@ -364,7 +388,16 @@ class BurrowApi(val channel: BurrowChannel) {
         return r.use { if (it.ok) it.body.readByteArray() else null }
     }
 
-    suspend fun shares(path: String? = null): List<Share> = get("/api/shares?" + q("path" to path), ListSerializer(Share.serializer()))
+    suspend fun shares(path: String? = null, device: String? = null): List<Share> = get("/api/shares?" + q("path" to path, "device" to device), ListSerializer(Share.serializer()))
+
+    /** Links made there can lead to the account's other devices. */
+    suspend fun leadsOn(): Boolean = try { get("/api/shares/people", LinkPowers.serializer()).devices } catch (e: ApiException) { if (e.status == 404) false else throw e }
+
+    /** Whether the server has a file already that is about to be sent for a link, into [dir]; [sum] is only worked out when it may have. */
+    suspend fun hasForLink(dir: String, name: String, size: Long, mtimeMs: Long, sum: () -> String): Boolean {
+        suspend fun ask(sha: String) = send("POST", "/api/shares/${dir.removePrefix("@share/").substringBefore('/')}/have", buildJsonObject { put("dir", dir); put("name", name); put("size", size); put("mtime", mtimeMs); put("sha256", sha) }, Had.serializer())
+        return ask("").let { it.have || it.sum && ask(sum()).have }
+    }
 
     suspend fun createShare(input: ShareInput): Share =
         decode(channel.call("POST", "/api/shares", body = RequestBody.json(json.encodeToString(ShareInput.serializer(), input))), Share.serializer())

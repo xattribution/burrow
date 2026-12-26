@@ -615,7 +615,7 @@ func TestAIEras(t *testing.T) {
 			t.Errorf("want %d %s: %d %.300s", c.code, c.has, c.g.code, c.g.body)
 		}
 	}
-	if n := len(aiAbout); n > 1300 {
+	if n := len(a.instructions()); n > 1300 {
 		t.Error("instructions too long:", n)
 	}
 	// too many calls
@@ -658,11 +658,11 @@ func TestAIShare(t *testing.T) {
 		t.Error(sh)
 	}
 	// two locks: only the one it is for, and the sender
-	c.no("get_share", M{"id": id}, "no such share for you")
-	c.no("ask_to_extend", M{"id": id, "reason": "x"}, "no such share for you")
-	c.no("end_share", M{"id": id}, "no such share for you")
+	c.no("get_share", M{"id": id}, "nothing with that ID for you")
+	c.no("ask_to_extend", M{"id": id, "reason": "x"}, "nothing with that ID for you")
+	c.no("end_share", M{"id": id}, "nothing with that ID for you")
 	b.no("end_share", M{"id": id}, "only the agent that made it")
-	b.no("add_to_share", M{"id": id, "file": 1}, "no such share")
+	b.no("add_to_share", M{"id": id, "file": 1}, "nothing with that ID")
 	a.from.want(404, "GET", netURL+"/x/"+id, nil)
 	if l := c.ok("list_shares", nil)["shares"].([]any); len(l) != 0 {
 		t.Error(l)
@@ -682,7 +682,7 @@ func TestAIShare(t *testing.T) {
 		t.Error(l)
 	}
 	_, _ = e.a.st.exec(`UPDATE ai_shares SET ends=? WHERE id=?`, now(), id)
-	b.no("get_share", M{"id": id}, "no such share") // before anything swept
+	b.no("get_share", M{"id": id}, "nothing with that ID") // before anything swept
 	if e.disk() != 1 {
 		t.Error("files on the disk:", e.disk())
 	}
@@ -716,7 +716,7 @@ func TestAIShare(t *testing.T) {
 	if fmt.Sprint(sh["to"]) != "["+b.id+"]" {
 		t.Error(sh)
 	}
-	c.no("get_share", M{"id": sh["id"]}, "no such share")
+	c.no("get_share", M{"id": sh["id"]}, "nothing with that ID")
 
 	// one's own ID is another conversation
 	id = a.ok("share", M{"title": "Me", "to": []string{a.id}, "files": textFile("a", "a")})["id"].(string)
@@ -957,7 +957,7 @@ func testAIBytes(t *testing.T) {
 	if sh["state"] != "waiting_for_files" {
 		t.Fatal(sh)
 	}
-	b.no("get_share", M{"id": id}, "no such share") // not before all of it is there
+	b.no("get_share", M{"id": id}, "nothing with that ID") // not before all of it is there
 	out, err := e.sh(from, cmdOf(aiFileOf(sh, 0), "upload"))
 	if err != nil || !strings.HasPrefix(out, fmt.Sprint(len(small), "\nsha256 ")) {
 		t.Fatal(out, err)
@@ -1325,7 +1325,7 @@ func TestAILink(t *testing.T) {
 		t.Error("a link would end with the agent")
 	}
 	b.ok("get_share", M{"id": both["id"]})
-	c.no("get_share", M{"id": both["id"]}, "no such share")
+	c.no("get_share", M{"id": both["id"]}, "nothing with that ID")
 	// unfinished, turned off, ended
 	wait := a.ok("share", M{"title": "Wait", "link": true, "files": []any{M{"name": "a", "bytes": 5}}})
 	maria.want(404, "GET", wait["link"].(string), nil)
@@ -1522,7 +1522,7 @@ func TestAIPeople(t *testing.T) {
 	}
 	an.no("share", M{"title": "x", "to": []string{a.id}, "files": textFile("a", "a")}, "there is no agent")
 	sid := an.ok("share", M{"title": "Secret plans", "to": []string{an.id}, "files": textFile("a", "a")})["id"].(string)
-	a.no("get_share", M{"id": sid}, "no such share")
+	a.no("get_share", M{"id": sid}, "nothing with that ID")
 	if g := e.b.want(200, "GET", netURL+"/api/ai/shares", nil); strings.Contains(g.body, "Secret plans") {
 		t.Error("an admin sees titles")
 	}

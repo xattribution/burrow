@@ -278,6 +278,7 @@ server-app | Share link
 never: an everyday word that says what it does | Show
 start-computer | Show QR code
 open-files | Show all files
+devices | Show device
 open-files | Show files
 transfers | Show in folder
 ai-share | Show older
@@ -386,7 +387,7 @@ trouble-reach | {connect} can't be reached.
 trouble-reach | … can't be reached right now
 manage-links | … didn't answer, so that wasn't saved.
 transfers | … didn't answer.
-make-link | … didn't answer. Links are made on the device that has the file.
+make-link | … didn't answer. Links are made there.
 change-files | … didn't answer. Nothing was deleted.
 manage-links | … didn't answer. The link is still on.
 server-app | … has a folder … already
@@ -399,6 +400,7 @@ server-app | … is on
 ai-share | … is removed
 link-people | … isn't an email address.
 open-files | … isn't in this folder any more
+devices | … shares no folders
 join-code | … was added
 remove-device | … was removed
 ai-share | ….
@@ -437,13 +439,14 @@ phone-sync | Add a folder
 phone-app | Add connection
 phone-app | Add device
 phone-app | Add folder
-phone-app | Add it to Burrow too
+phone-app | Add it to … too
 phone-share | Add to folder
 never: a filled-in value or an everyday word | Address
 phone-app | Address to use
 never: a filled-in value or an everyday word | Addresses
 phone-app | All settings of …
 phone-files | Allow
+phone-app#allow-access | Allow access on this phone
 phone-app | Allow …
 phone-sync | Almost done
 phone-pair | Already paired
@@ -456,7 +459,6 @@ phone-pair | At home: …
 phone-pair | Automatic uses the home address on Wi-Fi and the public one elsewhere. Trying the home address on someone else's Wi-Fi is safe: nothing reusable is sent, and only your Burrow can answer.
 never: a filled-in value or an everyday word | Away: …
 phone-app | Backup
-phone-app | Burrow
 never: a filled-in value or an everyday word | Cancel
 phone-pair | Cancel scanning
 phone-app | Change
@@ -467,6 +469,7 @@ phone-settings | Clear finished
 phone-app | Close
 never: a filled-in value or an everyday word | Code
 phone-app | Connect
+phone-app | Connect to this server?
 phone-pair | Connections
 never: a filled-in value or an everyday word | Continue
 phone-app | Continue with Apple
@@ -491,6 +494,8 @@ devices | Devices
 phone-app | Direction
 never: a filled-in value or an everyday word | Discard
 drive | Discard …?
+phone-app | Disconnect
+phone-app | Disconnect from …?
 phone-app | Does …
 never: a filled-in value or an everyday word | Domain
 phone-app | Don't allow
@@ -499,6 +504,7 @@ phone-app | Download
 phone-share | Download limit (optional)
 phone-pair | End-to-end encrypted: keys from ML-KEM-768 and X25519 (post-quantum hybrid) plus a secret from pairing, AES-256-GCM for every request. A reverse proxy sees only scrambled data.
 phone-app | Ends after
+phone-app#back-up-this-phone | Every day at
 phone-settings | Every feature, with pictures. Opens in the browser, from …
 phone-pair | Everything between this phone and Burrow is end-to-end encrypted with post-quantum keys. A reverse proxy in between only sees scrambled data.
 phone-app | Favorites
@@ -517,6 +523,7 @@ phone-app | It will be able to open, change and delete files in every shared fol
 phone-pair | It will no longer reach Burrow, and folder syncing stops. Nothing is deleted. You can pair it again later.
 phone-app | Join code or recovery code
 join-code | Join with this code?
+make-link | Keep a copy on …
 phone-app | Keep it on this phone
 phone-app | Last changes
 never: a filled-in value or an everyday word | Later
@@ -546,6 +553,7 @@ never: a filled-in value or an everyday word | Next
 never: a filled-in value or an everyday word | No
 phone-app | No links yet
 phone-share | None of your devices is on
+phone-app#allow-access | Not now
 phone-files | Not on the other device yet
 phone-share | Not working
 phone-app | Nothing found
@@ -569,6 +577,7 @@ phone-app | Only go on if this device is yours and in front of you.
 phone-app | Only on Wi-Fi
 phone-app | Only while charging
 never: a filled-in value or an everyday word | Open
+phone-app | Open Android's settings
 phone-app | Open beside
 phone-share | Open the Burrow app and scan the code from Burrow's Settings.
 phone-app | Open the browser again
@@ -579,9 +588,7 @@ phone-app | Or with a code
 phone-pair | Pair
 phone-share | Pair Burrow first
 phone-pair | Pair with Burrow
-phone-app | Pair with a Burrow
 phone-pair | Pairing link
-phone-app | Pairing link from Burrow's Settings
 phone-pair | Password
 phone-share | Password (optional)
 never: a filled-in value or an everyday word | Paste
@@ -624,6 +631,7 @@ never: a filled-in value or an everyday word | Send
 phone-share | Sending … of …
 phone-settings | Sending, … of …
 start-android | Server address
+phone-app#back-up-this-phone | Set
 phone-settings | Settings
 phone-share | Share
 phone-share | Share link
@@ -666,8 +674,8 @@ phone-app | This phone can't reach your devices any more, and backups to them st
 phone-app | This phone connects to …
 phone-app | This phone is already on an account
 phone-pair | This phone is paired with …. To pair it with a different Burrow, remove it here first, then scan the code again.
+phone-app | This phone isn't connected to it any more
 phone-app | This phone isn't on an account
-phone-app | This phone isn't paired any more
 phone-pair | This phone will reach your Burrow at:
 phone-app | This server has no way to sign in yet. Set one up on the server first.
 phone-app | Transfers
@@ -694,6 +702,7 @@ phone-app | Visits
 phone-app | Waiting for files
 phone-app | Waiting to join
 phone-sync | What on this phone?
+phone-app#back-up-this-phone | When
 phone-sync | Which folder on the phone?
 phone-share | Works for
 start-android | Yes, the same digits
@@ -950,7 +959,7 @@ never: only a broken or foreign program gets to see it | bad message
 never: only a broken or foreign program gets to see it | bad name
 never: programs tell each other this, people see something else | bad redirect address
 never: only a broken or foreign program gets to see it | bad request
-ai-tools | binary file; not readable as text
+ai-tools | binary file; not readable as text. What is in pictures, PDFs and other such files can't be read with these tools: say so
 never: only an AI gets to see it, with what to do next | box is 'received' or 'sent'
 start-computer | can't add …: …
 trouble-files | can't open this folder
@@ -1040,7 +1049,7 @@ never: only an AI gets to see it, with what to do next | give the share a title
 burrow-links | give the shared folder a name
 ai-tools | give the token a name
 never: only a broken or foreign program gets to see it | got it
-never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it, and … asks them
+never: only an AI gets to see it, with what to do next | hours must be between … and …. This is for handing something over, not for keeping it. Share it for … or less. Only the owner can extend it…
 trouble-server | http:// only works for a server on this computer. Use https:// instead
 trouble-files | image too large
 never: only in the log; people read "the device is offline" | it answered …
@@ -1050,6 +1059,7 @@ server-app | it is just stopping; try again in a moment
 transfers | it is still going on; stop it first
 transfers | it is too large
 never: only between two servers, which ask again by themselves | it isn't done yet
+make-link | it isn't in a folder that device shares, or can't be shared by you
 never: only in the log | it isn't running
 burrow-connect | it needs the public port, which BURROW_PUBLIC_ADDR turns off
 trouble-files | it was changed in the meantime
@@ -1060,6 +1070,7 @@ never: only a broken or foreign program gets to see it | kind must be smb or bur
 trouble-files | library folders can't be moved or deleted from here
 link-people | links for certain people need sign-in with Google or Apple on this server
 burrow-links | links to a connected NAS aren't available yet; move or copy the files here first
+make-link | links to other devices need a server of your own
 trouble-drive | macOS didn't mount the drive: …
 never: only a broken or foreign program gets to see it | method not allowed
 never: only a broken or foreign program gets to see it | missing UI
@@ -1078,8 +1089,9 @@ sign-out | no other device on this account can approve new ones; after signing o
 never: inside the app on a phone, or shown by it in its own words | no place for the settings
 never: only for the program itself; the file is opened again | no range
 trouble-server | no server found at …. Check the address, and that the server is running
-burrow-links | no share with that id
-burrow-links | no shared folder with that id
+never: only an AI gets to see it, with what to do next | no share with that id. IDs that begin with sh- are for …
+burrow-links | no share with that id…
+burrow-links | no shared folder with that id…
 burrow-nas | no such connection
 trouble-files | no such job
 ai-tools | no such token
@@ -1094,6 +1106,7 @@ never: only a broken or foreign program gets to see it | not a signed token
 never: inside the program | not all of the values are there
 burrow-users | not an IP address or range: …
 burrow-settings | not available from this network
+never: in place of a small picture, which stays away | not available right now
 trouble-files | not found
 never: programs tell each other this, people see something else | not from another page
 recently-deleted | not in the trash
@@ -1106,11 +1119,12 @@ burrow-connect | nothing comes through the tunnel
 never: said between two parts of the program | nothing to do
 never: only an AI gets to see it, with what to do next | nothing was shared. …: …
 never: only an AI gets to see it, with what to do next | nothing was shared: the content doesn't match the SHA-256 you gave. Send it again
-ai-tools | on other devices this key can only search, list and read
+ai-tools | on other devices you can only read
 never: only an AI gets to see it, with what to do next | one agent may make … shares with … files altogether within 24 hours, and you have made … with …. Put more into one file, such as a zip, or wait
 never: only an AI gets to see it, with what to do next | one call takes … characters of text and … as base64, all files together. Send files in parts (more: true, then …), or give `bytes` and upload them
 server-app | one file after another couldn't be copied: …
 ai-tools | one of those devices isn't on the account any more
+never: inside the program | only a server that runs on someone's own NAS can carry links to other devices: it sees the files in them
 burrow-settings | only admins can do that
 burrow-links | only admins can let recipients upload
 burrow-users | only an admin can do this
@@ -1129,12 +1143,14 @@ trouble-server | public address must start with https://
 burrow-settings | public address: use the form https://share.example.com
 trouble-reach | quit {app} first
 burrow-settings | reach from anywhere is off on this Burrow
+never: only an AI gets to see it, with what to do next | recent_changes is only for this device…
 never: programs tell each other this, people see something else | redirect addresses are https, or http on localhost
 never: only a broken or foreign program gets to see it | replayed message
 never: only a broken or foreign program gets to see it | request signature missing or wrong
 never: programs tell each other this, people see something else | requests from that site aren't taken
 never: programs tell each other this, people see something else | say first who is sending
 never: only an AI gets to see it, with what to do next | say which `file` by its number
+never: only an AI gets to see it, with what to do next | say who it is for: agent IDs in `to`
 never: only an AI gets to see it, with what to do next | say who it is for: agent IDs in `to`, or link: true for an AI that isn't connected here or for a person
 link-people | say whom to email the link
 never: only an AI gets to see it, with what to do next | say why in one sentence. The owner reads it
@@ -1183,6 +1199,7 @@ never: programs tell each other this, people see something else | that connectio
 server-app | that copy isn't there any more
 trouble-reach | that device answered with error …
 trouble-reach | that device has a different device list; one of the two was shown a false one
+make-link | that device has an older version. Update it first
 trouble-reach | that device is asleep, off or not connected
 trouble-reach | that device isn't on this account
 trouble-files | that file can't be opened
@@ -1297,7 +1314,7 @@ burrow-nas | the other Burrow didn't answer a range request
 server-app | the other device gave an answer that makes no sense
 server-app | the other device no longer has the part that was sent
 never: only an AI gets to see it, with what to do next | the owner allows sharing with connected agents only
-never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that
+never: only an AI gets to see it, with what to do next | the owner extends by … at most each time. Leave out hours for that…
 never: only an AI gets to see it, with what to do next | the owner turned this agent off
 never: only an AI gets to see it, with what to do next | the owner was asked already and hasn't answered yet. Until they do, the share ends at …
 ai-hub | the program says that you are …, so you can't go by …. Leave … out
@@ -1333,10 +1350,10 @@ trouble-drive | there is already something with this name
 trouble-server | there is no command …
 server-signin | there is no mail server with that name
 trouble-drive | there is no such file or folder
-never: only an AI gets to see it, with what to do next | there is no such share for you. It may have ended. … shows what you have
 ai-tools | there is no tool called …
 trouble-signin | there is nothing to answer right now
 trouble-signin | there is nothing to check right now
+never: only an AI gets to see it, with what to do next | there is nothing with that ID for you. It may have ended. … shows what you have
 trouble-files | there isn't enough free space on this computer
 burrow-connect | this Burrow is on an account at … already. Remove it there on another device first
 burrow-connect | this Burrow is told to join another server's account. Remove BURROW_JOIN to use its own
@@ -1394,7 +1411,6 @@ ai-share | this share has ended
 never: only an AI gets to see it, with what to do next | this share has ended, or the file is gone
 never: only an AI gets to see it, with what to do next | this share has files 1 to …
 drive | this system has no FUSE, which the drive needs
-ai-tools | this token doesn't offer …. The person can allow it in …. Tell them, and don't look for another way
 ai-tools | this token is for MCP only (Settings > MCP and API tokens)
 transfers | this transfer was stopped
 trouble-drive | this user isn't allowed to use FUSE, which the drive needs
@@ -1439,6 +1455,7 @@ trouble-server | write the public address in lower case
 never: only a broken or foreign program gets to see it | wrong arguments
 transfers | wrong code
 burrow-users | wrong username or password
+ai-tools | you aren't allowed to use …. The person can allow it in …. Tell them, and don't look for another way
 ai-tools | you can only read on …
 ai-tools | you can't change that folder on …. list_devices shows the ones you can
 trouble-files | you can't change this folder
@@ -1447,6 +1464,7 @@ link-people | you emailed too many links today; make it without emailing it
 ai-tools | you have no drop-off here. The person can allow it in …. Tell them, and don't look for another way
 ai-share | you have … agents, which is the limit. Remove one first
 never: only an AI gets to see it, with what to do next | you have … shares that haven't ended yet, which is the limit. End some with …
+never: only an AI gets to see it, with what to do next | you see only this device, not one called …. Leave `device` out to use this one
 plan | your plan has ended: devices still reach each other on the same network
 open-files | {app} can't open your Downloads folder
 open-files | {app} can't write to your Downloads folder
@@ -1458,6 +1476,7 @@ never: inside the app on a phone, or shown by it in its own words | {app} is run
 trouble-files | {app} isn't allowed to open that folder
 trouble-reach | {app} stopped
 ai-hub | … AIs use this key already, which is the limit. The person can remove one in …
+never: only an AI gets to see it, with what to do next | … No agents are connected
 never: only an AI gets to see it, with what to do next | … No agents are connected. Use link: true for an AI that isn't connected here, or for a person
 trouble-server | … already exists
 trouble-server | … also needs …
@@ -1474,6 +1493,7 @@ burrow-connect | … has no other way to sign in than …. Set a password for th
 never: only an AI gets to see it, with what to do next | … has nobody in it but you
 never: only an AI gets to see it, with what to do next | … has to be a whole number
 never: only an AI gets to see it, with what to do next | … has to be a whole number, 0 or more
+never: only an AI gets to see it, with what to do next | … is only for this device
 never: only an AI gets to see it, with what to do next | … isn't a file. Folders can't be shared this way
 ai-tools | … isn't a folder you can see
 link-people | … isn't an email address
@@ -1482,10 +1502,11 @@ never: only the program itself can cause it | … isn't the server in this proce
 burrow-connect | … only works at …. Open that address first.
 server-app | … was away for too long
 never: only an AI gets to see it, with what to do next | … was changed while it was being copied, so nothing was shared. Try again
+never: only an AI gets to see it, with what to do next | …. IDs in the drop-off begin with sh-…
 ai-tools | …. Look whether it was done before you try again
 never: only an AI gets to see it, with what to do next | …. One request carries 64 MiB at most, and the file … bytes.
 never: only an AI gets to see it, with what to do next | …: give bytes only for a file you upload, without text or base64
-never: only an AI gets to see it, with what to do next | …: give its content in text or base64, or its exact size in bytes to upload it
+never: only an AI gets to see it, with what to do next | …: give its content in text or base64, or its exact size in bytes to upload it…
 trouble-signin | …: this device's clock is off
 trouble-drive | …: … … still in …
 
@@ -1619,6 +1640,7 @@ api | GET /api/favorites
 api | GET /api/info
 api | GET /api/jobs
 api | GET /api/jobs/{id}
+never: only the server asks this of a device | GET /api/link/{what}
 api | GET /api/ls
 api | GET /api/raw
 api | GET /api/receives
@@ -1709,6 +1731,7 @@ burrow-settings | POST /api/rescan
 api | POST /api/send/{action}
 burrow-settings | POST /api/setup
 api | POST /api/shares
+never: only the phone app asks this | POST /api/shares/{id}/have
 api | POST /api/shares/{id}/items
 api | POST /api/shares/{id}/send/{action}
 burrow-links | POST /api/shares/{id}/upload

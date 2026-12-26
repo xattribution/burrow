@@ -236,7 +236,21 @@ func (a *App) movePaths(from, to string) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec(noStandIn, from, len([]rune(from))+1, from+"/"); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// noStandIn: a file that is gone or replaced stands in for no link's copy any more
+// (carrykeep.go). What comes in its place can have the same size and date.
+const noStandIn = `DELETE FROM kept WHERE lib=? OR substr(lib,1,?)=?`
+
+// leftPlace forgets what was known of the file or folder that was at rel.
+func (a *App) leftPlace(rel string) {
+	n, in := len([]rune(rel))+1, rel+"/"
+	_, _ = a.st.exec(noStandIn, rel, n, in)
+	_, _ = a.st.exec(`DELETE FROM file_hashes WHERE path=? OR substr(path,1,?)=?`, rel, n, in)
 }
 
 // ---- new folder, move, delete ----
@@ -260,6 +274,16 @@ func (a *App) apiMkdir(w http.ResponseWriter, r *http.Request) {
 
 // mkdir makes the folder p, and any missing parents when parents is set.
 func (a *App) mkdir(u *User, p string, parents bool) (Entry, error) {
+	if abs, link, err := a.quickTarget(u, p); link { // a folder a phone sends for a link
+		if err != nil {
+			return Entry{}, err
+		}
+		fi, err := os.Stat(abs)
+		if err != nil {
+			return Entry{}, err
+		}
+		return entryFromInfo(p, fi), nil
+	}
 	if _, _, ok := a.remoteOf(p); ok {
 		return a.remoteMkdir(u, p, parents)
 	}
@@ -422,6 +446,7 @@ func (a *App) toTrash(u *User, abs, rel string, fi os.FileInfo) (string, error) 
 		_ = os.Remove(slot)
 		return "", errors.New("could not record the deletion")
 	}
+	a.leftPlace(rel)
 	return id, nil
 }
 
@@ -783,9 +808,12 @@ func (a *App) stopUploads() {
 func partName(id string) string { return partPrefix + "up-" + id }
 
 func (a *App) dropUpload(id, dirRel string) {
-	if sid, ok := strings.CutPrefix(dirRel, quickPrefix); ok {
+	if to, ok := strings.CutPrefix(dirRel, quickPrefix); ok {
+		sid, _, _ := strings.Cut(to, "/")
 		if s, err := a.getShare(sid); err == nil && s.Quick {
 			_ = os.Remove(filepath.Join(a.uploadDir(s), partName(id)))
+		} else if err == nil && s.Pushed && cleanRel(to) == to {
+			_ = os.Remove(filepath.Join(a.keptRoot(), filepath.FromSlash(to), partName(id)))
 		}
 	} else if _, _, ok := a.remoteOf(dirRel); ok {
 		if d, err := a.remotePartsDir(); err == nil {
@@ -1349,6 +1377,7 @@ func (a *App) toTrashCopy(u *User, abs, rel string, fi os.FileInfo) (string, err
 		_ = os.RemoveAll(slot)
 		return "", errors.New("could not record the old version")
 	}
+	a.leftPlace(rel)
 	return id, nil
 }
 

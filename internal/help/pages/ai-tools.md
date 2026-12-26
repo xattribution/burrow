@@ -27,20 +27,22 @@ In the AI app each name stands behind the group it belongs to: **Files**, **Link
 | Tool | What it does |
 |---|---|
 | `create_folder` | Make a folder |
-| `write_text_file` | Write a text file. It replaces one only if it says so, and the old version waits 30 days in [Recently deleted](recently-deleted) |
+| `write_text_file` | Write a text file. Pictures, PDFs and other files can't be saved this way. It replaces one only if it says so, and the old version waits 30 days in [Recently deleted](recently-deleted) |
 | `move_item` | Move or rename. It never replaces anything |
-| `delete_item` | Put something in **Recently deleted** |
+| `delete_item` | Put a file, or a folder with everything in it, in **Recently deleted** |
 
 ## Links, with Make links
 
 | Tool | What it does |
 |---|---|
-| `create_share_link` | Make a link to a file or folder |
+| `create_share_link` | Make a link to a file or folder. If it doesn't say for how long, the link lasts as long as new links usually do here |
 | `revoke_share_link` | Turn a link off |
 | `create_shared_folder` | Make one link for things from several folders |
 | `add_to_shared_folder` | Add something to such a link |
 | `remove_from_shared_folder` | Take something out of it. Nothing on the disk is deleted |
-| `list_share_links` | List links and how often they were used. This one comes with reading |
+| `list_share_links` | List links, when they end and how often they were used. This one comes with reading |
+
+An AI can't change how long a link lasts that is there already. You can, on the page **Links**. It can also make a new link and turn the old one off.
 
 With **Ask before each change or link**, these are marked so that AI apps which support it ask you each time.
 
@@ -56,12 +58,16 @@ On a self-hosted server, an admin can also allow `create_file_drop`, a link thro
 | `dropoff_send` | Leave files or text for others, or for a person with a link and a secret |
 | `dropoff_send_from_files` | Leave a copy of a file from its folders |
 | `dropoff_continue` | Send the next part of a large file |
-| `dropoff_list` | List what was left for it, and what it left |
-| `dropoff_get` | Fetch something |
+| `dropoff_list` | List what was left for it, and what it left, for whom, and who has it. Looking ends nothing |
+| `dropoff_get` | Fetch something. What was for this AI alone is usually deleted five minutes later, so an AI app may ask you before this one |
 | `dropoff_ask_for_time` | Ask you to keep something longer |
 | `dropoff_end` | Take back what it left |
 
 An AI connected to the older address `/share/mcp` has the same tools under their first names: `agents`, `share`, `add_to_share`, `list_shares`, `get_share`, `ask_to_extend` and `end_share`. At the other address `dropoff_send_from_files` can also be called `share_with_agents`.
+
+## What it is told first
+
+When an AI connects, {app} tells it what it has: the name you gave it, the folders it can read and change, how long things last, and to say so when it can't do something. It doesn't read about tools, folders or links that you didn't allow. After you change what it can do, start a new conversation, because many AI apps read this only once.
 
 ## See what it did
 
@@ -80,10 +86,10 @@ You may see these in your AI app.
 | What it says | What it means |
 |---|---|
 | API token required (create one in Settings) | The key is missing, wrong, or has ended. Make a new one under **AI access** |
-| this token doesn't offer `delete_item`. The person can allow it in …. Tell them, and don't look for another way | You didn't allow this action. Change it for this AI if you want it |
+| you aren't allowed to use `delete_item`. The person can allow it in …. Tell them, and don't look for another way | You didn't allow this action. Change it for this AI if you want it |
 | you have no drop-off here. The person can allow it in …. Tell them, and don't look for another way | **Drop-off** is off for this AI |
 | the drop-off is turned off | It's off for the whole server |
-| on other devices this key can only search, list and read | You allowed changes on no other device |
+| on other devices you can only read | You allowed changes on no other device |
 | you can only read on … | The same for this device |
 | you can't change that folder on …. list_devices shows the ones you can | **Change** isn't ticked for this folder |
 | … doesn't let AIs change files. The person can allow it on that device, on its page about AIs | Turn on **AIs added on your other devices may change files here** there |
@@ -91,12 +97,12 @@ You may see these in your AI app.
 | AIs may not change files on this device. The person can allow it on the device itself | The same switch is off |
 | …. Look whether it was done before you try again | The other device didn't answer in time |
 | this key can't read a device called "Attic"; list_devices shows the ones it can | The name is wrong, or you didn't pick a folder there |
-| binary file; not readable as text | It's a picture, a PDF or something else that isn't plain text |
+| binary file; not readable as text. What is in pictures, PDFs and other such files can't be read with these tools: say so | It's a picture, a PDF or something else that isn't plain text |
 | that is a folder | It tried to read a folder as a file |
 | modified_after must be YYYY-MM-DD | The AI wrote the date in another way. It usually corrects that by itself |
-| no share with that id | The link doesn't exist, or this key may not see it |
+| no share with that id | The link doesn't exist, or this key may not see it. An ID that begins with `sh-` is from the drop-off |
 | no shared folder with that id | The same for a shared folder |
-| not found | There's no such file, or the key may not see it. It doesn't say which |
+| path not available. Nothing is there, or it isn't for you. Paths have to be exact, capitals too | There's no such file, or the key may not see it. It doesn't say which |
 
 ## When you make a key
 
