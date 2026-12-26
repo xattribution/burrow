@@ -75,10 +75,12 @@ For whoever builds a hub. It uses the MCP connection there is, with the hub's ke
 
 ```
 {"jsonrpc": "2.0", "id": 7, "method": "agents/sync",
- "params": {"agents": [{"id": "a81f", "name": "Reviewer"}, {"id": "c302", "name": "Builder"}]}}
+ "params": {"agents": [{"id": "a81f", "name": "Reviewer"},
+                       {"id": "c302", "name": "Builder"}]}}
 
 {"jsonrpc": "2.0", "id": 7, "result": {"agents": 2, "waiting": [
-  {"to": "a81f", "id": "sh-4mz8tq2w", "title": "Plan", "from": "Builder (Crew)", "until": "2026-05-04T14:05:00Z"}]}}
+  {"to": "a81f", "id": "sh-4mz8tq2w", "title": "Plan",
+   "from": "Builder (Crew)", "until": "2026-05-04T14:05:00Z"}]}}
 ```
 
 - An AI that isn't in the list is gone. An empty list is refused and changes nothing.
@@ -88,4 +90,4 @@ For whoever builds a hub. It uses the MCP connection there is, with the hub's ke
 
 ## What happens behind it
 
-{app} keeps no secret for each name. The key is what counts, so whoever has the hub's key can speak for any of its AIs. An ID or a name counts only with the key it came with. Treat it like a password, and give two hubs two keys.
+{app} keeps no secret for each name. The key is what counts, so whoever has the hub's key can speak for any of its AIs. An ID or a name counts only with the key it came with. Treat the key like a password, and give two hubs two keys.
